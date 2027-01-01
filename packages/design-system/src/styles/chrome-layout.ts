@@ -233,14 +233,15 @@ export const WORKSPACE_FRAME_STYLES = `
     &[data-badge-tone="wait"]::after { background: var(--amber); color: var(--page); }
     &[hidden] { display: none; }
   }
-  .mw-bar-tools { display: flex; gap: 1px; }
+  /* The tools are flat and the circles are raised: a tool is the circles' size, so it is as easy to land on, and never rises, pressed or not. */
+  .mw-bar-tools { display: flex; gap: 4px; }
   .mw-bar-tool {
-    position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
+    position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 38px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
     svg { width: 17px; height: 17px; }
-    &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 4px; top: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
+    &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 6px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
     &:hover { background: var(--nav-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -1px; }
-    &[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1); }
+    &[aria-pressed="true"] { background: var(--nav-active); color: var(--ink); }
     /* A tool with no room stands behind the last one (data-tucked); a tool not offered here, nowhere. */
     &:is([hidden], [data-tucked]) { display: none; }
   }

@@ -19,9 +19,13 @@ function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
     const open = root.querySelector<HTMLElement>("[data-running-open]");
     if (!open) return;
     open.hidden = false;
-    open.querySelector("button")?.addEventListener("click", async () => {
+    const button = open.querySelector("button")!, error = open.querySelector<HTMLElement>("[role=alert]")!;
+    button.addEventListener("click", async () => {
       const transition = globalThis.molisWorkAccountTransition;
-      if (transition?.preparing) return;
+      if (transition?.preparing || button.disabled) return;
+      error.hidden = true;
+      button.disabled = true;
+      button.ariaBusy = "true";
       const target = new URL("/settings/update?desktop=running", location.origin);
       const project = document.body.dataset.projectId;
       if (project) target.searchParams.set("project", project);
@@ -29,7 +33,15 @@ function bindRunning(root: HTMLElement, bridge: TauriBridge): void {
         const go = await confirmUnsavedLeave({ transition, purpose: "reload",
           prompt: () => ({ title: globalThis.t.text("workbench.settings-running.leave") }) });
         if (go) return location.assign(target);
-      } catch { /* Keep the current document usable when preparation or navigation fails. */ }
+      } catch (failure) {
+        if (!(failure instanceof DOMException && failure.name === "AbortError")) {
+          error.textContent = globalThis.t.text("workbench.settings-running.open-failed");
+          error.hidden = false;
+        }
+      } finally {
+        button.disabled = false;
+        button.ariaBusy = null;
+      }
       transition?.resume();
     });
     return;

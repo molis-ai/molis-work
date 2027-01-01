@@ -33,7 +33,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
 import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { repositoryOfAnswer, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
@@ -157,9 +157,9 @@ const KINDS: readonly Kind[] = [
     // For every space it can only be refused or asked: an allow is given where the work is.
     answers: grant => grant.scope.kind === "home" && !isClient(grant) && grant.effect !== "allow" ? ["ask", "deny"] : ANSWERS,
     tell: (grant, ports) => {
-      const target = actionReferenceOfGrant(grant.capability)!;
-      return { title: actionTitle(ports, target, grantProjectId(grant)), scope: [target.provider_id],
-        ...(target.object === undefined ? {} : { reason: t.text("workbench.authorization.one-account") }) };
+      const target = actionReferenceOfGrant(grant.capability)!, sends = target.object === undefined ? undefined : repositoryOfAnswer(target.object);
+      return { title: sends?.pushes ? t.text("workbench.agent-review.send-push") : actionTitle(ports, target, grantProjectId(grant)), scope: [target.provider_id],
+        ...(sends ? { reason: t.text("workbench.authorization.one-place", { place: sends.repository }) } : target.object === undefined ? {} : { reason: t.text("workbench.authorization.one-account") }) };
     } },
   { owner: "mcp-tool", holds: grant => grant.capability.startsWith("mcp-tool:") && said(grant.coverage?.tool) !== undefined, answers: () => ANSWERS,
     tell: ({ coverage }) => ({ title: String(coverage!.tool), scope: [String(coverage!.server)] }) },
@@ -271,13 +271,18 @@ function leftEntry(left: LeftAgreements): AuthorizationEntry {
     source: { kind: "person", actor_id: actor }, recent_use_at: null, reason: t.text("workbench.authorization.uninstalled-plugin-note") };
 }
 
+const isInstalledComputerGrant = (name: string): boolean =>
+  name !== capability.pluginContext && !name.startsWith(`${capability.pluginContext}:`)
+  && (name.startsWith("local:") || name.startsWith(capability.service("")) || name.startsWith(capability.pluginDir(""))
+    || name.startsWith(capability.readPredecessor("" as never)) || name.startsWith(PLUGIN_CONSENT_CAPABILITY_PREFIX));
+
 /** One row for each installed plugin that holds something of this computer: it is agreed to with the install, and goes by turning the plugin off. */
 function installedEntries(home: string, stored: readonly PermissionGrantRecord[], held: readonly HeldInstall[]): AuthorizationEntry[] {
   const installed = new Set(held.filter(entry => entry.record.state !== "uninstalled").map(entry => entry.record.plugin_id));
   const holding = new Map<string, string[]>();
   for (const { subjectKey, capability: name, effect } of stored) {
     const uuid = subjectKey.startsWith(PLUGIN_PREFIX) ? subjectKey.slice(PLUGIN_PREFIX.length) : undefined;
-    if (effect !== "allow" || !uuid || !installed.has(uuid) || !name.startsWith("local:") && !name.startsWith(capability.service("")) && !name.startsWith(PLUGIN_PREFIX)) continue;
+    if (effect !== "allow" || !uuid || !installed.has(uuid) || !isInstalledComputerGrant(name)) continue;
     holding.set(uuid, [...holding.get(uuid) ?? [], name]);
   }
   return [...holding].map(([uuid, names]) => ({ owner: "plugin", id: uuid, expected: uuid, project_id: null, title: pluginTitle(home, uuid, held), actor: uuid, scope: [],

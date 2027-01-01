@@ -90,14 +90,25 @@ const PRIMARY_POINT = String.raw`(() => { const el = document.querySelector('[da
   const box = el.getBoundingClientRect(); const x = box.x + box.width / 2, y = box.y + box.height / 2;
   return el.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })()`;
 
-async function setUp(t: TestContext) {
+async function openProject(t: TestContext) {
   const browser = await openGoalBrowser(t, "seeded", seedLongChinese); if (!browser) return null;
-  const { evaluate, waitFor, command, sessionId, navigate, origin, projectId } = browser;
+  const { waitFor, command, sessionId, navigate, origin, projectId } = browser;
   // A refused save leaves unsaved work, so leaving the screen may ask first: the walk answers Leave and says so.
   t.after(browser.on("Page.javascriptDialogOpening", (event, session) => {
     t.diagnostic(`browser dialog (${String(event.type)}) on ${String(event.url)}: answered ${event.type === "beforeunload" ? "Leave" : "No"}`);
     void command("Page.handleJavaScriptDialog", { accept: event.type === "beforeunload" }, session).catch(() => undefined);
   }));
+  await browser.setViewport(1280, 900);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
+  return browser;
+}
+
+async function setUp(t: TestContext) {
+  const browser = await openProject(t); if (!browser) return null;
+  const { evaluate, origin, projectId } = browser;
   // Each plugin runs in its own isolated frame: its dialogs are read and pressed there (the walk reads the shell and the frame).
   const views = new Map(await Promise.all(DETAILS.map(async name => {
     const id = builtinPluginUuid(name);
@@ -120,11 +131,6 @@ async function setUp(t: TestContext) {
     }
     return child;
   };
-  await browser.setViewport(1280, 900);
-  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
-  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
   // A title alone is an empty workflow. Give one two steps, so the page draws what a person builds.
   const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
   const pages = builtinPluginUuid("pages");
@@ -249,7 +255,11 @@ async function refusingChanges({ command, sessionId, on, origin, projectId }: Br
     if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
     // The shell flushes observations, asks for automation offers, reads what waits and what the project references on its own timers, even over an
     // open dialog. Refuse them as before, but never let them stand in for the submit or supply its first body.
-    const background = request.method === "POST" && (path === `/projects/${projectId}/api/observation/ui` ||
+    // The visible project also polls its external session list. This exact read still receives a refusal.
+    // So does `proactive/arrive`: the suggestions client (`browser/suggestions/loader.ts`) sends it by itself 1.5 s after the project opens.
+    const sessionPoll = path === `/projects/${projectId}/api/sessions/list` && request.postData === JSON.stringify({ view: "project", limit: 100 });
+    const background = request.method === "POST" && (sessionPoll ||
+      path === `/projects/${projectId}/api/observation/ui` || path === `/projects/${projectId}/api/assistant/proactive/arrive` ||
       path === `/projects/${projectId}/api/automation/recommendations/offer` || path === `/projects/${projectId}/api/host/surface-attention` || path === `/projects/${projectId}/api/publishing/references`);
     if (holding && !background) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}`, body: request.postData });
     else void answer(String(event.requestId));
@@ -335,17 +345,17 @@ async function submitAudit(browser: Browser) {
         result.lines.push(`${where} (${how}): 「${form.primary}」 → ${sent.length ? sent.join(", ") : "nothing sent"}; open ${after.open}; said ${JSON.stringify(after.said)}`);
         // Enter in a field sends what is in it: it does not take the dialog away (a Cancel button that comes first would).
         if (how === "enter" && !sent.length && !after.open && form.firstIsInput) result.lost.push(`${where} (enter): Enter in a field closed the dialog and sent nothing`);
-        if (!sent.length) {
-          // Add slide in the same walk can leave an autosave refusal. Keep the input
-          // and explain it, but never count that earlier failure as an outline request.
-          if (form.outline) {
-            assert.equal(typed.length, 1);
-            assert.ok(after.open && after.samePage && after.said.length, where);
-            assert.deepEqual(after.values, typed, where);
-          }
-          continue;
+        // Adding a slide can leave an autosave refusal. A background request during that refusal
+        // still gets checked for duplicates, but only an outline POST counts as submitting this form.
+        const submitted = !form.outline || sent.some(line =>
+          line.startsWith(`POST /projects/${browser.projectId}/api/plugins/${builtinPluginUuid("ppt")}/ppt/`) && line.endsWith("/outline"));
+        if (form.outline && !submitted) {
+          assert.equal(typed.length, 1);
+          assert.ok(after.open && after.samePage && after.said.length, where);
+          assert.deepEqual(after.values, typed, where);
         }
-        result.submitted++;
+        if (!sent.length) continue;
+        if (submitted) result.submitted++;
         if (!typed.length) {
           if (!confirmation) continue;
           // VUX-29: refused, a confirmation stays open and says why inside itself (not in a note on the page behind it).
@@ -356,7 +366,7 @@ async function submitAudit(browser: Browser) {
           else if (after.busy) result.lost.push(`${where} (${how}): the confirmation is still busy after the Host refused`);
           continue;
         }
-        result.refusedWithInput++;
+        if (submitted) result.refusedWithInput++;
         if (!after.samePage) result.lost.push(`${where} (${how}): the page was left after the Host refused ${sent.join(", ")}`);
         else if (!after.open) result.lost.push(`${where} (${how}): the dialog closed when the Host refused ${sent.join(", ")}; what was typed is gone`);
         else if (JSON.stringify(after.values) !== JSON.stringify(typed)) result.lost.push(`${where} (${how}): the fields changed after the Host refused (${JSON.stringify(typed)} → ${JSON.stringify(after.values)})`);
@@ -398,41 +408,9 @@ const SYNTHETIC = (how: "good" | "twice" | "closes" | "silent" | "cancelFirst", 
   document.getElementById('vux-behind').focus({ preventScroll: true });
   ${modal ? "dialog.showModal();" : "dialog.show();"} dialog.dataset.ovLayer = ''; return true; })()`;
 
-test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 600_000 }, async (t) => {
-  const set = await setUp(t); if (!set) return;
-  const { browser, viewFor, screens, direct, names } = set;
-  const seen = { dialogs: [] as string[], presses: 0 };
-  const leaks: string[] = [];
-  const requests = await refusingChanges(browser);
-  const read = focusLoop(browser, seen, leaks);
-  try {
-    await walkLayers(browser, screens, names, new Set(), async (where, inspect, point) => {
-      if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
-        assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
-        return;
-      }
-      await read(where, inspect, point);
-    }, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
-    // Audit keyboard traversal through the import picker without choosing a file or starting an import.
-    const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;
-    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["#pages-page-more-button", "[data-pages-import]"]], read);
-    assert.ok(seen.dialogs.some(line => line.startsWith("pages 「导入」")), "the import dialog received keyboard focus");
-  } finally { await requests.stop(); }
-  t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
-  for (const line of seen.dialogs) t.diagnostic(line);
-  for (const line of leaks) t.diagnostic(`LEAK ${line}`);
-  assert.ok(seen.dialogs.length >= 14, `the walk reached the dialogs (${seen.dialogs.length})`);
-  assert.ok(seen.presses >= seen.dialogs.length * 4, `Tab was pressed in each of them (${seen.presses})`);
-  assert.deepEqual(leaks, []);
-});
-
 test("VUX-29: the focus check notices a dialog shown without showModal and passes one shown with it", { timeout: 300_000 }, async (t) => {
-  const set = await setUp(t); if (!set) return;
-  const { browser } = set;
-  const { evaluate, command, sessionId, origin, projectId, navigate, waitFor } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await waitFor("document.readyState === 'complete'", 20_000);
+  const browser = await openProject(t); if (!browser) return;
+  const { evaluate } = browser;
   for (const modal of [false, true]) {
     await evaluate(SYNTHETIC("good", modal));
     await evaluate("document.querySelector('#vux-dialog input').focus()");
@@ -448,12 +426,26 @@ test("VUX-29: the focus check notices a dialog shown without showModal and passe
   }
 });
 
-test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit keeps the dialog, what was typed and says why", { timeout: 3_600_000 }, async (t) => {
+test("VUX-29: dialogs contain Tab and Shift+Tab, send once and keep the input with a reason on refusal", { timeout: 600_000 }, async (t) => {
   const set = await setUp(t); if (!set) return;
   const { browser, viewFor, screens, direct, names } = set;
+  const seen = { dialogs: [] as string[], presses: 0 };
+  const leaks: string[] = [];
   const audit = await submitAudit(browser);
+  const read = focusLoop(browser, seen, leaks);
   try {
-    await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
+    await walkLayers(browser, screens, names, async (where, inspect, point) => {
+      if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
+        assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
+        return;
+      }
+      await read(where, inspect, point);
+    }, audit.read, (line) => t.diagnostic(line), MORE_VERBS);
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
+    // Audit keyboard traversal through the import picker without choosing a file or starting an import.
+    const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;
+    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["#pages-page-more-button", "[data-pages-import]"]], read);
+    assert.ok(seen.dialogs.some(line => line.startsWith("pages 「导入」")), "the import dialog received keyboard focus");
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, audit.read);
 
     // The general walk also edits the deck. Exercise replacement independently on
@@ -478,6 +470,12 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
     assert.equal(audit.result.refusedWithInput, before + 1);
     assert.deepEqual(await stored(), original, "the refused replacement kept the saved deck");
   } finally { await audit.stop(); }
+  t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
+  for (const line of seen.dialogs) t.diagnostic(line);
+  for (const line of leaks) t.diagnostic(`LEAK ${line}`);
+  assert.ok(seen.dialogs.length >= 14, `the walk reached the dialogs (${seen.dialogs.length})`);
+  assert.ok(seen.presses >= seen.dialogs.length * 4, `Tab was pressed in each of them (${seen.presses})`);
+  assert.deepEqual(leaks, []);
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);
   for (const line of result.lines) t.diagnostic(line);
@@ -492,11 +490,8 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
 });
 
 test("VUX-29: the submit check notices a dialog that sends twice, closes, says nothing or is cancelled by Enter, and passes one that does none of these", { timeout: 300_000 }, async (t) => {
-  const set = await setUp(t); if (!set) return;
-  const { browser } = set;
-  const { evaluate, command, sessionId, origin, projectId, navigate, waitFor } = browser;
-  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await waitFor("document.readyState === 'complete'", 20_000);
+  const browser = await openProject(t); if (!browser) return;
+  const { evaluate, projectId } = browser;
   // Force the timers' requests into a single submit window. The other method and a neighbouring path
   // must still be counted, and even requests outside the count must be refused.
   const probe = await refusingChanges(browser);
@@ -509,6 +504,8 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
         fetch(api + "/observation/ui", { method: "POST", body: JSON.stringify({ facts: [] }) }),
         fetch(api + "/automation/recommendations/offer", { method: "POST", body: "{}" }),
         fetch(api + "/host/surface-attention", { method: "POST", body: "{}" }),
+        fetch(api + "/assistant/proactive/arrive", { method: "POST", body: "{}" }),
+        fetch(api + "/sessions/list", { method: "POST", body: JSON.stringify({ view: "project", limit: 100 }) }),
         fetch("/vux29-synthetic", { method: "POST", body: "the submission" }),
       ].map(reply => reply.then(response => response.status)));
       return true;
@@ -519,14 +516,20 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
       window.vuxControls = Promise.all([
         fetch(api + "/observation/ui", { method: "PUT" }),
         fetch(api + "/automation/recommendations/offer-other", { method: "POST" }),
+        fetch(api + "/assistant/proactive/change", { method: "POST", body: "{}" }),
+        fetch(api + "/sessions/list", { method: "PUT", body: JSON.stringify({ view: "project", limit: 100 }) }),
+        fetch(api + "/sessions/list", { method: "POST", body: "{}" }),
+        fetch(api + "/sessions/list-other", { method: "POST", body: JSON.stringify({ view: "project", limit: 100 }) }),
       ].map(reply => reply.then(response => response.status)));
       return true;
     })()`);
-    await untilPasses(() => assert.ok(probe.sent().length >= 3), { timeout: 10_000 });
-    assert.deepEqual(probe.sent().sort(), ["POST /vux29-synthetic", "PUT " + path + "/observation/ui", "POST " + path + "/automation/recommendations/offer-other"].sort());
+    const expected = ["POST /vux29-synthetic", "PUT " + path + "/observation/ui", "POST " + path + "/automation/recommendations/offer-other", "POST " + path + "/assistant/proactive/change",
+      "PUT " + path + "/sessions/list", "POST " + path + "/sessions/list", "POST " + path + "/sessions/list-other"];
+    await untilPasses(() => assert.ok(probe.sent().length >= expected.length), { timeout: 10_000 });
+    assert.deepEqual(probe.sent().sort(), expected.sort());
     assert.equal(probe.firstBody(), "the submission");
     await probe.refuse();
-    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500, 500], [500, 500]]);
+    assert.deepEqual(await evaluate("Promise.all([vuxReplies, vuxControls])"), [[500, 500, 500, 500, 500, 500], [500, 500, 500, 500, 500, 500]]);
   } finally { await probe.stop(); }
   const audit = await submitAudit(browser);
   const run = async (how: "good" | "twice" | "closes" | "silent" | "cancelFirst") => {

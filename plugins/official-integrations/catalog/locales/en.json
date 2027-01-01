@@ -14,10 +14,10 @@
     "catalog.error.no-feed": "Subscriptions are unavailable for {service}. You can still check the account connection or use connected tools.",
     "catalog.error.network": "Check your network and try again when you’re back online.",
     "catalog.error.retry": "The service didn’t return usable content. Try again later.",
-    "catalog.error.configuration": "Check the address entered in External connections.",
+    "catalog.error.configuration": "Check the address entered in Settings › External connections.",
     "catalog.error.rate-limited": "The service is limiting requests. Try again later.",
     "catalog.error.retry-at": "The service is limiting requests. Try again after {at}.",
-    "catalog.error.loom-connection": "Use the official connection provided by Rovo for this service.",
+    "catalog.error.loom-connection": "Connect to this service through Atlassian Rovo MCP.",
     "catalog.fallback.box-file": "Box file",
     "catalog.fallback.canva-design": "Canva design",
     "catalog.fallback.clickup-task": "ClickUp task",
@@ -52,7 +52,7 @@
     "catalog.error.stale-position": "The previous sync position expired. Choose “Pull now” to resume from now. Changes since the last sync may be missing.",
     "catalog.error.account-unknown": "The account couldn’t be verified. Your last sync position is saved. Try again later.",
     "catalog.error.api-disabled": "Turn on this API for your app in the service’s developer console, then try again.",
-    "catalog.error.host-refused": "Molis Work blocked this read before it reached the service. Check the account’s address and permissions in External connections.",
+    "catalog.error.host-refused": "Molis Work blocked this read before it reached the service. Check the account’s address and permissions in Settings › External connections.",
     "catalog.error.too-large": "The response exceeded the size limit, so this batch wasn’t imported."
   }
 }

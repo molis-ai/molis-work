@@ -69,12 +69,14 @@ async function finish(request: Sent, result: unknown) {
 const client = new Script(pageClientScript("feed"));
 const words = (key: string, args?: Record<string, unknown>) => args ? key + " " + JSON.stringify(args) : key;
 
-async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: ActionReference, input: unknown) => Promise<unknown> = async () => ({}), locale?: string) {
+async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: ActionReference, input: unknown) => Promise<unknown> = async () => ({}), locale?: string, onRequest?: (request: Sent) => void) {
   const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
   const reads = { count: 0, failures: 0, filters: [] as string[] }, opened: Array<{ id: string; panel: string }> = [];
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
     options.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
-    sent.push({ url, method: options.method ?? "GET", body: structuredClone(options.body), signal: options.signal, answer: resolve, refuse: reject });
+    const request = { url, method: options.method ?? "GET", body: structuredClone(options.body), signal: options.signal, answer: resolve, refuse: reject };
+    sent.push(request);
+    onRequest?.(request);
   }), fakeFailureView().view);
   const lifetime = fakeLifetime();
   t.after(() => lifetime.unload());
@@ -268,15 +270,33 @@ test("the missing-message retry stays with the chosen source, refreshes the coun
 });
 
 test("adding a source still sets how often it pulls after the person moved on", async t => {
-  const { page, form, name, query, add, created } = await addSourcePage(t);
+  const { page, form, name, query, frequency, add, created } = await addSourcePage(t);
   name.value = "";
   query.value = "agent\n  os";
   const create = await add();
   assert.deepEqual(create.body, { kind: "web_query", name: "", query: query.value });
   await page.moveOn();
+  page.edit(query, "release notes");
   await finish(await created(create, "new-source"), {});
   assert.deepEqual(page.toasts, ["feed.sources.source-added"]);
   assert.equal(form.dataset.createdSourceId, undefined, "the form is free for the next source");
+  assert.equal(query.value, "release notes");
+  await page.submit(form);
+  const next = page.underWay("POST", "/sources");
+  assert.deepEqual(next.body, { kind: "web_query", name: "", query: "release notes" });
+  next.answer({ source: { source_id: "second" } });
+  await settle();
+  await page.moveOn("source-1");
+  page.underWay("PUT", "/sources/second/schedule").refuse(new Error("no reply"));
+  await settle();
+  frequency.value = "manual";
+  await page.submit(form);
+  const retry = page.underWay("PUT", "/sources/second/schedule");
+  assert.deepEqual(retry.body, { mode: "manual" });
+  assert.equal(page.sent.length, 5, "two registrations and only one extra schedule write");
+  retry.answer({});
+  await settle();
+  assert.equal(query.value, "");
 });
 
 async function addSourcePage(t: TestContext) {
@@ -284,7 +304,7 @@ async function addSourcePage(t: TestContext) {
   const pick = new Node("button", { "data-feed-choose-kind": "web_query" });
   const query = new Node("textarea", { "data-feed-source-value": "web_query" });
   const name = new Node("textarea", { "data-feed-add-name": "" });
-  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "60", "360"], "360", "0");
+  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["manual", "60", "360"], "360", "manual");
   const status = new Node("p", { "data-feed-add-error": "" });
   const form = new FormNode("form", { "data-feed-add-form": "" }, [
     name, new Node("label", { "data-feed-setup-kind": "web_query" }, [query]), frequency, status,
@@ -308,7 +328,7 @@ async function addSourcePage(t: TestContext) {
   const write = (title: string, words: string, minutes: number) => {
     page.edit(name, title);
     page.edit(query, words);
-    page.edit(frequency, String(minutes));
+    page.edit(frequency, minutes ? String(minutes) : "manual");
   };
   const created = async (request: Sent, id = "source-1", minutes = 360) => {
     await finish(request, { source: { source_id: id } });
@@ -329,7 +349,7 @@ for (const schedule of ["saved", "rejected", "manual"]) test("a saved source ret
     assert.ok(status.textContent.includes(manual ? "Disconnected" : "feed.sources.source-added-pull-schedule-wasn-t-saved"));
     assert.equal(page.opened.length, 0);
     assert.equal(frequency.disabled, false);
-    if (manual) page.edit(frequency, "0");
+    if (manual) page.edit(frequency, "manual");
     await page.submit(form);
     writes.push("PUT /sources/source-1/schedule");
     assert.deepEqual(page.underWay("PUT", first.url).body, manual ? { mode: "manual" } : first.body);
@@ -338,7 +358,7 @@ for (const schedule of ["saved", "rejected", "manual"]) test("a saved source ret
   const before = page.reads.count;
   await page.reply(first.url, {}, "PUT");
   for (const attempts of [1, 2]) {
-    assert.deepEqual([name.value, query.value, frequency.value], ["项目周报", "agent\n  OS", manual ? "0" : "360"]);
+    assert.deepEqual([name.value, query.value, frequency.value], ["项目周报", "agent\n  OS", manual ? "manual" : "360"]);
     assert.equal(register.textContent, "feed.ui.reload-source-list");
     assert.equal(register.disabled || status.hidden, false);
     assert.ok(status.textContent.includes("feed.sources.source-added") && status.textContent.includes("offline"));
@@ -373,7 +393,7 @@ for (const scheduleFails of [false, true]) test("a late source receipt leaves th
   await page.click(pick);
   write("Next", "new\n  words", 0);
   await finish(await created(first), scheduleFails ? new Error("Try again") : {});
-  assert.deepEqual([name.value, query.value, frequency.value], ["Next", "new\n  words", "0"]);
+  assert.deepEqual([name.value, query.value, frequency.value], ["Next", "new\n  words", "manual"]);
   assert.equal(page.opened.length, 0);
   assert.equal(register.textContent, "feed.sources.add-source");
   assert.deepEqual((await add()).body, { kind: "web_query", name: "Next", query: "new\n  words" });
@@ -410,7 +430,7 @@ test("an earlier registration still schedules its source while a later one await
   await page.moveOn();
   await page.click(pick);
   page.edit(query, "different query");
-  page.edit(frequency, "0");
+  page.edit(frequency, "manual");
   await page.submit(form);
   page.reads.failures = 1;
   await page.reply("/sources", { source: { source_id: "source-2" } });
@@ -545,7 +565,6 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
     },
   })));
   const page = await feedPage(t, [editor.section], async (ref, input) => {
-    if (ref.capability_id === "functions.authoring.preview") trials.push(structuredClone(input));
     const { function: record } = await actions.invoke({ actor_id: FEED_PLUGIN_ID, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin",
       principal: { kind: "plugin", plugin_uuid: FEED_PLUGIN_ID }, permissions: ["functions:manage", "functions:invoke"] },
       ref, structuredClone(input)) as { function: JudgmentRuleRecord };
@@ -556,7 +575,15 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
       await pending.promise;
     }
     return { function: record };
-  }, locale);
+  }, locale, request => {
+    if (request.url !== "/out-rules/preview-judgment") return;
+    const { judgment, item_id } = request.body as { judgment: ActionReference; item_id: string };
+    trials.push(request.body);
+    service.invoke(judgment.capability_id.slice("functions.rule.".length), item_id, { record_history: false, signal: request.signal }).then(async result => {
+      if (delay === "preview" && asked.at(-1)?.instructions === hold) { delay = undefined; await pending.promise; }
+      request.answer(result);
+    }).catch(request.refuse);
+  });
   const edit = (value: string) => page.edit(editor.description, value);
   const tryRule = async (value: string, inputs = ["one"]) => {
     await page.click(editor.natural);
@@ -708,16 +735,15 @@ for (const [change, delay] of [["edit", "ask"], ["delete", "ask"], ["edit", "pre
   "a judgment " + change + (delay === "ask" ? " during the model call" : " after the first result was sent") + " stops the batch without another model call", async t => {
   const { page, tryRule, service, description, results, pending, previews, trials, status } = await naturalRulePage(t, { delay });
   await tryRule("B", ["one", "two"]);
-  const { id, updated_at, last_preview } = service.list()[0]!;
-  assert.equal(last_preview?.input, delay === "preview" ? "one" : undefined);
+  const { id, function_key, last_preview } = service.list()[0]!;
+  assert.equal(last_preview, null, "trying a subscription does not choose a saved example");
   if (change === "edit") service.update(id, { instructions: "External" });
   else service.delete(id);
   pending.resolve();
   await settle();
   assert.deepEqual(previews(), ["B"]);
-  const samples = delay === "ask" ? ["one"] : ["one", "two"];
-  assert.deepEqual(trials, samples.map(input => ({ id, input, expected_updated_at: updated_at })));
-  assert.equal(page.sent.length, 1);
+  assert.deepEqual(trials, [{ judgment: { provider_id: "system.functions", capability_id: "functions.rule." + function_key }, item_id: "one" }]);
+  assert.equal(page.sent.length, 2, "one list and one trial, no second model request");
   assert.equal(results.hidden, true);
   assert.equal(status.hidden, false);
   assert.equal(description.value, "B");
@@ -810,6 +836,38 @@ test("switching judgments clears the preview without another call, and a saved s
   }
   section.hidden = true;
   await page.moveOn();
+});
+
+test("preview and enable use the person's condition alone and reuse one rule", async t => {
+  const natural = new Node("button", { "data-feed-rule-mode": "natural" }), preview = new Node("button", { "data-feed-rule-preview-run": "" });
+  const instructions = "收集所有退款申请\n  包括已经办完的", field = new Node("textarea", { "data-feed-rule-instructions": "" });
+  const save = new Node("button", { "data-feed-out-rule-create": "" }), calls: [string, unknown][] = [];
+  let key = "refunds";
+  const result = new Node("section", { "data-feed-rule-preview": "" });
+  const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, result, save]);
+  const page = await feedPage(t, [new Node("section", { "data-feed-out-rules": "source-1" }, [editor])], async ({ capability_id }, body) => {
+    calls.push([capability_id, body]);
+    return { function: { id: "r1", function_key: key } };
+  });
+  await page.click(natural); field.value = instructions;
+  await page.click(preview);
+  page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "已退款", input: "退款申请已办完" }] });
+  await settle();
+  const trial = page.underWay("POST", "/out-rules/preview-judgment");
+  const judgment = { capability_id: "functions.rule.refunds", provider_id: "system.functions" };
+  assert.deepEqual(trial.body, { item_id: "a", judgment });
+  trial.answer({ status: "ok", suggested_behavior_ids: ["inbox.admit"] });
+  await settle();
+  assert.equal(result.querySelector("[data-match]")?.dataset.match, "true");
+  key = "returns"; // Renamed in Settings after the trial.
+  await page.click(save);
+  assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, { ...judgment, capability_id: "functions.rule.returns" });
+  assert.equal(calls[0]?.[0], "functions.authoring.create");
+  assert.deepEqual(calls.slice(1), [
+    ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
+      subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" } } }],
+    ["functions.authoring.get", { id: "r1" }],
+  ]);
 });
 
 test("running the rules over a source's messages goes through every page after the person moved on", async t => {

@@ -3,8 +3,9 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RunView } from "../plugins/native/workflows/src/actions.js";
-import { pressed, typed } from "../plugins/native/workflows/src/browser/client.js";
-import { reviewKey, type WorkflowsPage } from "../plugins/native/workflows/src/browser/page.js";
+import { pressed } from "../plugins/native/workflows/src/browser/client.js";
+import { reviewKey } from "../plugins/native/workflows/src/browser/draw.js";
+import type { WorkflowsPage } from "../plugins/native/workflows/src/browser/page.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
 test.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("workflows") }));
@@ -27,7 +28,12 @@ function pageWithReview() {
     },
     failure(error: unknown) { failures.push(error); },
   } as unknown as WorkflowsPage;
-  const field = (run: string, value: string) => ({ dataset: { wfRead: step, wfReview: reviewKey(run, step) }, readOnly: false, value } as unknown as HTMLTextAreaElement);
+  // The page already has the drafts. The real input event and the refused retry run in workflows-each.
+  const field = (run: string, value: string) => {
+    const key = reviewKey(run, step);
+    page.reviews.set(key, { run, text: value });
+    return { dataset: { wfRead: key }, readOnly: false, value } as unknown as HTMLTextAreaElement;
+  };
   const confirm = (box?: HTMLTextAreaElement) => pressed(page, {
     dataset: { wf: "read", step }, getAttribute: () => null,
     closest: (selector: string) => selector === ".wf-review" && box ? { querySelector: (field: string) => field === "[data-wf-read]" ? box : null } : null,
@@ -38,11 +44,9 @@ function pageWithReview() {
 test("WFPRV-02: the confirmed text stays read-only until its receipt and rows return, without locking a different review", async () => {
   const { page, field, confirm, calls, failures, reply, list } = pageWithReview();
   const a = field("one", "A\n  ✍️"), b = field("two", "B");
-  typed(page, a);
   confirm(a);
   assert.equal(a.readOnly, true);
   confirm(a);
-  typed(page, b);
   const accepted = waiting("one");
   reply.resolve({ ...accepted, run: { ...accepted.run, state: "done", steps: [{ step_id: step, state: "done", output: { text: a.value } }] } });
   await setImmediate();
@@ -53,33 +57,24 @@ test("WFPRV-02: the confirmed text stays read-only until its receipt and rows re
   assert.deepEqual(calls, [{ path: "/runs/one/answer", body: { step, answer: "read", text: "A\n  ✍️" } }]);
   assert.deepEqual(page.ui.run!.run.steps[0]!.output, { text: "A\n  ✍️" });
   assert.equal(page.reviews.size, 1);
-  assert.equal(page.reviews.get(b.dataset.wfReview!)?.text, "B");
+  assert.equal(page.reviews.get(b.dataset.wfRead!)?.text, "B");
   assert.deepEqual(failures, []);
 });
 
-test("WFPRV-02: a refused confirmation keeps the edit for retry and a late response cannot replace a different run", async () => {
-  const { page, field, confirm, calls, failures, reply, list } = pageWithReview();
-  const a = field("one", "A"), b = field("two", "B");
-  typed(page, a);
-  confirm(a);
-  reply.reject(new Error("not saved")); list.resolve();
-  await setImmediate();
-  assert.equal(failures.length, 1);
-  assert.equal(a.readOnly, false);
-  assert.equal(page.reviews.get(a.dataset.wfReview!)?.text, "A");
-  a.value = "A edited"; typed(page, a);
-  const retry = Promise.withResolvers<RunView>();
-  Object.assign(page, { api: (path: string, body: unknown) => { calls.push({ path, body }); return retry.promise; } });
+test("WFPRV-02: a late confirmation cannot replace a different run or clear its draft", async () => {
+  const { page, field, confirm, calls, failures, reply } = pageWithReview();
+  const a = field("one", "A edited");
   confirm(a);
   page.nav++; page.ui.run = waiting("two");
-  typed(page, b);
-  retry.resolve(waiting("one"));
+  const b = field("two", "B");
+  reply.resolve(waiting("one"));
   await setImmediate();
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1], { path: "/runs/one/answer", body: { step, answer: "read", text: "A edited" } });
+  assert.deepEqual(calls, [{ path: "/runs/one/answer", body: { step, answer: "read", text: "A edited" } }]);
   assert.equal(page.ui.run.run.run_id, "two");
-  assert.equal(page.reviews.get(b.dataset.wfReview!)?.text, "B");
+  assert.equal(page.reviews.has(a.dataset.wfRead!), false);
+  assert.equal(page.reviews.get(b.dataset.wfRead!)?.text, "B");
   assert.equal(b.readOnly, false);
+  assert.deepEqual(failures, []);
 });
 
 test("WFPRV-02: a judgment shown before the run ends still accepts a read acknowledgement without a text field", async () => {

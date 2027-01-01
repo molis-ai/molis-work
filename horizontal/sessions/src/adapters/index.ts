@@ -11,7 +11,9 @@ import {
   type ExternalSessionSourceAdapter,
   type SessionCommandResult,
 } from "../ports.js";
-import { claudeCodeAdapter, geminiCliAdapter, kimiCodeAdapter, minimaxCodeAdapter, piAgentAdapter, qoderCnAdapter } from "./jsonl-adapters.js";
+import { claudeCodeAdapter, geminiCliAdapter, minimaxCodeAdapter, piAgentAdapter, qoderAdapter } from "./jsonl-adapters.js";
+import { codebuddyAdapter, copilotCliAdapter, kimiCodeAdapter, qwenCodeAdapter } from "./line-records.js";
+import { opencodeAdapter } from "./opencode-adapter.js";
 import { buildCliResumeTarget, isValidNativeId, makeEntry, newsOfWhole, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript } from "./shared.js";
 
 function extractItemId(item: Record<string, unknown>): string | null {
@@ -88,6 +90,7 @@ const codexAdapter: ExternalSessionSourceAdapter = {
       sessions.push({
         native_id: thread.id,
         title: normalizeTitle(thread.title),
+        ...(thread.unnamed ? { unnamed: true as const } : {}),
         directory: thread.cwd?.trim() ? thread.cwd.trim() : null,
         last_activity_at: updatedAt,
         activity: thread.activity,
@@ -114,7 +117,7 @@ const codexAdapter: ExternalSessionSourceAdapter = {
       known ? { position: known } : "since" in from ? from : undefined);
     const index = known ? entries.findIndex(({ position }) => position === known) : -1, lost = Boolean(known) && index < 0;
     return {
-      cursor: entries.at(-1)?.position ?? "", lost: lost || reached === "limit", over: activity === "unknown" ? null : activity === "idle",
+      cursor: entries.at(-1)?.position ?? null, lost: lost || reached === "limit", over: activity === "unknown" ? null : activity === "idle",
       added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !("since" in from) || at !== null && at > from.since)
         .map(({ position, role, at, message_id }) => ({ position, role, at, message_id: message_id ?? null })),
     };
@@ -157,26 +160,6 @@ const droidAdapter: ExternalSessionSourceAdapter = {
       if (ids.length >= limit) break;
     }
     return { native_ids: ids, skipped_count: skipped };
-  },
-};
-
-const qwenCodeAdapter: ExternalSessionSourceAdapter = {
-  async discoverPage(context, cursor, signal): Promise<AdapterDiscoveryBatch> {
-    if (cursor !== null) return { sessions: [], skipped_count: 0, next_cursor: null, total: 0 };
-    const spec = context.tool.sessions.discover;
-    if (spec.via !== "command") throw sessionSourceFailure("version_mismatch", "Unexpected discover spec for qwen-code", false);
-    const items = await runJsonCommand(
-      () => context.ports.commands.run(context.entry_id, spec.argv, signal),
-      "Qwen session listing failed", "Invalid JSON from qwen sessions list", "Expected session list array from qwen",
-    );
-    return parseCommandDiscoveryBatch(
-      items,
-      item => item.updated_at ?? item.updatedAt ?? item.timestamp ?? item.created_at ?? item.createdAt,
-      item => item.cwd ?? item.directory ?? item.work_dir ?? item.projectPath,
-      item => item.title ?? item.summary ?? item.prompt ?? item.name,
-      () => "unknown",
-      () => null,
-    );
   },
 };
 
@@ -312,14 +295,17 @@ async function copilotEntries(context: AdapterSourceContext, nativeId: string, s
 // R8 catalog data: the implementations of the reader protocols named by the tool register.
 const readers = {
   claudeCodeAdapter,
+  codebuddyAdapter,
   codexAdapter,
+  copilotCliAdapter,
   copilotCodingAgentAdapter,
   droidAdapter,
   geminiCliAdapter,
   kimiCodeAdapter,
   minimaxCodeAdapter,
+  opencodeAdapter,
   piAgentAdapter,
-  qoderCnAdapter,
+  qoderAdapter,
   qwenCodeAdapter,
 } satisfies Record<ExternalSessionAdapterName, ExternalSessionSourceAdapter>;
 

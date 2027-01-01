@@ -284,6 +284,13 @@ test("a month that got no answer says the service cannot be reached and is read 
   const said = await stage.evaluate<{ shown: string; unreachable: string; unknown: string }>(`({ shown: document.querySelector('[data-jelly-load-error]').textContent,
     unreachable: globalThis.t.text('common.request-client.can-t-reach-molis-work-service-try-again'), unknown: globalThis.t.text('common.request-client.we-can-t-tell-whether-finished-refresh-page') })`);
   assert.ok(said.shown.includes(said.unreachable) && !said.shown.includes(said.unknown), said.shown);
+  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-quick]').checkVisibility()"), true, "only the days that were not read give way");
+  // Back to the month that was read: reading it again is lost too, and what was read stays.
+  const toast = "[data-failure-toast] [data-molis-failure-step=retry]";
+  await stage.click("[data-jelly-step='-1']");
+  await stage.waitFor(`document.querySelector('${toast}')?.checkVisibility() && document.querySelector('[data-jelly-day]')?.checkVisibility() && !document.querySelector('[data-jelly-load-error]')`);
+  await stage.click("[data-jelly-step='1']");
+  await stage.waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
   await browser.evaluate("window.calendarLost = false");
   await stage.click(retry);
   await stage.waitFor("document.querySelector('[data-jelly-day]')?.checkVisibility() && !document.querySelector('[data-jelly-load-error]')");

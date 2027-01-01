@@ -40,7 +40,13 @@
     "lingguang.assistant.send": "Send",
     "lingguang.assistant.changed": "The attachments have changed. {scope}",
     "lingguang.assistant.note": "This idea will be attached.",
-    "lingguang.assistant.recent": "This idea and the last {count} brainstorm messages will be attached.",
+    "lingguang.assistant.recent": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "This idea and the last {count} brainstorm message will be attached.",
+        "other": "This idea and the last {count} brainstorm messages will be attached."
+      }
+    },
     "lingguang.chat.draft-head": "Lingguang · Generating (not saved)",
     "lingguang.chat.input": "Add a thought or follow-up…",
     "lingguang.chat.not-saved": "The reply wasn’t saved. Your message is back in the input box. You can send it again.",
@@ -204,6 +210,6 @@
     "lingguang.permission.model-invoke.reason": "Send the selected ideas, conversation history, and your message to the configured text model for a reply",
     "lingguang.permission.storage-private.reason": "Store your Lingguang ideas and conversation history on this computer",
     "lingguang.convert.other": "Something else…",
-    "lingguang.convert.other-note": "The new item cites this idea. The idea stays in your list."
+    "lingguang.convert.other-note": "The new item cites this idea as its source. The original idea remains here until you remove it."
   }
 }

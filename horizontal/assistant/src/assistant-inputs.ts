@@ -11,7 +11,7 @@ import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type Age
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantErrors } from "./assistant-errors.js";
-import type { StoredRound, StoredWork } from "./assistant-store.js";
+import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 
 /** Validate the destination before looking up a work or its receipt. The
  * transport and direct callers share the same invalid combinations. */
@@ -51,7 +51,7 @@ type RoundInputOutcome = "steered" | "queued";
 
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
-  | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
+  | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[]; /** A time the person set gave it out (`asksNobody`). */ asks_nobody?: true }
   | CorrectionEvent | HandBackEvent;
 /**
  * What a look the Assistant takes by itself goes by: the kinds that are on (`habit`: one that stands only on what the person did themselves), when it
@@ -60,7 +60,7 @@ export type DelegationEvent =
  */
 export interface LookEvent { source: "look"; readonly looked_before: string | null; readonly room: number; readonly kinds: readonly { readonly kind: string; readonly name: string; readonly what: string; readonly habit?: true }[];
   readonly changed: readonly { readonly kind: string; readonly id: string; readonly at: string }[]; readonly by_hand: readonly ObservationHandiwork[];
-  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "none" }[] }
+  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "lapsed" | "none" }[] }
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
 export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
@@ -214,7 +214,7 @@ export function inputsOf(adapter: { readonly inputs?: AgentInputsPort }): AgentI
  * Takes back a supplement the model has not seen yet (specs/ai-input-receipts §4.6), from the work's round it was sent to
  * or from the session where it waits. The runtime refuses one already read: the person sends a correction then.
  */
-export async function withdrawInput(work: StoredWork, rounds: ReadonlyArray<{ run_id: string; executor?: "plugin" }>, { run_id, input_id }: { run_id: string; input_id: string },
+export async function withdrawInput(work: StoredWork, store: Pick<AssistantStore, "round">, { run_id, input_id }: { run_id: string; input_id: string },
   via: {
     executor(): Promise<{ withdraw(sessionId: string, runId: string, inputId: string): Promise<void> }>;
     runtime(): Promise<AgentInputsPort>;
@@ -225,7 +225,7 @@ export async function withdrawInput(work: StoredWork, rounds: ReadonlyArray<{ ru
   if (typeof run_id !== "string" || !run_id || typeof input_id !== "string" || !input_id) throw assistantErrors.invalid("Missing round or supplement reference", { key: "common.error.invalid" });
   // A plugin may also own runs started on its page. The plugin checks membership
   // of those runs in its session. Never pass it a known Assistant run, or vice versa.
-  const stored = rounds.find(round => round.run_id === run_id);
+  const stored = store.round(work.work_id, run_id);
   if (stored && (stored.executor ?? "assistant") !== work.executor.kind) throw assistantErrors.scope(
     "The queued input belongs to another executor", { key: "workbench.assistant-send.queue-changed" });
   if (work.executor.kind === "plugin") {

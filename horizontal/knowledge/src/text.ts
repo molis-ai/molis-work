@@ -215,7 +215,7 @@ export function grepLines(content: string, patterns: readonly string[], around: 
   return { hits, more: later > hits.length, count };
 }
 
-/** How many each loose ranking offers before the two are put together. */
+/** How many pieces the caller may see each loose ranking offers before the two are put together. */
 export const RELATED_POOL = 200;
 /** Reciprocal-rank fusion's constant: a piece high in either ranking comes before one middling in both. */
 const FUSION_K = 60;

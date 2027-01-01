@@ -216,7 +216,7 @@ ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-mov
 /* A newer version of something published here waits to be looked at, behind the closed directory. */
 ${PAGE} .immersive-workspace[data-directory="closed"] [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
 ${PAGE} [data-directory-toggle]{position:relative}
-${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 var(--frame-gap) 11px 10px}
+${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 var(--frame-gap) var(--capsule-pad) 10px}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
@@ -283,7 +283,7 @@ ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 ${BAR} [data-checking] .mw-capsule__state>svg{opacity:.85}
 /* What the circle is about: one flat list, with one thing in it open (docs/design/whole-product, 121-2). */
 /* Over the open conversation too: the circle is in reach there as well. */
-${BAR} .work-pop{position:absolute;z-index:55;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(480px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overscroll-behavior:contain;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
+${BAR} .work-pop{position:absolute;z-index:55;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(480px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overscroll-behavior:contain;overflow:auto;border-radius:16px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;transform-origin:bottom left}
 ${BAR} .work-pop[hidden]{display:none}
 ${BAR} .work-pop .work-stack[hidden]{display:none}
 .work-pop-all{display:flex;align-items:center;gap:6px;min-height:30px;margin-top:6px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
@@ -301,13 +301,20 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility
    the pointer or the focus comes to one (docs/design/whole-product, contextual/bus.ts). The input stays as it is, and so does the step
    the person is on while the line of matters stands in the directory's place (styles/matters.ts dims its other steps). */
 :is(${TOP},${PAGE} [data-directory=open]>.workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:opacity var(--dur-move) var(--ease-quint)}
+/* The directory comes the way it goes: 4px down from its key as it shows, and back up as it leaves. */
+@media (prefers-reduced-motion:no-preference){${PAGE} [data-directory=open]>.workbench-directory{transition:opacity var(--dur-move) var(--ease-quint),translate var(--dur-move) var(--ease-quint);@starting-style{opacity:0;translate:0 -4px}}}
 `)();
 const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) [data-directory]:not([data-directory=over]) :is(.workbench-header.immersive-titlebar,.workbench-directory:not([data-lent-to-line]),.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
-.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
+.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);max-height:calc(100dvh - var(--bar-h) - 24px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:16px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left}
 .bar-panel[hidden]{display:none}
-.bar-panel hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}
+/* What rises from the bar goes back the way it came, on the short clock, and takes no press while it goes (DESIGN「Motion」).
+   Both ways are one transition (the keyframes craft-rise-from-bar, as a starting style), so closing a panel that is still rising turns it round where it is. */
+:is(.bar-panel,${BAR} .work-pop){transition:opacity var(--dur-move) var(--ease-quint),transform var(--dur-move) var(--ease-quint),display var(--dur-hover) allow-discrete;@starting-style{opacity:0;transform:translateY(4px) scale(.97)}}
+:is(.bar-panel,${BAR} .work-pop)[hidden]{opacity:0;transform:translateY(4px) scale(.97);pointer-events:none;transition-duration:var(--dur-hover)}
+/* A panel's parts stand apart by room, not by a line. */
+.bar-panel hr{height:0;margin:5px 0;border:0}
 .bar-panel__label{margin:5px 10px 3px;color:var(--muted);font-size:12px}
 .bar-panel .mw-menu__item{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13px;font-weight:500;text-align:start;text-decoration:none;cursor:pointer}
 .bar-panel .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}
@@ -327,7 +334,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint:not([hidden]){display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;border-radius:18px;padding:10px 10px 0}
+.bar-panel[data-project-panel=matters]{width:584px;height:382px;max-height:calc(100dvh - var(--bar-h) - 24px);display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;padding:10px 10px 0}
 .bar-panel[data-project-panel=matters][hidden],.bar-panel--projects [hidden]{display:none!important}
 .bar-panel[data-project-panel=matters] .project-panel-list,.project-picker{display:flex;flex:1;flex-direction:column;min-height:0}
 .project-strip{display:grid;flex:none;grid-template-columns:minmax(0,1fr) fit-content(58%) minmax(0,1fr);align-items:stretch;min-height:46px;padding:5px;box-sizing:border-box;border-radius:12px;background:var(--surface-soft);touch-action:pan-y;user-select:none;-webkit-user-select:none}
@@ -417,7 +424,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel--plugins .plugin-rail-tile.is-available .rail-beside,.bar-panel--plugins .plugin-rail-tile.is-available .plugin-toggle-remove,.bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle-add{display:none}
 .bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle{color:var(--red)}
 .bar-panel--plugins .plugin-rail-tile.is-busy{opacity:.6;pointer-events:none}
-.plugin-panel-extend{display:flex;flex-direction:column;margin-top:6px;padding-top:6px;box-shadow:inset 0 1px 0 var(--line)}
+.plugin-panel-extend{display:flex;flex-direction:column;margin-top:10px}
 .plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent-strong);font-size:11px;line-height:18px;text-align:center}
 .plugin-rail-update-count[hidden]{display:none}
 
@@ -447,7 +454,8 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
   ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--bar-circle-shadow)}
   .bar-panel{width:calc(100vw - 22px)}
-  .bar-panel :is(.mw-menu__item,button:not(.mw-btn),input){min-height:44px}
+  /* :where keeps this no stronger than a panel's own sizes: the compact keys of the new-matter form stay compact with a mouse. */
+  .bar-panel :is(.mw-menu__item,button:where(:not(.mw-btn)),input){min-height:44px}
 }
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PANE}>.tab-strip,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
@@ -486,7 +494,8 @@ html body.immersive-workbench[data-assistant-paired] {
   }
 }
 @media (prefers-reduced-motion:reduce){
-  :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
+  ${PAGE} .workbench-directory *{animation:none!important}
+  :is(.bar-panel,${BAR} .work-pop){transition:none}
   :is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}
 }`)();
 const SHEET = /* @__PURE__ */ (() => SHEET_0 + SHEET_1 + SHEET_2 + "\n")();

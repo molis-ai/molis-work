@@ -6,10 +6,10 @@ import { EXPLICIT_SOURCES, fromEntryMeta, limited, toEntryMeta } from "./facts.j
 import type { LocatedMemory } from "./formation.js";
 import type { MemoryOperations } from "./operations.js";
 import { inAiWords, type PatternBasisApi } from "./pattern-basis.js";
-import { isAlways, isPattern, MEMORY_LAYER, MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText, PATTERN } from "./policy.js";
+import { isAlways, isMatter, isPattern, MEMORY_LAYER, MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText, PATTERN } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { isErrorCode, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts } from "./support.js";
-import { looksLikeInstruction } from "./text.js";
+import { inOtherLetters, looksLikeInstruction } from "./text.js";
 
 /*
  * 夜里归纳 (decision 145, specs/memory-redesign/step-116-4.md §7): what several memories have in common is summed up as one pattern on top of its
@@ -29,7 +29,9 @@ function worksOf({ entry, meta }: LocatedMemory, sources: readonly { event_id: s
   const sessions = sources.flatMap(source => readMemoryInputSource(source)?.session_id ?? []);
   return works.length ? works : sessions.length ? sessions : [entry.memory_id];
 }
-const inTheirWords = ({ meta }: LocatedMemory): string[] => meta.evidence.flatMap(one => one.kind === "said" && one.text ? [one.text] : []);
+/** What the person said behind the words it has. An account they rewrote keeps the messages it happened in, which may say what they took out of it. */
+const saidFor = ({ entry, meta }: LocatedMemory): MemoryEvidence[] => isMatter(entry.meta) && meta.source === "manual" ? [] : meta.evidence.filter(one => one.kind === "said" && one.text);
+const inTheirWords = (one: LocatedMemory): string[] => saidFor(one).map(item => item.text!);
 
 /** It holds for a time or for some things only, which a pattern resting on it has to say. */
 const holdsPartly = ({ meta: { applies, expires_at } }: LocatedMemory): boolean => !!(expires_at || applies.from || applies.until) || limited(applies);
@@ -96,7 +98,7 @@ export function createMemoryPatterns(ports: {
     return new Set(ids).size >= PATTERN_RESTS_ON && on.every(one => !one.entry.meta.session_ref && (EXPLICIT_SOURCES.includes(one.meta.source) || inTheirWords(one).length > 0)) && !basis.known(actorId, ids, itself);
   };
   const metaOf = (run: PatternsRun, on: readonly LocatedMemory[], kind: MemoryFormalKind, check_first: boolean, was?: AgentMemoryMeta): AgentMemoryMeta => {
-    const evidence: MemoryEvidence[] = on.flatMap(one => one.meta.evidence.filter(item => item.kind === "said" && item.text).slice(0, 1)).slice(0, 6);
+    const evidence: MemoryEvidence[] = on.flatMap(one => saidFor(one).slice(0, 1)).slice(0, 6);
     const scenes = [...new Set(on.flatMap(one => one.entry.meta.classification?.scenes ?? []))], extra = { ...was?.classification?.extra, [MEMORY_LAYER.id]: [PATTERN], ...(check_first ? { check: ["first"] } : {}) };
     return toEntryMeta({ kind, source: "auto", basis: "inferred", evidence, applies: {}, expires_at: null, approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
       plugin_id: null, spaces: run.place.spaces, character_id: run.place.character_id }, { classification: { scenes: scenes.length === 1 ? scenes : ["common"], lifecycle: "long-term", extra } });
@@ -179,6 +181,8 @@ export function createMemoryPatterns(ports: {
       if (!run.on() || !run.keeps()) break;
       const on = [...new Set(one.rests_on)].flatMap(id => shown.memory.get(id) ?? []), was = one.of === undefined ? undefined : shown.pattern.get(one.of), itself = was?.entry.memory_id;
       if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, itself)) continue;
+      // Asked for the language of the memories, a model now and then answers in that of its instructions.
+      if (inOtherLetters(one.text, on.map(item => item.entry.text))) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
       if (was && (was.meta.source !== "auto" || isAlways(was.entry.meta))) continue;
       if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry)); anew.add(was.entry.memory_id); continue; }

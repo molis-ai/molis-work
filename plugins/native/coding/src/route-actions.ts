@@ -107,6 +107,7 @@ const ACTION_TEXT = {
   "plans.save": ["coding.action.plans-save.title", "coding.action.plans-save.description"],
   "plans.confirm": ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"],
   "background.stop": ["coding.action.background-stop.title", "coding.action.background-stop.description"],
+  "sessions.end": ["coding.action.sessions-end.title", "coding.action.sessions-end.description"],
 } as const;
 
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S,
@@ -186,6 +187,8 @@ const childInput = (request: PluginRouteRequest, keys: readonly string[] = []) =
 
 const excerptReader = withActionText(defineSubjectContextAction("coding.excerpts.read", CODING_EXCERPT_KIND, "coding text excerpt", ["artifact:read"]),
   "Read a passage the person brought into a coding session from elsewhere, as it was when they chose it.", "coding.action.excerpts-read.title", "coding.action.excerpts-read.description");
+// Not the person's alone (`owner_only`): sent into a round under way, a passage is only named to the model, which then reads it itself.
+const { owner_only: _owner, ...excerptRead } = excerptReader.action;
 
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
@@ -237,8 +240,8 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.discard-session": entry({ ...discardSession, action: { ...discardSession.action, removes_subject: true } }, { toInput: sessionBody, toRequest: postSession }),
   "coding.read-session": entry(define<unknown>()("sessions.read", "读取 Coding 对话", "Read a session, its recent turns, and drafts, with an optional window limiting full turn details.",
       "query",
-      closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS), {
-    toInput: request => fromRequest(request, ["window", "known", "earlier"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier"]), body: {} }) }),
+      closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 }, history: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS), {
+    toInput: request => fromRequest(request, ["window", "known", "earlier", "history"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier", "history"]), body: {} }) }),
   "coding.update-session": entry(define<unknown>()("sessions.update", "修改 Coding 对话", "Rename or archive a session, or update its settings, materials and drafts. A newer draft replaces the old one and returns the previous draft for undo.",
       "local_write", open({ ...session, expected_input_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
     toInput: sessionBody, toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) }),
@@ -264,11 +267,12 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.excerpts": entry(define<unknown>()("excerpts.keep", "保存摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
       "local_write",
       closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
-        source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
-      ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
+        source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]),
+        bring: { const: true, description: "Also put it on the session's message box, to go with the next words the person sends there." } }, ["session_id", "text", "source"]),
+      ["artifact:read", "artifact:write", "storage:private"], LOCAL, undefined, "concurrent"), {
     toInput: sessionBody, toRequest: postSession }),
   // Read by the round that carries it; no outside client and no workflow is offered what the person chose elsewhere.
-  "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {
+  "coding.excerpt": entry({ ...excerptReader, action: { ...excerptRead, audiences: ["user", "agent", "plugin"] } }, {
     toInput: request => ({ subject_id: request.params.excerptId, ...subjectRange(request) }),
     toRequest: input => ({ method: "GET", params: { excerptId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   "coding.round-images": entry(define<unknown>()("images.read", "读取本轮图片", "Read back the images sent to the model in a specific turn. Read-only.",
@@ -330,5 +334,10 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       closed({ ...session, task_id: id }), ["artifact:read", "storage:private"], LOCAL), {
     toInput: request => ({ session_id: request.params.sessionId, task_id: request.params.taskId }),
     toRequest: input => ({ method: "POST", params: { ...params(input), taskId: input.task_id }, query: {}, body: {} }) }),
+  // The same table's command for closing the last tab the session is open in: the workbench asks the person first.
+  "coding.end-session": entry(define<unknown>()("sessions.end", "停下对话里的工作", "Stop everything under way in the session: the round, its sub-tasks and background commands. Cancel unfinished steps. The session stays and goes on when it is opened again.",
+      "local_write",
+      closed({ ...session }), ["artifact:read", "storage:private"], LOCAL), {
+    toInput: request => ({ session_id: request.params.sessionId }), toRequest: postSession }),
 };
 export const CODING_ACTIONS: readonly ActionDefinition[] = Object.values(codingRouteActions).map(entry => entry.definition);

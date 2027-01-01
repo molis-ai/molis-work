@@ -43,10 +43,13 @@ const projectConversationOutput = { type: "object", required: ["session_id", "ti
   properties: { session_id: { type: "string" }, title: { type: "string" }, doing: { type: "string" },
     state: { enum: ["running", "waiting-person", "waiting-conversation", "idle"] }, directory: { type: "string" }, paths: { type: "array", items: { type: "string" } },
     waits_for: { type: "array", items: { type: "string" } }, updated_at_ms: { type: "number" }, wait_id: { type: "string" } } } as const;
+const sessionRefOutput = { type: "object", required: ["session_id", "runtime_id"], properties: { session_id: { type: "string" }, runtime_id: { type: "string" } } } as const;
+const runRefOutput = { type: "object", required: ["run_id", "session_id"], properties: { run_id: { type: "string" }, session_id: { type: "string" } } } as const;
+const forkOriginOutput = { type: "object", required: ["session"], properties: { session: sessionRefOutput, run: runRefOutput } } as const;
 const sessionStatusOutput = { oneOf: [
   { type: "object", required: ["session_id", "latest_phase", "recovery", "checkpoint_busy"],
     properties: { session_id: { type: "string" }, recovery: { type: "boolean" }, unsettled_write: { const: true }, unsettled_below: { const: true }, checkpoint_busy: { type: "boolean" },
-      latest_phase: { enum: [...RUN_PHASES, null] }, goes_on_runs: { type: "array", items: { type: "string" } },
+      latest_phase: { enum: [...RUN_PHASES, null] }, goes_on_runs: { type: "array", items: { type: "string" } }, forked_from: forkOriginOutput,
       steps: { type: "object", required: ["mine", "subtasks", "unowned"],
         properties: { mine: { type: "number" }, subtasks: { type: "number" }, unowned: { type: "number" } } } } },
   { type: "object", required: ["session_id", "error"], properties: { session_id: { type: "string" }, error: { type: "string" } } },
@@ -171,8 +174,6 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
 const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered_at"], { offer_id: string, title: string, summary: string, offered_at: string, input: {}, editable: strings,
   reference: shape(["capability_id", "provider_id"], { capability_id: string, provider_id: string }),
   missing: list(shape(["field", "question"], { field: string, question: string })) });
-const sessionRefOutput = { type: "object", required: ["session_id", "runtime_id"], properties: { session_id: { type: "string" }, runtime_id: { type: "string" } } } as const;
-const runRefOutput = { type: "object", required: ["run_id", "session_id"], properties: { run_id: { type: "string" }, session_id: { type: "string" } } } as const;
 const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "turns", "activity", "usage", "awaiting_input", "started_at", "ended_at"], properties: {
   step_board: stepBoardOutput, step_board_error: { type: "string" }, ref: runRefOutput, phase: { enum: RUN_PHASES }, frozen: frozenOutput, turns: list(turnOutput), activity: list(activityOutput),
   tool_previews: list(shape(["index", "name", "phase", "bytes"], { index: number, model_call_id: string, call_id: string, name: string,
@@ -191,7 +192,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {
   checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } }, unsettled_write: { const: true }, unsettled_below: { const: true },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
-  session: sessionRefOutput, title: { type: "string" }, continues: sessionRefOutput, forked_from: { type: "object", required: ["session"], properties: { session: sessionRefOutput, run: runRefOutput } }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
+  session: sessionRefOutput, title: { type: "string" }, continues: sessionRefOutput, forked_from: forkOriginOutput, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
   compactions: shape(["calls", "tokens"], { calls: number, tokens: shape(["input", "output"], { input: number, output: number }), after_run: string }), compacting: { const: true }, compact_missed: { const: true },
   queued_inputs: queuedInputsOutput } } as const;
 const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {

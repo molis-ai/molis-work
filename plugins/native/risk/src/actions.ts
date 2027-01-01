@@ -63,7 +63,7 @@ const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capab
 
 const statusSet = object({ risk, previous_status: status, review_paused: { type: "boolean" }, review_left: object({ task_id: nullableSchema(id) }) }, ["risk", "previous_status", "review_paused"]);
 
-type DefineOptions = { concurrent?: true; /** `record`: the changed risk itself. `changed`: its id and new revision. `id`: its id alone, when the risk stays as it was. */ result?: "record" | "changed" | "id"; undo?: ActionMetadata["undo"]; audiences?: readonly ["user"] | readonly ["user", "agent"]; removes?: true; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
+type DefineOptions = { concurrent?: true; /** `record`: the changed risk itself. `changed`: its id and new revision. `id`: its id alone, when the risk stays as it was. */ result?: "record" | "changed" | "id"; /** The risk is there only since this call. */ made?: true; undo?: ActionMetadata["undo"]; audiences?: readonly ["user"] | readonly ["user", "agent"]; removes?: true; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
 const define = <O>() => <const S extends ActionSchema>(capabilityId: string, title: string, description: string, operation: ActionShape,
@@ -73,7 +73,7 @@ const define = <O>() => <const S extends ActionSchema>(capabilityId: string, tit
     ...(operation === "query" ? {} : { invalidates: extra.invalidates ?? ["view:overview", "view:record", "home", "search"] }),
     permissions: operation === "query" ? RISK_READ : RISK_WRITE, ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}),
     ...(extra.undo ? { undo: extra.undo } : {}), ...(extra.removes ? { removes_subject: true as const } : {}),
-    ...(extra.result ? { result_subject: extra.result === "record" ? { id: "risk.risk_id", revision: "risk.revision" }
+    ...(extra.result ? { result_subject: extra.result === "record" ? { id: "risk.risk_id", revision: "risk.revision", state: "risk.status", ...(extra.made ? { made: true as const } : {}) }
       : { id: "risk_id", ...(extra.result === "changed" ? { revision: "revision" } : {}) } } : {}),
     ...((input.properties as Readonly<Record<string, unknown>> | undefined)?.risk_id ? { input_subject: { id: "risk_id" } } : {}),
   });
@@ -89,7 +89,7 @@ export const riskActions = {
     "Reads a risk’s details, linked items, and progress timeline with newest entries first.", "query", object({ risk_id: id }), object({ risk, links: array(link), events: array(event) })),
   create: define<{ risk: RiskRecord; creation_token?: string }>()("risk.create", "记一条风险",
     "Create an open risk with title, statement, impact and likelihood (high, medium or low). Optionally include treatment, a free-text owner and linked items. Each owner checks existence and read access for its item.",
-    "local_write", createInput, object({ risk, creation_token: creationToken }, ["risk"]), { concurrent: true, result: "record", undo: { capability_id: "risk.discard", input: { risk_id: "risk.risk_id", creation_token: "creation_token" } } }),
+    "local_write", createInput, object({ risk, creation_token: creationToken }, ["risk"]), { concurrent: true, result: "record", made: true, undo: { capability_id: "risk.discard", input: { risk_id: "risk.risk_id", creation_token: "creation_token" } } }),
   discard: define<{ risk_id: string; discarded: true }>()("risk.discard", "撤销新建风险",
     "Undo a new risk using the one-time creation_token returned when it was recorded. Refused once the risk changed or has a review.",
     "local_write", object({ risk_id: id, creation_token: creationToken }), object({ risk_id: id, discarded: { const: true } }), { concurrent: true, audiences: ["user", "agent"], removes: true }),

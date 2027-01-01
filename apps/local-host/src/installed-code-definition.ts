@@ -6,7 +6,7 @@ import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginContribution, type Plugi
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { attachNonBlockingCall } from "@molis-ai/molis-work-kernel";
-import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor, validAvailabilityAsks } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure, ownerAvailability } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
@@ -102,6 +102,10 @@ export interface CodeDefinitionPorts {
   localAccess?(manifest: PluginManifest, projectId: string | null | undefined, revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
+  /** It runs on a copy of the person's data (`copiesExtensionHost`): what it throws is not written to the Host's log (S-studio-sandbox-contained). */
+  readonly quiet?: true;
+  /** Its errors say where in its own code they were thrown: the sandboxes of Plugin Studio's team only, and none on a copy. */
+  readonly traced?: boolean;
 }
 
 interface ExtensionCodeSpec {
@@ -155,7 +159,11 @@ const available = () => ({ available: true as const });
 /** How a loaded action says whether it is available: what only asks for its owner and other actions is the Host's to answer, any other is asked of the plugin. */
 function loadedAvailability(instance: Instance, action: NonNullable<PluginContribution["actions"]>[number] | undefined) {
   const asks = action?.availability_asks;
-  return asks ? (caller: ActionCallContext) => ownerAvailability(instance.context, asks, caller) : action?.availability;
+  if (asks === undefined) return action?.availability;
+  if (!validAvailabilityAsks(action!.capability_id, asks)) {
+    return () => ({ available: false as const, code: "actions.unredeemed", reason: "Invalid availability declaration", text_key: "common.error.invalid" });
+  }
+  return (caller: ActionCallContext) => ownerAvailability(instance.context, asks, caller);
 }
 let serial = 0;
 type Handler = (...args: never[]) => unknown;
@@ -245,7 +253,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
     if (access?.policy.network) {
       throw new ActionError("extension_host.runtime_unavailable", "The network tier has no Host forwarder", { kind: "unavailable", text_key: "common.error.unavailable" });
     }
-    return activeHost.load(instance.key, entry, about);
+    return activeHost.load(instance.key, entry, about, { traced: ports.traced });
   }
   // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
   const issued = forwarder.issue();
@@ -255,7 +263,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
   token = await issued;
   assertGranted();
   return activeHost.load(instance.key, entry, about, {
-    proxy: forwarderProxyUrl(token, forwarder.port),
+    proxy: forwarderProxyUrl(token, forwarder.port), traced: ports.traced,
     // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
     onEnd: () => { void revoke().catch(() => {}); },
   });
@@ -266,7 +274,7 @@ function retireExtensionWorker(state: ExtensionCodeState, instance: Instance): P
   return instance.retiring ??= inTransition(instance, () =>
     awaitPluginStopHook({ ...instance.loaded!, manifest: state.manifest }, instance.context, instance.context.project_id ? "project" : "home", "host"))
     .catch((error: unknown) => {
-      hostLog.warn("plugins", "plugin_idle_stop_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
+      hostLog.warn("plugins", "plugin_idle_stop_failed", state.ports.quiet ? undefined : error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
     })
     .then(() => endExtensionWorker(instance))
     .finally(() => { instance.retiring = undefined; });
@@ -312,7 +320,7 @@ async function renewExtensionWorker(state: ExtensionCodeState, instance: Instanc
     await retireExtensionWorker(state, instance);
     if (!instance.stopped) await restartExtensionInstance(state, instance);
   } catch (error) {
-    if (!instance.stopped) hostLog.warn("plugins", "plugin_renew_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
+    if (!instance.stopped) hostLog.warn("plugins", "plugin_renew_failed", state.ports.quiet ? undefined : error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
   } finally { instance.renewing = false; }
 }
 

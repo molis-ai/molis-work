@@ -18,9 +18,9 @@ const projects = [
 
 test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-D across zh/en/ja", () => {
   for (const [locale, expected] of [
-    ["zh", { title: "权限与授权", askMe: "由我确认的事项", past: "审批记录", empty: "还没有单独设置过", floor: "密码、钥匙串和系统设置", spacePill: "单个空间" }],
-    ["en", { title: "Permissions", askMe: "Things I confirm myself", past: "Approval history", empty: "Nothing set one by one yet", floor: "Passwords, the keychain, and system settings", spacePill: "One space" }],
-    ["ja", { title: "権限と許可", askMe: "自分で確認する事項", past: "承認履歴", empty: "個別の設定はまだありません", floor: "パスワード、キーチェーン、システム設定", spacePill: "個別スペース" }],
+    ["zh", { title: "权限与授权", askMe: "由我确认的事项", past: "审批记录", empty: "还没有单独设置的权限", floor: "密码、钥匙串和系统设置", spacePill: "单个空间" }],
+    ["en", { title: "Permissions", askMe: "Things I confirm myself", past: "Approval history", empty: "No custom permissions yet", floor: "Passwords, the keychain, and system settings", spacePill: "One space" }],
+    ["ja", { title: "権限と許可", askMe: "自分で確認する事項", past: "承認履歴", empty: "個別の権限設定はまだありません", floor: "パスワード、キーチェーン、システム設定", spacePill: "個別スペース" }],
   ] as const) {
     const html = runWithLocale(locale, () => renderAuthorizationSettings(projects, "proj-alpha", true));
     assert.ok(html.includes("data-authorization-settings"), locale);

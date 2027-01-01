@@ -37,14 +37,13 @@ import { editLayout, HOME_WIDTHS, rowOverridesOf, widthOf, type BlockChange, typ
 import { changedWidths, inserted, resized, without, type Placed } from "./home/rows.js";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
 import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, withAnswerWords } from "./project-position.js";
+import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
 });
 
 const SESSIONS_SURFACE: typeof EXTERNAL_SESSION_SURFACE = "sessions", SESSIONS_READ: typeof EXTERNAL_SESSION_LIST_MAX = 100;
-/** The Host looks at the sessions once a minute. */
-const SESSIONS_EVERY_MS = 60_000;
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
@@ -326,7 +325,7 @@ function createHomeSliceApplier(
     } catch (error) { if (!sliceRead?.signal.aborted && visible()) onError(error); }
     finally { applying = false; sliceRead = undefined; sliceKey = undefined; if (pendingSlices.size) void apply(); }
   };
-  const stream = globalThis.molisWorkSubscribeShellEvents!({ frame(frame) {
+  const stream = subscribeShellEvents({ frame(frame) {
     const display = state[0];
     if (frame.kind === "directory") {
       if (visible() && (frame.partition_id === null || frame.partition_id === host.projectKey)) refreshOffers();
@@ -528,6 +527,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   const faultOf = (error: unknown) => { const name = String(++turns); faults.set(name, error); return name; };
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
   let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
+  let sessionsRead: AbortController | null = null, sessionsSeq = 0;
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root); cleanups.push(() => primary.stop());
@@ -557,17 +557,22 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     for (const [id, choice] of choices) if (!saving || choice.copy !== undefined) choices.delete(id);
   }
   function denied() {
-    reloadAfterDrawing = false; asking.cancelAll(); clearDraft(); waiting.length = 0; later.length = 0; drop();
+    asking.cancelAll(); clearDraft(); waiting.length = 0; later.length = 0; drop();
   }
-  function drop() {
-    figures.clear(); disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
+  function drop(keepLayout = false) {
+    sessionsRead?.abort(); sessionsRead = null; sessionsSeq++; sessions = undefined;
+    figures.clear(); disposeBlocks(); releaseHomeText(host, shared[0]);
+    if (!keepLayout) shared[0] = null;
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
-  const cancel = (release: boolean) => {
-    if (release) { commitTyping(); own.flush(); }
+  const cancel = () => {
+    commitTyping(); own.flush();
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
-    closePeek(); placement.close(false); needsRead = true; if (release) drop();
+    closePeek(); placement.close(false); needsRead = true;
+    // Release the view now. Each queued edit still needs the layout the preceding save (or undo) leaves.
+    releasing = !!turning;
+    drop(releasing);
   };
   // Read from the layout actually drawn, including queued edits after a failed save and previews the person can still dismiss.
   function readFigures(refresh?: (plugin: string, id: string) => boolean) {
@@ -622,7 +627,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     const cell = sought ? groups.querySelector(`[data-home-cell="${CSS.escape(sought)}"]`) : null;
     if (cell && visible()) { sought = null; cell.scrollIntoView({ block: "center" }); }
   }
-  const repaint = (next: SurfaceHomeDisplay) => { paint(next); primary.apply(); corrections.afterPaint(); };
+  const repaint = (next: SurfaceHomeDisplay) => { if (releasing) return; paint(next); primary.apply(); corrections.afterPaint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
     error => { if (unsafeError(error)) denied(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
@@ -637,17 +642,22 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
   cleanups.push(() => root.removeEventListener("molis-work:view-refresh", onHomeRefresh));
 
-  let drawingWrite: HomeLayoutSave["replacing"], layoutRevision = 0, reloadAfterDrawing = false;
-  async function sync(invalidate = false) {
+  let drawingWrite: HomeLayoutSave["replacing"], layoutRevision = 0;
+  // Share the first read with the composer if the person sends while Home is still opening.
+  let reading: Promise<void> | undefined;
+  function sync(invalidate = false) { return reading = readHome(invalidate); }
+  async function readHome(invalidate: boolean) {
     needsRead = true;
     if (!visible()) return;
-    if (invalidate) cancel(true);
-    // A plugin refresh has retired the entire view. Wait for the save before reading it again.
-    if (drawingWrite && !shared[0]) { reloadAfterDrawing = true; return; }
+    if (invalidate) cancel();
     abortSlices(); shared[1]?.abort();
     const request = shared[1] = new AbortController(), revision = layoutRevision, startingLayout = shared[0]?.layout;
-    if (!shared[0]) caption("workbench.home.loading");
+    if (releasing || !shared[0]) caption("workbench.home.loading");
     try {
+      if (releasing && turning) {
+        await turning;
+        if (request.signal.aborted || !visible()) return;
+      }
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
       const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
@@ -718,7 +728,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
       // A conflict retires the live drawing when we undo the preview. A subsequent refresh may remove its block.
       superseded(change) { if (writing?.state !== "failed") superseded(change); },
-      sync: () => sync(), repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
+      sync: async () => { if (!releasing) await sync(); }, repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
         if (change.change === "save") { layoutRevision++; drawingWrite = undefined; }
         finishTyping();
@@ -740,17 +750,20 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       },
     });
     drawingWrite = undefined;
-    if (reloadAfterDrawing) { reloadAfterDrawing = false; await sync(); }
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.
   const waiting: (() => Promise<void> | void)[] = [];
-  let turning = false;
-  async function inTurn(step: () => Promise<void> | void): Promise<void> {
+  let turning: Promise<void> | undefined, releasing = false;
+  function inTurn(step: () => Promise<void> | void) {
     waiting.push(step);
-    if (turning) return;
-    turning = true;
-    try { while (waiting.length) await waiting.shift()!(); } finally { turning = false; }
+    if (!turning) return turning = drain();
+  }
+  async function drain() {
+    try { while (waiting.length) await waiting.shift()!(); } finally {
+      turning = undefined;
+      if (releasing) { shared[0] = null; releasing = false; }
+    }
   }
   /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
   async function rereadLayout(): Promise<void> {
@@ -830,7 +843,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       result = !discard || edited ? recover() : null;
       if (review(result, edited)) {
         if (edited) redraw();
-        if (discard && changedRows) await sync();
+        if (discard && changedRows && !releasing) await sync();
         return;
       }
     }
@@ -847,7 +860,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
         if (!refresh || result) caption(result ? "workbench.home.layout.saved" : undefined);
       }
     }
-    if (changedRows) await sync();
+    if (changedRows && !releasing) await sync();
     if (layoutMoved) await rereadLayout();
   }
   /** Changes waiting for the page to be in front again. */
@@ -924,13 +937,25 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     going = now; if (visible()) redraw();
   };
 
-  /** Sessions of other tools with something new in them. What a failed read leaves is what was read before; their own page says why. */
+  /** Sessions of other tools with something new in them. Auth/scope refusal clears what was shown; a transient failure keeps it until they are read again. */
   async function readSessions(): Promise<void> {
     if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
-    const next = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal })
-      .then(sessionNews).catch(() => sessions);
-    if (JSON.stringify(next) === JSON.stringify(sessions)) return;
-    sessions = next; if (visible()) redraw();
+    sessionsRead?.abort();
+    const request = sessionsRead = new AbortController(), seq = ++sessionsSeq;
+    const signal = AbortSignal.any([life.signal, request.signal]);
+    try {
+      const next = sessionNews(await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal }));
+      if (signal.aborted || seq !== sessionsSeq || !visible()) return;
+      if (JSON.stringify(next) === JSON.stringify(sessions)) return;
+      sessions = next; redraw();
+    } catch (error) {
+      if (signal.aborted || seq !== sessionsSeq) return;
+      if (unsafeError(error) && sessions !== undefined) { sessions = undefined; if (visible()) redraw(); }
+      // Nothing says it again: what was not read is asked for once more a little later.
+      sessionsMissed = true; clearTimeout(sessionsAgain); sessionsAgain = window.setTimeout(sessionsSeen, 60_000);
+    } finally {
+      if (sessionsRead === request) sessionsRead = null;
+    }
   }
 
   async function readOffers(): Promise<void> {
@@ -939,8 +964,27 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     catch { if (life.signal.aborted) return; offers = "unread"; }
     if (editing) redraw();
   }
-  const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
-  life.signal.addEventListener("abort", () => window.clearInterval(sessionsTimer));
+  // The Host looks at the sessions and says when anything this page shows of them changed. Nobody sees a page in the background: it reads them once it is looked at again.
+  let sessionsMissed = false, sessionsAgain = 0;
+  const sessionsChanged = () => { sessionsMissed = document.hidden || !visible(); if (!sessionsMissed) void readSessions(); };
+  const sessionsStream = subscribeShellEvents(platformChangeReader("sessions", sessionsChanged, undefined, host.projectKey));
+  const sessionsSeen = () => { if (sessionsMissed) sessionsChanged(); };
+  document.addEventListener("visibilitychange", sessionsSeen, { signal: life.signal });
+  document.addEventListener("molis-work:place-changed", sessionsSeen, { signal: life.signal });
+  life.signal.addEventListener("abort", () => { clearTimeout(sessionsAgain); sessionsStream.close(); sessionsRead?.abort(); sessionsRead = null; });
+  const clearSessionsAndReload = () => {
+    sessionsRead?.abort(); sessionsRead = null; sessionsSeq++;
+    if (sessions !== undefined) { sessions = undefined; if (visible()) redraw(); }
+    void readSessions();
+  };
+  document.addEventListener("molis-work:sessions-scope-changed", clearSessionsAndReload, { signal: life.signal });
+  if (typeof window !== "undefined" && typeof window.BroadcastChannel === "function") {
+    try {
+      const channel = new window.BroadcastChannel("molis-work:sessions-changed");
+      channel.addEventListener("message", event => { if (event.data === "scope") clearSessionsAndReload(); }, { signal: life.signal });
+      life.signal.addEventListener("abort", () => channel.close(), { once: true });
+    } catch { /* Rechecked with the next change or refresh. */ }
+  }
   let lastTrustedAt = 0;
   if (typeof navigator === "undefined" || !navigator.userActivation) {
     const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
@@ -1275,19 +1319,20 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }
   bindHomeControls(root, peek, act, () => closePeek(), onPeekClose, corrections.handle);
-  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(true); };
+  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(); };
   const visibility = () => {
     const next = visible(); if (next === shown) return; shown = next;
     (globalThis as { molisOnDemandHelp?: { syncTips?: () => void } }).molisOnDemandHelp?.syncTips?.();
     if (shown && needsRead) void sync(); else if (!shown) leave();
   };
-  const unwatch = watchHome(root, visibility, () => { cancel(true); if (visible()) void sync(); }, () => { shown = false; leave(); });
+  const unwatch = watchHome(root, visibility, () => { cancel(); if (visible()) void sync(); }, () => { shown = false; leave(); });
   cleanups.push(() => askedWatch?.stop.abort(), unwatch);
   return {
     sync,
+    ready: () => shared[0] && !releasing ? undefined : reading,
     show(block: string) { sought = block; reveal(); },
     dispose() {
-      disposeAll(); shown = false; cancel(true);
+      disposeAll(); shown = false; cancel();
     },
   };
 }

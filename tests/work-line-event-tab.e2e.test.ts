@@ -421,17 +421,17 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await waitFor(`Boolean(${CARD}) && document.querySelector('[data-work-task-float]').dataset.place === 'column'`, 10_000);
   assert.equal(await evaluate(`${CARD}.querySelector('[data-task-acceptance]').hidden`), true, "PWA-146: a task nothing is asked of says nothing about requirements");
-  assert.match(String(await evaluate(`${CARD}.querySelector('.work-task-facts').textContent`)), /为哪个事件给王总回电话/u);
+  assert.match(String(await evaluate(`${CARD}.querySelector('.work-task-facts').textContent`)), /关联事件给王总回电话/u);
   await click("[data-work-task-float] [data-place-change]");
   await waitFor("document.querySelector('[data-place-menu]')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(item => item.textContent.trim())"), ["给王总回电话"], "the menu ticks where it is now");
   await click('[data-place-menu] [data-place-to="new_event"]');
   await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && !(work.serves || []).length), 15_000);
-  await waitFor(`/为哪个事件先问预算/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '') && [...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))`, 20_000);
+  await waitFor(`/关联事件先问预算/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '') && [...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))`, 20_000);
   await click("[data-work-task-float] [data-place-change]");
   await click(`[data-place-menu] [data-place-event*="todo-planned:${item.id}"]`);
   await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && (work.serves || []).some(one => one.id === item.id)), 15_000);
-  await waitFor(`/为哪个事件给王总回电话/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '')`, 20_000);
+  await waitFor(`/关联事件给王总回电话/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '')`, 20_000);
   // One step from the card to the event; the card's back key is one press back to the list.
   await toAssistant(browser);
   await evaluate(openRow);
@@ -683,7 +683,7 @@ test("WLN-32: the reply that handed a task out says where it went; 「修改」 
   assert.equal(await evaluate("window.__reads"), 0, "focus did not reread the streamed work");
   assert.equal(childCalls, 1, "changing the event never restarts the child");
   await waitFor("[...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))", 20_000);
-  assert.match(String(await evaluate("document.querySelector('[data-work-task-float] .work-task-facts').textContent")), /为哪个事件先问预算/u);
+  assert.match(String(await evaluate("document.querySelector('[data-work-task-float] .work-task-facts').textContent")), /关联事件先问预算/u);
   assert.deepEqual((await evaluate<Array<{ work_id: string }>>(works)).map(work => work.work_id).sort(), before.map(work => work.work_id).sort(), "no work was started or ended by moving it");
   assert.equal(await evaluate("document.querySelector('[data-toast]:not([hidden])')?.textContent || ''"), "");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");

@@ -5,7 +5,7 @@ import {
   type Linkable, type MatterGroupView, type MatterRowView, type MatterThingView, type PathNowView, type PathRowView, type PathView,
   renderMatterDay, renderMatterThings,
 } from "../../matters-parts.js";
-import { dayWords, leadOf, otherMatter, ownReason, placeOf, titleOf, whyWords } from "../../matters-words.js";
+import { dayWords, leadOf, otherMatter, ownReason, placeOf, sentences, titleOf, whyWords } from "../../matters-words.js";
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
 import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline-ui.js";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -42,11 +42,15 @@ function progressState(event: WorkLineEvent): string {
   return t.text("workbench.mainline.section-next");
 }
 
-/** The line with what the person said a moment ago of its conversations (`said`), which goes once the line says it too. */
-export function asSaid(line: ReturnType<MattersLine["read"]>, said: Map<string, boolean>): ReturnType<MattersLine["read"]> {
+export type ConversationChanges = Map<string, { open: boolean; after: number }>;
+
+/** A read started before this write can still arrive. The next full read wins even if someone else has already changed it again. */
+export function asSaid(line: ReturnType<MattersLine["read"]>, said: ConversationChanges): ReturnType<MattersLine["read"]> {
   if (!said.size) return line;
-  for (const [id, open] of said) if (!line.events.some(event => event.id === id && event.left_open === !open)) said.delete(id);
-  return said.size ? { ...line, events: line.events.map(event => said.has(event.id) ? { ...event, left_open: said.get(event.id)! } : event) } : line;
+  for (const [id, change] of said) {
+    if ((line.started !== undefined && line.started > change.after) || !line.events.some(event => event.id === id && event.left_open !== undefined)) said.delete(id);
+  }
+  return said.size ? { ...line, events: line.events.map(event => said.has(event.id) ? { ...event, left_open: said.get(event.id)!.open } : event) } : line;
 }
 
 /** The line of matters from what this window has read: the same rule the service runs for the Assistant. */
@@ -85,8 +89,8 @@ export function aheadRow(step: WorkPathAhead, view: MainlineViewResponse): PathR
 export function clearWords(path: WorkPath, view: MainlineViewResponse): string {
   const name = (step: WorkPathAhead) => step.item_id && itemName(view, step.item_id) || step.title;
   const running = path.ahead.find(step => step.way.code === "running"), dated = path.ahead.find(step => "at" in step.way && step.way.at !== null);
-  return [running && t.text("workbench.matters.clear-running", { title: name(running) }),
-    dated && "at" in dated.way && t.text("workbench.matters.clear-next", { when: dayWords(dated.way.at!), title: name(dated) })].filter(Boolean).join("");
+  return sentences([running && t.text("workbench.matters.clear-running", { title: name(running) }),
+    dated && "at" in dated.way && t.text("workbench.matters.clear-next", { when: dayWords(dated.way.at!), title: name(dated) })].filter((part): part is string => Boolean(part)));
 }
 
 export type Arranged = "group" | "who" | "state";

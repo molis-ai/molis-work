@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionInputSubject, actionReachesAudience, actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputSubject, actionReachesAudience, actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_PLUGIN_ID, JellyStore, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "../plugins/native/jelly/src/index.js";
@@ -1844,8 +1844,14 @@ test("122-2 the calendar tells the line what is not over yet and starts inside t
   await assert.rejects(make({ name: "没有日子", request_id: "r-2" }), { code: "actions.input_invalid" });
   await make({ name: "已经过了", request_id: "r-3", date: "2026-09-10" });
   await make({ name: "太远了", request_id: "r-4", date: "2026-11-01" });
-  const { events } = await f.bound.invoke(action("jelly.events"), { from: "2026-09-15T00:00:00.000Z", to: "2026-09-29T00:00:00.000Z", now: "2026-09-15T04:00:00.000Z" } as never) as { events: Array<{ title: string; scheduled_at?: string; needs_attention: boolean; subject: unknown }> };
-  assert.deepEqual(events.map(event => [event.title, event.needs_attention, event.subject]), [["开放日", false, made.subject]]);
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "每周核对", start_date: "2026-09-07", start_time: 540, end_time: 600, time_zone: zone, rule: { unit: "week", every: 1, weekdays: [1] } } });
+  await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { title: "改到周三核对场地", start_date: "2026-09-16", end_date: "2026-09-16" } });
+  const { events } = await f.bound.invoke(action("jelly.events"), { from: "2026-09-15T00:00:00.000Z", to: "2026-09-29T00:00:00.000Z", now: "2026-09-15T04:00:00.000Z" } as never) as WorkEventCollection;
+  assert.deepEqual(events.map(event => [event.title, event.needs_attention, event.subject, event.open?.id]), [
+    ["改到周三核对场地", false, { kind: "jelly_item", id: series.id }, series.id + "@2026-09-14"],
+    ["开放日", false, made.subject, made.subject.id],
+  ]);
+  assert.equal(events[0]!.scheduled_at, "2026-09-16T01:00:00.000Z");
   const other = await make({ name: "另一个工作项", request_id: "r@1", date: "2026-09-20" });
   assert.notEqual(other.subject.id, made.subject.id);
   assert.equal((await f.bound.invoke(a.item, { id: other.subject.id })).item?.title, "另一个工作项");

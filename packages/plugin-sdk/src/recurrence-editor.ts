@@ -175,7 +175,7 @@ function controlsHtml(fields: Fields, timeElsewhere: boolean): string {
 /** Draws the editor in `root` and keeps it there until `signal` aborts. */
 export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEditorOptions): RecurrenceEditor {
   const { signal, read, onChange, timeElsewhere = false } = options;
-  let fields = fieldsOf(options.value), said: Said = { state: "idle" }, reading: AbortController | undefined;
+  let fields = fieldsOf(options.value), reading: AbortController | undefined;
   root.classList.add("mw-rec");
   root.innerHTML = `<div class="mw-rec-title" aria-live="polite" data-rec-title></div>
     ${read ? `<div class="mw-rec-say">${renderInput({ attrs: { "data-rec-say": true, "aria-label": t.text("common.recurrence.say-label"), autocomplete: "off" }, placeholder: t.text("common.recurrence.say-placeholder") })}<p class="mw-rec-hint">${t("common.recurrence.say-hint")}</p><div data-rec-said aria-live="polite"></div></div>` : ""}
@@ -201,7 +201,6 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
       : issue === "count" ? t.text("common.recurrence.need-count", { max: RECURRENCE_MAX_COUNT })
       : !issue && preview ? recurrenceTimingText({ rule: preview.rule, time: fields.time }) : "";
     part("next").innerHTML = issue === "time" || issue === "until" || issue === "count" ? "" : nextHtml(fields, issue ? undefined : preview);
-    if (read) part("said").innerHTML = saidHtml(said);
     if (!redraw) return;
     const rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     rows.innerHTML = controlsHtml(fields, timeElsewhere);
@@ -213,17 +212,20 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
       rows.querySelector<HTMLElement>(`[data-rec="${CSS.escape(held.dataset.rec)}"]${value}`)?.focus({ preventScroll: true });
     }
   };
-  // A reading belongs to the sentence and draft it started with. A later edit wins even when the reader ignores cancellation.
-  const stopReading = () => {
+  let said: Said["state"] | undefined;
+  const tell = (message: Said) => {
+    said = message.state;
+    part("said").innerHTML = saidHtml(message);
+  };
+  // A reading belongs to the sentence and the draft that started it. Input can precede change by a whole request.
+  const edited = () => {
+    if (!said || said === "idle") return;
     reading?.abort();
     reading = undefined;
-    if (said.state !== "idle") {
-      said = { state: "idle" };
-      if (read) part("said").innerHTML = saidHtml(said);
-    }
+    tell({ state: "idle" });
   };
   const change = (next: Partial<Fields>, redraw = true): void => {
-    stopReading();
+    edited();
     fields = { ...fields, ...next };
     if (fields.unit === "year") fields.date = Math.min(fields.date, new Date(Date.UTC(2028, fields.month, 0)).getUTCDate());
     paint(redraw);
@@ -232,20 +234,20 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
   const say = async (input: HTMLInputElement): Promise<void> => {
     const text = input.value;
     if (!read || !text.trim() || reading) return;
-    const own = reading = new AbortController();
-    said = { state: "reading" };
-    paint();
+    reading = new AbortController();
+    const active = AbortSignal.any([signal, reading.signal]);
+    tell({ state: "reading" });
     let answer: RecurrenceReading | null = null;
-    try { answer = await read(text, AbortSignal.any([signal, own.signal])); } catch { /* said below: the sentence stays in the box */ }
-    if (signal.aborted || own.signal.aborted) return;
+    try { answer = await read(text, active); } catch { /* said below: the sentence stays in the box */ }
+    if (active.aborted) return;
     reading = undefined;
     if (answer?.rule) {
       const timed = answer.time !== null && fields.time !== null && !timeElsewhere;
       fields = fieldsOf({ rule: answer.rule, start: fields.start, time: timed ? answer.time : fields.time, time_zone: fields.zone });
-      said = { state: answer.time !== null && !timed ? "untimed" : "done" };
+      tell({ state: answer.time !== null && !timed ? "untimed" : "done" });
       onChange?.(draft());
-    } else said = answer ? { state: "unclear", part: answer.unclear } : { state: "failed" };
-    paint();
+      paint();
+    } else tell(answer ? { state: "unclear", part: answer.unclear } : { state: "failed" });
   };
 
   root.addEventListener("click", event => {
@@ -261,10 +263,10 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
   }, { signal });
   // Typing can precede a change event by an entire request. Keep the focused control and its uncommitted value in place.
   root.addEventListener("input", event => {
+    edited();
     const field = event.target;
     if (!(field instanceof HTMLInputElement)) return;
     const name = field.dataset.rec;
-    if (field.dataset.recSay !== undefined || name !== undefined) stopReading();
     // Losing focus is not required for a keyboard submit. Keep the control itself in place while it is incomplete.
     if ((name === "time" || name === "until" || name === "count") && (!field.value || !field.validity.valid || !usable())) change({ [name]: field.value }, false);
   }, { signal });
@@ -283,13 +285,14 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
     event.stopPropagation();
     if (!event.repeat) void say(event.target);
   }, { signal });
-  signal.addEventListener("abort", () => reading?.abort(), { once: true });
+  if (read) tell({ state: "idle" });
   paint();
   return {
     value: draft, usable,
     set(value) {
-      if ((value.start !== undefined && value.start !== fields.start) || (value.time !== undefined && value.time !== fields.time)) stopReading();
-      fields = { ...fields, ...value };
+      const next = { ...fields, ...value };
+      if (next.start !== fields.start || next.time !== fields.time) edited();
+      fields = next;
       paint();
     },
   };

@@ -7,8 +7,11 @@ import { test } from "node:test";
 import { buildSync } from "esbuild";
 import ts from "typescript";
 import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
+import type { PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { answersUnnamed, drawnIn, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { answersUnnamed, drawnIn, movedProblems, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -95,6 +98,21 @@ test("a page that draws its own controls is not done until the person asked for 
   await drafts.build(build_uuid);
   assert.deepEqual([passed(), state().drawn], ["met", []]);
 
+  // A letter the plugin writes is no page of its own, and neither is what the code says of itself.
+  const letter = join(drafts.folders(build_uuid).draft, "src", "letter.ts"), entry = join(drafts.folders(build_uuid).draft, "src", "index.ts"), server = readFileSync(entry, "utf8");
+  writeFileSync(letter, 'export const letter = (rows: string) => `<table style="color: #333"><tr><td>${rows}</td></tr></table>`;\n');
+  writeFileSync(entry, `import { letter } from "./letter.js";\nexport const sent = letter("one");\n${server}`);
+  written('/* not a <button>, and no <table> */ renderButton({ label: "https://example.test" }) // nor a <select>\n  ');
+  assert.equal((await drafts.build(build_uuid)).ok, true);
+  assert.deepEqual([passed(), state().drawn], ["met", []]);
+  // The same table, drawn on the page, is.
+  writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), 'import { letter } from "./letter.js";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = letter("one"); };\n');
+  await drafts.build(build_uuid);
+  assert.deepEqual([passed(), state().drawn.map(line => line.split(" ").slice(0, 2).join(" "))], ["continue", ["src/letter.ts:1 <table>:", "src/letter.ts:1 color:"]]);
+  writeFileSync(entry, server);
+  written('renderButton({ label: "+" })');
+  await drafts.build(build_uuid);
+
   // A figure has its look only with its group of styles, which the Manifest asks for.
   const { draft: folder } = drafts.folders(build_uuid), client = join(folder, "src", "client.ts"), manifest = join(folder, "manifest.json"), declared = readFileSync(manifest, "utf8");
   writeFileSync(client, readFileSync(client, "utf8").replaceAll("renderButton", "renderFigure").replace("label:", "value:"));
@@ -114,4 +132,62 @@ test("a page that draws its own controls is not done until the person asked for 
   assert.equal(studioQaVerdict(state()), "continue");
   await drafts.remove(build_uuid);
   assert.equal(state().look, null);
+});
+
+const ENTRIES = "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, amount TEXT);", SECOND = "CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, amount TEXT, currency TEXT);", THIRD = "CREATE TABLE IF NOT EXISTS entries_3 (id TEXT PRIMARY KEY, amount TEXT);";
+const FIRST_STEP = { from: "entries", key: "id", to: "entries_2", to_key: "id" }, SECOND_STEP = { from: "entries_2", key: "id", to: "entries_3", to_key: "id" };
+const keeps = (schema: string, ...moved: RowMove[]) => ({ databases: { partition: { version: 1, read_permission: "r", write_permission: "w", schema, ...(moved.length ? { moved } : {}) } } }) as unknown as PluginManifest;
+/** The code of each problem and the declared names it is about, which every language says. */
+const compared = (installed: PluginManifest | undefined, next: PluginManifest) => movedProblems(installed, next).map(({ code, text_key, text_args }) => {
+  for (const locale of ["en", "zh", "ja"]) { const said = readWorkbenchText(text_key, locale, textArgs(text_args)); assert.ok(!said.includes(text_key) && !/[{}]/u.test(said) && Object.values(text_args).every(name => said.includes(name)), `${locale} ${text_key}: ${said}`); }
+  return [code.replace("plugin.declaration.", ""), ...Object.entries(text_args).flatMap(([name, value]) => name === "path" ? [] : [value])];
+});
+
+test("a version that moves the installed one's rows as it should raises nothing, and one that leaves a step, a table or what refers to it behind is told which", () => {
+  const trigger = "CREATE TRIGGER IF NOT EXISTS stamp AFTER INSERT ON entries BEGIN UPDATE entries SET amount = amount; END;", index = "CREATE INDEX IF NOT EXISTS by_amount ON entries (amount) WHERE amount <> 'x';";
+  for (const [installed, next] of [[keeps(ENTRIES), keeps(ENTRIES)], [keeps(ENTRIES + trigger + index), keeps(ENTRIES + SECOND + trigger + index, FIRST_STEP)], [keeps(ENTRIES + SECOND, FIRST_STEP), keeps(ENTRIES + SECOND + THIRD, FIRST_STEP, SECOND_STEP)],
+    [{} as PluginManifest, keeps(ENTRIES)], [keeps(ENTRIES + index), keeps(ENTRIES + "create index  by_amount\n on \"entries\" ( amount ) -- as it was\n where amount <> 'x';")]] as const) assert.deepEqual(compared(installed, next), []);
+
+  const two = keeps(ENTRIES + SECOND, FIRST_STEP);
+  assert.deepEqual(compared(two, keeps(ENTRIES + SECOND + THIRD, SECOND_STEP)), [["moved_step_missing", "entries", "entries_2"]]);
+  assert.deepEqual(compared(two, keeps(ENTRIES + SECOND, { ...FIRST_STEP, key: "amount" })), [["moved_step_missing", "entries", "entries_2"], ["moved_key_repeats", "entries", "amount"]], "by other ids every row would be another");
+  assert.deepEqual(compared(two, {} as PluginManifest), [["moved_step_missing", "entries", "entries_2"], ["moved_table_dropped", "entries"]]);
+  assert.deepEqual(compared(two, keeps(SECOND + THIRD, FIRST_STEP, SECOND_STEP)), [["moved_table_dropped", "entries"]]);
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(SECOND, FIRST_STEP)), [["moved_table_dropped", "entries"]]);
+  assert.deepEqual(compared(undefined, keeps(ENTRIES, FIRST_STEP)), [["moved_table_missing", "entries_2"]], "said before it was ever installed, too");
+
+  const notes = "CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, entry TEXT REFERENCES Entries(id));", notes2 = "CREATE TABLE IF NOT EXISTS notes_2 (id TEXT PRIMARY KEY, entry TEXT REFERENCES entries_2(id));";
+  assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND, FIRST_STEP)), [["moved_reference_left", "notes", "entry", "Entries"]]);
+  assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND + notes2, FIRST_STEP, { from: "notes", key: "id", to: "notes_2", to_key: "id" })), []);
+});
+
+test("the id column of a step has to tell the rows apart, or two rows would arrive as one", () => {
+  const tags = (made: string) => `CREATE TABLE IF NOT EXISTS tags (entry TEXT NOT NULL, tag TEXT NOT NULL${made});`, tags2 = (made: string) => `CREATE TABLE IF NOT EXISTS tags_2 (entry TEXT NOT NULL${made}, tag TEXT NOT NULL);`;
+  const step = { from: "tags", key: "entry", to: "tags_2", to_key: "entry" }, tried = (from: string, to: string) => compared(keeps(from), keeps(from + to, step)).map(([code, table]) => [code, table]);
+  assert.deepEqual(tried(tags(", PRIMARY KEY (entry, tag)"), tags2("")), [["moved_key_repeats", "tags"], ["moved_key_repeats", "tags_2"]]);
+  assert.deepEqual(tried(tags(", PRIMARY KEY (Entry)"), tags2(" UNIQUE")), []);
+  assert.deepEqual(tried(tags("") + "CREATE UNIQUE INDEX one_tag ON tags (entry) WHERE tag <> '';", tags2(" PRIMARY KEY")), [["moved_key_repeats", "tags"]], "an index of some of the rows");
+});
+
+test("an index of a table that stays has to stay as it is, and one bad row may not hold up a new table", () => {
+  const index = (what: string) => keeps(ENTRIES + `CREATE ${what};`);
+  for (const what of ["UNIQUE INDEX by_amount ON entries (amount)", "INDEX by_amount ON entries (amount DESC)", "INDEX by_amount ON entries (amount) WHERE amount <> 'X'"]) assert.deepEqual(compared(index("INDEX by_amount ON entries (amount) WHERE amount <> 'x'"), index(what)), [["index_changed", "by_amount", "entries"]], what);
+
+  const made = (columns: string) => ENTRIES + `CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, under TEXT REFERENCES entries_2(id) ${columns});`;
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(made("DEFERRABLE INITIALLY DEFERRED, name TEXT UNIQUE ON CONFLICT ROLLBACK"), FIRST_STEP)), [["moved_reference_deferred", "entries_2"], ["moved_conflict_rollback", "entries_2"]]);
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(made("NOT DEFERRABLE INITIALLY DEFERRED, name TEXT DEFAULT 'ON CONFLICT ROLLBACK' /* DEFERRABLE INITIALLY DEFERRED */"), FIRST_STEP)), []);
+  assert.deepEqual(compared(keeps(made("DEFERRABLE INITIALLY DEFERRED"), FIRST_STEP), keeps(made("DEFERRABLE INITIALLY DEFERRED"), FIRST_STEP)), [], "one that is there already stays as it was made");
+  assert.deepEqual(compared(keeps(ENTRIES), keeps(ENTRIES + "CREATE TABLE entries_2 (id INTEGER PRIMARY KEY);", FIRST_STEP)), [["moved_key_type", "entries.id", "entries_2.id"]]);
+});
+
+test("114-3b: how often QA sent a draft back is counted by build, and a check that was cut off found nothing", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-checks-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { build_uuid } = await new StudioDrafts(home, () => join(home, "projects", "personal")).create("Expenses"), qa = new StudioQa(home);
+  const [add, list] = qa.save(build_uuid, [{ via: "action", statement: "Add an entry", expected: "It is kept" }, { via: "action", statement: "List them", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const found = (version: string, result: "passed" | "failed") => qa.record(build_uuid, version, "qa", [add, list].map(requirement_id => ({ requirement_id, result, evidence: "seen" })));
+  found("first", "failed");
+  found("second", "passed");
+  qa.begin(build_uuid, "second", "qa", list, "sandbox");
+  assert.deepEqual(qa.checks(build_uuid), [{ version: "first", passed: 0, failed: 2, unverifiable: 0 }, { version: "second", passed: 1, failed: 0, unverifiable: 0 }]);
 });

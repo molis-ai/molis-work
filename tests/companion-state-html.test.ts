@@ -135,7 +135,13 @@ test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison i
       assert.deepEqual(Object.keys(diff), ["view", "sources"]);
       const html = await shownDiff(locale, diff.view);
       assert.equal(diff.view.phase, "ready");
-      assert.equal(html, renderDiff({ labels: DIFF_LABELS, fold_context: 3, view: diff.view, primitives: diffPrimitives(locale) }), `diff.state keeps the comparison and escapes each line (${locale})`);
+      const rows = renderDiff({ labels: DIFF_LABELS, sides: false, fold_context: 3, view: diff.view, primitives: diffPrimitives(locale) });
+      assert.ok(html.endsWith(rows), `Diff keeps the shared comparison and its escaped lines (${locale})`);
+      const head = html.slice(0, -rows.length), read = diffPageText(locale);
+      for (const [label, side] of [["diff.sides.before", diff.view.before!], ["diff.sides.after", diff.view.after!]] as const) {
+        assert.ok(head.includes(read(label, { path: side.path, version: side.content_version })), `${locale} ${label} keeps both file and version`);
+      }
+      assert.ok(head.includes(read("diff.sides.held-snapshots", { workspace: diff.view.after!.workspace_name })));
       assert.match(html, /original &lt;b&gt;/); assert.doesNotMatch(html, /original <b>/, "a line's text is escaped");
       if (locale === "en") assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), HAN, "the English page gets English words");
     }
@@ -230,13 +236,15 @@ test("Diff keeps each proposal’s own approval and outcome when the same path a
       const input = { group: "change-set", change_index };
       const { view } = await project.invoke<{ view: DiffView }>(diffState, {}, input);
       assert.deepEqual(view.review, { decision, execution });
+      assert.deepEqual(view.display?.fileReviews, receipts.map(([decision, execution]) => ({ decision, execution })),
+        "only the ordered outcomes cross into the file menu, with no other proposals' text");
       assert.equal(view.rows[0]?.text, "New note");
       const { view: facts } = await project.invoke<{ view: DiffView }>(diffState, { audience: "mcp" }, input);
       assert.deepEqual(facts.review, view.review);
       assert.equal(facts.display, undefined);
       for (const locale of ["zh", "en", "ja"] as const) {
         const read = diffPageText(locale), html = await shownDiff(locale, view);
-        assert.ok(html.includes(read(key)), `${locale} ${key}`);
+        assert.ok(html.slice(0, html.indexOf("</header>")).includes(read(key)), `${locale} ${key} on the selected file`);
         assert.equal(html.includes(read("diff.notice.proposed-create")), execution !== "applied");
         assert.equal(html.includes(read("diff.notice.created")), execution === "applied");
       }

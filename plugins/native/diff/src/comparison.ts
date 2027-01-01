@@ -64,6 +64,8 @@ export interface DiffSource {
   readonly pinned_at?: string;
 }
 
+export type FileReview = Pick<CodingChangeSet["files"][number]["review"], "decision" | "execution">;
+
 /**
  * Null `group` when the user has not chosen a group yet.
  *
@@ -73,8 +75,8 @@ export interface DiffSource {
  */
 export type DiffView = DiffViewOf<DiffInputGroup> & {
   /** The selected proposal's own receipt, independent of other writes to the same file. */
-  readonly review?: Pick<CodingChangeSet["files"][number]["review"], "decision" | "execution">;
-  readonly display?: { message?: OwnedTextRef; recovery?: OwnedTextRef; metadata?: readonly OwnedTextRef[] };
+  readonly review?: FileReview;
+  readonly display?: { message?: OwnedTextRef; recovery?: OwnedTextRef; metadata?: readonly OwnedTextRef[]; fileReviews?: readonly FileReview[] };
 };
 
 /** An input as the Host delivered it: the content plus where it came from. */
@@ -184,7 +186,7 @@ export function compareChangeSet(input: DiffInputSnapshot, group: DiffInputGroup
   try {
     change = parseChangeSet(input.content);
   } catch {
-    return diffWithoutRows(group, ["无法读取此次改动", "diff.msg.change-unreadable"], "unavailable");
+    return diffWithoutRows(group, ["无法读取这项改动", "diff.msg.change-unreadable"], "unavailable");
   }
   const side = sideOf(change, input);
   const view = compareChange(group, {
@@ -229,7 +231,9 @@ export function compareRunChangeSet(
   const view = compareCodingChangeSet(input.content, input, index, {
     empty: empty[0], missing: missing[0], recovery: hint[0],
   });
-  const review = input.content.files[index]?.review;
-  return review ? { ...view, review: { decision: review.decision, execution: review.execution } }
+  // The picker follows the original order, including repeated paths. Never project another file's text.
+  const receipts = input.content.files.map(({ review: { decision, execution } }) => ({ decision, execution }));
+  const review = receipts[index];
+  return review ? { ...view, review, ...(receipts.length > 1 ? { display: { fileReviews: receipts } } : {}) }
     : withDisplay(view, { message: view.phase === "unavailable" ? missing : empty, recovery: hint });
 }

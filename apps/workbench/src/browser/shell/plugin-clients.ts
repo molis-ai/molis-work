@@ -357,6 +357,8 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
     async (event) => {
       const box = event.target;
       if (!(box instanceof HTMLDetailsElement) || !box.matches("[data-artifact-attach-target]")) return;
+      // While recording, reopening shows the same choice and the same pending write.
+      if (box.querySelector('button[type=submit][aria-busy=true]')) return;
       const prior = targetReads.get(box);
       prior?.lifetime.abort();
       if (!box.open) return;
@@ -367,6 +369,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       const read = { lifetime, choice: select.value || prior?.choice || "" };
       targetReads.set(box, read);
       select.onchange = () => { read.choice = select.value; };
+      const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
       const subject = artifactTargetOf(form);
       const pending: PlacementTargetPage[] = [];
       box.querySelector<HTMLElement>("[data-attach-more]")?.remove();
@@ -382,7 +385,9 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       status.textContent = "";
       let several = false;
       const load = async (page: (typeof pending)[number]) => {
-        more.disabled = true;
+        form.ariaBusy = "true";
+        submit.disabled = select.disabled = more.disabled = true;
+        status.textContent = globalThis.t.text("workbench.browser-ui.loading-targets");
         try {
           const payload = await molisWorkRequest<{ kinds: PlacementAttachKindView[] }>(
             route("/api/placement/attach-targets"),
@@ -412,12 +417,16 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
         } catch (error) {
           if (lifetime.signal.aborted) return;
           pending.unshift(page);
-          more.textContent = globalThis.t.text("common.control.retry");
+          more.textContent = globalThis.t.text("common.recovery.retry");
           showTargetFailure(status, error);
         } finally {
-          placeholder.text = globalThis.t.text("workbench.browser-ui.choose-target");
-          more.hidden = !pending.length;
-          more.disabled = false;
+          if (!lifetime.signal.aborted) {
+            form.ariaBusy = null;
+            placeholder.text = globalThis.t.text("workbench.browser-ui.choose-target");
+            submit.disabled = select.disabled = select.options.length <= 1;
+            more.hidden = !pending.length;
+            more.disabled = false;
+          }
         }
       };
       more.onclick = () => load(pending.shift()!);
@@ -432,26 +441,31 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
     const select = (form.elements as HTMLFormControlsCollection & { target: HTMLSelectElement }).target,
       chosen = select.value,
       label = labels.get(select.selectedOptions[0]!),
+      more = form.querySelector<HTMLButtonElement>("[data-attach-more]"),
       button = form.querySelector<HTMLButtonElement>("button[type=submit]")!,
       status = form.querySelector<HTMLElement>("[data-artifact-attach-target-status]")!;
     if (!chosen || !label || button.disabled) return;
     const refresh = refreshArtifactAfterWrite(form);
-    button.disabled = true;
-    status.textContent = "";
-    try {
-      await molisWorkRequest(route("/api/placement/attach"), {
-        body: { ...artifactTargetOf(form), target: JSON.parse(chosen), mode: "fixed" },
-        fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"),
-      });
-      // A full refresh would replace a later choice. Name the target of the completed write instead.
-      if (form.isConnected && select.value === chosen) refresh();
-      else window.molisToast?.(globalThis.t.text("workbench.placement.linked-to-target", label));
-    } catch (error) {
-      if (form.isConnected && select.value === chosen) showTargetFailure(status, error);
-      else toastFailure(error, globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"));
-    } finally {
-      button.disabled = false;
-    }
+    await globalThis.molisBusy(button, async () => {
+      select.disabled = true;
+      if (more) more.disabled = true;
+      status.textContent = "";
+      try {
+        await molisWorkRequest(route("/api/placement/attach"), {
+          body: { ...artifactTargetOf(form), target: JSON.parse(chosen), mode: "fixed" },
+          fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"),
+        });
+        // A full refresh would replace a later choice. Name the target of the completed write instead.
+        if (form.isConnected && select.value === chosen) refresh();
+        else window.molisToast?.(globalThis.t.text("workbench.placement.linked-to-target", label));
+      } catch (error) {
+        if (form.isConnected && select.value === chosen) showTargetFailure(status, error);
+        else toastFailure(error, globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"));
+      } finally {
+        select.disabled = false;
+        if (more) more.disabled = false;
+      }
+    });
   });
 }
 

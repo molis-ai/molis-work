@@ -22,7 +22,8 @@ import type { WorkTasks } from "./work-tasks.js";
 
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }
-type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView; turn: number };
+type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView; stale?: { error: unknown } };
+const staleNote = (now: KnownAcceptance) => now.stale ? `<p class="mw-alert" role="status">${uiText("workbench.acceptance.stale")}</p>` : "";
 type AcceptanceUi = RequirementColumnUi & {
   failure?: unknown;
   additions?: Map<string, string>;
@@ -32,31 +33,48 @@ type AcceptanceUi = RequirementColumnUi & {
 const acceptanceKey = (target: AcceptanceTarget) => `${target.provider_id}\u001f${target.subject.kind}\u001f${target.subject.id}`;
 
 function createAcceptanceReader(route: (path: string) => string, request: UiRequest, known: Map<string, KnownAcceptance>) {
-  let turn = 0;
-  // A later read or write wins for this deliverable alone. Saving another cannot hide an answer to a recheck.
-  const remember = (target: AcceptanceTarget, view: AcceptanceView, at = ++turn) => {
-    const key = acceptanceKey(target), current = known.get(key);
-    if (current && current.turn > at) return current.view;
-    known.set(key, { target, view, turn: at });
-    return view;
+  const pending = () => {
+    let resolve!: (view: AcceptanceView | PromiseLike<AcceptanceView>) => void, reject!: (error: unknown) => void;
+    const promise = new Promise<AcceptanceView>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
   };
-  let queued = new Map<string, { target: AcceptanceTarget; reply: Promise<AcceptanceView>; done(view: AcceptanceView): void; failed(error: unknown): void }>();
-  const flush = () => {
-    const batch = [...queued.values()], started = ++turn; queued = new Map();
-    (request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
-      ({ views }) => batch.forEach((one, index) => one.done(remember(one.target, views[index]!, started))),
-      error => batch.forEach(one => one.failed(error)));
+  type Ask = { target: AcceptanceTarget; key: string; result: ReturnType<typeof pending> };
+  const latest = new Map<string, Ask>();
+  const queued = new Map<string, Ask>();
+  const flush = async () => {
+    const batch = [...queued.values()];
+    if (!batch.length) return;
+    queued.clear();
+    let reply: AcceptanceReadResult | undefined, failure: unknown;
+    try { reply = await request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as AcceptanceReadResult; }
+    catch (error) { failure = error; }
+    batch.forEach(({ key, target, result }, index) => {
+      // A later read or a local write already supplied this caller's answer.
+      if (latest.get(key)?.result !== result) return;
+      latest.delete(key);
+      const view = reply?.views[index], cached = known.get(key);
+      if (view) { known.set(key, { target, view }); result.resolve(view); }
+      else if (cached) { cached.stale = { error: failure }; result.resolve(cached.view); }
+      else result.reject(failure);
+    });
   };
-  const read = (target: AcceptanceTarget): Promise<AcceptanceView> => {
+  const read = (target: AcceptanceTarget) => {
     const key = acceptanceKey(target), waiting = queued.get(key);
-    if (waiting) return waiting.reply;
+    if (waiting) return waiting.result.promise;
     if (!queued.size) queueMicrotask(flush);
-    let done!: (view: AcceptanceView) => void, failed!: (error: unknown) => void;
-    const reply = new Promise<AcceptanceView>((resolve, reject) => { done = resolve; failed = reject; });
-    queued.set(key, { target, reply, done, failed });
-    return reply;
+    const ask = { target, key, result: pending() };
+    latest.get(key)?.result.resolve(ask.result.promise);
+    latest.set(key, ask);
+    queued.set(key, ask);
+    return ask.result.promise;
   };
-  return { read, written: remember };
+  const written = (key: string, target: AcceptanceTarget, view: AcceptanceView) => {
+    known.set(key, { target, view });
+    latest.get(key)?.result.resolve(view);
+    latest.delete(key);
+    queued.delete(key);
+  };
+  return { read, written };
 }
 
 function drawAcceptanceColumn(
@@ -65,7 +83,7 @@ function drawAcceptanceColumn(
 ): [string, string] {
   if (now?.view.review_reference) { column.dataset.reviewReference = now.view.review_reference.id; column.dataset.reviewVersion = now.view.review_reference.version; }
   else { delete column.dataset.reviewReference; delete column.dataset.reviewVersion; }
-  const html = now ? renderRequirementColumn(now.view, ui) : "";
+  const html = now ? staleNote(now) + renderRequirementColumn(now.view, ui) : "";
   if (html === prevDrawn && prevForm === nextForm) return [prevDrawn, prevForm];
   const prevField = nextForm && nextForm === prevForm ? column.querySelector<HTMLTextAreaElement>("textarea") : null;
   const draft = prevField ? { value: prevField.value, focus: document.activeElement === prevField, start: prevField.selectionStart, end: prevField.selectionEnd } : null;
@@ -231,16 +249,19 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     }
     forms.set(open, next);
   };
-  const draw = () => {
-    displayed = open ? known.get(open) : undefined;
+  const redraw = () => {
     const key = formKey(), draft = drafts.get(key);
-    if (open && draft) forms.set(open, { ...uiOf(open), writingAt: draft.writingAt, additions: draft.additions });
+    if (open && draft) {
+      displayed = known.get(open);
+      forms.set(open, { ...uiOf(open), writingAt: draft.writingAt, additions: draft.additions });
+    }
     [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), key, drawn, drawnForm);
     if (draft) {
       const back = field();
       if (back) { back.value = draft.value; drafts.delete(key); }
     }
   };
+  const draw = () => { displayed = open ? known.get(open) : undefined; redraw(); };
   const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
   /** Opens the block on a deliverable already read. */
   const show = (key: string) => {
@@ -278,27 +299,33 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const act: Act = async (work, after, addition) => {
     const targetKey = open, now = displayed, submitting = drawnForm;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
-    forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
+    forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); redraw();
     // Replaying an existing requirement would edit it, including words since changed in another window.
     const checked = async () => {
       const view = await read(now.target);
+      const stale = known.get(targetKey)?.stale;
+      if (stale) throw stale.error;
       return addition && view.requirements.some(one => one.id === addition.id);
     };
     try {
       if (!addition?.retry || !await checked()) {
-        try { written(now.target, await work(now)); }
+        try { written(targetKey, now.target, await work(now)); }
         catch (error) { if (!await checked().catch(() => false)) throw error; }
       }
       if (!after) drafts.delete(submitting);
       forms.set(targetKey, { ...(after ? after(uiOf(targetKey)) : none()), busy: false, error: "" });
     } catch (error) {
-      forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
+      const ui = uiOf(targetKey), view = known.get(targetKey)?.view;
+      // After a refused return, the next press refers to the delivery shown with that refusal.
+      const rejected = !after && ui.returning && view?.requirements.find(one => one.id === ui.returning);
+      if (rejected && view) ui.writingAt = { version: rejected.version, delivery: view.version };
+      forms.set(targetKey, { ...ui, busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
     }
     if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, () => displayed?.view, post, openObject);
-  bindEvidence(column, () => uiOf(open), setUi, draw, act, post, async file => {
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, redraw, act, () => displayed?.view, post, openObject);
+  bindEvidence(column, () => uiOf(open), setUi, redraw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };
   });
@@ -316,7 +343,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     overview(slot, targets) {
       let html = "", gone = false;
       const paint = () => {
-        const next = targets().map(target => known.get(acceptanceKey(target))).map(now => now ? renderAcceptanceOverview(now.view, acceptanceKey(now.target)) : "").join("");
+        const next = targets().map(target => known.get(acceptanceKey(target))).map(now => now ? staleNote(now) + renderAcceptanceOverview(now.view, acceptanceKey(now.target)) : "").join("");
         if (next === html) return;
         const held = slot.contains(document.activeElement);
         html = next; slot.hidden = !next; slot.innerHTML = next;
@@ -326,8 +353,15 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       return { update() { paint(); void Promise.all(targets().map(target => read(target).catch(() => undefined))).then(() => { if (!gone) paint(); }); }, destroy() { gone = true; slots.delete(paint); } };
     },
     refresh() {
-      const now = open ? known.get(open) : undefined, ui = uiOf(open);
-      if (now && column.checkVisibility?.() && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
+      const current = displayed;
+      const canRefresh = () => {
+        const ui = uiOf(open);
+        return displayed === current && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching;
+      };
+      if (current && column.checkVisibility?.() && canRefresh()) void read(current.target).then(() => {
+        if (canRefresh()) draw();
+        paintSlots();
+      }, () => undefined);
     },
   };
 }

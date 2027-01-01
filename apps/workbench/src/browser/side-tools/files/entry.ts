@@ -105,7 +105,6 @@ interface FilesRuntime {
   states: Map<string, CardStatus>;
   modelReady: boolean;
   found: SearchResult | null;
-  searchError: unknown;
   origin: (NonNullable<Preview["origin"]> & { restore?: RestoreSide }) | undefined;
   rendered: ReturnType<typeof renderPreview>;
   get<T>(path: string): Promise<T>;
@@ -509,15 +508,6 @@ function paintFilesList(rt: FilesRuntime): void {
     titles: readClientPluginTitles(document),
     status: (k, id) => cardStatusLabel(rt.states.get(k + "\u0000" + id), rt.modelReady),
   });
-  if (query && rt.found && rt.found.query === query && rt.found.error) {
-    const alert = rt.list.querySelector?.<HTMLElement>('p[role="alert"]');
-    const retryButton = alert?.querySelector<HTMLElement>('[data-side-files-action="retry-search"]');
-    if (alert && retryButton) {
-      const message = document.createElement("span");
-      molisWorkRequest.show(message, rt.searchError, globalThis.t.text("workbench.side-panel-files.search-error"));
-      alert.replaceChildren(message, " ", retryButton);
-    }
-  }
 }
 
 async function readFilePage(rt: FilesRuntime, sourceId: string, cursor: string): Promise<FileEntriesPage> {
@@ -622,7 +612,6 @@ function createFilesSearch(rt: FilesRuntime): () => void {
       query = rt.filter.value.trim();
     clearTimeout(searchTimer);
     rt.found = null;
-    rt.searchError = null;
     rt.paint();
     if (!query || rt.sourcesFailed) return;
     searchTimer = setTimeout(async () => {
@@ -632,14 +621,12 @@ function createFilesSearch(rt: FilesRuntime): () => void {
           { fallback: globalThis.t.text("workbench.side-panel-files.search-error") },
         );
         if (searchId === id && rt.filter.value.trim() === query) {
-          rt.searchError = null;
-          rt.found = { query, cards: result.cards || [] };
+          rt.found = { ...result, query };
           rt.paint();
         }
       } catch (error) {
         if (searchId === id && rt.filter.value.trim() === query && !isAbortError(error)) {
-          rt.searchError = error;
-          rt.found = { query, cards: [], error: true };
+          rt.found = { query, error };
           rt.paint();
         }
       }
@@ -711,7 +698,6 @@ export function mountFiles(host: FilesHost) {
     states: new Map(),
     modelReady: true,
     found: null,
-    searchError: null,
     origin: undefined,
     rendered: undefined,
     get,

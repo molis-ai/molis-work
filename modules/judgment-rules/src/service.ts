@@ -1,14 +1,15 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { openHomeBlockDatabase, runImmediateTransaction } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase, runImmediateTransaction, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import {
   AGENT_MCP_DESTINATION_ID, filterSuggestedOptionIds, functionOutputKeys, mapJudgmentChoice,
   type JudgmentRecord, type JudgmentRuleDescribe, type JudgmentRuleInvokeResult, type JudgmentRuleOutcome,
   type JudgmentRulePreviewRecord, type JudgmentRuleRecord, type JudgmentRuleOptionMap,
   type JudgmentRuleSummary, type JudgmentEvaluateResult, type JudgmentProvider,
 } from "@molis-ai/molis-work-contracts/modules/functions";
-import { functionsErrors } from "./keys.js";
+import { declarerOf, functionsErrors } from "./keys.js";
 import { assertReadyToEvaluate, isReadyToEvaluate, type FreshRule, type JudgmentRuleDraftPatch, type RuleAsCreated, type RuleContent, type SampleInput } from "./records.js";
 import { getJudgmentSlot, latestJudgment, latestUseJudgments, listJudgments, recordJudgment, setJudgmentSlot, type RecordJudgmentInput, type StoredJudgmentSlot } from "./judgments.js";
 import {
@@ -137,24 +138,7 @@ export class FunctionsService {
 
   /** Declared rules that share their name with one of the person's own which could stand in for them. */
   namesakes(): NamesakeRules[] {
-    const rules = this.list(), own = rules.filter(rule => rule.declared_by === null), decided = new Map(listReplacements(this.db).map(row => [row.function_key, row]));
-    const pairs = rules.flatMap(declared => {
-      if (declared.declared_by === null) return [];
-      const title = this.options.declaredTitle?.(declared) ?? declared.name, choice = decided.get(declared.function_key);
-      // One in use is shown until they switch back, whatever it is called by now or in the language of this page.
-      const fits = own.filter(rule => (rule.name && (rule.name === title || rule.name === declared.name) || choice?.in_use && rule.id === choice.own_id) && inOwnWords(declared, rule));
-      // The one they chose, else the one they saved last (`list` gives the newest first).
-      const match = fits.find(rule => rule.id === choice?.own_id) ?? fits[0];
-      if (!match) return [];
-      return [{ declared, function_key: declared.function_key, name: title, own_id: match.id,
-        choice: choice?.own_id !== match.id ? "undecided" as const : choice.in_use ? "own" as const : "declared" as const }];
-    });
-    return pairs.map(({ declared, ...pair }) => {
-      if (pairs.some(other => other.name === pair.name && other.declared !== declared)) {
-        pair.name = this.options.distinguishTitle?.(declared, pair.name) ?? pair.name;
-      }
-      return pair;
-    });
+    return namesakesIn(this.db, this.options.declaredTitle, this.options.distinguishTitle);
   }
 
   /** Whether this rule stands in for a declared one and, saved like this, no longer could. */
@@ -297,6 +281,39 @@ export class FunctionsService {
   latestUseJudgments(projectId: string, useId: string, installId: string | null): JudgmentRecord[] { return latestUseJudgments(this.db, projectId, useId, installId); }
 
   latestJudgment(kind: JudgmentRecord["subject"]["kind"], id: string, projectId?: string, useId?: string | null): JudgmentRecord | null { return latestJudgment(this.db, kind, id, projectId, useId); }
+}
+
+function namesakesIn(db: DatabaseSync, declaredTitle?: FunctionsServiceOptions["declaredTitle"], distinguishTitle?: FunctionsServiceOptions["distinguishTitle"]): NamesakeRules[] {
+  // A rule already in use remains selectable even when its name was cleared.
+  const named = db.prepare(`SELECT id, function_key FROM judgment_rules WHERE name != ''
+    OR function_key IN (SELECT own_key FROM judgment_rule_replacements WHERE in_use = 1)`).all() as Array<{ id: string; function_key: string }>;
+  if (!named.some(row => declarerOf(row.id, row.function_key) === null)) return [];
+  const rules = listRules(db);
+  const own = rules.filter(rule => rule.declared_by === null);
+  const decided = new Map(listReplacements(db).map(row => [row.function_key, row]));
+  const pairs = rules.flatMap(declared => {
+    if (declared.declared_by === null) return [];
+    const title = declaredTitle?.(declared) ?? declared.name, choice = decided.get(declared.function_key);
+    // One in use is shown until they switch back, whatever it is called by now or in the language of this page.
+    const fits = own.filter(rule => (rule.name && (rule.name === title || rule.name === declared.name) || choice?.in_use && rule.id === choice.own_id) && inOwnWords(declared, rule));
+    // The one they chose, else the one they saved last (`list` gives the newest first).
+    const match = fits.find(rule => rule.id === choice?.own_id) ?? fits[0];
+    if (!match) return [];
+    return [{ declared, function_key: declared.function_key, name: title, own_id: match.id,
+      choice: choice?.own_id !== match.id ? "undecided" as const : choice.in_use ? "own" as const : "declared" as const }];
+  });
+  return pairs.map(({ declared, ...pair }) => {
+    if (distinguishTitle && pairs.some(other => other.name === pair.name && other.declared !== declared)) {
+      pair.name = distinguishTitle(declared, pair.name);
+    }
+    return pair;
+  });
+}
+
+/** Read-only namesake check for settings rendering: borrows the shared Home connection without creating an absent database. */
+export function readJudgmentNamesakes(home: string, declaredTitle?: FunctionsServiceOptions["declaredTitle"], distinguishTitle?: FunctionsServiceOptions["distinguishTitle"]): NamesakeRules[] {
+  if (!existsSync(homeSqlitePath(home, FUNCTIONS_HOME_TABLES.block))) return [];
+  return withHomeDatabase(home, FUNCTIONS_HOME_TABLES, ({ reader }) => namesakesIn(reader, declaredTitle, distinguishTitle));
 }
 
 export function createFunctionsService(options: FunctionsServiceOptions): FunctionsService {

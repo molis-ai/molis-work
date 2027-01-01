@@ -101,7 +101,7 @@ test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (neve
   }
   for (const { manifest } of PAGE_REGISTRATIONS) assert.equal(clients.some(client => client.id === manifest.plugin_uuid), false);
   assert.deepEqual([...clients.find((client) => client.id === SHELF_PLUGIN_ID)!.styles], [SHELF_PLUGIN_ID], "Shelf's page loads Shelf's own sheet");
-  for (const plugin of ["coding", "feed"] as const) {
+  for (const plugin of ["coding", "feed", "diff"] as const) {
     const id = builtinPluginUuid(plugin);
     const frame = packagedDocument(id);
     assert.deepEqual(frameSheets(frame), []);
@@ -109,7 +109,7 @@ test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (neve
     assert.equal(frame.includes("/plugins/" + builtinPluginUuid("git") + "/client.css"), false);
     assert.ok(!renderPluginFrameSurface({ id, title: plugin }).includes("<link"), "styles are loaded only by the frame");
   }
-  assert.equal(packagedDocument(builtinPluginUuid("diff")).includes("/client.css"), false);
+  assert.equal(packagedDocument(builtinPluginUuid("risk")).includes("/client.css"), false);
   assert.ok(packagedDocument(builtinPluginUuid("coding"), "a-copy").includes("/plugins/" + builtinPluginUuid("coding") + "/client.css?"));
 });
 
@@ -197,15 +197,18 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked only by its fram
   }
 });
 
-test("RAC-765 the diff view's classes belong to the host page, so the Diff plugin brings no sheet", () => {
-  assert.equal(releasePage(builtinPluginUuid("diff")).style, null);
+test("RAC-765 shared comparison rows stay in the host and only Diff's own frame loads its reader controls", () => {
+  const own = releasePage(builtinPluginUuid("diff")).style;
+  assert.ok(own && own.includes(".diff-picker") && own.includes(".diff-reader"));
+  assert.equal(releasePage(builtinPluginUuid("risk")).style, null);
   assert.equal(pluginOnDemandStylesheet(builtinPluginUuid("diff"), packs), null);
   const sheet = renderMolisWorkWorkbenchStylesheet();
   for (const token of ["mw-diff", "mw-diff-sides", "mw-diff-source", "mw-diff-rows", "mw-diff-split", "mw-diff-before", "mw-diff-after", "mw-diff-sign", "mw-diff-fold", "mw-diff-notices"]) {
     assert.match(sheet, new RegExp(`\\.${token}(?![\\w-])`, "u"), token);
   }
   assert.doesNotMatch(sheet, /\.diff \.diff-/u, "the old class names are gone");
-  assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === builtinPluginUuid("diff") && client.styles.length), "no frame links a Diff sheet");
+  assert.ok(!sheet.includes(".diff-picker") && !sheet.includes(".diff-reader"), "the host does not style Diff's private reader");
+  assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === builtinPluginUuid("diff") && client.styles.length), "the workbench never links a Diff asset");
 });
 
 // RAC-768 goes through the real settings panel in settings-modules.e2e.test.ts.

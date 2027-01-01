@@ -448,8 +448,9 @@ export function createConfirmedPlanBoards(
   recordFact: (run: AgentRunRef, entry: () => { stepId: string; fact: StepFact }) => Promise<void>,
   steer?: (run: AgentRunRef, text: string) => Promise<boolean>,
   alive?: (session: string) => boolean,
-  unknownStepsOf?: (place: PlanPlace, session: string) => Promise<ReadonlySet<string>>,
+  project?: (place: PlanPlace, session: string) => Promise<AgentStepBoard | undefined>,
 ) {
+  const unknownIds = (plan: AgentStepBoard | undefined) => new Set(plan?.nodes.filter(node => node.unknown_outcome).map(node => node.id));
   const placeFor = async (run: AgentRunRef, attempt: PrologueStepBinding | undefined) =>
     attempt?.plan_revision === undefined ? undefined : placeOf(attempt, await boards.open(run.session_id));
   const following = new Map<string, { place: PlanPlace; run: AgentRunRef; nodes: Set<string>; timer?: ReturnType<typeof setTimeout> }>();
@@ -537,20 +538,20 @@ export function createConfirmedPlanBoards(
       };
     },
     async digest(place: PlanPlace, session: string) {
-      const unknown = await unknownStepsOf?.(place, session);
+      const unknown = unknownIds(await project?.(place, session));
       return summary(runtime, runtime.boards.get(place.ref), place, session, alive, unknown);
     },
     async standing(place: PlanPlace, session: string) {
       let board: SdkBoard;
       try { board = runtime.boards.get(place.ref); } catch { return ""; }
-      const unknown = await unknownStepsOf?.(place, session);
-      if (finished(board, place, undefined, unknown)) return "";
-      return composePrompt(PLAN_OPEN.body, summary(runtime, board, place, session, alive, unknown));
+      const plan = await project?.(place, session);
+      if (plan?.terminal ?? finished(board, place)) return "";
+      return composePrompt(PLAN_OPEN.body, summary(runtime, board, place, session, alive, unknownIds(plan)));
     },
     async resume(run: AgentRunRef): Promise<PlanPlace> {
       const attempt = await original(run), place = await placeFor(run, attempt);
       if (!place) throw agentErrors.plan_step_refused("No plan to resume for this round", { key: "workbench.agent-host.error.plan-missing" });
-      const unknown = await unknownStepsOf?.(place, run.session_id);
+      const unknown = unknownIds(await project?.(place, run.session_id));
       if (finished(runtime.boards.get(place.ref), place, attempt?.step_facts, unknown)) throw agentErrors.plan_step_refused("Cannot resume a finished plan", { key: "workbench.agent-host.error.plan-ended" });
       return place;
     },
@@ -563,13 +564,13 @@ export function createConfirmedPlanBoards(
       if (!attempt?.frozen.execution_plan) return undefined;
       const place = await placeFor(run, attempt);
       if (!place) throw agentErrors.plan_step_refused("No readable board for the confirmed plan", { key: "workbench.agent-host.error.plan-missing" });
-      const unknown = await unknownStepsOf?.(place, run.session_id);
+      const unknown = unknownIds(await project?.(place, run.session_id));
       return shape(runtime, runtime.boards.get(place.ref), place, run.session_id, alive, attempt.step_facts, unknown);
     },
     /** A round's plan with what was recorded about its steps, for the person's change of one of them; none for a round that ran no plan. */
     async open(run: AgentRunRef): Promise<OpenPlan | undefined> {
       const attempt = await original(run), place = await placeFor(run, attempt);
-      return place && { run, place, facts: attempt?.step_facts, unknown: await unknownStepsOf?.(place, run.session_id) ?? new Set() };
+      return place && { run, place, facts: attempt?.step_facts, unknown: unknownIds(await project?.(place, run.session_id)) };
     },
     close() { unsubscribe(); for (const id of [...following.keys()]) stopFollowing(id); },
   };

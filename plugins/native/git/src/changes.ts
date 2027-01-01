@@ -1,5 +1,5 @@
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { PullDetail, PullFixes } from "./schemas.js";
+import type { PullDetail, PullFix, PullFixes } from "./schemas.js";
 
 /** The place in the Manifest where the person chooses the GitHub account Git reads with. The page names it too, so it stands apart from the server's modules. */
 export const GITHUB_SLOT = "github";
@@ -85,6 +85,7 @@ export function checkTarget(checks: Checks, { id, name }: Checks[number]): strin
 }
 /** A name can hold anything, a new line too, so a target is not taken apart to find its check. */
 export const checkOf = (checks: Checks, target: string): Checks[number] | undefined => checks.find(check => checkTarget(checks, check) === target);
+export const fixInProgress = (fix: Pick<PullFix, "state"> | null | undefined): boolean => fix?.state === "running" || fix?.state === "waiting";
 /** The one that can do it here now, else the first, which says why not. */
 export const bestTaker = <T extends { readonly problem: string | null }>(takers: readonly T[], here: (taker: T) => boolean): T | undefined => takers.find(taker => taker.problem === null && here(taker)) ?? takers[0];
 

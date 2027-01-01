@@ -729,6 +729,37 @@ test("two candidates about the same existing todo become one: the one that says 
   assert.deepEqual([about[0]!.title, about[0]!.existing!.relation, about[0]!.existing!.changes], ["发送新版方案", "update", { due_date: "2026-10-02" }]);
   assert.deepEqual(about[0]!.evidence.map(entry => entry.excerpt).sort(), ["请周五前发新版方案", "预算等小李确认"]);
   assert.equal(batch.candidates.length, 2);
+  assert.deepEqual(batch.candidates[1]!.depends_on, [about[0]!.candidate_id]);
+  await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: about[0]!.candidate_id, action: "ignore" }] });
+  const again = (await f.me.invoke(organize.extract, { materials: [MAIL] })).batch;
+  assert.deepEqual(again.note_entries, [{ kind: "ignored_again", count: 1 }]);
+  assert.deepEqual(again.candidates.map(c => [c.title, c.depends_on]), [["等待小李确认预算", []]]);
+});
+
+test("same title, different to-dos: each gets its own evidence and ignore decision", async t => {
+  const title = "确认预算", both = "等小李和小张确认预算", lines = ["门店确认预算", "总部确认预算", both];
+  const materials = [{ ...MAIL, text: lines.join("\n") }];
+  const ids: string[] = [];
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [...lines, both].map((excerpt, i) => ({
+    title, evidence: [{ material: 1, excerpt }], ...(i < 2 ? { kind: "request", existing: { id: ids[i], relation: "same" } }
+      : { kind: "waiting", waiting: { who: i === 2 ? "小李" : "小张", what: title } }),
+  })) }));
+  for (const notes of ["门店", "总部"]) ids.push((await f.me.invoke(todoActions.create, { title, notes })).item.id);
+  const read = async () => (await f.me.invoke(organize.extract, { materials })).batch;
+  const batch = await read();
+  assert.deepEqual(batch.candidates.map(c => c.existing?.item_id ?? c.waiting?.who), [...ids, "小李", "小张"]);
+  const [first, second, li] = batch.candidates;
+  const { results } = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [
+    { candidate_id: first!.candidate_id, action: "merge" }, { candidate_id: second!.candidate_id, action: "ignore" },
+    { candidate_id: li!.candidate_id, action: "add" },
+  ] });
+  for (const id of ids) assert.deepEqual((await f.me.invoke(todoActions.get, { id })).item.sources.map(s => s.excerpt), id === ids[0] ? ["", lines[0]] : [""]);
+  assert.equal((await f.me.invoke(todoActions.get, { id: results[2]!.item_id! })).item.waiting?.who, "小李");
+  for (const id of [ids[0]!, results[2]!.item_id!]) {
+    await f.me.invoke(todoActions.status, { id, status: "done" });
+    await f.me.invoke(todoActions.archive, { id, archived: true });
+  }
+  assert.deepEqual((await read()).candidates.map(c => c.waiting?.who), ["小张"]);
 });
 
 test("relative dates use the quoted message, and identical quotes on different days need confirmation", async t => {
@@ -1311,13 +1342,22 @@ test("R-65 a wrong Ignore can be taken back: the candidate waits for a choice ag
 
 test("pasted materials differing after the template have independent ignore decisions", async t => {
   const prefix = "收货清单".repeat(1050);
-  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ ref: "c1", kind: "request", title: "核对门店收货",
-    owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "收货清单" }] }] }));
-  const read = async (suffix: string) => (await f.me.invoke(organize.extract, { materials: [{ title: "交接", text: prefix + suffix }] })).batch;
+  let reply = "";
+  const f = fixture(t, () => reply);
+  const read = async (...stores: string[]) => {
+    reply = JSON.stringify({ reference_only: [], candidates: stores.map((_, i) => ({ kind: "request", title: "核对门店收货",
+      owner: { who: "你", stated: true }, evidence: [{ material: i + 1, excerpt: "收货清单" }] })) });
+    return (await f.me.invoke(organize.extract, { materials: stores.map(store => ({ title: "交接", text: prefix + store })) })).batch;
+  };
   const first = await read("西门店");
   await f.me.invoke(organize.apply, { id: first.batch_id, decisions: [{ candidate_id: first.candidates[0]!.candidate_id, action: "ignore" }] });
   assert.equal((await read("西门店")).candidates.length, 0);
   assert.equal((await read("东门店")).candidates.length, 1);
+  const mixed = await read("西门店", "东门店");
+  assert.deepEqual(mixed.candidates.map(c => c.evidence.map(e => e.material)), [[2]]);
+  await f.me.invoke(organize.apply, { id: mixed.batch_id, decisions: [{ candidate_id: mixed.candidates[0]!.candidate_id, action: "add" }] });
+  assert.deepEqual((await read("东门店", "西门店")).candidates, []);
+  assert.deepEqual((await read("东门店", "南门店")).candidates.map(c => c.evidence.map(e => e.material)), [[2]]);
 });
 
 test("multi-step folding preserves long ids, dependencies, all evidence, and no unverified preselection after placement", async t => {
@@ -1325,8 +1365,9 @@ test("multi-step folding preserves long ids, dependencies, all evidence, and no 
   const f = fixture(t, () => reply);
   const before = (await f.agent.invoke(todoActions.create, { title: "清点数量" })).item;
   const prefix = "source".repeat(6);
-  const common = { kind: "request", title: "清点数量", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "待核实" }] };
+  const common = { kind: "request", title: "清点数量", owner: { who: "你", stated: true } };
   const linked = ["same", "update", "conflict"].map((relation, i) => ({ ...common, ref: prefix + i,
+    evidence: [{ material: 1, excerpt: i === 0 ? "门店 0" : "待核实" }],
     existing: { id: before.id, relation, ...(i === 1 ? { changes: { notes: "增加盘点" } } : {}) } }));
   const materials = Array.from({ length: 6 }, (_, i) => ({ title: String(i), text: "门店 " + i }));
   const receipts = materials.map(({ text }, i) => ({ ...common, ref: prefix + "receipt" + i, title: "收齐凭证",

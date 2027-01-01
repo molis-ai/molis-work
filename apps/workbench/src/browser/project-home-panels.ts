@@ -4,7 +4,8 @@ import type { ToastOptions } from "./shell/ports.js";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeNamedWord, homeWord, type HomeControl } from "./project-home-render.js";
-import type { subscribeShellEvents } from "./shell-event-stream.js";
+import { readClientPluginDirectory, readClientPluginTitles } from "../client-directory.js";
+import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
 
 // ---- personal space first-run card (decision 63 ③ / UXP-09) ------------------------------------------------------------------------
 
@@ -62,95 +63,72 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
     line.textContent = t.text(key);
     return line;
   };
-  const pluginNames = () => {
-    const parse = (selector: string, fallback: string) => { try { return JSON.parse(document.querySelector(selector)?.textContent || fallback); } catch { return JSON.parse(fallback); } };
-    const directory: { id: string }[] = parse("script[data-plugin-directory]", "[]"), titles: Record<string, string> = parse("#workbench-plugin-titles", "{}");
-    return new Map(directory.flatMap(entry => typeof titles[entry.id] === "string" ? [[entry.id, titles[entry.id]!] as const] : []));
-  };
-
-  const overview = async (signal: AbortSignal, names: Map<string, string>) => {
-    const groups = new Map<string, HTMLUListElement>(), more = document.createElement("button");
-    more.type = "button";
-    let incomplete = false, reading = false, changed = false;
-    const showError = (error: unknown) => { if (!signal.aborted) request.show(body, error); };
-
-    const load = async (cursor: string | null) => {
-      // A background refresh can finish before its "updating" page arrives. Listen before every read,
-      // including pagination. A change invalidates the old cursor as well as that page.
-      if (reading) { changed = true; return; }
-      reading = true;
-      let result: OverviewReadResult;
-      try {
-        stream ??= globalThis.molisWorkSubscribeShellEvents!({
-          frame(frame) {
-            if (signal.aborted || !panel.open) return;
-            if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "overview")) void load(null).catch(showError);
-          },
-        });
-        do {
-          changed = false;
-          result = await request<OverviewReadResult>("/api/runtime/overview/read", { method: "POST", body: { kinds: ["task"], cursor }, signal });
-          signal.throwIfAborted();
-          if (changed) cursor = null;
-        } while (changed);
-      } catch (error) {
-        if (!signal.aborted) stopStream();
-        throw error;
-      } finally {
-        reading = false;
-      }
-      if (cursor === null) { groups.clear(); incomplete = false; }
-      for (const row of result.items) {
-        if (typeof row.fields.title !== "string" || !names.has(row.partition_id)) { incomplete = true; continue; }
-        let list = groups.get(row.plugin_id);
-        if (!list) groups.set(row.plugin_id, list = document.createElement("ul"));
-        const link = document.createElement("a"), item = document.createElement("li");
-        const url = new URL("/projects/" + encodeURIComponent(row.partition_id) + "/", location.origin);
-        url.searchParams.set("openPlugin", row.plugin_id); url.searchParams.set("openItem", row.row_id);
-        link.href = url.pathname + url.search;
-        link.textContent = names.get(row.partition_id) + " · " + row.fields.title;
-        item.append(link); list.append(item);
-      }
-      incomplete ||= Boolean(result.incomplete);
-      const next = result.next_cursor;
-      more.disabled = false;
-      body.replaceChildren();
-      const titles = groups.size ? pluginNames() : undefined;
-      for (const [plugin, list] of groups) {
-        const section = document.createElement("section"), heading = document.createElement("h3");
-        heading.textContent = titles?.get(plugin) ?? t.text("workbench.personal-tasks.another-plugin");
-        section.append(heading, list); body.append(section);
-      }
-      if (result.updating) { body.append(status("workbench.home.refreshing")); return; }
-      stopStream();
-      if (incomplete) body.append(status("workbench.personal-tasks.incomplete"));
-      else if (!groups.size && next === null) body.textContent = t.text("workbench.personal-tasks.empty");
-      if (next === null) return;
-      more.textContent = t.text("workbench.personal-tasks.load-more");
-      body.append(more);
-      more.onclick = async () => {
-        more.disabled = true;
-        try { await load(next); }
-        catch (error) {
-          if (signal.aborted) return;
-          more.disabled = false;
-          const failure = document.createElement("p"); failure.setAttribute("role", "status"); body.append(failure);
-          request.show(failure, error);
-        }
-      };
-    };
-    await load(null);
-  };
-
-  const draw = async () => {
+  const draw = () => {
     stopStream(); read?.abort(); body.replaceChildren();
     if (!panel.open) return;
     const { signal } = (read = new AbortController());
+    const groups = new Map<string, HTMLUListElement>(), more = document.createElement("button");
+    more.type = "button";
+    const namesByPlugin = new Map<string, string>();
     try {
-      const { projects } = await request<{ projects: { project_id: string; display_name: string }[] }>("/api/settings/project-plugins", { signal });
-      signal.throwIfAborted();
-      await overview(signal, new Map(projects.map(place => [place.project_id, place.display_name])));
-    } catch (error) { if (!signal.aborted) request.show(body, error); }
+      const titles = readClientPluginTitles(document);
+      for (const { id } of readClientPluginDirectory(document)) if (titles[id]) namesByPlugin.set(id, titles[id]);
+    } catch { /* Keep tasks usable under a generic heading if the page directory is unreadable. */ }
+    let incomplete = false, changed = false;
+    const load = async (cursor: string | null) => {
+      if (more.disabled) { changed = true; return; }
+      more.disabled = true;
+      try {
+        // A refresh can finish before its "updating" page arrives. Listen first and discard invalidated cursors.
+        stream ??= subscribeShellEvents(platformChangeReader("overview", () => void load(null)));
+        let result: OverviewReadResult;
+        do {
+          changed = false;
+          result = await request<OverviewReadResult>("/api/runtime/overview/read", { body: { kinds: ["task"], cursor }, readOnly: true, signal });
+          signal.throwIfAborted();
+          if (changed) cursor = null;
+        } while (changed);
+        if (cursor === null) { groups.clear(); incomplete = false; }
+        const names = new Map(result.spaces?.map(space => [space.partition_id, space.title]));
+        for (const row of result.items) {
+          const space = names.get(row.partition_id);
+          if (!space || typeof row.fields.title !== "string") { incomplete = true; continue; }
+          let list = groups.get(row.plugin_id);
+          if (!list) groups.set(row.plugin_id, list = document.createElement("ul"));
+          const link = document.createElement("a"), item = document.createElement("li");
+          const url = new URL("/projects/" + encodeURIComponent(row.partition_id) + "/", location.origin);
+          url.searchParams.set("openPlugin", row.plugin_id); url.searchParams.set("openItem", row.row_id);
+          link.href = url.pathname + url.search;
+          link.textContent = space + " · " + row.fields.title;
+          item.append(link); list.append(item);
+        }
+        incomplete ||= Boolean(result.incomplete);
+        const next = result.next_cursor;
+        body.replaceChildren();
+        for (const [plugin, list] of groups) {
+          const section = document.createElement("section"), heading = document.createElement("h3");
+          heading.textContent = namesByPlugin.get(plugin) ?? t.text("workbench.personal-tasks.another-plugin");
+          section.append(heading, list); body.append(section);
+        }
+        if (result.updating) { body.append(status("workbench.home.refreshing")); return; }
+        stopStream();
+        if (incomplete) body.append(status("workbench.personal-tasks.incomplete"));
+        else if (!groups.size && next === null) body.textContent = t.text("workbench.personal-tasks.empty");
+        if (next === null) return;
+        more.textContent = t.text("workbench.personal-tasks.load-more");
+        more.onclick = () => load(next);
+        body.append(more);
+      } catch (error) {
+        if (signal.aborted) return;
+        stopStream();
+        if (cursor === null) request.show(body, error);
+        else {
+          const failure = document.createElement("p"); failure.setAttribute("role", "status"); body.append(failure);
+          request.show(failure, error);
+        }
+      } finally { more.disabled = false; }
+    };
+    void load(null);
   };
   panel.addEventListener("toggle", draw);
   if (panel.open) void draw();
@@ -161,9 +139,9 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
 
 interface StartHost {
   root: HTMLElement;
-  read<Output>(suffix: string, body: unknown, signal?: AbortSignal): Promise<Output>;
+  read<Output>(suffix: string, body: unknown, signal?: AbortSignal, readOnly?: boolean): Promise<Output>;
   navigationFrom(): (result: unknown) => boolean;
-  receipt(message: string, options?: Pick<ToastOptions, "action" | "duration">): void;
+  receipt(message: unknown, options?: boolean | Pick<ToastOptions, "action" | "duration">): void;
   close(): void;
 }
 type StartStage = { kind: "stage"; owner_plugin_id: string; installation: SurfaceInstallationRef };
@@ -231,7 +209,7 @@ export function mountStartEntries(host: StartHost) {
     const open = (stage: StartStage) => stage.owner_plugin_id === owner_plugin_id && sameInstallation(target.installation, stage.installation) && navigate(stage);
     if (!retry) host.close();
     try {
-      const result = await host.read<StartResult>("/click", control, request.signal);
+      const result = await host.read<StartResult>("/click", control, request.signal, target.kind === "form");
       if (!current()) return;
       if (result.kind === "stage" && open(result)) return;
       if (retry) { offer(control); return; }
@@ -240,10 +218,10 @@ export function mountStartEntries(host: StartHost) {
       const next = result.retry_open;
       if (next?.kind === "open_result" && sameInstallation(target.installation, next.installation)) offer({ owner_plugin_id, target: next });
       else host.receipt(homeWord("workbench.home.created"));
-    } catch {
+    } catch (error) {
       if (current()) {
         if (retry) offer(control);
-        else host.receipt(homeWord("workbench.home.navigation-failed"));
+        else host.receipt(error, true);
       }
     } finally { if (clicking === request) clicking = null; }
   }

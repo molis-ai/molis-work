@@ -1,7 +1,7 @@
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { ComposerChoiceMention, ComposerCommand, ComposerMention, ComposerMentionPick } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerChoiceMention, ComposerMention, ComposerMentionPick } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { mentionSearchHits, searchHitCaption } from "../browser-helpers.js";
 import { narrowComposerCommands, renderComposerAddMenu, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
@@ -21,7 +21,6 @@ import { http, itemKey, mac, parentPicker, route, type Composer, type Source } f
 
 export interface ComposerMenus {
   openAdd(focus: boolean, toggle?: boolean, opener?: HTMLElement): void;
-  command(row: HTMLElement): ComposerCommand | undefined;
   /** Opens the trusted parent-hosted source picker for a framed local composer (`S-composer-source-call` item 5). */
   openParentSources(opener?: HTMLElement): void;
   /** Draws the open `/` menu again for the words typed after it (`c.typed`). */
@@ -88,7 +87,6 @@ function createParentPickerBridge(c: Composer) {
 /** Manages popup positioning, active-descendant roving, and close/refocus semantics for the composer's menus. */
 function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () => void) {
   const { shell, field } = c;
-  const actions = new WeakMap<HTMLElement, ComposerCommand>();
   const typedMenu = () => Boolean(c.open && (c.typed || c.mention));
   const rows = () => [...c.open?.querySelectorAll<HTMLElement>("[role^=menuitem]:not(:disabled)") ?? []];
   const addMenu = () => shell.querySelector<HTMLElement>(".mw-composer__start [data-compose-menu]");
@@ -101,17 +99,14 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     field.setAttribute("aria-activedescendant", row.id);
     row.scrollIntoView({ block: "nearest" });
   }
-  function show(menu: HTMLElement, html: string, focus = true, commands?: readonly ComposerCommand[]) {
+  function show(menu: HTMLElement, html: string, focus = true, commands?: Composer["shownCommands"]) {
     if (c.open !== menu) c.close();
+    // The row indices belong to this drawing. The owner can reorder its list in place while the menu is open.
+    c.shownCommands = commands?.slice();
     // Drawn again while the person is in it (the sources arrive): the focus stays in the menu instead of falling to the page, where Esc no longer reaches the composer.
     const kept = menu.contains(document.activeElement);
     const active = kept && document.activeElement instanceof HTMLElement ? document.activeElement.dataset : null;
     menu.innerHTML = html;
-    // An async offer may change the next command list before a click or Enter on this one.
-    if (commands) for (const row of menu.querySelectorAll<HTMLElement>("[data-composer-command]")) {
-      const action = commands[Number(row.dataset.composerCommand)];
-      if (action) actions.set(row, action);
-    }
     menu.hidden = false; c.open = menu;
     // The capsule includes earlier picks. Keep them visible while looking for the next @ mention.
     const top = shell.getBoundingClientRect().top;
@@ -121,7 +116,8 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     menu.parentElement?.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
     if (typedMenu()) activate(rows()[0]);
     else if (focus || kept) {
-      const same = active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
+      const same = active?.composerCommand !== undefined ? menu.querySelector<HTMLElement>(`[data-composer-command="${active.composerCommand}"]`)
+        : active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
         .find(row => row.dataset.composerControl === active.composerControl && row.dataset.composerOption === active.composerOption);
       (same || menu.querySelector<HTMLElement>("[data-composer-query], [role^=menuitem]:not(:disabled)"))?.focus({ preventScroll: true });
     }
@@ -134,10 +130,10 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     const opener = menu.parentElement?.querySelector<HTMLElement>("[aria-expanded]");
     opener?.setAttribute("aria-expanded", "false");
     const inside = menu.contains(document.activeElement);
-    menu.hidden = true; menu.replaceChildren();
+    c.shownCommands = undefined; menu.hidden = true; menu.replaceChildren();
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };
-  return { typedMenu, rows, addMenu, activate, show, actions };
+  return { typedMenu, rows, addMenu, activate, show };
 }
 
 /** What `@` found, as its rows say it: the search's hits with their plugin, the page's own with where they are. */
@@ -242,7 +238,7 @@ export function composerMenus(c: Composer): ComposerMenus {
     const menu = addMenu();
     if (!menu) return;
     if (c.picking) return show(menu, renderComposerPick(labels, c.picking.source, c.picking.query, c.picking.found), focus);
-    const commands = options.commands ?? [];
+    const commands = (!c.typed && c.open === menu ? c.shownCommands : undefined) ?? options.commands ?? [];
     if (c.typed) return show(menu, renderComposerCommands(labels, narrowComposerCommands(commands, c.typed), options.commandMenu, !c.typed.replace(/^[/、]/u, "").trim()), false, commands);
     const sourcesPart = !c.offersSources ? ("unavailable" as const)
       : parentPicker() ? ("parent" as const)
@@ -260,11 +256,10 @@ export function composerMenus(c: Composer): ComposerMenus {
   }
   const mentions = createMentionActions(c, popup, later, openParentPicker);
   return {
-    command: row => popup.actions.get(row),
     openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);
-      const hasOtherAddItems = Boolean(options.attachments || (c.toolsInAdd && options.controls?.length) || options.commands?.some((cmd) => cmd.add !== false));
-      if (c.offersSources && !c.typed && parentPicker() && !hasOtherAddItems) {
+      if (c.offersSources && !c.typed && parentPicker() && !options.attachments
+        && !(c.toolsInAdd && options.controls?.length) && !options.commands?.some(cmd => cmd.add !== false)) {
         c.close();
         openParentPicker("sources", opener);
         return;

@@ -165,6 +165,17 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
     };
   }
 
+  /** Those of `keys` that have a record, asked in one statement. */
+  recordedKeys(projectId: string, actorId: string, operation: string, keys: readonly string[]): string[] {
+    const found = new Set((this.db
+      .prepare(`
+        SELECT idempotency_key FROM idempotency_records
+        WHERE project_id = ? AND actor_id = ? AND operation = ? AND idempotency_key IN (SELECT value FROM json_each(?))
+      `)
+      .all(projectId, actorId, operation, JSON.stringify(keys)) as Row[]).map(row => text(row.idempotency_key)));
+    return keys.filter(key => found.has(key));
+  }
+
   putIdempotency(input: {
     projectId: string;
     actorId: string;

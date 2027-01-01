@@ -1,4 +1,5 @@
 import type { StepWorkRead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { codingComposerLabels, CodingWay } from "../../words.js";
@@ -47,6 +48,16 @@ export interface State {
   /** The last press on a task (`openTask`); aborted by the next one and by a hand on the page, so an answer that comes late opens nothing over them. */
   taskPress: AbortController | null;
   changeItem: string;
+  /** What is asked beside a conversation on this page (aside.ts), while it shows that. */
+  aside: import("./aside.js").Aside | null;
+  /** A branch is being made: one press, one branch. */
+  forking: boolean;
+  /** By branch: whether the rounds it was given are folded to one line. */
+  forkFolds: Map<string, boolean>;
+  /** By session: what was brought to its box from beside it, for the next words sent. */
+  brought: Map<string, readonly CodingPickedMaterial[]>;
+  /** The question about work on the same files is open: left unanswered with the conversation. */
+  leaveOverlap: (() => void) | null;
   characterSelections: Map<string, CharacterRef | null>;
   characterSkills: Map<string, readonly string[]>;
   characterTitles: Map<string, string>;
@@ -64,6 +75,7 @@ export interface State {
   /** The composer's own send is on its way: unlike a round started by another button, the person may go on writing. */
   /** Sessions currently sending from the composer, scoped per session so switching sessions never locks another. */
   composerSendingSessions?: Set<string>;
+  prioritySaving?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
   creating: boolean;
   current: string;
@@ -107,7 +119,7 @@ export interface State {
   readAgain: boolean;
   /** The read under way, the one asked for during it included. */
   reading: Promise<import("./read.js").ReadEnd>;
-  materialSelections: Map<string, readonly unknown[]>;
+  materialSelections: Map<string, readonly CodingPickedMaterial[]>;
   materialTicket: number;
   mcpSourceChoices: McpSourceRef[];
   mcpSourceSelections: Map<string, readonly McpSourceRef[]>;
@@ -163,8 +175,6 @@ export interface State {
   selectionTask: Promise<unknown> | undefined;
   /** Sessions currently submitting a round or supplement, scoped per session so another session stays interactive. */
   sendingSessions?: Set<string>;
-  /** Priority writes stay with the session that started them while its header is reused. */
-  prioritySaving?: Set<string>;
   sessionOnShow: boolean;
   state: StateRead;
   stateLoaded: boolean;

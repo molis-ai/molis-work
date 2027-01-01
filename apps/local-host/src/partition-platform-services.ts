@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
-import { type ActionCallContext, type ActionSubject, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionSubject, ActionError, LOCAL_PERSON_ACTOR_ID, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -10,10 +10,10 @@ import { AttentionDispositions, attentionOverviewNotificationRows } from "@molis
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
-import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
+import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, isPlatformPart, isSubject, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
-import type { DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { DueSubscription, DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { attentionIn } from "./attention-owners.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -191,12 +191,13 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
 }
 
 /**
- * Objects of a plugin changed in a partition: whatever waits for one of them (`services.due.watch`) falls due a while later. The caller's own
- * account of which piece of work it is on goes with it. Without the Host's running services nobody waits.
+ * Objects of a plugin, or of a part of the platform (`ownerId`), changed in a partition. This is the one way a change gets into the register (120-4):
+ * whatever waits for one of them falls due a while later. The caller's own account of which piece of work it is on goes with it. Nothing changes
+ * where the Host's services do not run.
  */
-export function partitionObjectsChanged(home: string, partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, what: { readonly gone?: boolean; readonly revision?: string } = {}): void {
-  runningPartitionPlatformServices(home)?.objectsChanged(partitionId, pluginUuid, subjects, caller?.pieces_of_work ?? [], what);
-  if (what?.gone) for (const { kind, id } of subjects) namedThingGone(home, { by: pluginUuid, project_id: partitionId, kind, id });
+export function partitionObjectsChanged(home: string, partitionId: string, ownerId: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, what: Omit<ReportedChange, "subject"> = {}): void {
+  runningPartitionPlatformServices(home)?.objectsChanged(partitionId, ownerId, subjects, caller?.pieces_of_work ?? [], what);
+  if (what?.gone) for (const { kind, id } of subjects) namedThingGone(home, { by: ownerId, project_id: partitionId, kind, id });
 }
 
 /** As `registerPartitionDue`, for an entry that waits for an object to change. */
@@ -240,7 +241,6 @@ export interface PlatformDueOwner {
   missed(entries: readonly DueExpiredRecord[]): void;
 }
 const platformDueOwners = homeSlot("platform-due-owners", () => new Map<string, PlatformDueOwner>(), { lifetime: "process" });
-const isPlatformOwner = (id: string): boolean => id.startsWith("system.");
 
 /** Takes this owner's entries from now on, and tells the timer there is someone to hand them to. */
 export function attachPlatformDue(home: string, ownerId: string, owner: PlatformDueOwner): () => void {
@@ -266,6 +266,15 @@ export function platformDueEntries(home: string, ownerId: string) {
     next: (partitionId: string, entryKey: string): string | null => read(due => due.readyAt(owner(partitionId), entryKey)),
     register: (partitionId: string, entry: PluginDueEntry): string => registerPartitionDue(home, owner(partitionId), entry).due_at,
     repeat: (partitionId: string, entryKey: string, timing: DueRepeat): string | null => repeatPartitionDue(home, owner(partitionId), entryKey, timing)?.due_at ?? null,
+    /**
+     * Falls due once what it subscribes to changed, also from a while before (`DueRegistry.subscribe`); `entry.change` says what. Only the platform has
+     * this: a plugin waits for one object by its name (`services.due.watch`).
+     */
+    subscribe(partitionId: string, entryKey: string, subscription: DueSubscription): void {
+      const services = runningPartitionPlatformServices(home);
+      if (services) { services.subscribeDue(owner(partitionId), entryKey, subscription); return; }
+      read(due => { due.subscribe(owner(partitionId), entryKey, subscription); });
+    },
     cancel(partitionId: string, entryKey: string): void {
       const services = runningPartitionPlatformServices(home);
       if (services) { services.cancelDue(owner(partitionId), entryKey); return; }
@@ -295,7 +304,7 @@ export class PartitionPlatformServices {
     this.timer = new DueTimer(this.due, {
       now,
       wake: async entry => {
-        if (isPlatformOwner(entry.plugin_id)) {
+        if (isPlatformPart(entry.plugin_id)) {
           const owner = homeTable(this.home, platformDueOwners).get(entry.plugin_id);
           // Not started yet: the entry stays and is tried again within the grace.
           if (!owner) throw new ActionError("actions.unavailable", "The platform part that keeps this time has not started", { text_key: "common.error.unavailable" });
@@ -376,11 +385,19 @@ export class PartitionPlatformServices {
     return record;
   }
 
-  objectsChanged(partitionId: string, pluginUuid: string, subjects: readonly ActionSubject[], pieces: readonly { readonly plugin_uuid: string; readonly work: string }[], what: { readonly gone?: boolean; readonly revision?: string }): void {
-    let waited = false;
+  objectsChanged(partitionId: string, ownerId: string, subjects: readonly ActionSubject[], pieces: readonly PieceOfWork[], what: Omit<ReportedChange, "subject">): void {
+    // One that names no object is left out, and the others are still told.
+    const changes = subjects.map(({ kind, id }) => ({ ...what, subject: { plugin_uuid: ownerId, kind, id } })).filter(({ subject }) => isSubject(subject));
+    if (!changes.length) return;
     // A change that cannot be noted is no reason to fail what made it.
-    for (const { kind, id } of subjects) try { waited = this.due.changed(partitionId, { plugin_uuid: pluginUuid, kind, id }, pieces, what) || waited; } catch { continue; }
-    if (waited) this.timer.arm();
+    try { if (this.due.report(partitionId, changes, pieces)) this.timer.arm(); }
+    catch (error) { hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId, plugin_id: ownerId }); }
+  }
+
+  /** One of the platform's own subscriptions; what it is to hear of already falls due at once. */
+  subscribeDue(owner: DueEntryOwner, entryKey: string, subscription: DueSubscription): void {
+    this.due.subscribe(owner, entryKey, subscription);
+    this.timer.arm();
   }
 
   cancelDue(owner: DueEntryOwner, entryKey: string): boolean {
@@ -531,6 +548,16 @@ export function forgetRetainedPlatformRecords(home: string, installId: string, p
     try { settings.clearInstall(installId); } finally { settings.close(); }
   });
   // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
+}
+
+/** What was reported of a plugin's objects goes with its data, in one partition or in every one. */
+export function forgetObjectChanges(home: string, pluginUuid: string, partition: string | undefined): void {
+  const services = runningPartitionPlatformServices(home);
+  if (services) { services.due.forgetObjects(pluginUuid, partition); return; }
+  ifStore(home, DUE_REGISTRY_STORE, () => {
+    const due = openDueRegistry(home);
+    try { due.forgetObjects(pluginUuid, partition); } finally { due.close(); }
+  });
 }
 
 /**

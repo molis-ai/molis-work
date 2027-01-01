@@ -66,6 +66,7 @@ export { LOCALE_COOKIE, currentLocale, htmlLang, safeNextPath, localeSetCookie, 
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-deletion.js";
 export { ProjectDeletionService, type ProjectDeletionPorts, projectDeletedHooksFor, homeProjectOwners } from "./project-deletion-service.js";
 export { ProjectDeletedHooks, WORK_RECORDS_PRIORITY, type ProjectDeletedOwner } from "./project-deleted-hooks.js";
+export { connectionBreaks } from "./evaluation/studio.js";
 export { closeHomeEvaluation, evaluationForHome, evaluationBench, evaluationJudge, registerEvaluationReplayScenario } from "./evaluation/host.js";
 export { answerInRoom, type RoomModel } from "./evaluation/room.js";
 export { ownerLabel, handleProjectRecycleHttp, type LocalWebCatalogRunner } from "./web-project-settings.js";

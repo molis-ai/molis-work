@@ -51,6 +51,10 @@ const PAGES_BAR_STYLES = `
     .plugin-stage-about > h1 { flex: 0 1 auto; min-width: 0; max-width: 42%; color: var(--muted); }
     [data-pages-editor-status] { flex: none; }
     [data-pages-editor-status]:empty { display: none; }
+    [data-pages-editor-status][data-mw-state="failed"] {
+      flex: 1 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap; gap: 2px 6px;
+      white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
+    }
     [data-placement-slot] { align-items: center; }
     .placement-bar > .placement-bar-where { max-width: none; }
     @container stage-about (max-width: 440px) {
@@ -70,6 +74,7 @@ const PAGES_BAR_STYLES = `
     }
     @container plugin-stage (max-width: 560px) {
       .plugin-stage-about:has([data-mw-state="failed"]) { order: 1; flex-basis: 100%; flex-wrap: wrap; }
+      [data-pages-editor-status][data-mw-state="failed"] { order: 1; flex-basis: 100%; }
       @media (pointer: coarse) {
         .plugin-stage-about { order: 1; flex-basis: 100%; flex-wrap: wrap; }
       }

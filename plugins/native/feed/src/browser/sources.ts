@@ -177,6 +177,7 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
     saved.reset();
     delete saved.dataset.savedSourceId;
   }
+  if (draft && setup && kind !== previousKind) delete draft.dataset.createdSourceId;
   const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = Boolean(draft?.dataset.createdSourceId);
   all("[data-feed-setup-kind]", dialog).forEach(panel => {
     panel.hidden = !setup || panel.dataset.feedSetupKind !== kind;
@@ -223,8 +224,8 @@ export function feedSources(page: FeedPage) {
     else molisWorkRequest.show(node, message);
     return node;
   };
-  const saveSchedule = (id: string, minutes: number) => page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT",
-    minutes === 0 ? { mode: "manual" } : { mode: "interval", enabled: true, interval_minutes: minutes });
+  const saveSchedule = (id: string, frequency: string) => page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT",
+    frequency === "manual" ? { mode: "manual" } : { mode: "interval", enabled: true, interval_minutes: Number(frequency) });
   const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
   // The source command has answered. Only the list can be retried here, even when reading it fails again.
   const reread: SourceReadback = async (check, anchor, id) => {
@@ -338,7 +339,7 @@ export function feedSources(page: FeedPage) {
         : kind === "web_query" ? { kind, name, query: field(form, '[data-feed-source-value="web_query"]') }
         : { kind: "configured", name, integration_id: kind.split(":")[1], values, preset_id: panel && field(panel, "[data-feed-preset-id]") || undefined };
       // Read as pressed: the person may have moved on before the second write is sent.
-      const saved = form.dataset.savedSourceId, minutes = Number(field(form, "[data-feed-create-frequency]"));
+      const saved = form.dataset.savedSourceId, frequency = field(form, "[data-feed-create-frequency]");
       const created = form.dataset.createdSourceId;
       let id = saved || created;
       if (!id) {
@@ -347,7 +348,7 @@ export function feedSources(page: FeedPage) {
         if (account) added(id);
       }
       // The first PUT may have taken effect without a reply. A retry must also apply a switch to manual.
-      if (!saved && (minutes || created)) try { await saveSchedule(id, minutes); }
+      if (!saved && frequency && (created || frequency !== "manual")) try { await saveSchedule(id, frequency); }
       catch (error) {
         const uncertain = stepOf(error) === "check_result";
         const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
@@ -412,7 +413,7 @@ export function feedSources(page: FeedPage) {
       if (page.holds(check)) markSaved(area, DETAIL_FIELDS);
     }
     if (edits.schedule) {
-      try { await saveSchedule(id, frequency === "manual" ? 0 : Number(frequency)); }
+      try { await saveSchedule(id, frequency); }
       catch (error) {
         const lead = uiText.text(edits.details ? "feed.sources.details-saved-schedule-not-saved" : "feed.sources.schedule-not-saved");
         page.failed(check, error, () => { reflectSettingsEdits(area); status(area, error)?.prepend(lead, " "); }, lead);

@@ -15,6 +15,13 @@ import {
   SEARCH_ENTRIES_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, SUBJECT_REFERENCE_TYPE, WORKFLOW_CONTENT_SCHEMAS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineArtifactPreviewAction, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import type { DatabaseSync } from "node:sqlite";
+import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import "./fixtures/host-provisions.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { inspectPluginHomeSchema } from "@molis-ai/molis-work-plugin-runtime";
+import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 const KEY = "example.read";
@@ -583,6 +590,55 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
 function blockFixture(): BlockFixture {
   return { ...declarationManifest(), ui: { contributions: [] } };
 }
+
+// ---- which rows go to which table (`databases.partition.moved`) -----------------------------------------------------------
+
+const TWO_TABLES = "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, amount TEXT); CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, number INTEGER, amount TEXT, currency TEXT);";
+const STEP = { from: "entries", key: "id", to: "entries_2", to_key: "id" };
+const movingManifest = (moved: unknown, more: Part = {}, schema = TWO_TABLES) => declarationManifest({ permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Keeps notes" })),
+  databases: { partition: { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema, ...(moved === undefined ? {} : { moved }) } }, ...more });
+/** What reading the Manifest, and then trying its schema out as an installation does, says is wrong: the code and what it is about. */
+function movedRefused(manifest: Part): (string | undefined)[][] {
+  try {
+    const { databases } = parsePluginManifest(manifest);
+    inspectPluginHomeSchema(databases!.partition!, { scratch: () => openHomeSqliteFile(":memory:"), objects: db => listSqliteObjects(db as DatabaseSync), shape: db => describeSqliteSchema(db as DatabaseSync) });
+    return [];
+  } catch (error) {
+    assert.ok(error instanceof ActionError && error.code === "plugin.declaration_invalid", String(error));
+    assert.equal(error.text_key, "common.error.invalid");
+    const problems = error.details!.problems as PluginDeclarationProblem[];
+    // Every one is said in each language, with all it names in its place.
+    for (const { text_key, text_args } of problems) for (const locale of ["en", "zh", "ja"]) {
+      const said = readWorkbenchText(text_key!, locale, textArgs(text_args!));
+      assert.ok(!said.includes(text_key!) && !/[{}]/u.test(said) && Object.values(text_args!).every(name => said.includes(String(name))), `${locale} ${text_key}: ${said}`);
+    }
+    return problems.map(({ code, text_args }) => [code?.replace("plugin.declaration.", ""), ...Object.entries(text_args!).flatMap(([name, value]) => name === "path" ? [] : [String(value)])]);
+  }
+}
+
+test("moved: the steps rows take are read as written, and a Manifest without any is as it was", () => {
+  for (const moved of [undefined, [], [STEP], [STEP, { ...STEP, to: "ENTRIES_3" }]]) {
+    const manifest = movingManifest(moved, {}, `${TWO_TABLES} CREATE TABLE IF NOT EXISTS entries_3 (id VARCHAR(40) PRIMARY KEY)`);
+    assert.deepEqual([movedRefused(manifest), parsePluginManifest(manifest)], [[], manifest]);
+  }
+  assert.throws(() => parsePluginManifest(movingManifest(undefined, { databases: { partition: { ...(movingManifest([STEP]).databases as { partition: Part }).partition, moves: [] } } })), { code: "plugin.manifest_invalid" });
+});
+
+test("moved: a step that is not whole, goes nowhere, comes twice or takes a synced table is refused", () => {
+  for (const moved of [STEP, "entries", [null], [{ from: "entries", key: "id", to: "entries_2" }], [{ ...STEP, key: 1 }], [{ ...STEP, to_key: "" }], [{ ...STEP, where: "amount > 0" }]]) assert.deepEqual(movedRefused(movingManifest(moved)), [["moved_invalid"]], JSON.stringify(moved));
+  assert.deepEqual(movedRefused(movingManifest([STEP, { ...STEP, to: "Entries" }, { ...STEP, from: "ENTRIES", key: "ID" }])), [["moved_same_table", "entries"], ["moved_repeated", "ENTRIES", "entries_2"]]);
+  const collection = { id: "entries", title: "Entries", schema_version: 1, requires: [] }, tracked = { table: "notes", key: [{ column: "id" }] };
+  for (const [named, tracking] of [["entries", [{ ...tracked, table: "entries" }]], ["entries_2", [{ ...tracked, table: "entries_2" }]], ["entries", [{ ...tracked, lookup: { table: "entries", match: [{ column: "id", rowColumn: "entry" }] } }]]] as const) {
+    assert.deepEqual(movedRefused(movingManifest([STEP], { sync: { protocol_version: 1, collections: [{ ...collection, tracking }] } })), [["moved_synced", named]]);
+  }
+  assert.deepEqual(movedRefused(movingManifest([STEP], { sync: { protocol_version: 1, collections: [{ ...collection, tracking: [tracked] }] } }, `${TWO_TABLES} CREATE TABLE notes (id TEXT PRIMARY KEY);`)), [], "another table may be synced");
+});
+
+test("moved: a table or a column that the schema beside it does not have, and an id that may repeat or would change its type, are refused before anything is installed", () => {
+  assert.deepEqual(movedRefused(movingManifest([{ from: "entry", key: "id", to: "entries_3", to_key: "id" }, { ...STEP, key: "uuid", to_key: "nr" }])),
+    [["moved_table_missing", "entry"], ["moved_table_missing", "entries_3"], ["moved_column_missing", "entries", "uuid"], ["moved_column_missing", "entries_2", "nr"]]);
+  assert.deepEqual(movedRefused(movingManifest([{ ...STEP, to_key: "number" }])), [["moved_key_repeats", "entries_2", "number"], ["moved_key_type", "entries.id", "entries_2.number"]]);
+});
 
 test("N26: each extended declaration is read", () => {
   for (const [name, add] of BLOCKS) {

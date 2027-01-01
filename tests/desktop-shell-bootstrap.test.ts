@@ -602,7 +602,7 @@ test("P2-12 cold-start failure log line matches selected language without mixing
     navigatorLanguages: ["ja-JP"],
   });
   assert.equal(ja.documentElement.lang, "ja");
-  assert.equal(ja.h1.textContent, "Molis Workを起動できませんでした");
+  assert.equal(ja.h1.textContent, "Molis Work を起動できませんでした");
   assert.equal(ja.logLine?.textContent, "ログファイル：/Users/alice/.molis-work/logs/desktop-host.log");
   assert.equal(ja.logLine?.hidden, false);
 

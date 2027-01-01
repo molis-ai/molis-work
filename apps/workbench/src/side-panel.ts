@@ -672,6 +672,12 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
 export const SIDE_PANEL_STYLES = String.raw`
 html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
 html body.immersive-workbench .mw-side-column[hidden]{display:none}
+/* The column goes the way a block comes into it (side-panel.ts RISE): to the right as it fades, on the short clock. Its blocks are hidden at once, as before; only what is drawn stays for the going. */
+@media(width > 760px) and (prefers-reduced-motion:no-preference){
+  html body.immersive-workbench .mw-side-column{transition:display var(--dur-hover) allow-discrete}
+  html body.immersive-workbench .mw-side-column[hidden]{pointer-events:none}
+  html body.immersive-workbench .mw-side-column[hidden]>.mw-side-block{transition:opacity var(--dur-hover) var(--ease-quint),translate var(--dur-hover) var(--ease-quint),display var(--dur-hover) allow-discrete;opacity:0;translate:18px 0}
+}
 @media(width > 760px){
   body.immersive-workbench[data-side-open=true]>.mw-env-badge{right:calc(var(--side-panel-width,320px) + var(--frame-gap,8px) + 16px)}
 }

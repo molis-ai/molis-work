@@ -50,7 +50,7 @@ export interface AssistantHostParts {
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
-  setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
+  setupMaterial?(work: StoredWork, offered: readonly ActionView[]): AgentTextMaterial | undefined;
   /** What a session the person handed over says, asked of its owner once more for the plugin they chose; none where it may not be read any more. */
   handedSession?(work_id: string, material: Pick<ReadMaterial, "material_id" | "handed_over">): Promise<string | undefined>;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */
@@ -95,6 +95,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   stepWords?(work: StoredWork): Promise<CapabilityStepReader>;
   /** The person's own actions in a work's scope. An effect carries the current workbench decision. */
   scopeActions?(work: Pick<StoredWork, "project_ref"> & Partial<Pick<StoredWork, "work_id">>, decision?: AssistantPersonDecision, signal?: AbortSignal): Promise<PersonActions>;
+  /** Whether the person refused their Assistant this action where the work is: then the platform does not do it for the Assistant either. */
+  refusedAction?(work: StoredWork, view: Omit<ActionView, "availability">): boolean;
   prepareConnectionAnswer?(work: StoredWork, questions: readonly AgentQuestion[], answers: readonly AgentQuestionAnswer[] | undefined): Promise<() => void>;
   /**
    * A file of the project's folders, or a version the platform's materials service fixed, read back as the person through
@@ -122,10 +124,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     /** A Skill one round accepted, as the catalog's record of uses keeps it. */
     recordSkillUse(use: SkillUse): void;
   };
+  proactive?: Pick<import("./assistant-proactive-looks.js").ProactiveLooksPorts, "heldUntil" | "changes" | "byHand">;
   /** Holds the one command a round that a plugin's time opened hands in with to that installation's own data (`assistant.scheduled.run`). */
-  /** What the gate for looks of its own asks of the Host: until when the project holds back what runs by itself, and whether something changed there since then. */
-  proactive?: { heldUntil(projectId: string): string | null; changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null>;
-    lately(project: LocalHostProjectReference, since: string | null): Promise<Pick<import("./assistant-inputs.js").LookEvent, "changed" | "by_hand">> };
   scheduledReport?: Pick<import("./assistant-scheduled.js").ScheduledPorts, "reportTo" | "stillReads">;
   /** The platform memory of this Home (specs/archive/memory-system). Absent: the Assistant keeps and recalls nothing. */
   /** `editor`: the Assistant's own call context, whose edits the memory owner asks the permission service about (see memory-host `withExecution`). */
@@ -178,6 +178,8 @@ export function pageEventText(event: import("./assistant-inputs.js").PageEvent):
 
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
   page_event?: import("./assistant-inputs.js").PageEvent;
+  /** An observer of this send can wait for naming and placement without holding up the conversation. */
+  onNaming?(done: ReturnType<typeof import("./assistant-send.js").titleWork>): void;
   /**
    * The person themselves, in this conversation in the workbench: words they typed and sent, or their press of 「接着做」 on its board. Only then
    * does a Send go on with a work they stopped (S-stopped-work-reopen). Set by the panel's door, never read from HTTP input.

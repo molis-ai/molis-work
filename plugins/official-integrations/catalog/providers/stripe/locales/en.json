@@ -19,13 +19,13 @@
     "stripe.guide.mcp-link": "View the official Stripe MCP",
     "stripe.guide.oauth-link": "View Stripe Connect OAuth",
     "stripe.guide.token-note": "Create a restricted API key. Don’t paste a publishable key.",
-    "stripe.oauth.note": "Enter the platform’s Secret Key in the Client Secret field. The default read_only scope lets you look up customers, invoices, and payments. Choosing read_write also grants write access.",
+    "stripe.oauth.note": "Enter the platform’s Secret Key as the Client Secret. The default scope is read_only; selecting read_write also grants write access. Molis Work only reads Stripe data and doesn’t make changes.",
     "stripe.oauth.stripe-scope": "Stripe scope (default read_only, use read_write only if required)",
     "stripe.setup.open-stripe-api-keys": "Open Stripe API keys",
     "stripe.permission.network.reason": "Read Stripe account details and events, customer names and emails, invoices, and payment amounts and statuses",
     "stripe.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "stripe.permission.secret.reason": "Use your securely stored Stripe connection credentials",
-    "stripe.does.things": "customers, invoices and payments",
+    "stripe.does.things": "customers, invoices, and payments",
     "stripe.does.watches": "account events"
   }
 }

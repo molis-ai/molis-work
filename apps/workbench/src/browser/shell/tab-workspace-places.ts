@@ -1,7 +1,9 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
-import type { Pane, Tab, Workspace } from "./ports.js";
 import { beforeTabChange } from "./tab-draft-save.js";
+import { closeAsked, goesWith } from "./close-working.js";
+import type { Pane, Tab, Workspace, WorkspaceState } from "./ports.js";
 
 type PlacesWorkspace = Workspace;
 
@@ -382,15 +384,31 @@ export function createPlaces(workspace: PlacesWorkspace) {
             : pane.viewPlugin === detail.surface || pane.tabs.some((tab) => tab.plugin === detail.surface))),
     );
   });
+  async function closeTabAndFocus(paneId: string, tabId?: string, from = document.activeElement, focus = workspace.strip.focusActiveTab) {
+    if ((await closeTabBackInWorkspace(workspace, paneId, tabId)) === false) return;
+    if (!document.activeElement || document.activeElement === document.body || document.activeElement === from) focus();
+  }
+  /** What the person closes: asked about first where work would stop with it. `apply` is the same close, on the arrangement it is given. */
+  const closing = (apply: (state: WorkspaceState) => unknown, close: () => void) =>
+    closeAsked(() => goesWith(workspace.state, apply), { route: workspace.host.route, say: (words, failed) => workspace.showToast?.(words, failed) }, close);
   return {
     coverLabel,
     leaveCoverDirectory,
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
-    async closeTabAndFocus(paneId: string, tabId?: string) {
-      const initial = document.activeElement;
-      if ((await closeTabBackInWorkspace(workspace, paneId, tabId)) === false) return;
-      // Saving may take a while. Return to the new tab only if focus stayed put or left with the old strip.
-      if (document.activeElement === initial || document.activeElement === document.body) workspace.strip.focusActiveTab();
+    closeTabAndFocus,
+    closing,
+    /** The person's own close of a tab. `after`: once it is closed, unless they went on somewhere else while its work was being stopped. */
+    closeByPerson(paneId: string, tabId: string | undefined, after?: () => void) {
+      const from = document.activeElement;
+      closing(
+        (state) => tabId && workspace.ops.closeTab(state, paneId, tabId),
+        () => {
+          // It can have been moved to the other half meanwhile.
+          const pane = workspace.state.panes.find((one) => one.tabs.some((tab) => tab.id === tabId));
+          if (after) void closeTabAndFocus(pane?.id ?? paneId, tabId, from, after);
+          else void closeTabBackInWorkspace(workspace, pane?.id ?? paneId, tabId);
+        },
+      );
     },
     rememberTab,
     announcePlace,
@@ -473,7 +491,7 @@ type ShortcutsWorkspace = Workspace;
 function bindTabStripAndCoverShortcuts(workspace: ShortcutsWorkspace) {
   const { panesEl, titlebarStrip, places, strip, MAC } = workspace;
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (event.defaultPrevented || event.repeat || composing(event) || event.shiftKey || event.altKey) return;
     if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
     const close = event.key.toLowerCase() === "w",
       n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
@@ -502,7 +520,7 @@ function bindTabStripAndCoverShortcuts(workspace: ShortcutsWorkspace) {
       : tabs[n === 9 ? tabs.length - 1 : n - 1];
     if (!paneId || !tab) return;
     event.preventDefault();
-    if (close) return void places.closeTabAndFocus(paneId, tab.dataset.tabId);
+    if (close) return places.closeByPerson(paneId, tab.dataset.tabId, () => strip.focusActiveTab());
     strip.activate(paneId, tab.dataset.tabId);
     strip.focusActiveTab();
   });
@@ -596,7 +614,7 @@ export function bindPlaceShortcuts(workspace: ShortcutsWorkspace) {
   });
   document.addEventListener("keydown", (event) => {
     if (
-      event.isComposing ||
+      composing(event) ||
       event.key !== "Enter" ||
       !event.shiftKey ||
       event.altKey ||
@@ -635,6 +653,7 @@ export function bindPlaceShortcuts(workspace: ShortcutsWorkspace) {
     if (button.dataset.workspaceHistory === "forward") places.goHistory(1);
   });
   document.addEventListener("keydown", (event) => {
+    if (composing(event)) return;
     const delta = places.historyStep(event);
     if (
       !delta ||

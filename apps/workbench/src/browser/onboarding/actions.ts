@@ -4,7 +4,7 @@ import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
 import { carryName } from "./setups.js";
 import { folderTaker, keptDrafts, partOpening, type PlanHost } from "./plan.js";
-import { directory, invalidateSource, invalidateSourceForEdit, sourceName, type Sessions } from "./selection.js";
+import { directory, invalidateSource, sourceName, type Sessions } from "./selection.js";
 import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
 import type { TalkHost } from "./talk.js";
 import type { Directories, Uploads, UploadStore } from "./uploads.js";
@@ -28,7 +28,7 @@ type Runner = (work: () => Promise<unknown> | void, focus?: string) => Promise<v
 type Changer = (work: () => Promise<unknown> | void) => Promise<void>;
 
 function createSourceActions(host: ActionHost, change: Changer) {
-  const { selection, page, flow, directories, uploads, saves, sources } = host;
+  const { selection, page, flow, directories, uploads, saves } = host;
   const source = (kind: string) => selection.source(kind)!;
 
   async function removeSource(kind: SourceKind) {
@@ -50,17 +50,13 @@ function createSourceActions(host: ActionHost, change: Changer) {
         return;
       }
     }
+    if (kind === "mail") { if (await flow.reopen()) await flow.bringMail(); return; }
     await change(() => bring(kind, asProject));
   };
   /** What a row of the plus menu brings in, once the system or the person has answered. */
   async function bring(kind: SourceKind, asProject: boolean) {
     const one = source(kind);
     if (kind === "browser") { page.adding = "browser"; one.selected = true; return; }
-    if (kind === "mail") {
-      if (!sources.mailConnections(one).length) return flow.connectMail();
-      one.selected = true; one.service_id ||= sources.mailProvider(one)?.service_id; one.connection_id ||= sources.mailConnections(one)[0]!.connection_id;
-      return;
-    }
     if (kind === "sessions") { one.selected = !one.selected; return; }
     page.folder = null;
     const others = selection.picked().filter(item => item !== one);
@@ -73,7 +69,7 @@ function createSourceActions(host: ActionHost, change: Changer) {
       return;
     }
     one.selected = true;
-    if (asProject || !one.metadata?.files.length) { page.opened = asProject; await saves.save(); await flow.toMaterials(); }
+    if (asProject || !one.metadata?.files.length) { page.opened = asProject; await flow.toMaterials(); }
   }
   async function take(kind: "directory" | "files" | "chat", files: UploadFile[], asProject: boolean) {
     try { await uploads.acceptUpload(kind, files); }
@@ -82,7 +78,7 @@ function createSourceActions(host: ActionHost, change: Changer) {
       page.folder = { state: "empty", kind, name: files[0]?.path.split("/")[0] ?? "" }; page.at = "materials";
       return;
     }
-    if (asProject) { page.opened = true; await saves.save(); await flow.toMaterials(); }
+    if (asProject) { page.opened = true; await flow.toMaterials(); }
   }
   // File checkboxes stay editable while earlier ticks are saving. Reading waits for the last snapshot.
   let choosing = 0;
@@ -108,6 +104,7 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     answer: () => run(() => flow.answer()),
     decide: () => run(() => flow.decide()),
     again: () => run(() => flow.again()),
+    "space-again": flow.readSpace,
     "read-again": () => run(() => flow.readAgain()),
     "say-more": () => { const words = document.querySelector<HTMLTextAreaElement>("#ob-more")?.value.trim(); if (words) return run(() => flow.tell(words)); },
     "plan-again": () => run(() => flow.showPlan()),
@@ -267,7 +264,7 @@ export function bindActions(host: ActionHost) {
     page.busy = true; page.error = "";
     try { await work(); } catch (error) { page.error = keepFailure(error); } finally { page.busy = false; progress.counting = null; render(focus); }
   }
-  const change = async (work: () => Promise<unknown> | void) => { await flow.reopen(); await work(); await saves.save(); };
+  const change = async (work: () => Promise<unknown> | void) => { if (!await flow.reopen()) return; await work(); await saves.save(); };
   const sourceOps = createSourceActions(host, change);
   const actions = createActionMap(host, run, sourceOps);
 
@@ -325,11 +322,10 @@ export function bindActions(host: ActionHost) {
     if (field.dataset.upload) {
       const files = Array.from(field.files ?? [], pickedFile), kind = field.dataset.upload as "directory" | "files" | "chat", asProject = opening || page.at !== "ask";
       opening = false;
-      if (files.length) void run(async () => { await flow.reopen(); await sourceOps.take(kind, files, asProject); await saves.save(); }, "ob-wish");
+      if (files.length) void run(() => change(() => sourceOps.take(kind, files, asProject)), "ob-wish");
     }
     else if (field.dataset.file) void sourceOps.saveChoice(() => {
-      const source = sourceOps.source(field.dataset.file!);
-      invalidateSourceForEdit(source); setPaths(source, [field.dataset.path!], field.checked);
+      setPaths(sourceOps.source(field.dataset.file!), [field.dataset.path!], field.checked);
     }, field.id);
   });
   host.frame.addEventListener("toggle", event => {
@@ -338,7 +334,7 @@ export function bindActions(host: ActionHost) {
   }, true);
 
   bindOnboardingKeys(host);
-  bindDrop(host, (kind, files) => run(async () => { await flow.reopen(); await sourceOps.take(kind, files, false); await saves.save(); }, "ob-wish"));
+  bindDrop(host, (kind, files) => run(() => change(() => sourceOps.take(kind, files, false)), "ob-wish"));
 }
 
 type DropItem = { entry: FileSystemEntry | null; file: File | null };

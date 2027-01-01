@@ -1,5 +1,5 @@
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE } from "../run-prompts.js";
+import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, UNSETTLED, hostNote } from "../run-prompts.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
@@ -15,7 +15,7 @@ import { restorePrologueRun, readCommandEnds } from "./prologue-run-store.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
 import { createPrologueWaits, createWorkGraphs, registerWorkSteps, roundsTogether } from "./prologue-work-graphs.js";
 import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState, readResource, readResourceText, createRoundState } from "./prologue-node-kit.js";
-import { claimsRun, type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
+import { type SessionIndex, claimsRun, type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
 import { acquirePrologueStorageOwner } from "./prologue-common.js";
 import { TOOL_PROMPTS, toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import { unconstrainedTextQuestions, answerPending, questionReader } from "./prologue-questions.js";
@@ -31,6 +31,7 @@ import { commandBoundary } from "./command-boundary.js";
 import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
+import { unsettledNow } from "../checks/before-stopping.js";
 import { createChecksDesk } from "../checks/desk.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
@@ -116,10 +117,8 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       // The files this session's round under way names or wrote, against the other work under way in its directory.
       const saved = await index.read(sessionId).catch(() => undefined);
       if (!saved) return [];
-      const project = saved.owner.project_id, mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state === "running");
-      if (!mine) return [];
-      const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
-      return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
+      const { mine, overlaps } = await boards.project.related(saved.owner.project_id, sessionId);
+      return mine?.state === "running" ? overlaps.map(hit => hit.conversation.session_id) : [];
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
     selectPrompt: runId => state.activeRuns.get(runId)?.selectPrompt,
@@ -144,12 +143,22 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       return handout && calledBy(handout)?.run_id;
     },
     lastStarted: async (sessionId, upTo) => lastStarted((await index.read(sessionId))?.attempts ?? [], upTo),
-    async givenUp(sessionId, at, check) {
+    async givenUp(sessionId, at, check, let_go) {
+      let last: Pick<SessionIndex["attempts"][number], "run_id" | "given_up" | "let_go"> | undefined;
       if (await index.read(sessionId)) await index.update(sessionId, saved => {
         check();
-        const last = saved.attempts.filter(attempt => attempt.run_id && !attempt.refused).at(-1);
-        if (last) last.given_up = at;
+        const attempt = saved.attempts.filter(one => one.run_id && !one.refused).at(-1);
+        if (attempt) { last = { ...attempt }; attempt.given_up = at; if (let_go) attempt.let_go = let_go; }
       });
+      return async () => {
+        if (last) await index.update(sessionId, saved => {
+          const attempt = saved.attempts.find(one => one.run_id === last!.run_id);
+          // Given up once more since: that stands.
+          if (attempt?.given_up !== at) return;
+          if (last!.given_up === undefined) delete attempt.given_up; else attempt.given_up = last!.given_up;
+          if (last!.let_go === undefined) delete attempt.let_go; else attempt.let_go = last!.let_go;
+        });
+      };
     },
     endParts: async (...part) => await boards.endParts(...part) > 0,
   }, starts, roundsTogether(runtime, index.handouts));
@@ -177,7 +186,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
     if (!active?.live()) return false;
     await active.steer(text, PLAN_UPDATE, { note: { notice: "plan-updated" } });
     return true;
-  }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => readPlanUnknownStepIds(runtime, index, state, place, sessionId));
+  }, sessionId => state.liveSessions.has(sessionId), (place, sessionId) => projectPlan(runtime, index, state, place, sessionId));
   const changeBoard = createBoardChanges({ runtime, index, boards,
     async planAt(session, revision) {
       const run_id = [...(await index.read(session))?.attempts ?? []].reverse().find(item => item.plan_revision === revision && item.run_id)?.run_id;
@@ -189,20 +198,20 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   return { messages, waitsPort, stepBoards, changeBoard };
 }
 
-async function readPlanUnknownStepIds(
+async function projectPlan(
   runtime: Runtime,
   index: SessionIndexStore,
   state: RoundState,
   place: PlanPlace,
   sessionId: string,
-): Promise<ReadonlySet<string>> {
+) {
   const saved = await index.read(sessionId).catch(() => undefined);
   const attempts = saved?.attempts.filter(item => item.plan_revision === place.revision && item.run_id) ?? [];
-  if (!saved || !attempts.length) return new Set();
+  if (!saved || !attempts.length) return;
   const facts = mergeStepFacts(attempts.map(item => item.step_facts));
   let projected = shape(runtime, runtime.boards.get(place.ref), place, sessionId, id => state.liveSessions.has(id), facts);
   const sdkSession = await runtime.sessions.open(saved.ref).catch(() => undefined);
-  if (!sdkSession) return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
+  if (!sdkSession) return projected;
   const terminal = (await sdkSession.terminalRuns().catch(() => undefined)) ?? [];
   for (const attempt of attempts) {
     if (state.activeRuns.get(attempt.run_id!)?.live()) continue;
@@ -227,7 +236,7 @@ async function readPlanUnknownStepIds(
     for (const item of commands) if (Object.hasOwn(ends, item.call_id)) item.command_end = ends[item.call_id];
     projected = applyUnknownCommandOutcomes({ phase: stream.phase, activity: stream.activity }, projected);
   }
-  return new Set(projected.nodes.filter(node => node.unknown_outcome).map(node => node.id));
+  return projected;
 }
 
 /** The inference client (closed with the runtime). */
@@ -460,7 +469,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     owner: async id => (await index.read(id).catch(() => undefined))?.owner });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
-    async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id }; },
+    async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id, let_go: attempts.flatMap(one => one.let_go ? [one.let_go.wait_id] : []) }; },
     async (id, run) => { const saved = await index.read(id); return !!saved && claimsRun(saved, run); });
   const closeStarts = onFailureClose(() => starts.close());
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
@@ -626,6 +635,16 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), stopped: (board, session) => stoppedByThem(board, session, index), readView: session => port.conversationBoard!.read(session),
     readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run),
     subjectOf: effect => runtime.effects.get(effect)?.proposal.subject, ables: run => state.activeRuns.get(run)?.ables ?? [], asked: run => state.activeRuns.get(run)?.asked === true,
+    async tellUnsettled(session_id, run_id) {
+      const active = state.activeRuns.get(run_id), able = active?.ables ?? [];
+      if (!active?.live() || !active.selectPrompt || !able.length) return false;
+      // A look that cannot be made leaves the round to end as it would have: what it did is worth more than the reminder.
+      const found = await unsettledNow({ rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
+        childRound: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id), ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls) }, { session_id, run_id }).catch(() => []);
+      // One that runs no commands can still put right what a check of the person's found.
+      const items = able.includes("commands") ? found : found.filter(({ what }) => what === "check");
+      return items.length > 0 && active.steer(hostNote(UNSETTLED, { source: "before-stopping", items }), UNSETTLED, { reminder: { kind: "unsettled", items } }).then(() => true, () => false);
+    },
     async writtenBefore(session_id, run, since) {
       const written: string[] = [];
       // A goal taken on into a new session keeps what the conversation's earlier ones wrote for it.

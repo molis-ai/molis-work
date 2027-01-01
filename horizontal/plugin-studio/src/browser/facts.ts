@@ -1,11 +1,13 @@
 import { agentRoundOver, type AgentConversationBoardView, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { type AgentCollaborationSessionView, type AgentPartQuestion, heldForPerson, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
 import type { StudioPlan, StudioPlanState } from "../plan.js";
+import { type AskedQuestion, latestRound, toPick, tried, working } from "../progress.js";
 import type { StudioQaState, StudioRequirementState } from "../qa.js";
 import type { StudioRenewal } from "../trial.js";
 import type { StudioUse, StudioUses } from "../uses.js";
+
+export { asked, type AskedQuestion, latestRound, standingPicks, toPick, working } from "../progress.js";
 
 // What a draft's page shows follows from what is on record (specs/plugin-builder-upgrade/design-114-2.md): the Studio keeps no "step". Everything
 // here is worked out from the records alone, so that closing the page, a stop or an answer from elsewhere lead to the same screen.
@@ -30,36 +32,8 @@ export interface StudioFacts {
 /** `talk`: finding out what it is about; `pick`: ways to choose from; `make`: it is being made; `halted`: that was cut off before it was done, whether or not something of it runs; `ready`: made, not installed. */
 export type StudioStage = "talk" | "pick" | "make" | "halted" | "ready" | "trial" | "kept";
 
-export const latestRound = ({ session }: Pick<StudioFacts, "session">, live?: AgentRunView | null): AgentRunView | null => live ?? session?.latest_run ?? null;
-
-/** A round is on, or its team is still at work and it goes on by itself once they are done. */
-export function working(facts: Pick<StudioFacts, "session" | "waits" | "resting">, live?: AgentRunView | null): boolean {
-  const latest = latestRound(facts, live);
-  if (facts.session?.recovery || facts.resting) return false;
-  return latest !== null && !agentRoundOver(latest) || openWaits(facts.waits ?? undefined).some(one => !heldForPerson(one));
-}
-
-export type AskedQuestion = AgentPendingQuestion & { readonly part?: AgentPartQuestion };
-/** What waits for the person's answer: the assistant's own questions, then its members'. */
-export function asked({ waits, session }: Pick<StudioFacts, "session" | "waits">, live?: AgentRunView | null): AskedQuestion[] {
-  const latest = latestRound({ session }, live), kept = session?.latest_run;
-  // The stream only says that something is asked. What it asks, with the card for it, is read with the session.
-  // One whose round was cut off with Molis Work can be answered no more: the round is gone on with first, and asks again what it still has to know.
-  const own = !latest || agentRoundOver(latest) || session?.recovery ? [] : latest.awaiting_input.map(one => kept?.ref.run_id === latest.ref.run_id && kept.awaiting_input.find(({ pending_id }) => pending_id === one.pending_id) || one);
-  return [...own, ...(waits?.asks ?? []).map(part => ({ ...part.question, part }))];
-}
-
 /** A question that is known of but not read yet, so there is no card for it: it is read again. */
 export const unread = (question: AskedQuestion): boolean => question.unavailable_code === "loading" || !("view" in question);
-
-/** The plan offers something to choose, and the person has not chosen what it offers now. */
-export const toPick = ({ plan, chosen }: StudioPlanState): boolean => plan !== null && plan.options.length > 0 && chosen.option === undefined;
-
-/** What the person picked that the plan still offers: the assistant may have written it again since, and what it changed goes by another name. */
-export const standingPicks = (plan: StudioPlan, { later, rules }: { readonly later: ReadonlySet<string>; readonly rules: Readonly<Record<string, string>> }): { readonly later: string[]; readonly rules: Record<string, string> } => ({
-  later: plan.pages.flatMap(({ id }) => later.has(id) ? [id] : []),
-  rules: Object.fromEntries(plan.rules.flatMap(({ id, choices }) => rules[id] !== undefined && choices.includes(rules[id]) ? [[id, rules[id]]] : [])),
-});
 
 /** What was asked of it and QA has not seen hold on the latest build. */
 export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);
@@ -71,9 +45,9 @@ export function cutOff(facts: Pick<StudioFacts, "session" | "resting" | "stopped
 
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {
   if (facts.installed) return facts.installed.trial ? "trial" : "kept";
-  const busy = working(facts, live), tried = facts.builds.length > 0 && facts.qa.requirements.some(({ result }) => result !== null);
+  const busy = working(facts, live);
   // Ways to choose from come first, whatever was built to try something out: only what was made and checked without a choice has got past them.
-  if (toPick(facts.plan) && (busy || !tried)) return "pick";
+  if (toPick(facts.plan) && (busy || !tried(facts.qa))) return "pick";
   // A build runs long before the work is done: "made" is said only of what was gone through to its end.
   if (!busy && facts.builds.length) return cutOff(facts, live) && (unseen(facts.qa).length || notDone(facts.qa).length || facts.qa.drawn.length) ? "halted" : "ready";
   const begun = facts.plan.chosen.option !== undefined || facts.qa.requirements.length > 0 || facts.builds.length > 0;
@@ -119,6 +93,8 @@ export const missing = (use: StudioUse): boolean => !use.available;
 /** What only the person can tell: QA could not check it, and they have not said yet. */
 export const toLookAt = ({ requirements, version }: StudioQaState): StudioRequirementState[] =>
   requirements.filter(one => one.result === "unverifiable" && one.person?.version !== version);
+/** What the person looked at in this very version and found not to be so. */
+export const foundWrong = ({ requirements, version }: StudioQaState): StudioRequirementState[] => requirements.filter(({ person }) => person?.version === version && person?.result === "wrong");
 export const notDone = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(one => one.result === "failed");
 
 /** The latest build has something in it to try: an empty start is nothing to stand beside the ways to choose from, or to be offered. */

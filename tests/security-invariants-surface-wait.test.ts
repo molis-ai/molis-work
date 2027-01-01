@@ -7,6 +7,7 @@ import test, { type TestContext } from "node:test";
 import { AgentReviewQueue, createPrologueNodeAdapter, SURFACE_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
 import { createBrowserSurfaceDriver, createPersonPageLook } from "@molis-ai/molis-work-service-browser";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -30,7 +31,8 @@ async function until<T>(read: () => T | Promise<T>, what: string, ms = 15_000): 
   }
 }
 
-async function stand(t: TestContext, steps: Array<(body: Body) => { name: string; input: unknown } | undefined>, more: { theirs?: true } = {}) {
+type Asked = { name: string; input: unknown } | undefined;
+async function stand(t: TestContext, steps: Array<(body: Body) => Asked | Promise<Asked>>, more: { theirs?: true; desktop?: HostSurfaceDriver; tools?: string[] } = {}) {
   const f = await browserTransport(t), root = await mkdtemp(join(tmpdir(), "molis-surface-wait-"));
   let text = "before";
   f.respondWith(({ method, params }) => {
@@ -49,23 +51,24 @@ async function stand(t: TestContext, steps: Array<(body: Body) => { name: string
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
     requests.push(body);
-    return cogniaScriptedResponse(steps[requests.length - 1]?.(body), "Finished.");
+    return cogniaScriptedResponse(await steps[requests.length - 1]?.(body), "Finished.");
   });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "3f3f7f0a-6b1e-4b52-9a5e-0c0f6a1f7d11", appVersion: "1.0.0" },
-    storageRoot: root, reviewQueue: queue, resolveCredential: () => "test-only", surfaces: { driverFor: () => driver, ...(more.theirs ? { personPage: () => theirs } : {}) },
+    storageRoot: root, reviewQueue: queue, resolveCredential: () => "test-only", surfaces: { driverFor: () => driver, ...(more.theirs ? { personPage: () => theirs } : {}), ...(more.desktop ? { desktop: () => more.desktop! } : {}) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const allowed = { panel: true };
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: () => allowed.panel };
-  const start = async () => {
-    const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Round" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining", ...more.tools ?? []], side_panel: () => allowed.panel };
+  const opened = () => adapter.createSession({ ...owner, role_id: "helper", title: "Round" });
+  const start = async (at?: Awaited<ReturnType<typeof opened>>) => {
+    const session = at ?? await opened();
     return (await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Check the page.", budget: { max_turns: 12 } })).ref;
   };
   const settled = (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined; }, "the end of the round");
   const waits = (ref: Parameters<typeof adapter.read>[0], what: AgentRunView["surface_wait"]) => until(async () => JSON.stringify((await adapter.read(ref)).surface_wait) === JSON.stringify(what), `waiting for ${JSON.stringify(what)}`);
   const looks = () => f.frames.filter(({ method, params }) => method === "Runtime.evaluate" && String(params.expression).includes("const selected")).length;
-  return { page: f.page, adapter, queue, requests, start, settled, waits, looks, allowed, on, write(next: string) { text = next; } };
+  return { page: f.page, adapter, queue, requests, session: opened, start, settled, waits, looks, allowed, on, write(next: string) { text = next; } };
 }
 
 const PERSON = { surface: "browser", for: "person" } as const;
@@ -112,6 +115,70 @@ test("AI's use of the browser turned off while a round waits for the page: the w
   assert.equal(s.looks(), seen);
 });
 
+test("S-surface-browser-round the network turned off while a round waits for the page: the wait ends, and the round goes on without it", { timeout: 40_000 }, async t => {
+  const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
+  await s.waits(run, PERSON);
+  const seen = s.looks();
+  await s.adapter.conversation!.setNetwork({ runtime_id: "prologue", session_id: run.session_id }, "off");
+  assert.equal((await s.settled(run)).phase, "completed");
+  assert.equal(s.looks(), seen);
+  assert.match(lastResult(s.requests.at(-1)!), /The person turned the network off/u);
+});
+
+test("S-surface-computer-round the runtime tells the computer where each step goes and what the round is at, and a round the person has do without it gets no look", { timeout: 40_000 }, async t => {
+  const told: string[] = []; let looks = 0, without = false;
+  const desktop: HostSurfaceDriver = { kind: "desktop", project_id: null, identity: async () => "desk", scope: async () => "com.example.app", observe: async () => { looks++; return new TextEncoder().encode("A window"); },
+    perform: async () => undefined, close: async () => undefined, masked: () => false, waitsFor: () => without ? "turn" : null, declined: () => without,
+    turned: (_round, elsewhere) => { told.push(elsewhere ? "elsewhere" : "here"); }, step: (_round, now) => { told.push(now); } };
+  const lookThere = (body: Body) => ({ name: "surface-observe", input: { target: /\\n([A-Za-z0-9_-]+) — desktop/u.exec(wire(body))![1]!, kind: "accessibility-tree" } });
+  const press = (body: Body) => ({ name: "surface-act", input: { observation: /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))![1]!, do: "key", keys: ["Enter"] } });
+  const s = await stand(t, [() => listed, lookThere, press, lookThere, press, () => ({ name: "context-remaining", input: {} }), body => { without = true; return lookThere(body); }], { desktop });
+  const run = await s.start(), seen = new Set<string>();
+  // The person allows the first step and declines the second: from either answer on it is under way again, and then over.
+  for (const decision of ["approve", "reject"] as const) {
+    const { review_id, reference } = await until(() => s.queue.list("project").find(review => !seen.has(review.review_id) && s.queue.get(review.review_id)), "the question");
+    seen.add(review_id);
+    await s.queue.respond({ review_id, version: reference.version, decision, actor_id: "person" });
+  }
+  assert.equal((await s.settled(run)).phase, "completed");
+  // Of one step, the event that it was called and the hook before it come in either order.
+  const steps = told.join(" ").split("thinking").map(step => step.trim().split(" ").toSorted()), asked = ["asking", "doing", "doing", "here"];
+  assert.deepEqual(steps, [["doing", "elsewhere"], ["doing", "here"], asked, ["doing", "here"], asked, ["doing", "elsewhere"], ["doing", "here"], [""]]);
+  assert.equal(looks, 2, "not looked at again");
+  assert.ok(lastResult(s.requests.at(-1)!).includes(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "surface.declined")!.body));
+});
+
+test("S-surface-computer-round what the Host itself asks the person for a round, before its next step or before work goes elsewhere, is the round's own step waiting for them", { timeout: 40_000 }, async t => {
+  const told: string[] = [];
+  const desktop: HostSurfaceDriver = { kind: "desktop", project_id: null, identity: async () => "desk", scope: async () => "com.example.app", observe: async () => new TextEncoder().encode("A window"),
+    perform: async () => undefined, close: async () => undefined, masked: () => false, step: (_round, now) => { told.push(now); } };
+  const opens = (id: string) => () => ({ name: "board-open", input: { id, title: id, onFailure: "block-for-human" } });
+  const done = (node: string) => (body: Body) => {
+    const [, board, version] = [...wire(body).matchAll(/board ([\w-]+) at version (\d+)/gu)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1)!;
+    return { name: "board-report", input: { board, version: Number(version), node, state: "succeeded", note: "Checked." } };
+  };
+  const answered = async (kind: string) => {
+    const { review_id, reference } = await until(() => s.queue.list("project", "pending").find(review => review.document.kind === kind), `the question (${kind})`);
+    const asking = told.at(-1), before = told.length;
+    await s.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: "person" });
+    return { asking, then: await until(() => told[before], "what the round is at after it") };
+  };
+  let handed: Awaited<ReturnType<typeof answered>> | undefined;
+  const s: Awaited<ReturnType<typeof stand>> = await stand(t, [opens("first"), done("first"), opens("second"), async body => {
+    const put = s.adapter.collaboration!.askHandout!(run, { title: "Part", document: { kind: "tool-operation", tool: "delegate-work", summary_text: [], fields: [] }, hands_to: { tool: "codex", title: "Codex" }, lasting: true });
+    handed = await answered("tool-operation"); assert.ok(await put);
+    return done("second")(body);
+  }], { desktop, tools: ["board-read", "board-open", "board-report"] });
+  const session = await s.session();
+  await s.adapter.conversation!.setStepPause(session, "ask_before_next_step");
+  const run = await s.start(session);
+  assert.deepEqual(await answered("step-continuation"), { asking: "asking", then: "doing" }, "the step it asked before is taken up");
+  const view = await s.settled(run);
+  assert.equal(view.phase, "completed", view.stop_reason);
+  assert.deepEqual(handed, { asking: "asking", then: "thinking" });
+  assert.equal(told.at(-1), "thinking");
+});
+
 // What came with their words makes the Host hand the whole on, with what they wrote kept as theirs: a file, a selection, a Skill, an `@`.
 for (const [how, sent] of [["by itself", { text: "先别看页面，直接说结论。", key: "words-1" }],
   ["with something that came along", { text: "先别看页面，直接说结论。\n\n<material>说明</material>", key: "words-2", source: "host", original: { text: "先别看页面，直接说结论。", source: "person" } }]] as const) {
@@ -129,11 +196,25 @@ for (const [how, sent] of [["by itself", { text: "先别看页面，直接说结
 }
 
 test("a note of the Host's own does not end a wait for the page: it is read whenever the round goes on", { timeout: 40_000 }, async t => {
+  const polls = new Map<unknown, () => void>(), { setTimeout: later, clearTimeout: never } = globalThis;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number, ...given: []) => {
+    const timer = later(run, ms, ...given);
+    if (ms === 400) polls.set(timer, run);
+    return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", (timer: NodeJS.Timeout) => { polls.delete(timer); never(timer); });
   const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
   await s.waits(run, PERSON);
+  const asked = s.requests.length, seen = s.looks();
   await s.adapter.inputs!.send(run, { text: "The plan changed.", key: "note-1", source: "host" });
-  await new Promise(resolve => setTimeout(resolve, 900));
-  assert.deepEqual([(await s.adapter.read(run)).phase, (await s.adapter.read(run)).surface_wait], ["running", PERSON]);
+  for (let i = 0; i < 2; i++) {
+    await until(() => polls.size > 0, "the surface wait poll timer");
+    const due = [...polls.entries()];
+    polls.clear();
+    for (const [timer, fire] of due) { never(timer as NodeJS.Timeout); fire(); }
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.deepEqual([(await s.adapter.read(run)).phase, (await s.adapter.read(run)).surface_wait, s.requests.length, s.looks()], ["running", PERSON, asked, seen]);
   s.page.handBack();
   assert.equal((await s.settled(run)).phase, "completed");
 });
@@ -173,7 +254,10 @@ test("S-surface-browser-round a minute without a step leaves the page to the per
   const passes = () => { const due = [...minutes.values()]; minutes.clear(); for (const run of due) run(); const { mode, work_id, elsewhere } = page.snapshot().control; return [mode, work_id, elsewhere]; };
   await observeSurface(driver, "dom", round);
   driver.turned!(round, false);
+  driver.step!(round, "asking");
   assert.deepEqual(passes(), ["assistant", "round", undefined], "its step waits for the person");
+  driver.step!(round, "thinking");
+  assert.deepEqual(passes(), ["assistant", "round", true], "they said no, and nothing has come of it for a minute");
   await observeSurface(driver, "dom", round);
   assert.deepEqual(passes(), ["assistant", "round", true]);
   assert.equal(page.personActs("down"), false, "no takeover");

@@ -407,7 +407,7 @@ test("decision 63 ③: first-run production surface integrates into the single-s
         "workbench.first-run.title": "从哪件事开始？",
         "workbench.first-run.why": "选一条继续。",
         "workbench.first-run.start": "开始",
-        "workbench.first-run.own": "自己建个项目",
+        "workbench.chooser.new-project": "新建项目",
         "workbench.first-run.later": "以后再说",
         "workbench.project-home.project-home": "首页",
         "workbench.project-home.linked-materials": "关联材料",

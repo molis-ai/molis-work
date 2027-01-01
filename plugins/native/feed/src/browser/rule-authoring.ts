@@ -15,12 +15,12 @@ interface RuleDraft {
   enabling?: { input: string; request_id: string; authored?: DraftJudgment };
 }
 interface RuleInput { mode: string; instructions: string; contains: string; judgment: ActionReference | null; name: string; admission: string }
-interface Preview { samples: Array<{ item_id: string; title: string; input: string; matched: boolean }> }
+interface Preview { samples: Array<{ item_id: string; title: string; matched: boolean }> }
 type Words = { text_key?: string; text_args?: TextArgs };
 interface Catalog { choices: Array<{ reference: ActionReference; title: string; available: boolean; reason?: string } & Words>; uses: Array<{ rule_id: string; enabled: boolean; available: boolean; code: string | null } & Words> }
 const fields = ["data-feed-out-rule-name", "data-feed-out-rule-contains", "data-feed-rule-instructions", "data-feed-out-rule-function-key", "data-feed-out-rule-admission"];
 
-/** Feed writes its judgment rule through five exact, provider-pinned authoring actions; a rule is live once saved (D-16), and a trial is optional. */
+/** Feed writes its judgment rule through provider-pinned authoring actions; a rule is live once saved (D-16), and a trial is optional. */
 export function feedRules(page: FeedPage, reread: SourceReadback) {
   const { host, q, all } = page, drafts = new Map<string, RuleDraft>();
   // Returning to a source unlocks its form even while a save is still waiting for a reply.
@@ -223,19 +223,21 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
     // but let only this press use the judgment until a preview confirms its instructions.
     const detach = () => { if (saved.judgment) { delete saved.judgment; persist(section, saved); } };
     if (preview) clearPreview(composer);
+    const unchanged = async (fn: DraftJudgment) => (await currentRule(fn.id)).updated_at === fn.updated_at;
     // Rebuild a deleted or superseded preview once, before any model call or Feed write.
     const prepare = async (rule: RuleInput, candidate = judgment) => {
       try {
         const fn = await ensureDraft(candidate, rule, preview ? check : undefined);
-        // A lookup or update reply can arrive after a later edit. Trials already check before
-        // asking the model. Verify the confirmed preview again before binding its reference.
-        if (preview || (await currentRule(fn.id)).updated_at === fn.updated_at) return fn;
+        // A lookup or update reply can arrive after a later edit.
+        if (preview) check();
+        if (await unchanged(fn)) return fn;
       } catch (error) {
         if (codeOf(error) !== "functions.not_found" && codeOf(error) !== "functions.version_conflict") throw error;
       }
       if (preview) check();
       const fresh = await ensureDraft(undefined, rule);
-      if (!preview && (await currentRule(fresh.id)).updated_at !== fresh.updated_at) throw new Error(uiText.text("common.error.conflict"));
+      if (preview) check();
+      if (!await unchanged(fresh)) throw new Error(uiText.text("common.error.conflict"));
       return fresh;
     };
     try {
@@ -247,25 +249,26 @@ export function feedRules(page: FeedPage, reread: SourceReadback) {
         if (rule.mode === "natural") {
           await requireAuthoring("preview"); check();
           detach();
-          const { id, updated_at } = await prepare(rule); check();
+          const { id, updated_at, function_key } = await prepare(rule); check();
+          rule.judgment = { capability_id: "functions.rule." + function_key, provider_id: "system.functions" };
           saved.judgment = { id, updated_at }; persist(section, saved);
         }
         const output = q("[data-feed-rule-preview]", composer), rows: Array<{ title: string; matched: boolean; review: boolean }> = [];
         for (const sample of result.samples) {
           check();
           let matched = sample.matched, review = false;
-          if (rule.mode === "natural") {
-            const { id, updated_at } = saved.judgment!;
-            const current = (await action<{ function: JudgmentRuleRecord }>("preview", { id, input: sample.input, expected_updated_at: updated_at })).function;
-            if (current.updated_at !== updated_at) throw new Error(uiText.text("common.error.conflict"));
-            review = current.last_preview?.outcome !== "ok";
-            matched = !review && current.last_preview?.holds === true;
-          } else if (rule.mode === "existing") { const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id }); review = evaluated.status !== "ok"; matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID); }
+          if (rule.judgment) {
+            const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id });
+            check();
+            if (rule.mode === "natural" && !await unchanged(saved.judgment!)) throw new Error(uiText.text("common.error.conflict"));
+            review = evaluated.status !== "ok";
+            matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID);
+          }
           rows.push({ title: sample.title, matched, review });
         }
         check();
         if (output) { output.replaceChildren(); const heading = document.createElement("strong"); heading.textContent = uiText.text("feed.rule-authoring.preview-latest-count-count", { count: rows.length }); output.append(heading); rows.forEach(row => { const line = document.createElement("div"), title = document.createElement("span"), outcome = document.createElement("span"); line.className = "feed-rule-preview-row"; title.textContent = row.title; outcome.className = "feed-rule-preview-outcome"; outcome.textContent = uiText.text(row.review ? "feed.rule-authoring.ready-review" : row.matched ? "feed.rule-authoring.matches" : "feed.rule-authoring.does-not-match"); outcome.dataset.match = String(row.matched); line.append(title, outcome); output.append(line); }); output.hidden = false; }
-        status(composer, uiText.text(rule.mode === "natural" || rule.mode === "existing" ? "feed.rule-authoring.judgment-preview-complete-model-calls-may-incur-cost" : "feed.rule-authoring.keyword-preview-complete-no-model-call-messages-inbox"));
+        status(composer, uiText.text(rule.judgment ? "feed.rule-authoring.judgment-preview-complete-model-calls-may-incur-cost" : "feed.rule-authoring.keyword-preview-complete-no-model-call-messages-inbox"));
       } else {
         // Natural mode writes the rule, so it saves only while the installation may manage rules, even when nothing in it changed.
         if (rule.mode === "natural" || rule.judgment) detach();

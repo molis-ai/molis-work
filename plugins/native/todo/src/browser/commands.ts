@@ -1,4 +1,4 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { TodoBatch } from "../contract.js";
 import { laterOptions } from "./list-rows.js";
 import { arrive, closeMenu, showAfterChange, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
@@ -39,11 +39,7 @@ async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDeci
   if (!("change_batch_id" in payload)) return showAfterChange(page, text);
   const undo = { batch_id: payload.change_batch_id };
   page.showNote(text, { undo });
-  try { await page.load(); }
-  catch (error) {
-    // A later action or an undo can already own the note while the lists are loading.
-    if (page.host.scope.alive && !isAbort(error) && page.state.undo === undo) page.showNote(uiText.text("todo.note.review-refresh-failed"), { undo });
-  }
+  await showAfterChange(page, text, { undo, refreshQuietly: () => page.load() });
 }
 
 async function stopPendingSave(state: TodoPage["state"]): Promise<void> {
@@ -88,11 +84,37 @@ const listControls: Command = async (page, button) => {
     });
     return true;
   }
+  if (button.matches("[data-todo-read-back]")) {
+    const undo = state.undo;
+    button.disabled = true;
+    button.textContent = uiText.text("common.reading.working");
+    try {
+      await page.load();
+      if (state.selected) await page.refreshDetail(page.host.scope.signal);
+      if (button.isConnected) page.showNote(uiText.text("todo.note.refreshed"), { undo });
+    } catch (error) {
+      if (!isAbort(error) && button.isConnected) page.showNote(uiText.text("todo.note.refresh-failed"), { undo, refresh: true });
+    }
+    return true;
+  }
   if (button.matches("[data-todo-undo]") && state.undo) {
     const target = state.undo;
-    state.undo = null; el.undoButton.hidden = true; page.showNote("");
-    const payload = await page.request<RevertPayload>("POST", "/revert", target);
-    await showAfterChange(page, uiText.text("todo.note.undone"), { ids: payload.items.map(item => item.id), removed: payload.removed_ids });
+    page.showNote(uiText.text("todo.note.undoing"));
+    let payload: RevertPayload;
+    try { payload = await page.request<RevertPayload>("POST", "/revert", target); }
+    catch (error) {
+      if (isAbort(error)) return true;
+      if (stepOf(error) !== "check_result") page.showNote(uiText.text("todo.error.request"), { failure: { error }, undo: target });
+      else {
+        // The write may have arrived. Only offer a read until the person can inspect the current state.
+        await page.load().catch(() => undefined);
+        page.showNote(uiText.text("todo.note.undo-unknown"), { refresh: true });
+      }
+      return true;
+    }
+    await showAfterChange(page, uiText.text("todo.note.undone"), {
+      ids: payload.items.map(item => item.id), removed: payload.removed_ids, refreshFailure: uiText.text("todo.note.undo-refresh-failed"),
+    });
     return true;
   }
   if (button.matches("[data-todo-done]")) { await page.completeRow(data.todoDone ?? ""); return true; }
@@ -152,17 +174,38 @@ const reminderControls: Command = async (page, button) => {
   return true;
 };
 
-const batchControls: Command = async (page, button) => {
-  if (!button.matches("[data-todo-batch-action]")) return false;
-  const action = button.dataset.todoBatchAction;
-  if (action === "done") await page.runBatch({ status: "done" }, count => uiText.text("todo.note.batch-done", { count }));
-  if (action === "shift") await page.runBatch({ shift_days: 1 }, count => uiText.text("todo.note.batch-shift", { count }));
-  if (action === "today") await page.runBatch({ planned_date: page.state.today }, count => uiText.text("todo.note.batch-today", { count }));
-  if (action === "unplan") await page.runBatch({ planned_date: null }, count => uiText.text("todo.note.batch-unplan", { count }));
-  if (action === "restore") await page.runBatch({ archive: false }, count => uiText.text("todo.note.batch-restore", { count }));
-  if (action === "archive") await page.runBatch({ archive: true }, count => uiText.text("todo.note.batch-archive", { count }));
-  return true;
-};
+async function batchControls(page: TodoPage, button: HTMLButtonElement) {
+  const { batchBar } = page.el, { picked } = page.state;
+  if (batchBar.ariaBusy === "true" || !picked.size) return;
+  // The selection belongs to the press, even if the detail editor must finish saving first.
+  const ids = [...picked];
+  const submit = async (change: Record<string, unknown>, doneText: (count: number) => string) => {
+    try { await page.flush(); } catch { page.closePop(); return; }
+    const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
+    if (!page.host.scope.alive) return;
+    for (const id of ids) picked.delete(id);
+    page.paintPicks();
+    const undo = payload.batch_id ? { batch_id: payload.batch_id } : null;
+    await showAfterChange(page, undo ? doneText(payload.changed_count) : uiText.text("todo.note.batch-unchanged"), { ids, undo });
+  };
+  const run = async () => {
+    const action = button.dataset.todoBatchAction;
+    if (action === "done") return submit({ status: "done" }, count => uiText.text("todo.note.batch-done", { count }));
+    if (action === "shift") return submit({ shift_days: 1 }, count => uiText.text("todo.note.batch-shift", { count }));
+    if (action === "today") return submit({ planned_date: page.state.today }, count => uiText.text("todo.note.batch-today", { count }));
+    if (action === "unplan") return submit({ planned_date: null }, count => uiText.text("todo.note.batch-unplan", { count }));
+    if (action === "restore") return submit({ archive: false }, count => uiText.text("todo.note.batch-restore", { count }));
+    if (action === "archive") return submit({ archive: true }, count => uiText.text("todo.note.batch-archive", { count }));
+  };
+  const others = [...batchBar.querySelectorAll<HTMLButtonElement>("[data-todo-batch-action]:enabled")].filter(other => other !== button);
+  batchBar.ariaBusy = "true";
+  for (const other of others) other.disabled = true;
+  try { await (window.molisBusy ? window.molisBusy(button, run) : run()); }
+  finally {
+    for (const other of others) other.disabled = false;
+    batchBar.ariaBusy = null;
+  }
+}
 
 const detailControls: Command = async (page, button) => {
   const { state } = page, data = button.dataset;
@@ -253,15 +296,17 @@ const editorControls: Command = async (page, button) => {
   return false;
 };
 
-const CHAIN: Command[] = [listControls, reviewControls, reminderControls, detailControls, batchControls, editorControls];
+const CHAIN: Command[] = [listControls, reviewControls, reminderControls, detailControls, editorControls];
 
 /** One click on a button of the page. Anything but reload and delete first saves what is being typed. */
 export async function runCommand(page: TodoPage, button: HTMLButtonElement): Promise<void> {
-  if (!button.matches("[data-todo-reload],[data-todo-reload-here],[data-todo-delete],[data-todo-batch-action]")) {
-    try { await page.flush(); } catch { page.closePop(); return; }
-  }
-  try { for (const command of CHAIN) if (await command(page, button)) return; }
-  catch (error) {
+  try {
+    if (button.matches("[data-todo-batch-action]")) return await batchControls(page, button);
+    if (!button.matches("[data-todo-read-back],[data-todo-reload],[data-todo-reload-here],[data-todo-delete]")) {
+      try { await page.flush(); } catch { page.closePop(); return; }
+    }
+    for (const command of CHAIN) if (await command(page, button)) return;
+  } catch (error) {
     if (isAbort(error)) return;
     if (page.state.selected && button.closest("[data-todo-stage-workspace]")) page.detailFailure(error);
     else page.showFailure(error);

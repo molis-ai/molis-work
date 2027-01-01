@@ -18,7 +18,7 @@
     "cloudflare.oauth.client-auth": "Client authentication (basic / post / none)",
     "cloudflare.oauth.note": "Choose scopes ending in .read from the OAuth Scopes API. Wrangler’s colon syntax isn’t supported here.",
     "cloudflare.setup.create-cloudflare-api-token": "Create Cloudflare API token",
-    "cloudflare.permission.network.reason": "Read Cloudflare account data and perform the external actions you approve",
+    "cloudflare.permission.network.reason": "Read Cloudflare zones and Workers, and purge a zone’s entire cache with your approval",
     "cloudflare.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "cloudflare.permission.secret.reason": "Use your securely stored Cloudflare connection credentials",
     "cloudflare.cache.purge": "Cloudflare · Purge all cache for a zone",

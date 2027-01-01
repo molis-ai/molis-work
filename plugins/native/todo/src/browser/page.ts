@@ -27,7 +27,7 @@ export interface AssistantWork {
 }
 export type UndoTarget = { change_id: string } | { batch_id: string };
 interface NoteView { readonly key: string; readonly id: string }
-export interface NoteOptions { failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
+export interface NoteOptions { refresh?: boolean; failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
 export interface CandidateChoice { picked: boolean; editing: boolean; submitting?: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
 export interface CandidateDecision { candidate_id: string; action: string; edits?: Record<string, string | null | undefined>; accept_protected?: string[] }
 export interface ApplyPayload { readonly batch: TodoBatch; readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
@@ -79,7 +79,6 @@ export interface TodoPage {
   candidateOf(control: Element, id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void; paintOtherEdits(): void; material(item: TodoItem): { title: string; text: string };
   paintDraft(): void; closePop(focusBack?: boolean): void; popClick(target: Element): boolean;
-  runBatch(change: Record<string, unknown>, doneText: (count: number) => string): Promise<void>;
 }
 
 const uiText = globalThis.t;
@@ -130,6 +129,8 @@ export async function showAfterChange(page: TodoPage, result: string, options: {
   ids?: readonly string[]; removed?: readonly string[]; undo?: UndoTarget | null;
   /** For actions whose normal result is visible in place, notify only if that view did not refresh. */
   refreshQuietly?: () => Promise<unknown>;
+  current?: () => boolean;
+  refreshFailure?: string;
 } = {}): Promise<void> {
   const { state, host } = page;
   if (!host.scope.alive) return;
@@ -139,16 +140,16 @@ export async function showAfterChange(page: TodoPage, result: string, options: {
   try {
     if (options.refreshQuietly) { await options.refreshQuietly(); return; }
     await page.load();
-  } catch { failed = true; }
+  } catch (error) { if (isAbort(error)) return; failed = true; }
   if (!host.scope.alive) return;
   if (selected && state.selected?.id === selected && state.detailTicket === ticket) {
     try {
       if (options.removed?.includes(selected)) await page.closeDetail();
-      else if (options.ids?.includes(selected)) await page.openDetail(selected, true);
-    } catch { failed = true; }
+      else if (options.ids?.includes(selected)) await page.refreshDetail(host.scope.signal);
+    } catch (error) { if (isAbort(error)) return; failed = true; }
   }
-  if (host.scope.alive && state.pendingNote === note && result) {
-    page.showNote(failed ? uiText.text("todo.note.batch-refresh-failed", { result }) : result, { undo: options.undo ?? null });
+  if (host.scope.alive && state.pendingNote === note && options.current?.() !== false) {
+    page.showNote(failed ? options.refreshFailure ?? uiText.text("todo.note.changed-refresh-failed", { result }) : result, { undo: options.undo ?? null, refresh: failed });
   }
 }
 
@@ -221,7 +222,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     el.undoButton.hidden = !state.undo;
     state.noteView = options.view || null;
     el.viewButton.hidden = !state.noteView;
-    if (text && !options.failure) {
+    if (text && !options.failure && !options.refresh) {
       state.noteTimer = window.setTimeout(() => { state.noteTimer = 0; el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
     }
   };

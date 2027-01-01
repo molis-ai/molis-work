@@ -1,13 +1,18 @@
 /** 117-4: briefs written at the times the person set, each a brief of its own (`plugins/native/work-brief/src/issues.ts`). */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import vm from "node:vm";
+import { ActionError, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { PresentationLede } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { WORK_BRIEF_PLUGIN_ID, workBriefActions, workBriefPresentationActions } from "@molis-ai/molis-work-plugin-work-brief";
+import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import { issueActions, type IssuesView, type RunLine } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { timeBefore } from "../plugins/native/work-brief/dist/rhythm.js";
 import { briefIssueBench, fridays, MAIL, morning, PROJECT, SHOP, weekdays } from "./fixtures/brief-issue-bench.js";
+import { pageTextScript } from "./fixtures/page-text.js";
+import { settingsModule } from "./fixtures/workbench-browser-module.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const overview = workBriefPresentationActions.find(one => one.capability_id.endsWith(".overview"))!;
@@ -122,10 +127,11 @@ test("nothing changed is one line; at most three next steps are taken", async t 
 
 test("C-09 a late issue is not kept once it was stopped, its rhythm was turned off or deleted, or it was handed in before", async t => {
   const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  let deletedUndo: unknown;
   const ends: [string, () => Promise<unknown>][] = [
     ["stopped", async () => b.call(issueActions.stop, { run_id: b.last().input.request_id })],
     ["turned off", async () => b.call(issueActions.setEnabled, { rhythm_id, enabled: false })],
-    ["deleted", async () => b.call(issueActions.remove, { rhythm_id })],
+    ["deleted", async () => { deletedUndo = (await b.call<{ undo: unknown }>(issueActions.remove, { rhythm_id })).undo; }],
   ];
   for (const [index, [what, end]] of ends.entries()) {
     await b.call(issueActions.save, { rhythm_id, repeat: weekdays(), length: "three", enabled: true });
@@ -135,7 +141,7 @@ test("C-09 a late issue is not kept once it was stopped, its rhythm was turned o
     await assert.rejects(b.handIn(), code("work_brief.conflict"), what);
     assert.deepEqual([b.stopped.length, (await b.view()).issues.items.length, (await b.view()).runs.length], [index + 1, 0, 0], what);
   }
-  await b.call(issueActions.save, { rhythm_id, repeat: weekdays(), length: "three", enabled: true });
+  await b.call(issueActions.restore, { undo: deletedUndo });
   await b.at(morning(22)); await b.handIn();
   await assert.rejects(b.handIn(), code("work_brief.conflict"), "once");
   await b.ends();
@@ -319,12 +325,15 @@ test("the person changes a sentence of an issue and the next one is written as u
   await assert.rejects(b.call(workBriefActions.refresh, { brief_id: line!.brief_id }), code("work_brief.invalid"));
 });
 
-test("a deleted rhythm comes back whole under its id and goes on from its last issue; a timing with no time left is refused", async t => {
+test("a deleted rhythm comes back whole through restore and goes on from its last issue; unknown rhythm_id and exhausted timings are refused", async t => {
   const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
   await b.at(morning(17)); await b.handIn(); await b.ends();
-  await b.call(issueActions.remove, { rhythm_id });
+  const { undo } = await b.call<{ undo: unknown }>(issueActions.remove, { rhythm_id });
   await assert.rejects(b.call(issueActions.save, { rhythm_id, enabled: true }), code("work_brief.not_found"));
-  await b.rhythm({ rhythm_id });
+  await assert.rejects(b.call(issueActions.save, { rhythm_id, repeat: weekdays(), length: "three" }), code("work_brief.not_found"));
+  await assert.rejects(b.call(issueActions.save, { rhythm_id: "daily", repeat: weekdays(), length: "three" }), code("work_brief.not_found"));
+  assert.deepEqual((await b.view()).rhythms, [], "unknown rhythm_id must never create a caller-chosen rhythm");
+  await b.call(issueActions.restore, { undo });
   await b.at(morning(18)); await b.handIn(); await b.ends();
   assert.equal((await b.view()).issues.items[0]!.issue.from, morning(17));
   await assert.rejects(b.rhythm({ repeat: { ...weekdays(), rule: { unit: "day", every: 1, until: "2026-12-02" } } }), code("work_brief.invalid"));
@@ -554,12 +563,32 @@ test("an issue whose conversation the person paused says so, and the next time d
   assert.deepEqual(b.stopped, ["work-1"], "gone on with later, it would say it was done");
 });
 
+test("what it read by taken back while its conversation stands still, or no Agent to be run any more: the next time goes on, or is said not to have", async t => {
+  const says = async (b: Awaited<ReturnType<typeof briefIssueBench>>) => (await b.view()).runs.map(({ state, problem }) => [state, problem && "key" in problem.text && problem.text.key]);
+  const b = await briefIssueBench(t), problem = { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" };
+  await b.rhythm();
+  await b.at(morning(17)); await b.ends("waiting");
+  // Nothing changed in the conversation itself, so nobody says so.
+  Object.assign(b.last(), { state: "failed", taken_back: true, problem });
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  assert.deepEqual([await says(b), (await b.view()).issues.items.length, b.stopped], [[["failed", problem.key]], 1, ["work-1"]]);
+  await b.at(morning(21)); await b.ends("waiting");
+  b.world.refused.add(assistantScheduledActions.read.capability_id);
+  b.world.open = () => Promise.reject(new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" }));
+  await b.at(morning(22));
+  assert.deepEqual([(await b.view()).runs.map(run => run.state), b.told.length], [["failed", "failed", "failed"], 1]);
+});
+
 test("while the person holds back all that runs by itself, what is being written is heard of as it ends, and the next one is said to come after that", async t => {
   const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
   b.due.hold(PROJECT, "2026-12-18T00:00:00.000Z");
   assert.equal((await b.view()).rhythms[0]!.next_at, morning(18));
   await b.call(issueActions.write, { rhythm_id }); await b.handIn(); await b.ends();
   assert.deepEqual([(await b.view()).issues.items.length, (await b.view()).runs], [1, []]);
+  // Held back over its last time, a rhythm has none to come.
+  await b.call(issueActions.save, { rhythm_id, repeat: { ...weekdays(), rule: { ...weekdays().rule, until: "2026-12-31" } } });
+  b.due.hold(PROJECT, "2027-01-04T00:00:00.000Z");
+  assert.deepEqual((await b.view()).rhythms.map(one => [one.enabled, one.next_at]), [[true, null]]);
 });
 
 test("what was said of a time is over once its rhythm is deleted, or the next issue tells of it", async t => {
@@ -599,4 +628,180 @@ test("handed in and then cut off by a stop of the Host, one that was pressed for
   await b.handIn();
   await b.start();
   assert.deepEqual([(await b.view()).issues.items.length, b.works.size], [1, 1]);
+});
+
+test("P2-5② work-brief.rhythms.running marks expired rhythms state:'off' with no stop, while keeping active or currently-writing rhythms 'on'", async t => {
+  const b = await briefIssueBench(t);
+  const { rhythm_id } = await b.rhythm({ repeat: { ...weekdays(), rule: { unit: "day", every: 1, until: "2026-12-17" } } });
+  const running = () => b.call<SelfRunningCollection>(issueActions.running, {});
+  const before = (await running()).items;
+  assert.deepEqual(before.map(item => [item.id, item.state, item.next_at, Boolean(item.stop)]), [[rhythm_id, "on", morning(17), true]]);
+
+  // While its final run is writing (next_at is now null), it is still active ("on") with stop offered.
+  await b.at(morning(17));
+  const mid = (await running()).items;
+  assert.deepEqual(mid.map(item => [item.id, item.state, item.next_at, item.last?.state, Boolean(item.stop)]), [[rhythm_id, "on", null, "running", true]]);
+
+  // Once the final run finishes and no next_at remains, state becomes "off" and stop is omitted.
+  await b.handIn();
+  await b.ends();
+  const expired = (await running()).items;
+  assert.deepEqual(expired.map(item => [item.id, item.state, item.next_at, item.last?.state, "stop" in item]), [[rhythm_id, "off", null, "done", false]]);
+});
+
+test("P2-5③ work-brief.reads.save refuses turning on a private read when Work Brief does not hold the system permission", async t => {
+  const b = await briefIssueBench(t);
+  b.world.withheld.add("feed:read");
+  await assert.rejects(
+    b.call(issueActions.read_from, { permission: "feed:read", on: true }),
+    error => error instanceof ActionError && error.code === "work_brief.conflict" && error.text_key === "work-brief.error.read-not-held",
+  );
+  // Turning off still works when withheld, and re-enabling stays refused until granted.
+  await b.call(issueActions.read_from, { permission: "feed:read", on: false });
+  await assert.rejects(b.call(issueActions.read_from, { permission: "feed:read", on: true }), code("work_brief.conflict"));
+  // Once held in settings, readsOff was preserved (still off until explicitly turned on).
+  b.world.withheld.delete("feed:read");
+  assert.equal((await b.view()).reads.find(one => one.permission === "feed:read")?.on, false);
+  await b.call(issueActions.read_from, { permission: "feed:read", on: true });
+  assert.equal((await b.view()).reads.find(one => one.permission === "feed:read")?.on, true);
+});
+
+test("P2-5③④ issues browser client: effective readFrom toast, deleted-rhythm retry buttons hidden, and createImeGuard post-compositionend Enter guard", async t => {
+  const makeView = (options: { hasRhythm: boolean; failed?: boolean; model?: boolean; raw?: boolean; feedOn?: boolean }): IssuesView => ({
+    rhythms: options.hasRhythm ? [{
+      rhythm_id: "rhythm-1", timing: weekdays(), length: "three", focus: "", enabled: true,
+      created_at: morning(16), updated_at: morning(16), kind: "daily", next_at: morning(18),
+    }] : [],
+    reads: [{ permission: "feed:read", on: options.feedOn ?? false }],
+    runs: options.failed ? [{
+      run_id: "run-1", rhythm_id: "rhythm-1", kind: "daily", title: "日报", due_at: morning(17), asked: "due", state: "failed",
+      work_id: options.model ? null : "work-1",
+      problem: options.model
+        ? { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.no-model" }, model: true }
+        : { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.not-begun" } },
+    }] : [],
+    missed: [],
+    latest: [],
+    issues: {
+      items: options.failed ? [] : [{
+        brief_id: "issue-1", revision: 1, title: "日报 · 12月17日", written_at: morning(17), opening: "门票卖了 206 张。",
+        issue: { rhythm_id: "rhythm-1", kind: "daily", length: "three", from: morning(16), to: morning(17), ...(options.raw ? { raw: true as const } : {}), gaps: [], behind: [] },
+      }],
+      next_cursor: null,
+    },
+  });
+
+  let currentView = makeView({ hasRhythm: false, failed: true, model: false });
+  const toasts: Array<{ message: string; options: Record<string, unknown> }> = [];
+  let bodyHtml = "";
+  const bodyNode = Object.assign(new EventTarget(), {
+    scrollTop: 0, inert: false, contains: () => true,
+    querySelector: () => null, querySelectorAll: () => [],
+    getBoundingClientRect: () => ({ right: 800 }),
+  });
+  Object.defineProperty(bodyNode, "innerHTML", { get: () => bodyHtml, set: (v: string) => { bodyHtml = v; }, enumerable: true, configurable: true });
+  const rootNode = Object.assign(new EventTarget(), {
+    dataset: {}, querySelector: (sel: string) => sel === "[data-work-brief-body]" ? bodyNode : null, appendChild() {},
+  });
+  const stop = new AbortController(), cleanups: Array<() => void> = [];
+  t.after(() => { stop.abort(); for (const fn of cleanups) fn(); });
+  let readsSaveResult: { reads: IssuesView["reads"] } = { reads: [{ permission: "feed:read", on: false }] };
+  const wbCtx = vm.createContext({
+    window: Object.assign(new EventTarget(), { matchMedia: () => ({ matches: true }) }),
+    matchMedia: () => ({ matches: true }),
+    document: Object.assign(new EventTarget(), {
+      documentElement: { lang: "zh" }, activeElement: null, visibilityState: "visible", hasFocus: () => false,
+      createElement: () => ({ dataset: {}, style: {}, textContent: "", innerHTML: "", className: "", setAttribute() {}, remove() {}, addEventListener() {}, appendChild() {} }),
+    }),
+    HTMLElement: class FakeHtmlElement {}, CustomEvent, Event, CSS: { escape: (v: string) => v },
+    performance, setTimeout, clearTimeout, requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0), console,
+  });
+  vm.runInContext(pageTextScript("zh", "work-brief"), wbCtx);
+  const wbHost = {
+    root: rootNode, projectTitle: () => "简报项目", projectId: () => PROJECT,
+    mountPluginClient: () => ({
+      signal: stop.signal,
+      listen: (target: EventTarget, type: string, fn: EventListener) => { target.addEventListener(type, fn); return () => target.removeEventListener(type, fn); },
+      own: (fn: () => void) => { cleanups.push(fn); },
+    }),
+    onRefresh: () => () => {},
+    showToast: (message: string, options: Record<string, unknown> = {}) => { toasts.push({ message, options }); },
+    invokeAction: async ({ capability_id }: { capability_id: string }) => {
+      if (capability_id === "work-brief.issues.list") return currentView;
+      if (capability_id === "work-brief.reads.save") return readsSaveResult;
+      if (capability_id === "work-brief.briefs.get") {
+        return {
+          brief: { brief_id: "issue-1", project_id: PROJECT, scope: "issue", title: "日报", current_version: 1, revision: 1, created_at: morning(17), updated_at: morning(17), fixed: {}, issue: currentView.issues.items[0]!.issue },
+          version: { brief_id: "issue-1", version: 1, produced_by: "assistant", created_at: morning(17), claims: [{ claim_id: "c1", text: "门票卖了 206 张。", cites: [], no_basis: true }], next: [], attention: [], sources: [], changes: [] },
+          edits: [], work_id: "work-1",
+        };
+      }
+      throw new Error(`unexpected ${capability_id}`);
+    },
+    readRefusal: () => "",
+    view: { surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
+    returns: { go: async () => null },
+  };
+  const url = workBriefWorkbench.clientFactory;
+  assert.ok(url instanceof URL);
+  const page = vm.runInContext(settingsModule(readFileSync(url, "utf8")), wbCtx);
+  page.default(wbHost);
+
+  const waitUntil = async (ready: () => boolean, label: string) => {
+    for (let i = 0; i < 200; i++) { if (ready()) return; await new Promise<void>(r => setTimeout(r, 10)); }
+    assert.fail(`timed out waiting for ${label}; html=${bodyHtml.slice(0, 400)}`);
+  };
+
+  // 1. Deleted rhythm on failed run: omits "write" retry button while keeping "conversation" button.
+  await waitUntil(() => bodyHtml.includes('data-wb-key="run-1"'), "failed run rendered");
+  assert.equal(bodyHtml.includes('data-wb-act="write"'), false, "deleted rhythm must not show retry write button");
+  assert.equal(bodyHtml.includes('data-wb-act="conversation"'), true, "conversation link stays available");
+
+  // 2. Deleted rhythm on no-model failed run: omits "model" button and empty .wi-row inside the failed article.
+  currentView = makeView({ hasRhythm: false, failed: true, model: true });
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
+  await waitUntil(() => !bodyHtml.includes('data-wb-act="conversation"'), "no-model failed run rendered");
+  const failedArticle = bodyHtml.match(/<article class="wi-issue" data-wb-key="run-1">[\s\S]*?<\/article>/u)?.[0] ?? "";
+  assert.ok(failedArticle.length > 0, "failed run article rendered");
+  assert.equal(failedArticle.includes('data-wb-act="model"'), false, "deleted rhythm must not show choose-model retry button");
+  assert.equal(failedArticle.includes('<div class="wi-row">'), false, "empty wi-row omitted when no actions remain");
+
+  // 3. Deleted rhythm on raw issue: omits "write" retry link; existing rhythm restores it.
+  currentView = makeView({ hasRhythm: false, raw: true });
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
+  await waitUntil(() => bodyHtml.includes('class="wi-raw"'), "raw issue rendered without rhythm");
+  assert.equal(bodyHtml.includes('data-wb-act="write"'), false, "deleted rhythm must not show raw write-again link");
+
+  currentView = makeView({ hasRhythm: true, raw: true, feedOn: false });
+  rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
+  await waitUntil(() => bodyHtml.includes('data-wb-act="write"'), "existing rhythm restores raw write-again link");
+
+  // 4. readFrom(..., true) when effective on stays false shows warning toast (never green success "toast-read-on" + undo).
+  readsSaveResult = { reads: [{ permission: "feed:read", on: false }] };
+  const readToggle = { dataset: { wiRead: "feed:read" }, checked: true };
+  const changeEv = new Event("change");
+  Object.defineProperty(changeEv, "target", { value: readToggle });
+  bodyNode.dispatchEvent(changeEv);
+  await waitUntil(() => toasts.length > 0, "warning toast emitted");
+  assert.equal(toasts[0]!.options.tone, "warning", "effective off must show warning tone, never green success");
+  assert.equal(toasts[0]!.options.undo, undefined, "effective off must not offer undo");
+
+  // 5. createImeGuard protects WebKit post-compositionend Enter within 500ms tail window (even without isComposing/keyCode 229).
+  let blurred = 0;
+  const claimEl = { dataset: { wiClaim: "c1", wiBrief: "issue-1" }, textContent: "门票卖了 206 张。", blur: () => { blurred++; }, closest: (sel: string) => sel === "[data-wi-claim]" ? claimEl : null };
+  const fire = (type: string, props: Record<string, unknown>) => {
+    const ev = new Event(type, { cancelable: true });
+    for (const [k, v] of Object.entries(props)) Object.defineProperty(ev, k, { value: v, configurable: true });
+    bodyNode.dispatchEvent(ev);
+    return ev;
+  };
+  fire("focusin", { target: claimEl });
+  fire("compositionstart", { target: claimEl, timeStamp: 1000 });
+  fire("compositionend", { target: claimEl, timeStamp: 1000 });
+  const tailEnter = fire("keydown", { target: claimEl, key: "Enter", keyCode: 13, isComposing: false, timeStamp: 1100 });
+  assert.equal(tailEnter.defaultPrevented, false, "WebKit tail Enter within 500ms after compositionend must be ignored");
+  assert.equal(blurred, 0, "tail Enter must not blur/submit claim edit");
+  const realEnter = fire("keydown", { target: claimEl, key: "Enter", keyCode: 13, isComposing: false, timeStamp: 1700 });
+  assert.equal(realEnter.defaultPrevented, true, "Enter after 500ms IME tail commits edit");
+  assert.equal(blurred, 1, "Enter after 500ms IME tail blurs claim element");
 });

@@ -1,4 +1,4 @@
-import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentReviewRequest, type AgentRunView, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -186,9 +186,9 @@ async function readObjects(store: WorkReadsStore, ports: AssistantServicePorts, 
   const named = new Map<string, string>();
   for (const round of store.rounds(work.work_id)) {
     const object = round.context?.object;
-    if (object?.title) named.set(JSON.stringify([object.kind, object.id]), object.title);
+    if (object?.title) named.set(actionSubjectKey(object), object.title);
   }
-  const nameOf = (object: { kind: string; id: string }) => named.get(JSON.stringify([object.kind, object.id])) || store.objectTitle(actorId, workPartition(work), object) || object.id;
+  const nameOf = (object: { kind: string; id: string }) => named.get(actionSubjectKey(object)) || store.objectTitle(actorId, workPartition(work), object) || object.id;
   let actions: PersonActions | null = null;
   let views: readonly ActionView[] = [];
   try {
@@ -286,6 +286,19 @@ export async function readRoundChanges(actions: PersonActions, made: Pick<Stored
   }
   if (gone && !changes.length) throw gone;
   return { changes: changes.filter(change => change.before !== change.after) };
+}
+
+/** What a round did to each file it wrote, from the Host's own record of every write that was made: edits of one file that follow on from one another shown as one. */
+export async function readRoundFiles(host: AgentHost, work: StoredWork, run_id: string): Promise<AssistantChanges> {
+  await host.reviews.refresh(ownerOf(work));
+  const files = new Map<string, AssistantChanges["changes"]>();
+  for (const { review_id, run, document } of host.reviews.list(ownerOf(work), "approved")) {
+    if (document.kind !== "text-edit" || run?.run_id !== run_id || run.session_id !== work.session_id || !host.reviews.receipt(review_id)?.effect_settled) continue;
+    const { target_path: name, before_text, after_text: after } = document;
+    const before = before_text ?? "", edits = files.get(name) ?? [], last = edits.at(-1);
+    if (last && last.after === before) last.after = after; else files.set(name, [...edits, { name, before, after }]);
+  }
+  return { changes: [...files.values()].flat().filter(change => change.before !== change.after) };
 }
 
 /** What an owner answered after the round had stopped waiting stands on the step that asked. A call id the round used twice names neither. */
@@ -426,7 +439,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     pending_control: pendingAssistantControl(work, state),
     held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, terminal_hidden: work.terminal_hidden,
     character: storedCharacter(work.character),
-    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
+    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, unlisted: work.look && true,
   };
   // An optional field is in the view only when the work has it.
   for (const key of Object.keys(optional) as Array<keyof typeof optional>) if (optional[key] !== undefined) Object.assign(view, { [key]: optional[key] });

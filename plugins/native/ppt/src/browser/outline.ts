@@ -188,9 +188,9 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
     s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
     // A replay can return the original receipt after a newer edit has already reached the page.
-    page.fillEditor(record.version > payload.presentation.version ? record : payload.presentation);
-    await page.loadList().catch(page.listFailed);
-    if (s.outline !== attempt || !box.open) return;
+    const saved = record.version > payload.presentation.version ? record : payload.presentation;
+    page.fillEditor(saved);
+    page.remember(saved);
     if (unchanged()) { if (textarea && !chosen) textarea.value = ""; endOutline(page); box.close(); }
     page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
   } catch (error) {

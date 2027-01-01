@@ -7,11 +7,14 @@ import test, { type TestContext } from "node:test";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { SessionsService, identifySessionDirectory, type CodexThreadReadResponse, type SessionNewsRead, type SessionsPorts } from "@molis-ai/molis-work-service-sessions";
+import { SESSIONS_TOLD_AFTER_MS, SessionsService, identifySessionDirectory, type CodexThreadReadResponse, type SessionNewsRead, type SessionsPorts } from "@molis-ai/molis-work-service-sessions";
+import { newsOfWhole, readLineNews } from "../horizontal/sessions/dist/adapters/shared.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "web", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const START = Date.parse("2026-12-30T06:00:00Z");
+/** The pages have been told of what changed by now. */
+const told = () => new Promise(done => setTimeout(done, SESSIONS_TOLD_AFTER_MS + 50));
 
 /** A Home with one project whose folder is `web`, Claude Code open to reading, and a clock the test moves. */
 async function setup(t: TestContext, ports: (base: SessionsPorts) => Partial<SessionsPorts> = () => ({}), sources = ["claude-code"]) {
@@ -370,4 +373,319 @@ test("a Codex thread is news turn by turn, and stops when its last turn has an e
   s.later(9 * 60_000);
   await s.round();
   assert.equal(stopped(), false, "a turn its record says goes on has not stopped, however quiet");
+});
+
+test("P2-7②: unauthorized non-personal historyRead refuses before follows.catchUp (zero file open, zero news written)", async t => {
+  const s = await setup(t);
+  const AI: ActionCallContext = { ...PERSON, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" } };
+  await s.said("one", "Before");
+  await s.find();
+  await s.follow();
+  s.later(60_000);
+  await s.said("one", "Unread");
+  const { session_key } = await s.row("one");
+  s.opened.length = 0;
+
+  // project_ai_read is OFF: refuse before any catchUp disk read or session_news write.
+  await assert.rejects(s.service().historyRead({ session_key }, AI), { code: "sessions.project_ai_read_off" });
+  assert.deepEqual([s.opened, await s.news("one"), s.heard.length], [[], [0, false], 0]);
+
+  // Turn project_ai_read ON for web, then ask from another project: still zero catchUp disk read or news write.
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  await assert.rejects(s.service().historyRead({ session_key }, { ...AI, project_id: "other" }), { code: "sessions.project_ai_read_off" });
+  assert.deepEqual([s.opened, await s.news("one"), s.heard.length], [[], [0, false], 0]);
+});
+
+test("C-09 (P1-14): in-flight follow read aborts on skip, attribution change, scope narrowing, folder unlink, and project purge", async t => {
+  let gate: Promise<void> | undefined, reading = () => {}, linked = true;
+  const s = await setup(t, base => ({
+    projects: { read: async op => op({
+      projects: [{ project_id: "web", display_name: "Riverside" }, { project_id: "other", display_name: "Other" }],
+      bindings: [],
+      directories: linked ? [{ workspace_id: "ws", canonical_path: base.files ? "" : "", realpath_verified: true, display_name: "web", project_ids: ["web"], person_project_ids: ["web"], created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" }] : [],
+    }) },
+    files: { ...base.files, open: async (from, relative, signal, start) => {
+      if (gate) {
+        reading();
+        await new Promise<void>(resolve => {
+          const done = () => resolve();
+          signal.addEventListener("abort", done, { once: true });
+          void gate!.then(done);
+        });
+        if (signal.aborted) throw signal.reason;
+      }
+      return base.files.open(from, relative, signal, start);
+    } },
+  }));
+  // Patch the real canonical_path into the project snapshot by filing the session explicitly and using scope mode checks too.
+  await s.said("one", "Initial");
+  await s.find();
+  const { session_key } = await s.row("one");
+  await s.service().attributionSet({ session_key, decision: { kind: "project", project_id: "web" } }, PERSON);
+  await s.follow();
+
+  const during = async (change: () => Promise<unknown>) => {
+    s.later(60_000);
+    await s.said("one", `News-${randomUUID()}`);
+    await s.find();
+    let open = () => {};
+    const began = new Promise<void>(resolve => { reading = resolve; });
+    gate = new Promise(resolve => { open = resolve; });
+    const round = s.service().follows.check();
+    await began;
+    await change();
+    gate = undefined;
+    open();
+    await round;
+  };
+
+  // 1. skip(true) -> skip(false) while readOne is in flight: aborted read must not write news.
+  await during(async () => {
+    await s.service().follows.skip({ session_key, skipped: true }, PERSON);
+    await s.service().follows.skip({ session_key, skipped: false }, PERSON);
+  });
+  assert.deepEqual([await s.news("one"), s.heard.filter(h => h.added > 0).length], [[0, false], 0], "skip(true)->skip(false) aborts in-flight readOne");
+
+  // 2. attributionSet(other) -> attributionSet(web) while readOne is in flight: aborted read must not write news.
+  await during(async () => {
+    await s.service().attributionSet({ session_key, decision: { kind: "project", project_id: "other" } }, PERSON);
+    await s.service().attributionSet({ session_key, decision: { kind: "project", project_id: "web" } }, PERSON);
+  });
+  assert.deepEqual([await s.news("one"), s.heard.filter(h => h.added > 0).length], [[0, false], 0], "attribution change aborts in-flight readOne");
+
+  // 3. scopeSet narrowing (linked_projects while folder unlinked) then re-widening while readOne is in flight.
+  linked = false;
+  await during(async () => {
+    await s.service().scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] }, PERSON);
+    await s.service().scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+  });
+  assert.equal(s.heard.filter(h => h.added > 0).length, 0, "scope narrowing aborts in-flight readOne");
+
+  // 4. purgeProject while readOne is in flight: aborts read, writes nothing, cleans up stopping state so re-following works.
+  await s.find();
+  const afterKey = (await s.row("one")).session_key;
+  await s.service().attributionSet({ session_key: afterKey, decision: { kind: "project", project_id: "web" } }, PERSON);
+  await during(async () => { s.service().purgeProject("web"); });
+  assert.equal(s.heard.filter(h => h.added > 0).length, 0, "purgeProject aborts in-flight readOne");
+  assert.equal((await s.service().follows.read({}, PERSON)).following, false);
+  // Re-following after purge succeeds cleanly (no leaked stopping entry).
+  assert.equal((await s.follow()).following, true);
+});
+
+test("P1-19: seen() clears unread within the 60s discovery window, and empty Codex readNews preserves since cursor", async t => {
+  // Part 1: seen() within 60s window clears new_count without waiting for a discovery tick.
+  const s = await setup(t);
+  await s.follow();
+  s.later(60_000);
+  await s.said("one", "First");
+  await s.round();
+  assert.deepEqual(await s.news("one"), [1, true]);
+  const { session_key } = await s.row("one");
+  // Append a second message 1s later (within the 60s window) without calling s.find() or advancing 60s.
+  s.later(1_000);
+  await s.said("one", "Second");
+  const last = (await s.service().historyRead({ session_key }, PERSON)).entries.at(-1)!;
+  await s.service().follows.seen({ session_key, position: last.position }, PERSON);
+  assert.deepEqual(await s.news("one"), [0, false], "seen() immediately catches up and clears unread within 60s");
+  await s.round();
+  assert.deepEqual(await s.news("one"), [0, false], "next round does not recount already-seen entries");
+
+  // Part 2: Codex readNews with empty entries does NOT persist cursor: "" (preserves { since } filtering).
+  type Entry = CodexThreadReadResponse["entries"][number];
+  const entry = (position: string, at: string, text = "x"): Entry => ({ position, role: "tool", at, text, truncated: false });
+  const oldHistory: Entry[] = [entry("old:1", "2026-12-29T00:00:00.000Z", "ancient")];
+  let liveEntries: Entry[] = [];
+  let updated = "2026-12-30T05:00:00Z";
+  const asked: unknown[] = [];
+  const c = await setup(t, () => ({ protocols: {
+    codexThreadList: async () => ({ threads: [{ id: "empty-thread", title: "Empty", cwd: "/tmp", updated_at: updated, activity: "idle", parent_thread_id: null }], next_cursor: null }),
+    codexThreadRead: async (_root, _id, _signal, from) => {
+      asked.push(from);
+      // Without `{ since }` or `{ position }`, a full read returns pre-since history.
+      if (!from) return { entries: [...oldHistory, ...liveEntries], activity: "idle", reached: "start" };
+      if ("since" in from) return { entries: liveEntries.filter(e => e.at !== null && e.at > from.since), activity: "idle", reached: "from" };
+      const idx = liveEntries.findIndex(e => e.position === from.position);
+      return { entries: idx >= 0 ? liveEntries.slice(idx) : [...oldHistory, ...liveEntries], activity: "idle", reached: idx >= 0 ? "from" : "start" };
+    },
+  } }), ["codex"]);
+  const { session_key: codexKey } = await c.row("empty-thread");
+  await c.service().attributionSet({ session_key: codexKey, decision: { kind: "project", project_id: "web" } }, PERSON);
+  await c.follow();
+  assert.deepEqual(await c.news("empty-thread"), [0, false]);
+  // Next round with still-empty new entries must keep passing `{ since }`, never `undefined` or `{ position: "" }`.
+  updated = "2026-12-30T06:06:00Z";
+  c.later(5 * 60_000);
+  await c.round();
+  assert.deepEqual(await c.news("empty-thread"), [0, false], "old pre-since history must not be pulled as new");
+  assert.ok(asked.length >= 2 && asked.every(from => typeof from === "object" && from !== null && "since" in from), `expected every empty read to preserve { since }, got ${JSON.stringify(asked)}`);
+  // Once a real new entry arrives after `since`, it is counted and advances the position cursor.
+  liveEntries = [entry("t2:a", "2026-12-30T06:12:00.000Z", "fresh")];
+  updated = "2026-12-30T06:12:00Z";
+  c.later(5 * 60_000);
+  await c.round();
+  assert.deepEqual(await c.news("empty-thread"), [1, true]);
+  updated = "2026-12-30T06:18:00Z";
+  c.later(5 * 60_000);
+  await c.round();
+  assert.deepEqual(asked.at(-1), { position: "t2:a" });
+});
+
+test("P2-7④: turning on follow with 0 new messages populates board told tool name without firing onNews", async t => {
+  const told: Array<{ ref: { session_key: string }; news: { tool: string; new_count: number } }> = [];
+  const s = await setup(t, () => ({
+    board: {
+      ready: async () => ({
+        put: async () => true,
+        remove: async () => {},
+        state: async () => {},
+        tell: async (ref: { session_key: string }, news: { tool: string; new_count: number }) => { told.push({ ref, news }); },
+      }) as never,
+      plugins: async () => [],
+    },
+  }));
+  await s.service().pins.connect();
+  await s.said("idle", "Already said");
+  await s.find();
+  const { session_key } = await s.row("idle");
+  await s.follow();
+  assert.equal(s.heard.length, 0, "initial 0-message follow must not emit onNews");
+  assert.ok(told.some(one => one.ref.session_key === session_key && one.news.tool === "Claude Code" && one.news.new_count === 0), `expected board.tell to populate tool name on 0-message follow, got ${JSON.stringify(told)}`);
+
+  told.length = 0;
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  await s.service().follows.assertAwaitable(session_key, "web");
+  assert.ok(told.some(one => one.ref.session_key === session_key && one.news.tool === "Claude Code" && one.news.new_count === 0), "assertAwaitable also ensures board told tool name is populated");
+});
+
+test("P2-3: readLineNews and newsOfWhole return cursor: null (never 'null') when empty, preserving { since } filtering", async t => {
+  const since = "2026-12-30T06:00:00.000Z";
+
+  // 1. newsOfWhole on empty entries returns cursor: null, so a later { since } call skips pre-since entries and advances cursor on new entries.
+  const emptyWhole = newsOfWhole([], { since });
+  assert.deepEqual([emptyWhole.cursor, emptyWhole.lost, emptyWhole.added], [null, false, []]);
+  const populatedWhole = newsOfWhole([
+    { position: "m0", role: "tool", at: "2026-12-29T00:00:00.000Z", text: "old", truncated: false },
+    { position: "m1", role: "tool", at: "2026-12-30T06:05:00.000Z", text: "fresh", truncated: false },
+  ], emptyWhole.cursor !== null ? { cursor: emptyWhole.cursor } : { since });
+  assert.ok(populatedWhole.cursor !== null && populatedWhole.cursor !== "null");
+  assert.deepEqual(populatedWhole.added.map(e => e.position), ["m1"]);
+
+  // 2. readLineNews on an empty / incomplete-line file returns cursor: null, preserving { since } until a complete line lands.
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-sessions-empty-line-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "empty.jsonl");
+  await writeFile(filePath, '{"partial":true');
+  const basePorts = createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, { homeRoot: root, env: { HOME: root } });
+  const parse = (line: { line: string }) => {
+    const row = JSON.parse(line.line) as { id: string; at: string };
+    return [{ position: row.id, role: "tool" as const, at: row.at, message_id: null }];
+  };
+  const emptyLines = await readLineNews(basePorts.files, root, "empty.jsonl", { since }, AbortSignal.any([]), parse);
+  assert.deepEqual([emptyLines.cursor, emptyLines.lost, emptyLines.added], [null, false, []]);
+  await writeFile(filePath, `${JSON.stringify({ id: "l0", at: "2026-12-29T00:00:00.000Z" })}\n${JSON.stringify({ id: "l1", at: "2026-12-30T06:05:00.000Z" })}\n`);
+  const populatedLines = await readLineNews(basePorts.files, root, "empty.jsonl", emptyLines.cursor !== null ? { cursor: emptyLines.cursor } : { since }, AbortSignal.any([]), parse);
+  assert.ok(populatedLines.cursor !== null && populatedLines.cursor !== "null");
+  assert.deepEqual(populatedLines.added.map(e => e.position), ["l1"]);
+});
+
+test("the pages hear of each look at a followed project, also when nothing is new, and of none that was held back", async t => {
+  const s = await setup(t), looked: string[] = [];
+  const stop = s.service().follows.onChecked(project => { looked.push(project); });
+  await s.said("one", "Said before");
+  await s.round();
+  assert.deepEqual(looked, [], "nothing is followed");
+  await s.find(); await s.follow();
+  looked.length = 0;
+  await s.round();
+  assert.deepEqual([looked, s.heard.length], [["web"], 0]);
+  s.later(60_000);
+  await s.service().follows.check(undefined, () => true);
+  assert.deepEqual(looked, ["web"], "held back");
+  await s.follow(false); await s.round();
+  assert.deepEqual(looked, ["web"], "no longer followed");
+  stop(); await s.follow(); await s.round();
+  assert.deepEqual(looked, ["web"]);
+});
+
+test("the pages hear of anything they show of a project's sessions, once however many it was: also one that comes to a stop, gets a name or leaves without a word that is new", async t => {
+  let thread = { id: "thread", title: "Check", cwd: "/tmp", updated_at: "2026-12-30T05:00:00Z", activity: "running" as "running" | "idle", parent_thread_id: null };
+  const s = await setup(t, () => ({ protocols: { codexThreadList: async () => ({ threads: [thread], next_cursor: null }), codexThreadRead: async () => ({ entries: [], activity: thread.activity, reached: "start" as const }) } }), ["codex"]);
+  const { session_key } = await s.row("thread"), changed: string[] = [];
+  const filed = (project_id: string) => s.service().attributionSet({ session_key, decision: { kind: "project", project_id } }, PERSON), since = async () => { await told(); return changed.splice(0); };
+  await filed("web");
+  s.service().follows.onChanged(project => { changed.push(project); });
+  await s.follow(); await s.round(); await since();
+  await s.round();
+  assert.deepEqual(await since(), [], "nothing changed");
+  for (const next of [{ activity: "idle" as const }, { title: "Renamed" }]) {
+    thread = { ...thread, ...next }; s.later(5 * 60_000); await s.round();
+    assert.deepEqual([await since(), s.heard.filter(({ added }) => added).length], [["web"], 0], JSON.stringify(next));
+  }
+  await filed("other"); await s.round();
+  assert.deepEqual(await since(), ["web"], "it is filed elsewhere now");
+  await filed("web"); await s.round(); await since();
+  await s.service().follows.set({ following: false }, PERSON);
+  assert.deepEqual(await since(), ["web"]);
+  await s.service().follows.set({ following: true }, PERSON);
+  assert.deepEqual([...new Set(await since())], ["web"]);
+});
+
+test("what one round finds in many sessions is told to the pages together, not for each", async t => {
+  const s = await setup(t), names = ["one", "two", "three", "four", "five"], changed: string[] = [];
+  for (const name of names) await s.said(name, "Before");
+  await s.find(); await s.follow(); await s.round(); await told();
+  s.service().follows.onChanged(project => { changed.push(project); });
+  s.later(60_000);
+  for (const name of names) await s.said(name, "New");
+  await s.round(); await told();
+  assert.equal(s.heard.filter(({ added }) => added).length, names.length);
+  assert.ok(changed.length >= 1 && changed.length < names.length, String(changed.length));
+});
+
+test("P2-7①: piAgentAdapter forwards alone=true in readNews so a trailing toolResult never leaves unread stuck", async t => {
+  const s = await setup(t, undefined, ["pi-agent"]);
+  const piDir = path.join(s.user, ".pi", "agent", "sessions", "proj");
+  await mkdir(piDir, { recursive: true });
+  const piFile = path.join(piDir, "20261230_pi-sess-1.jsonl");
+  let tickMs = START;
+  const appendPi = async (records: readonly Record<string, unknown>[]) => {
+    const body = records.map(record => `${JSON.stringify({ timestamp: new Date(tickMs).toISOString(), ...record })}\n`).join("");
+    await appendFile(piFile, body);
+    await utimes(piFile, tickMs / 1000, tickMs / 1000);
+  };
+
+  await appendPi([
+    { type: "session", id: "pi-sess-1", cwd: s.folder },
+    { message: { role: "user", content: "Run check" } },
+  ]);
+  await s.find();
+  tickMs += 60_000;
+  s.later(60_000);
+  await s.follow();
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false]);
+
+  // Assistant replies with text and a toolCall -> 1 unread message.
+  tickMs += 60_000;
+  await appendPi([
+    { message: { role: "assistant", content: [{ type: "text", text: "Checking repository" }, { type: "toolCall", id: "tc-1", name: "bash", arguments: { cmd: "ls" } }] } },
+  ]);
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [1, true]);
+
+  // Later tick appends a standalone trailing toolResult line: with alone=true it emits no synthetic entry and does not move last_position past the paired history entry.
+  tickMs += 60_000;
+  await appendPi([
+    { message: { role: "toolResult", toolCallId: "tc-1", toolName: "bash", isError: false, content: "README.md" } },
+  ]);
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [1, true], "standalone toolResult must not add a new message");
+
+  const { session_key } = await s.row("pi-sess-1");
+  const history = await s.service().historyRead({ session_key }, PERSON);
+  const last = history.entries.at(-1)!;
+  await s.service().follows.seen({ session_key, position: last.position }, PERSON);
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false], "seen() with history's last position clears unread after trailing toolResult");
+
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false], "unread stays cleared on subsequent check");
 });

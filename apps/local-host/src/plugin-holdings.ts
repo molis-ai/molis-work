@@ -1,7 +1,7 @@
 import { actionReachesNetwork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-// Whether a version of a plugin still shows what the one before it did (S-plugin-trial, S-studio-sandbox-contained). Both are asked the same
+// Whether a version of a plugin still shows what the one before it did (S-plugin-trial). Both are asked the same
 // reads and their answers are held against each other here, in memory and for that alone: nothing of them is kept or told to anyone.
 
 /** What can be read of a plugin without giving it anything, asking a model or reaching beyond this computer. */

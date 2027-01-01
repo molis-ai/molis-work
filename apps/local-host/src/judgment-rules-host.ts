@@ -22,6 +22,7 @@ import {
   functionsErrors,
   FUNCTIONS_PROVIDER_ID,
   hashChoiceConfig,
+  readJudgmentNamesakes,
   ruleFunctionAction,
   type DeclaredRuleSubject,
   type DeclaredUseRule,
@@ -179,6 +180,13 @@ export interface FunctionsHostOptions {
 export const functionsModelAvailable = (home: string, options: FunctionsHostOptions = {}): boolean =>
   options.provider ? options.provider.available?.() ?? true : judgmentAvailable(home);
 
+function distinguishRuleTitle(homeDirectory: string, record: JudgmentRuleRecord, title: string) {
+  const owner = record.declared_by && hasHostUiText() ? installedPluginWords(record.declared_by, homeDirectory) : null;
+  if (!owner?.manifest.judgment_uses?.some(use => use.use_id === record.use_id && use.default_rule?.function_key === record.function_key)) return title;
+  const plugin = pluginDisplayName(owner.manifest, owner.reader);
+  return readWorkbenchText("workbench.scene-choice.title-from-plugin", undefined, textArgs({ title, plugin }));
+}
+
 /** A service and its database connection, owned and closed by the calling Host resource. */
 export function openFunctionsService(homeDirectory: string, options: FunctionsHostOptions = {},
   offers: () => readonly SubjectOfferSource[] = () => []) {
@@ -186,12 +194,7 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
     home: homeDirectory,
     projectRules: id => projectRules(homeDirectory, id, offers()),
     declaredTitle: record => declaredRuleTitle(homeDirectory, record),
-    distinguishTitle: (record, title) => {
-      const owner = record.declared_by && hasHostUiText() ? installedPluginWords(record.declared_by, homeDirectory) : null;
-      if (!owner?.manifest.judgment_uses?.some(use => use.use_id === record.use_id && use.default_rule?.function_key === record.function_key)) return title;
-      const plugin = pluginDisplayName(owner.manifest, owner.reader);
-      return readWorkbenchText("workbench.scene-choice.title-from-plugin", undefined, textArgs({ title, plugin }));
-    },
+    distinguishTitle: (record, title) => distinguishRuleTitle(homeDirectory, record, title),
     provider: options.provider ? { available: () => functionsModelAvailable(homeDirectory, options), evaluate: options.provider.evaluate.bind(options.provider) } : createJudgmentProvider({
       ask: askJudgment(homeDirectory), available: () => judgmentAvailable(homeDirectory),
       resolve(record, state, projectId) {
@@ -230,6 +233,11 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
   });
   let closed = false;
   return { service, close() { if (!closed) { service.close(); closed = true; } } };
+}
+
+/** Read-only namesake lookup for settings pages without opening a writable Functions database. */
+export function judgmentNamesakes(homeDirectory: string) {
+  return readJudgmentNamesakes(homeDirectory, record => declaredRuleTitle(homeDirectory, record), (record, title) => distinguishRuleTitle(homeDirectory, record, title));
 }
 
 export function withFunctionsService<T>(

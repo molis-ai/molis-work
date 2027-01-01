@@ -15,7 +15,7 @@ const CONNECTION_NEED_UNAVAILABLE = "Unavailable";
 type Choice = { connection_id: string; label: string; auth_method: string; state: string };
 type Read = { service_id: string; service_title: string; reason?: string; connection: Choice | null; disabled?: true;
   authorization?: { authorization_id: string; status: string; url: string; method: string; generation?: string } };
-type Auth = { id: string; url: string; relogin: boolean; generation?: string; unlisten?: () => void };
+type Auth = { id: string; url: string; relogin: boolean; generation?: string; check?: () => void; unavailable?: boolean; unlisten?: () => void };
 const stopAuth = (entry: Entry) => { entry.auth?.unlisten?.(); entry.auth = undefined; };
 interface Entry extends ConnectionNeedView {
   id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea;
@@ -56,20 +56,49 @@ function loginSteps(c: Card) {
     catch (error) { entry.stage = "saved"; throw error; }
   };
   const watch = (entry: Entry, auth: Auth) => {
-    let reading = false, again = false, lost = false;
+    let reading = false, again = false, lost = false, timer: number | undefined, expires = 0;
     const check = async () => {
       if (!live(entry) || entry.auth !== auth) return;
       if (reading) { again = true; return; }
+      clearTimeout(timer);
       reading = true;
-      try { await read(); } finally { reading = false; if (again) { again = false; void check(); } }
+      try { await read(); } finally {
+        reading = false;
+        if (live(entry) && entry.auth === auth) {
+          if (again) { again = false; void check(); }
+          else {
+            // Only the Host knows whether sign-in completed just before expiry.
+            const delay = expires > Date.now() ? Math.min(30_000, expires - Date.now() + 100) : 30_000;
+            timer = window.setTimeout(() => void check(), delay);
+          }
+        }
+      }
     };
     const read = async () => {
-      let state: { status: string; connection_id?: string };
+      let state: { status: string; connection_id?: string; expires_at?: number };
       try { state = await settings("authorizations/" + encodeURIComponent(auth.id)); }
-      catch (error) { state = { status: (error as { status?: number }).status === 404 ? "expired" : "pending" }; }
+      catch (error) {
+        if (!live(entry) || entry.auth !== auth || isAbortError(error)) return;
+        if ((error as { status?: number }).status !== 404) {
+          auth.unavailable = true;
+          entry.note = t("workbench.connection-need-card.unreachable");
+          entry.danger = true;
+          c.draw(entry); entry.area.unread();
+          return;
+        }
+        state = { status: "expired" };
+      }
       if (!live(entry) || entry.auth !== auth) return;
-      if (["cancelled", "failed", "expired"].includes(state.status)) { stopAuth(entry); c.fail(entry); c.draw(entry); entry.area.unread(); return; }
-      if (state.status !== "connected") return;
+      expires = state.expires_at ?? 0;
+      if (["cancelled", "failed", "expired"].includes(state.status)) {
+        stopAuth(entry);
+        c.fail(entry, state.status === "expired" ? t("workbench.connection-need-card.elapsed") : undefined);
+        c.draw(entry); entry.area.unread(); return;
+      }
+      if (state.status !== "connected") {
+        if (auth.unavailable) { auth.unavailable = false; entry.note = ""; entry.danger = false; c.draw(entry); }
+        return;
+      }
       await c.act(entry, () => afterSave(entry, async () => {
         const now = await c.host<Read>(entry, { operation: "read" }), id = state.connection_id;
         if (!live(entry)) return;
@@ -87,7 +116,13 @@ function loginSteps(c: Card) {
       status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; void check(); } },
     });
     const unfocus = c.scope.listen(window, "focus", () => void check());
-    auth.unlisten = () => { stream.close(); unfocus(); };
+    auth.check = () => {
+      if (reading) return;
+      entry.note = t("workbench.connection-need-card.checking");
+      entry.danger = false; c.draw(entry);
+      void check();
+    };
+    auth.unlisten = () => { clearTimeout(timer); stream.close(); unfocus(); };
     void check();
   };
   const connect = (entry: Entry, relogin: boolean) => {
@@ -104,8 +139,15 @@ function loginSteps(c: Card) {
       if (!live(entry)) throw closed();
       stopAuth(entry);
       const auth: Auth = entry.auth = { id: started.authorization_id ?? setup.authorization_id, url, relogin };
-      if (external) await external(url); else if (popup && !popup.closed) popup.location.replace(url);
-      else entry.note = t("common.connection-need.browser-blocked-new-window-click-open-sign-page");
+      try {
+        if (external) await external(url);
+        else if (popup && !popup.closed) popup.location.replace(url);
+        else entry.note = t("common.connection-need.browser-blocked-new-window-click-open-sign-page");
+      } catch (error) {
+        popup?.close();
+        if (!isAbortError(error)) { entry.danger = true; entry.note = t("workbench.connection-need-card.open-failed"); }
+      }
+      if (!live(entry) || entry.auth !== auth) return;
       entry.stage = "running"; watch(entry, auth);
     } catch (error) { popup?.close(); throw error; } });
   };
@@ -213,12 +255,23 @@ function createConnectionCard(
       });
     },
     switch: entry => { const other = entry.other; if (other) void c.act(entry, () => c.put(entry, other.connection_id)); },
+    recheck: entry => entry.auth?.check?.(),
     reopen: entry => {
       const target = entry.auth?.url;
       if (!target || !isConnectionLoginUrl(target)) return;
-      const openExternal = globalThis.molisWorkOpenExternalUrl;
-      if (typeof openExternal === "function") void Promise.resolve(openExternal(target)).catch(() => undefined);
-      else window.open(target, "_blank", "noopener,noreferrer");
+      const auth = entry.auth, openExternal = globalThis.molisWorkOpenExternalUrl;
+      void (async () => {
+        try {
+          if (typeof openExternal === "function") await openExternal(target);
+          else window.open(target, "_blank", "noopener,noreferrer");
+          if (!live(entry) || entry.auth !== auth || auth?.unavailable) return;
+          entry.note = ""; entry.danger = false;
+        } catch (error) {
+          if (!live(entry) || entry.auth !== auth || isAbortError(error)) return;
+          entry.note = t("workbench.connection-need-card.open-failed"); entry.danger = true;
+        }
+        draw(entry); entry.area.unread();
+      })();
     },
     retry: entry => void c.act(entry, () => begin(entry)),
     settings: entry => trip(entry.read!.service_id, { slot_id: entry.target.slot_id, ...(entry.target.record_key ? { record_key: entry.target.record_key } : {}) },

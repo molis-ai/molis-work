@@ -124,7 +124,7 @@ export const todoManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
-    { permission: "skills:read", reason: "供待办整理师按需读取内置的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
+    { permission: "skills:read", reason: "供待办整理师按需读取内置的整理技能", reason_text: { key: "todo.permission.skills-read.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => permission === "artifact:write"
       ? { permission, reason: "将所选待办保存为只读固定版本以便发布", reason_text: { key: "todo.permission.artifact-write.reason" } }
       : permission === "model:invoke"

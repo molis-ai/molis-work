@@ -1,9 +1,10 @@
-import { spawn } from "node:child_process";
+import { requestAbortSignal } from "../web-http.js";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTION_ERROR_KIND_NAMES, ActionError, defineErrorCodes, isActionErrorKind, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionErrorKind, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -16,6 +17,7 @@ import {
   type EvaluationJudge, type EvaluationJudgeQuestion, type EvaluationReplayScenario,
 } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
+import { homeBrowser, lendHomeBrowser, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { EVALUATION_JUDGE } from "../agent-definitions/system-prompts.js";
@@ -39,6 +41,8 @@ import type { RoomModel } from "./room.js";
 export const evaluationHostErrors = defineErrorCodes("evaluation_host", {
   /** The person has no text model to do a question with. */
   model_required: "unavailable",
+  /** Questions that have a plugin made need a browser to check its pages in. */
+  browser_required: "unavailable",
   /** In a question's room, an action whose effect would reach past the room. */
   outside_room: "forbidden",
 });
@@ -73,20 +77,47 @@ export type BenchReply = { readonly unclosed?: BenchError } & (
 
 /** How long a question that was told to stop has to close its Host before its process is ended. A Host gives its own steps 10 s. */
 const LEAVE_MS = 12_000;
-/** The names of a question's two folders. Its process deletes them itself when this process is gone first (`bench-process.ts`). */
-export const ROOM_PREFIX = "molis-eval-room-", OWN_PREFIX = "molis-eval-user-";
+/** What a program the process started has to go by itself when the process was ended by force: its browser does once their pipe closes. */
+const LEFT_MS = 5_000;
+/** The names of a question's three folders. Its process deletes them itself when this process is gone first (`bench-process.ts`). */
+export const ROOM_PREFIX = "molis-eval-room-", OWN_PREFIX = "molis-eval-user-", TEMPORARY_PREFIX = "molis-eval-temp-";
 
-/** What the process is started with: what a program needs to run at all, the machine's proxy (never credentials), and an empty home directory that is not the person's. */
-export function benchEnvironment(own: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const passed = Object.fromEntries(["PATH", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "SystemRoot", "ELECTRON_RUN_AS_NODE", ...inheritedNetworkNames(env)].flatMap(name => env[name] ? [[name, env[name]!]] : []));
-  return { ...passed, HOME: own, USERPROFILE: own };
+/**
+ * What the process is started with: what a program needs to run at all, the machine's proxy (never credentials), an empty home directory that is
+ * not the person's, and a temporary folder of its own: builds, sandboxes and a browser's profile are in it, and go with it however the process ends.
+ */
+export function benchEnvironment(own: string, temporary: string, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const passed = Object.fromEntries(["PATH", "LANG", "LC_ALL", "SystemRoot", "ELECTRON_RUN_AS_NODE", ...inheritedNetworkNames(env)].flatMap(name => env[name] ? [[name, env[name]!]] : []));
+  return { ...passed, HOME: own, USERPROFILE: own, TMPDIR: temporary, TEMP: temporary, TMP: temporary };
 }
 
-async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise<EvaluationBenchResult> {
+/** Waits for the programs that still name one of these folders, and ends by its own id each that does not go. Windows has no `ps`: there the folders are only tried again. */
+async function endLeftIn(folders: readonly string[]): Promise<void> {
+  if (process.platform === "win32") return;
+  const left = () => new Promise<number[]>(resolve => execFile("/bin/ps", ["-axo", "pid=,command="], { maxBuffer: 8 * 1024 * 1024, env: { LC_ALL: "C" } }, (error, stdout) =>
+    resolve(error ? [] : stdout.split("\n").filter(line => folders.some(folder => line.includes(basename(folder)))).map(line => Number.parseInt(line, 10)).filter(pid => pid > 1 && pid !== process.pid))));
+  for (const until = Date.now() + LEFT_MS; (await left()).length;) {
+    if (Date.now() > until) { for (const pid of await left()) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } return; }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+}
+
+/** `personHome`: whose browser the Studio's QA drives in the question, when it has a plugin made. */
+async function runBenchProcess(order: BenchOrder, personHome: string | undefined, signal?: AbortSignal): Promise<EvaluationBenchResult> {
   signal?.throwIfAborted();
-  const room = isolatedEvalHome(mkdtempSync(join(tmpdir(), ROOM_PREFIX))), own = mkdtempSync(join(tmpdir(), OWN_PREFIX));
+  const room = isolatedEvalHome(mkdtempSync(join(tmpdir(), ROOM_PREFIX))), own = mkdtempSync(join(tmpdir(), OWN_PREFIX)), temporary = mkdtempSync(join(tmpdir(), TEMPORARY_PREFIX));
+  const clear = () => {
+    room.remove();
+    for (const folder of [own, temporary]) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  };
+  let browser: LocatedBrowser | null = null;
+  try {
+    if (order.sample.task?.make && personHome !== undefined) browser = await lendHomeBrowser(personHome, temporary);
+    // Copying one takes a while. A stop that came meanwhile has fired already, so nothing would tell the process.
+    signal?.throwIfAborted();
+  } catch (error) { clear(); throw error; }
   const child = spawn(process.execPath, [fileURLToPath(new URL("./bench-process.js", import.meta.url))],
-    { cwd: own, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: { ...benchEnvironment(own), ...room.env } });
+    { cwd: own, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: { ...benchEnvironment(own, temporary), ...(browser ? { MOLIS_WORK_BROWSER_PATH: browser.path } : {}), ...room.env } });
   let said = "", ended: { code: number | null; signal: string | null } | undefined, force: ReturnType<typeof setTimeout> | undefined;
   child.stderr!.setEncoding("utf8").on("data", (text: string) => { said = (said + text).slice(-2_000); });
   const stop = () => { child.kill("SIGTERM"); force ??= setTimeout(() => child.kill("SIGKILL"), LEAVE_MS); };
@@ -112,8 +143,8 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
     clearTimeout(force);
     signal?.removeEventListener("abort", stop);
     if (child.exitCode === null && child.signalCode === null) { child.kill("SIGKILL"); await new Promise(resolve => child.once("exit", resolve)); }
-    room.remove();
-    rmSync(own, { recursive: true, force: true });
+    if (child.exitCode !== 0) await endLeftIn([room.home, own, temporary]);
+    clear();
   }
 }
 
@@ -128,8 +159,8 @@ export function benchModel(home: string, models: ModelProviderStore, choice?: Ev
   return model;
 }
 
-/** Questions done in processes of their own, with the model `resolve` gives each time: one the person has since removed is not used again. */
-export function evaluationBench(resolve: (choice?: EvaluationModelChoice) => Promise<RoomModel | null>): EvaluationBench {
+/** Questions done in processes of their own, with the model `resolve` gives each time: one the person has since removed is not used again. `home`: the person's, for its browser. */
+export function evaluationBench(resolve: (choice?: EvaluationModelChoice) => Promise<RoomModel | null>, home?: string): EvaluationBench {
   const chosen = async (choice?: EvaluationModelChoice): Promise<RoomModel> => {
     const model = await resolve(choice);
     if (!model) throw evaluationHostErrors.model_required("No text model is set up", { key: "common.error.model-required" });
@@ -141,7 +172,10 @@ export function evaluationBench(resolve: (choice?: EvaluationModelChoice) => Pro
       const given = await chosen(model).catch((error: unknown) => {
         throw error instanceof ActionError && error.code === "evaluation_host.model_required" ? new EvaluationBenchFailure("model_unavailable", error.message) : error;
       });
-      return runBenchProcess({ sample, model: given }, signal);
+      return runBenchProcess({ sample, model: given }, home, signal);
+    },
+    refuse: samples => {
+      if (home !== undefined && samples.some(({ task }) => task?.make) && !homeBrowser(home)) throw evaluationHostErrors.browser_required("No browser to check a made plugin's pages in", { key: "workbench.evaluation.error.browser-required" });
     },
     resolveModel: async choice => {
       const { provider, model } = await chosen(choice);
@@ -253,7 +287,7 @@ export function evaluationForHome(homeDirectory: string, ports: EvaluationHostPo
   }
   let current = ports;
   let closed = false;
-  const bench = evaluationBench(async choice => await current.withModels?.(models => models ? benchModel(home, models, choice) : null) ?? null);
+  const bench = evaluationBench(async choice => await current.withModels?.(models => models ? benchModel(home, models, choice) : null) ?? null, home);
   const service = new EvaluationService({
     home,
     clientFor: (caller) => current.clientFor(caller),
@@ -318,7 +352,7 @@ const EVALUATION_ROUTES: Readonly<Record<string, ActionDefinition>> = {
   "rounds/start": evaluationActions.roundsStart, "rounds/stop": evaluationActions.roundsStop, "rounds/resume": evaluationActions.roundsResume,
   "rounds/get": evaluationActions.roundsGet, "rounds/list": evaluationActions.roundsList,
   "samples/put": evaluationActions.samplesPut, "samples/list": evaluationActions.samplesList, "samples/remove": evaluationActions.samplesRemove,
-  "samples/draft": evaluationActions.samplesDraft, "runs/get": evaluationActions.runsGet, "runs/list": evaluationActions.runsList, "reviews/record": evaluationActions.reviewsRecord,
+  "samples/draft": evaluationActions.samplesDraft, "runs/get": evaluationActions.runsGet, "runs/package": evaluationActions.runsPackage, "runs/list": evaluationActions.runsList, "reviews/record": evaluationActions.reviewsRecord,
   "experiments/list": evaluationActions.experimentsList,
 } as Readonly<Record<string, ActionDefinition>>;
 
@@ -328,11 +362,7 @@ const EVALUATION_ROUTES: Readonly<Record<string, ActionDefinition>> = {
  */
 export async function handleEvaluationHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry): Promise<boolean> {
   if (!url.pathname.startsWith("/api/evaluation/")) return false;
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Evaluation request closed", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, "Evaluation request closed");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/evaluation",
@@ -350,7 +380,6 @@ export async function handleEvaluationHttp(request: IncomingMessage, response: S
       },
     });
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", disconnected);
+    controller.dispose();
   }
 }

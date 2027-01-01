@@ -2,6 +2,7 @@ import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { Verification, VerificationRoute } from "./verification.js";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+import type { MovedProblem } from "./moved.js";
 
 // What a draft is to do and what QA found (114-1). They stand beside the draft and are deleted with it: the platform's own acceptance record
 // is append-only and synced, so it could not go with a draft the person deletes. Whether the work is done is read from these rows alone,
@@ -41,6 +42,9 @@ export interface StudioRequirementState extends StudioRequirement {
   readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
 }
 
+/** What QA's last word was, requirement by requirement, on one build it checked. */
+export interface StudioQaCheck { readonly version: string; readonly passed: number; readonly failed: number; readonly unverifiable: number }
+
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
 export interface StudioQaState {
   readonly version: string | null;
@@ -50,16 +54,18 @@ export interface StudioQaState {
   readonly look: string | null;
   /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
   readonly drawn: readonly string[];
+  /** What this version gets wrong with the tables the installed one keeps the person's data in, where there is any (`moved.ts`). The work is not done while there is. */
+  readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string }[];
   readonly requirements: readonly StudioRequirementState[];
 }
 
 /**
  * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
  * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
- * look of its own that nobody asked for.
+ * look of its own that nobody asked for, or while the person's data would not come along as it is.
  */
-export function studioQaVerdict({ version, requirements, drawn, previous }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (previous || version === null || drawn.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+export function studioQaVerdict({ version, requirements, drawn, moved, previous }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (previous || version === null || drawn.length || moved?.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
   return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 
@@ -122,6 +128,22 @@ export class StudioQa {
       writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
         WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
         .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
+    });
+  }
+
+  /** Each build QA checked, in the order it did: the first is what the team handed over by itself, each later one is what came of sending it back. */
+  checks(buildUuid: string): StudioQaCheck[] {
+    const said = this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result FROM plugin_studio_qa_records WHERE build_uuid = ? ORDER BY record_id").all(buildUuid)) as (Pick<RecordRow, "requirement_id" | "result"> & { version: string })[];
+    const builds = new Map<string, Map<string, StudioQaResult>>();
+    for (const { version, requirement_id, result } of said) {
+      const last = builds.get(version) ?? new Map<string, StudioQaResult>();
+      builds.set(version, last);
+      // A check that was cut off takes the place of what was found before, and found nothing itself.
+      if (result === "checking") last.delete(requirement_id); else last.set(requirement_id, result);
+    }
+    return [...builds].map(([version, last]) => {
+      const count = (wanted: StudioQaResult) => [...last.values()].filter(result => result === wanted).length;
+      return { version, passed: count("passed"), failed: count("failed"), unverifiable: count("unverifiable") };
     });
   }
 

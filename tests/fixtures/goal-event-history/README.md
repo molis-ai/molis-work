@@ -1,6 +1,6 @@
 # 目标历史记录测试数据
 
-`tests/goal-event-history-fixture.ts` 直接加载以下四份第 1 版项目库，给历史日志补上插件命名空间，再把目标数据复制到独立的插件分区库。
+`tests/goal-event-history-fixture.ts` 分别将 `before.sql`、以下场景之一和 `after.sql` 拼成第 1 版项目库，给历史日志补上插件命名空间，再把目标数据复制到独立的插件分区库。
 
 | 文件 | 验证重点 |
 | --- | --- |

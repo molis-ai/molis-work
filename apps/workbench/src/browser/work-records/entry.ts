@@ -20,6 +20,7 @@ import {
   btnHtml,
   cleanupScopePayload,
   confirmedCleanupScope,
+  periodDays,
   renderCleanTab,
   renderCleanupDialog,
   renderGapsTab,
@@ -148,10 +149,8 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
   const cancelPeriod = () => {
     S.periodDraft = undefined;
     render();
-    const select = root.querySelector<HTMLElement>("[data-wr-period]");
-    (select?.parentElement?.querySelector<HTMLElement>("[data-mw-select-trigger]") ?? select)?.focus();
+    root.querySelector<HTMLElement>("[data-wr-period]")?.focus();
   };
-
   root.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && S.periodDraft && !S.busy && !S.dlgOpen && !e.defaultPrevented &&
         e.target instanceof Element && e.target.closest("[data-wr-panel]") && !root.querySelector('[data-mw-select-trigger][aria-expanded="true"]')) {
@@ -264,8 +263,8 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period") && S.settings && !S.busy) {
       const next = t.value as ObservationRetentionMode;
       const current = S.settings.retention;
-      // Every fixed period starts a sweep. Only the explicit apply action may start it.
-      S.periodDraft = next !== current.mode && next !== "keep" && next !== "manual" ? next : undefined;
+      // Every fixed period starts a sweep, even when it still covers all the reports.
+      S.periodDraft = next !== current.mode && periodDays(next) !== null ? next : undefined;
       if (S.periodDraft || next === current.mode) {
         render();
         root.querySelector<HTMLElement>("[data-wr-act=cancelPeriod]")?.focus();

@@ -1,3 +1,4 @@
+import { matchSelector, miniClassList, miniDataset, parseMiniHtml } from "./fixtures/mini-element.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
@@ -216,86 +217,6 @@ test("HTTP admission, ingestion, workflow and scheduler events judge by the rule
 // --- Non-Chrome harness for the shipped Inbox browser entry (BFP-01 / BL-131) ---
 
 const INBOX_CLIENT_SCRIPT = pageClientScript("inbox");
-const INBOX_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-const inboxKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-const inboxDecode = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
-
-function inboxSplitTop(input: string, sep: string): string[] {
-  const parts: string[] = [];
-  let depth = 0, quote = "", start = 0;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    if (quote) { if (ch === quote) quote = ""; continue; }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "(" || ch === "[") depth++;
-    else if (ch === ")" || ch === "]") depth--;
-    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
-  }
-  parts.push(input.slice(start).trim());
-  return parts.filter(Boolean);
-}
-
-function inboxMatchSimple(el: InboxDomNode, simple: string): boolean {
-  let rest = simple.trim();
-  while (rest) {
-    if (rest.startsWith("[")) {
-      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
-      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
-      else {
-        const key = expr.slice(0, eq).trim();
-        let val = expr.slice(eq + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
-        if (el.getAttribute(key) !== val) return false;
-      }
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith(".")) {
-      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (!el.classList.contains(m[1]!)) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("#")) {
-      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (el.getAttribute("id") !== m[1]) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
-    else {
-      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
-      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
-      rest = rest.slice(m[0].length);
-    }
-  }
-  return true;
-}
-
-function inboxMatchSelector(el: InboxDomNode, selector: string): boolean {
-  for (const branch of inboxSplitTop(selector, ",")) {
-    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
-    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
-    for (let i = 0; i < branch.length; i++) {
-      const ch = branch[i]!;
-      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
-      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
-      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
-      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
-      if (depth === 0 && (ch === " " || ch === ">")) {
-        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
-        if (ch === ">") rel = ">";
-        continue;
-      }
-      cur += ch;
-    }
-    if (cur) tokens.push({ rel, part: cur });
-    const check = (node: InboxDomNode, idx: number): boolean => {
-      if (!inboxMatchSimple(node, tokens[idx]!.part)) return false;
-      if (idx === 0) return true;
-      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
-      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
-      return false;
-    };
-    if (tokens.length && check(el, tokens.length - 1)) return true;
-  }
-  return false;
-}
-
 class InboxDomNode {
   readonly tagName: string;
   parentNode: InboxDomNode | null = null;
@@ -308,38 +229,14 @@ class InboxDomNode {
   get childElementCount(): number { return this.children.length; }
   open = false;
   private _text = "";
-  onTextChange?: (node: InboxDomNode, text: string) => void;
-  readonly dataset: Record<string, string>;
-  readonly classList = {
-    add: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) if (n) set.add(n);
-      this.className = [...set].join(" ");
-    },
-    remove: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) set.delete(n);
-      this.className = [...set].join(" ");
-    },
-    toggle: (name: string, force?: boolean) => {
-      const next = force ?? !this.classList.contains(name);
-      if (next) this.classList.add(name); else this.classList.remove(name);
-      return next;
-    },
-    contains: (name: string) => this.className.split(/\s+/u).includes(name),
-  };
+  readonly dataset = miniDataset(this);
+  readonly classList = miniClassList(this);
 
-  constructor(tag: string, ownerDocument: { documentElement: { lang: string } }, onTextChange?: (node: InboxDomNode, text: string) => void) {
+  constructor(tag: string, ownerDocument: { documentElement: { lang: string } }) {
     this.tagName = tag.toUpperCase();
     this.ownerDocument = ownerDocument;
-    this.onTextChange = onTextChange;
-    this.dataset = new Proxy<Record<string, string>>({}, {
-      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + inboxKebab(prop)) : undefined,
-      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + inboxKebab(prop), String(val)); return true; },
-      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + inboxKebab(prop)); return true; },
-    });
   }
-  set innerHTML(value: string) { this.replaceChildren(...parseInboxHtml(value, this.ownerDocument, this.onTextChange)); }
+  set innerHTML(value: string) { this.replaceChildren(...parseInboxHtml(value, this.ownerDocument)); }
   get parentElement(): InboxDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
   get attributes() { return Array.from(this.attrs, ([name, value]) => ({ name, value })); }
   get children(): InboxDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
@@ -358,7 +255,6 @@ class InboxDomNode {
     for (const c of this.childNodes) c.parentNode = null;
     this.childNodes.length = 0;
     this._text = String(v ?? "");
-    this.onTextChange?.(this, this._text);
   }
   setAttribute(name: string, value: string) { this.attrs.set(name.toLowerCase(), String(value)); }
   getAttribute(name: string): string | null { return this.attrs.get(name.toLowerCase()) ?? null; }
@@ -367,7 +263,7 @@ class InboxDomNode {
   append(...nodes: Array<InboxDomNode | string>) {
     for (const raw of nodes) {
       if (typeof raw === "string") {
-        const text = new InboxDomNode("#TEXT", this.ownerDocument, this.onTextChange);
+        const text = new InboxDomNode("#TEXT", this.ownerDocument);
         text._text = raw; text.parentNode = this; this.childNodes.push(text);
       } else {
         raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
@@ -394,7 +290,7 @@ class InboxDomNode {
     this.append(...nodes);
   }
   insertAdjacentHTML(position: "beforebegin" | "beforeend", html: string) {
-    const parsed = parseInboxHtml(html, this.ownerDocument, this.onTextChange);
+    const parsed = parseInboxHtml(html, this.ownerDocument);
     if (position === "beforeend") { this.append(...parsed); return; }
     if (!this.parentNode) return;
     const idx = this.parentNode.childNodes.indexOf(this);
@@ -407,7 +303,7 @@ class InboxDomNode {
     if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
     this.parentNode = null;
   }
-  matches(selector: string): boolean { return inboxMatchSelector(this, selector); }
+  matches(selector: string): boolean { return matchSelector(this, selector); }
   contains(node: InboxDomNode | null): boolean {
     for (let cur = node; cur; cur = cur.parentNode) if (cur === this) return true;
     return false;
@@ -441,24 +337,8 @@ class InboxDomNode {
   focus() {}
 }
 
-function parseInboxHtml(html: string, ownerDocument: { documentElement: { lang: string } }, onTextChange?: (node: InboxDomNode, text: string) => void): InboxDomNode[] {
-  const root = new InboxDomNode("#FRAGMENT", ownerDocument, onTextChange), stack = [root];
-  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
-  for (const m of html.matchAll(token)) {
-    const parent = stack.at(-1)!;
-    if (m[1]) {
-      const closing = m[1].toUpperCase();
-      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
-    } else if (m[2]) {
-      const tag = m[2].toLowerCase(), el = new InboxDomNode(tag, ownerDocument, onTextChange);
-      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
-        el.setAttribute(attr[1]!, inboxDecode(attr[2] ?? attr[3] ?? attr[4] ?? ""));
-      }
-      parent.append(el);
-      if (!m[4] && !INBOX_VOID.has(tag)) stack.push(el);
-    } else if (m[5]) parent.append(inboxDecode(m[5]));
-  }
-  return root.childNodes;
+function parseInboxHtml(html: string, owner: InboxDomNode["ownerDocument"]) {
+  return parseMiniHtml(html, tag => new InboxDomNode(tag, owner));
 }
 
 test("Inbox keeps a press on an unchanged history row through a full stage read", async t => {
@@ -682,9 +562,8 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     const ownerDoc = { documentElement: { lang: "zh" } };
     const notice = Promise.withResolvers<number>();
     let body!: InboxDomNode;
-    const onTextChange = () => {};
-    body = new InboxDomNode("body", ownerDoc, onTextChange);
-    const root = new InboxDomNode("section", ownerDoc, onTextChange);
+    body = new InboxDomNode("body", ownerDoc);
+    const root = new InboxDomNode("section", ownerDoc);
     body.append(root);
     const targetedReads: { capability_id: string; entry_keys?: readonly string[] }[] = [];
     let fullDocumentReads = 0;
@@ -710,7 +589,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     const sandbox: Record<string, unknown> = {
       document: {
         body, documentElement: ownerDoc.documentElement,
-        createElement: (tag: string) => new InboxDomNode(tag, ownerDoc, onTextChange),
+        createElement: (tag: string) => new InboxDomNode(tag, ownerDoc),
         querySelector: (sel: string) => body.querySelector(sel),
         querySelectorAll: (sel: string) => body.querySelectorAll(sel),
       },
@@ -770,7 +649,8 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     });
 
     // Click the batch evaluate button: runs real POST /judgment/evaluate on first 20 open items, then targeted inbox.stage.read.
-    assert.equal(root.querySelectorAll("[data-inbox-row]").length, TOTAL_ENTRIES);
+    const visible = root.querySelectorAll("[data-inbox-row]").map(row => row.dataset.inboxEntryKey!);
+    assert.equal(visible.length, TOTAL_ENTRIES);
     const evalBtn = root.querySelector(".inbox-more [data-inbox-evaluate]")!;
     assert.equal(evalBtn.disabled, false);
     evalBtn.click();
@@ -785,11 +665,12 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     assert.ok(progress.healthAt > 0 && progress.healthAt < JUDGED_BATCH, `Host answered /health after judgment ${progress.healthAt}/${JUDGED_BATCH}`);
     assert.equal(fullDocumentReads, 0, "updating 20 Inbox suggestions must NEVER refetch the full page data");
     assert.equal(targetedReads.length, 1, "issues exactly one targeted stage read");
-    assert.equal(targetedReads[0]!.entry_keys?.length, JUDGED_BATCH, "targeted read asks only for the 20 judged entries, not the remaining 5");
+    const judgedSet = new Set(visible.slice(0, JUDGED_BATCH));
+    assert.equal(targetedReads[0]!.entry_keys?.length, JUDGED_BATCH);
+    assert.deepEqual(new Set(targetedReads[0]!.entry_keys), judgedSet, "only the first 20 visible entries are read back");
     assert.equal(noticeWrittenAtSuggestions, JUDGED_BATCH, "the updated notice appears only after all 20 suggestions are rendered");
 
     // Verify backend inbox.stage.read with targeted entry_keys returns strictly those 20 entries and their suggestions.
-    const judgedSet = new Set(targetedReads[0]!.entry_keys);
     const targetedData = await host.actionClient(reference).invoke(caller, inboxActions.stage, { entry_keys: [...judgedSet] }) as InboxStageData;
     assert.equal(targetedData.entries.length, JUDGED_BATCH);
     assert.ok(targetedData.entries.every(entry => judgedSet.has(entry.entry_key)));

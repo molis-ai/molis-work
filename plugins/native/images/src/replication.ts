@@ -76,7 +76,7 @@ function validateImageValue(value: unknown, spaceId: string, projectId: string, 
     || typeof project.title !== "string" || !project.title.trim()) {
     throw imagesErrors.invalid("Image sync record does not match the space or project", { key: "common.error.invalid" });
   }
-  // A copy made from a published picture carries only the image. Its caption starts empty. A recipe always needs its prompt.
+  // A saved picture starts without a caption. A recipe or generation still needs its prompt.
   const uncaptioned = row.status === "saved" && row.prompt === "" && row.size === "" && row.aspect_ratio === ""
     && Array.isArray(wire.images) && wire.images.length === 1;
   if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")

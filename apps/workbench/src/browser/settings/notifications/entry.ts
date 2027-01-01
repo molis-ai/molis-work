@@ -154,10 +154,18 @@ export function mount(root: HTMLElement): void {
   });
   quietNow.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("[data-quiet-mute],[data-quiet-end]"), { quietMute, quietEnd } = button?.dataset ?? {};
-    if (!button) return;
+    if (!button || quietNow.ariaBusy === "true") return;
     const until = quietMute === "morning" ? nextMorning() : new Date(Date.now() + HOUR_MS);
-    void changeQuiet(quietEnd ? { rule_id: quietEnd } : { quiet: { kind: "pause", until: until.toISOString() } })
-      .then(() => quietNow.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }));
+    quietNow.ariaBusy = "true";
+    for (const other of quietNow.querySelectorAll("button")) if (other !== button) other.disabled = true;
+    const save = () => changeQuiet(quietEnd ? { rule_id: quietEnd } : { quiet: { kind: "pause", until: until.toISOString() } });
+    void (window.molisBusy ? window.molisBusy(button, save) : save()).then(kept => {
+      if (kept && quietEnd && currentQuiet(settings.quiet).some(rule => rule.enabled))
+        window.molisToast?.(t.text("workbench.notification.other-quiet"));
+    }).finally(() => {
+      quietNow.ariaBusy = null;
+      quietNow.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    });
   });
   const paintChosen = () => {
     const count = root.querySelectorAll("[data-quiet-page][aria-pressed=true]").length;

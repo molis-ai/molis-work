@@ -158,6 +158,8 @@ export interface CodexThreadListResponse {
   threads: Array<{
     id: string;
     title: string | null;
+    /** `title` is only the thread's first message: it has no name of its own. */
+    unnamed?: true;
     cwd: string | null;
     updated_at: string;
     activity: ExternalSessionActivity;
@@ -272,6 +274,8 @@ export interface SessionsPorts {
   handoff?(): SessionHandoffPort;
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;
+    /** The version of the tool that `run` would start, as numbers with dots. */
+    version(entry: ExternalToolId, signal: AbortSignal): Promise<string>;
   };
   files: {
     resolveRoot(spec: ExternalToolPath): { root: string; exists: boolean };
@@ -313,6 +317,8 @@ export interface DiscoveredSessionCandidate {
   native_id: string;
   seen_via?: ExternalToolId;
   title: string | null;
+  /** The tool gave the session no name, so `title` is only its first message: it takes no other title's place. */
+  unnamed?: true;
   directory: string | null;
   last_activity_at: string;
   activity: ExternalSessionActivity;
@@ -345,8 +351,8 @@ export interface AdapterSourceContext {
 /** What was added to a session: where it is and who said it, never its words. */
 export interface AddedEntry { position: string; role: ExternalSessionEntry["role"]; at: string | null; /** The id Molis gave the message, for one sent from here. */ message_id: string | null }
 export interface AdapterNews {
-  /** Where this read ended. Only the adapter understands it, and gets it back for the next one. */
-  cursor: string;
+  /** Where this read ended. Only the adapter understands it, and gets it back for the next one; null when nothing was positioned yet. */
+  cursor: string | null;
   added: AddedEntry[];
   /** What was read before is no longer in the record, so how much came since cannot be told. */
   lost: boolean;

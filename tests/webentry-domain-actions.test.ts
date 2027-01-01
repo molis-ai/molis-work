@@ -41,6 +41,7 @@ import {
   type ModelStatusSummary,
 } from "@molis-ai/molis-work-service-models";
 import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
+import { WebSessions } from "@molis-ai/molis-work-host-base";
 import { LocalSqliteStorage, releaseHeldHomeSqlite, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { handleAgentDefinitionsHttp, promptsActionProvider } from "../apps/local-host/dist/agent-definitions/skill-settings-http.js";
 import { browserSettingsProvider } from "../apps/local-host/dist/browser/browser-http.js";
@@ -104,7 +105,9 @@ async function startRouteServer(
   t: TestContext,
   handler: (request: IncomingMessage, response: ServerResponse, url: URL) => Promise<boolean>,
 ) {
+  const sessions = new WebSessions("webentry-domain-actions"), controlToken = "webentry-test-control";
   const server = createServer((request, response) => {
+    sessions.bind(request, controlToken, response);
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     void handler(request, response, url).then(handled => {
       if (!handled && !response.writableEnded) {
@@ -119,7 +122,7 @@ async function startRouteServer(
     });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  t.after(() => new Promise<void>(resolve => { sessions.close(); server.closeAllConnections(); server.close(() => resolve()); }));
   const port = (server.address() as AddressInfo).port;
   const origin = `http://127.0.0.1:${port}`;
   return {
@@ -130,6 +133,7 @@ async function startRouteServer(
         method: init.method ?? "GET",
         headers: {
           "content-type": "application/json",
+          "x-molis-work-control-token": controlToken,
           "x-molis-work-idempotency-key": randomUUID(),
           ...init.headers,
         },

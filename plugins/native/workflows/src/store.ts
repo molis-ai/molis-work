@@ -169,6 +169,9 @@ export class WorkflowsStore {
     return next;
   }
 
+  /** Whether it is in the list still. */
+  has(workflowId: string): boolean { return Boolean(this.db.get("SELECT 1 AS there FROM workflow_definitions WHERE workflow_id = ? AND deleted = 0", [workflowId])); }
+
   /** Hidden from the list; its runs keep their history. */
   delete(workflowId: string): void {
     this.get(workflowId);

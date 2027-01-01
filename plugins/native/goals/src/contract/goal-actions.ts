@@ -90,23 +90,23 @@ function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>, pe
 }
 
 const initialize = answersNoGoal(goalAction<InitializeBoardOutput>()("goals.board.initialize", "初始化目标资料库",
-  "Initialize a missing goals store for the current project through trusted management. Do not bind a project directory or overwrite an existing store. Reuse the request key for retries.", "local_write",
+  "Initialize a missing Goals library for the current project through trusted management. Do not bind a project directory or overwrite an existing library. Reuse the request key for retries.", "local_write",
   initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count })));
 const submit = answersNoGoal(goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
-  "Propose new goals and directed parent or dependency links for human approval in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema));
+  "Propose new goals and directed parent or dependency links for human confirmation in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema));
 const treeSubmit: typeof submit = {
   // A proposal waits for the person, whose own approval or refusal is what settles it; no goal of theirs is touched. It can replace only its writer's own.
   ...submit, action: { ...submit.action, nothing_to_undo: true, result_view: GOALS_TREE_SUBMIT_RESULT } };
 export type GoalSplitInvalidReply = { json_invalid: true; text: string; truncated?: true };
 const split = answersNoGoal(goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
   | GoalSplitInvalidReply>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
-  "Ask the model to split the selected passage into proposed steps. Only the person's approval in Goals creates the goals.", "local_write",
+  "Ask the model to split the selected passage into proposed steps. Only the person’s confirmation in Goals creates the goals.", "local_write",
   splitInput,
   { oneOf: [treeSubmitResultSchema, object({ json_invalid: { const: true }, text, truncated: { const: true } }, ["json_invalid", "text"])] }));
 const goalTreeDecisionRef = { capability_id: "goals.tree.decide" } as const;
 const goalEventDecisionRef = { capability_id: "goals.decisions.record" } as const;
 
-const treeDecide = goalAction<GoalTreeProposalDecisionResult<never>>()(goalTreeDecisionRef.capability_id, "审批结构提案",
+const treeDecide = goalAction<GoalTreeProposalDecisionResult<never>>()(goalTreeDecisionRef.capability_id, "确认或退回结构提案",
   "Record the person's per-item or all-or-nothing batch decision through protected review. The Host supplies identity and origin.", "local_write", treeDecideInputSchema, treeDecisionResultSchema);
 const treeDecideProposal: typeof treeDecide = { ...treeDecide, action: { ...treeDecide.action, input_subject: { id: "proposal_id" } } };
 const decide = goalAction<GoalEventDecisionResult>()(goalEventDecisionRef.capability_id, "记录用户决定",
@@ -157,8 +157,8 @@ export const goalEntryActions = {
   // R8 product preset (A4 #27): page cards run through the Assistant. Its gateway must ask the person even under automatic approval.
   fragmentSplit: { ...split, action: { ...split.action, audiences: ["user", "agent"] as const, scheduling: "concurrent" as const,
     plugin: false as const,
-    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Submit the selection through the Host review flow before using the metered model. The proposal requires separate approval in Goals.",
-      review: { kind: "goal-steps", title: "Propose steps with AI? Goals are created only after you approve the proposal.",
+    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Submit the selection through the Host review flow before using the metered model. The proposal requires separate confirmation in Goals.",
+      review: { kind: "goal-steps", title: "Propose steps with AI? Goals are created only after you confirm the proposal.",
         title_text: { key: "goals.split.review-title" }, fields: [{ field: "summary", label: "Request", label_text: { key: "goals.split.review-request" } }] } },
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
     intake: GOALS_TREE_INTAKE, result_view: { summary: "Goal step breakdown", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
@@ -203,7 +203,7 @@ export const goalPluginActions = {
   progress: affectsGoalSlices(withContinuityRole(goalAction<GoalEventProgressResult>()("goals.progress.record", "记录目标进展", "Record progress and next steps against an event cursor on this goal. An earlier cursor is allowed. Linking an artifact does not verify its contents.", "local_write",
     progressInput,
     goalProgressResultSchema, true), "progress.record"), "home", "search", "mainline"),
-  receipt: withContinuityRole(goalAction<GoalEventProgressResult | null>()("goals.progress.receipt", "读取进展保存回执", "Look up this caller's saved progress receipt by original idempotency key. Return null if absent without writing anything.", "query",
+  receipt: withContinuityRole(goalAction<GoalEventProgressResult | null>()("goals.progress.receipt", "查看进展保存结果", "Look up this caller's saved progress result by original idempotency key. Return null if absent without writing anything.", "query",
     receiptInput, nullable(goalProgressResultSchema), true), "progress.receipt"),
 } as const;
 

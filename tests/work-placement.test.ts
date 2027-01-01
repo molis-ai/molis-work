@@ -312,7 +312,7 @@ test("RAC-129-PLACEMENT: copying makes an independent object that remembers its 
   const again = await f.service.copy(source, "personal", "req-1");
   assert.deepEqual(again.object, copy.object, "the same request returns the same copy");
   const copied = await f.service.describe(copy.object);
-  assert.deepEqual(copied.associations.map(link => link.label), ["复制自《访谈提纲》 · 项目「Q4 新版发布」"]);
+  assert.deepEqual(copied.associations.map(link => link.label), ["复制自「访谈提纲」 · 项目「Q4 新版发布」"]);
   f.notes.get(copy.object.id)!.title = "访谈提纲（我的版本）";
   assert.equal(f.notes.get("n1")!.title, "访谈提纲", "the original is untouched");
   const converted = await f.service.convert({ source, to: { station: "notes" }, to_project_id: "q4", request_id: "c-1", payload: { title: "访谈要点", body: "要点" } });
@@ -326,10 +326,10 @@ test("RAC-129-PLACEMENT: copying makes an independent object that remembers its 
   assert.equal(f.notes.get(converted.object.id)!.by, "user");
   assert.equal(converted.location.title, "项目「Q4 新版发布」");
   const from = await f.service.describe(converted.object);
-  assert.ok(from.associations.some(link => link.type === "derived_from" && link.label === "来自《访谈提纲》 · 笔记 · 项目「Q4 新版发布」"));
+  assert.ok(from.associations.some(link => link.type === "derived_from" && link.label === "来自「访谈提纲」 · 笔记 · 项目「Q4 新版发布」"));
   const into = await f.service.describe(source);
   // A conversion names what the other end is, so a document and a Goal made from one note read apart.
-  assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转换为《访谈要点》 · 笔记 · 项目「Q4 新版发布」"));
+  assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转换为「访谈要点」 · 笔记 · 项目「Q4 新版发布」"));
   const made = await f.service.create({ station: "notes", project_id: "personal", title: "空白笔记", request_id: "r" });
   assert.deepEqual([made.object.project_id, made.location.title, made.attached_key], ["personal", workbenchTitle, null]);
 

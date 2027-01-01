@@ -36,19 +36,31 @@ test("only a step nobody has begun opens its changes, right under its own line, 
   assert.doesNotMatch(board(), /添加步骤/);
 
   const open = board({ at: "write" });
-  assert.match(open, /data-task="write"[^>]*>(?:(?!<\/button>).)*<\/button><div class="mw-step-change" data-task="write\/change" data-step="write"/);
+  // The open step is written in its own line: the line is nothing to press, its field stands where the name stood, and what else can change is right under it.
+  assert.match(lineOf(open, "write"), /^<div[^>]*data-step="write"/);
+  assert.doesNotMatch(lineOf(open, "write"), /data-step-change|aria-expanded/);
+  assert.match(open, /<div class="mw-task-line"[^>]*data-task="write"[^>]*>(?:(?!<\/form>).)*<form class="mw-step-words" data-step-words=""><textarea[^>]*>写 &lt;说明&gt;<\/textarea>(?:(?!<div class="mw-task-line").)*<div class="mw-step-change" data-task="write\/change" data-step="write"/s, "its own words, ready to be changed");
   assert.equal(open.match(/class="mw-step-change"/g)?.length, 1);
-  assert.match(open, /<textarea[^>]*>写 &lt;说明&gt;<\/textarea>/, "its own words, ready to be changed");
-  // What comes first is chosen among what is still to be done; what it waits for now is what is chosen.
-  assert.deepEqual([...open.matchAll(/<option value="([^"]*)"( selected)?[^>]*>([^<]*)</g)].map(([, value, chosen, label]) => [value, Boolean(chosen), label]), [
-    ["", false, "无需等待其他步骤"], ["read", true, "完成「read」后执行"], ["ship", false, "完成「ship」后执行"], ["sign", false, "完成「sign」后执行"], ["asked", false, "完成「asked」后执行"],
-    ["session", true, "由 AI 执行"], ["me", false, "由我执行"]]);
-  assert.doesNotMatch(open, /已完成/, "only who does a step says how it went");
-  // Two it waits for are said as they are; a step of the person's own can be finished by them.
-  assert.match(board({ at: "ship" }), /selected disabled>完成read[和与、]写 &lt;说明&gt;后执行</);
+  assert.match(open, /data-step-close[^>]*aria-expanded="true"/, "the mark after the words puts the changes away");
+  // What comes first is chosen among what is still to be done, in a menu under the words that say what holds now. What holds takes no press.
+  const choices = (html: string) => [...html.matchAll(/role="menuitemcheckbox" aria-checked="(true|false)"(?: data-step-(order|who)="([^"]*)")?>(?:(?!<span data-slot).)*<span data-slot="menu-item-label">([^<]*)</g)].map(([, chosen, part, value, label]) => [part, value, chosen === "true", label]);
+  assert.deepEqual(choices(open), [
+    ["order", "", false, "无需等待其他步骤"], [undefined, undefined, true, "完成「read」后执行"], ["order", "ship", false, "完成「ship」后执行"], ["order", "sign", false, "完成「sign」后执行"], ["order", "asked", false, "完成「asked」后执行"],
+    [undefined, undefined, true, "由 AI 执行"], ["who", "me", false, "由我执行"]]);
+  const holds = (html: string) => [...html.matchAll(/class="mw-step-pick__now">([^<]*)</g)].map(([, now]) => now);
+  assert.deepEqual(holds(open), ["完成「read」后执行", "由 AI 执行"]);
+  // Each menu is found by its own id from the words that open it, and the same step open on two boards names its menus apart.
+  const menus = (html: string) => [...html.matchAll(/popovertarget="([^"]+)"/g)].map(([, id]) => id);
+  assert.equal(menus(open).every(id => new RegExp(`class="mw-menu mw-anchored-menu mw-step-menu--(?:order|who)" data-slot="menu" role="menu" aria-labelledby="${id}-button" id="${id}" popover="auto"`).test(open)), true);
+  assert.equal(new Set([...menus(open), ...menus(board({ at: "write" }))]).size, 4);
+  assert.doesNotMatch(open, /<select|已完成/, "only who does a step says how it went");
+  // Two it waits for are said as they are, and none of the choices holds then; a step of the person's own can be finished by them.
+  const ship = board({ at: "ship" });
+  assert.match(holds(ship)[0]!, /^完成read[和与、]写 &lt;说明&gt;后执行$/);
+  assert.equal(choices(ship).filter(([part, , chosen]) => chosen && part === undefined).length, 1, "only who does it holds among the choices");
   const mine = board({ at: "sign" });
   assert.match(mine, /data-step-result="succeeded"[^>]*>[^]*已完成/);
-  assert.match(mine, /<option value="me" selected>/);
+  assert.deepEqual([holds(mine)[1], choices(mine).filter(([, , chosen]) => chosen).map(([, , , label]) => label)], ["由我执行", ["无需等待其他步骤", "由我执行"]]);
   assert.match(mine, /<input[^>]*data-step-note[^>]*placeholder="处理经过或未完成原因（可选）"/);
   assert.doesNotMatch(open, /data-step-note/);
 });
@@ -99,6 +111,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
 
 // What the part reads of an event: the nearest element a selector names, with its data and value.
 class Part {
+  isConnected = true;
   dataset: Record<string, string> = {};
   value = "";
   constructor(readonly names: readonly string[], more: object = {}) { Object.assign(this, more); }
@@ -106,20 +119,25 @@ class Part {
   hasAttribute(name: string) { return this.names.includes(`[${name}]`); }
   querySelector() { return this.names.includes("textarea") ? this : null; }
 }
-class Choice extends Part {}
-Object.assign(globalThis, { Element: Part, HTMLFormElement: class {}, HTMLSelectElement: Choice, HTMLTextAreaElement: class {}, document: { activeElement: null } });
+Object.assign(globalThis, { Element: Part, HTMLTextAreaElement: class {}, document: { activeElement: null } });
 
 function take(hand: BoardHand, answer: (change: AgentBoardChange) => Promise<{ node: string; told: boolean }>, goOn: () => unknown = () => undefined) {
   const sent: AgentBoardChange[] = [];
   let goneOn = 0;
-  const place = { contains: () => false, querySelector: () => null } as unknown as HTMLElement;
+  const place = Object.assign(new EventTarget(), { contains: () => false, querySelector: () => null }) as unknown as HTMLElement;
   const part = boardHand(place, hand, { change: async change => { sent.push(change); return answer(change); }, goOn: () => { goneOn++; return goOn(); }, redraw() {}, explain: error => (error as Error).message });
   const event = (target: Part) => ({ target, preventDefault() {}, stopPropagation() {} }) as unknown as Event;
   return { sent, goneOn: () => goneOn,
     click: (target: Part) => part.click(event(target)),
     press: async (name: string, stepChange = "") => { const heard = part.click(event(new Part([name], { dataset: { task: "write", step: "write", stepChange } }))); await setImmediate(); return heard; },
-    write: async (names: string[], value: string) => { part.submit(event(new Part([...names, "textarea"], { value, dataset: { step: "write" } }))); await setImmediate(); },
-    choose: async (name: string, value: string, target = new Part([name], { value, dataset: { step: "write" } })) => { part.choose(event(target)); await setImmediate(); } };
+    write: async (names: string[], value: string, next?: (field: Part) => void) => {
+      const field = new Part([...names, "textarea"], { value, dataset: { step: hand.at ?? "write" } });
+      part.submit(event(field));
+      next?.(field);
+      await setImmediate();
+      return field.value;
+    },
+    choose: async (name: "order" | "who", value: string, step = "write") => { part.click(event(new Part([`[data-step-${name}]`], { dataset: { step, ...(name === "order" ? { stepOrder: value } : { stepWho: value }) } }))); await setImmediate(); } };
 }
 
 test("each change goes out as the person made it, once, and what is open follows what they are doing", async () => {
@@ -133,8 +151,8 @@ test("each change goes out as the person made it, once, and what is open follows
   assert.equal(at.sent.length, 1, "no words are no change");
 
   hand.at = "write";
-  await at.choose("[data-step-order]", "");
-  await at.choose("[data-step-who]", "me");
+  await at.choose("order", "");
+  await at.choose("who", "me");
   assert.deepEqual(at.sent.slice(1), [{ kind: "order", node: "write", after: null }, { kind: "assign", node: "write", to: "me" }]);
   assert.equal(hand.at, "write", "the step stays open for the next choice");
   await at.press("[data-board-go-on]");
@@ -145,14 +163,13 @@ test("each change goes out as the person made it, once, and what is open follows
   assert.equal(hand.at, "write");
 });
 
-test("a result goes with what the person says of it, and a choice made while another is on its way goes back to what holds", async () => {
+test("a result goes with what the person says of it, and a choice made while another change is on its way is not sent", async () => {
   const hand: BoardHand = { at: "sign" }, on = Promise.withResolvers<{ node: string; told: boolean }>(), at = take(hand, () => on.promise);
   const note = { value: " 签好了，在桌上 " }, button = Object.assign(new Part(["[data-step-result]"], { dataset: { step: "sign", stepResult: "failed" } }), { closest: (selector: string) => selector === ".mw-step-change" ? { querySelector: () => note } : selector === "[data-step]" || selector === "[data-step-result]" ? button : null }) as Part;
   at.click(button);
-  const options = [{ selected: true, defaultSelected: false }, { selected: false, defaultSelected: true }];
-  await at.choose("[data-step-who]", "session", new Choice(["[data-step-who]"], { options, value: "session", dataset: { step: "sign" } }));
+  // The words of a choice are drawn from the board: nothing was sent, so they still say what holds.
+  await at.choose("who", "session", "sign");
   assert.deepEqual(at.sent, [{ kind: "resolve", node: "sign", state: "failed", note: " 签好了，在桌上 " }]);
-  assert.deepEqual(options.map(one => one.selected), [false, true]);
   on.resolve({ node: "sign", told: false });
   await setImmediate();
   assert.equal(hand.at, undefined);
@@ -165,6 +182,39 @@ test("words the board would not take, for whatever reason, are still in the step
   assert.match(board(hand), /data-step-words=""[^>]*><textarea[^>]*>写给客户看的说明<\/textarea>/);
 });
 
+test("a reply only clears the words sent, leaving the next edit ready to submit", async () => {
+  const hand: BoardHand = { at: "write" }, at = take(hand, async () => ({ node: "revised", told: true }));
+  const first = "写说明", next = "写说明，附上图";
+  assert.equal(await at.write(["[data-step-words]"], first, field => { field.value = next; }), next);
+  const area = { value: next }, place = { querySelector: () => area } as unknown as HTMLElement;
+  keepHand(place, hand, tasks, {});
+  area.value += "  周五";
+  keepHand(place, hand, [task("revised", "queued", { changeable: true })], {});
+  assert.deepEqual([hand.at, hand.words], ["revised", next + "  周五"]);
+  const revised = area.value;
+  area.value = "";
+  keepHand(place, hand, undefined, {});
+  assert.equal(hand.words, "");
+  assert.equal(await at.write(["[data-step-words]"], revised), "");
+  assert.deepEqual(at.sent, [{ kind: "rename", node: "write", title: first }, { kind: "rename", node: "revised", title: next + "  周五" }]);
+});
+
+test("closing a reopened board while saving keeps what was written last", async () => {
+  const hand: BoardHand = { at: "+" }, at = take(hand, async () => ({ node: "added", told: false }));
+  await at.write(["[data-step-new]"], "改介绍", field => {
+    let area = field;
+    const place = { querySelector: () => area } as unknown as HTMLElement;
+    keepHand(place, hand, tasks, {});
+    keepHand(place, hand, undefined, {});
+    field.isConnected = false;
+    assert.equal(hand.words, "改介绍");
+    keepHand(place, hand, tasks, {});
+    area = new Part(["textarea"], { value: "接着发给客户" });
+    keepHand(place, hand, undefined, {});
+  });
+  assert.equal(hand.words, "接着发给客户");
+});
+
 test("what came of a change stands under the step it was about, not after the last one", async () => {
   const saidAt = (hand: BoardHand) => { const html = board(hand), at = html.indexOf('class="mw-step-said"'); return at < 0 ? undefined : [...html.slice(0, at).matchAll(/class="mw-(?:task-line|step-add)"[^>]*? data-task="([^"]+)"/gu)].at(-1)?.[1]; };
   const hand: BoardHand = {}, at = take(hand, async () => ({ node: "write", told: false }));
@@ -173,7 +223,7 @@ test("what came of a change stands under the step it was about, not after the la
   assert.equal(board(hand).match(/mw-step-said"/gu)?.length, 1, "said once");
   // A refusal is said there too, and so is what the open step's own choice came to.
   const refused: BoardHand = { at: "write" }, no = take(refused, async () => { throw new Error("连不上"); });
-  await no.choose("[data-step-who]", "me");
+  await no.choose("who", "me");
   assert.equal(saidAt(refused), "write");
   // A new step is written at the end, and a step that is over stands among the finished: it is said at the end.
   await at.write(["[data-step-new]"], "再查一遍");
@@ -231,9 +281,14 @@ test("words being written are kept when their step begins or the connection is c
   keepHand(place, hand, begun, { round: "r" });
   assert.deepEqual([hand.at, hand.words, hand.said?.problem], ["+", "写给客户看的", true]);
   assert.match(renderBoardFoot(hand, begun), /data-step-new=""[^>]*><textarea[^>]*>写给客户看的<\/textarea>[^]*此步骤已开始、完成或被移除，无法编辑/);
+  area.value = "";
+  keepHand(place, hand, undefined, { round: "r" });
+  assert.deepEqual([hand.at, hand.words], ["+", ""], "clearing the new step survives reconnecting");
   // Nothing written, nothing to keep; and while the person's own change is on its way, its answer says what happened.
   const idle: BoardHand = { at: "write" }, sending: BoardHand = { at: "write", busy: true };
   keepHand({ querySelector: () => ({ value: "write", defaultValue: "write" }) } as never, idle, begun, { round: "r" });
+  area.value = area.defaultValue;
+  keepHand(place, sending, tasks, { round: "r" });
   keepHand(place, sending, begun, { round: "r" });
   assert.deepEqual([idle, sending], [{ now: { round: "r" } }, { at: "write", busy: true, now: { round: "r" } }]);
 });

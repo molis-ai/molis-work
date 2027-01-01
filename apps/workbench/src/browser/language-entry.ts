@@ -260,7 +260,12 @@ function documentLanguage(initial: LanguageAsset) {
   if (window.parent === window && (globalThis as { molisWorkNativeDesktop?: boolean }).molisWorkNativeDesktop) globalThis.molisWorkQuit = desktopQuit();
   const reselect = () => text.select(packsFor(initial.pack, [...inline, ...[...settingsText.values()].flat()], surface.packs()));
   const surface = surfaceTextState(() => molisWorkRequest, () => tag, reselect);
-  globalThis.molisWorkInstallSettingsText = (root, page) => { settingsText.set(root, viewPacks(page)); reselect(); };
+  globalThis.molisWorkInstallSettingsText = (root, page) => {
+    const next = viewPacks(page);
+    if (!next.length && !settingsText.has(root)) return;
+    settingsText.set(root, next);
+    reselect();
+  };
   showLanguage(initial);
   globalThis.molisWorkLanguageCatalog = () => initial.catalog;
   nativeLanguagePublisher(() => { const { html_lang, direction } = languageOf(initial); return { tag, html_lang, direction }; });

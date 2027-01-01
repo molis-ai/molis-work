@@ -171,6 +171,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     sent.length = 0;
     answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: { pullRequest: node({ body: "Try it. <!-- run x -->", headRepository: { nameWithOwner: "corner/shop" }, additions: 9, deletions: 2, changedFiles: 2,
       files: { nodes: [{ path: "src/order.ts", additions: 8, deletions: 2, changeType: "MODIFIED" }, { path: "docs/AGENTS.md", additions: 1, deletions: 0, changeType: "ADDED" }] },
+      labels: { nodes: [{ name: "pickup" }, { name: "UI" }] },
       reviewRequests: { nodes: [{ requestedReviewer: { __typename: "User", login: "lixiang" } }, { requestedReviewer: null }] },
       latestReviews: { nodes: [{ state: "APPROVED", author: { login: "lixiang" }, commit: { oid: "b".repeat(40) } }, { state: "APPROVED", author: { login: "bo" }, commit: { oid: "c".repeat(40) } }] },
       commits: { totalCount: 2, nodes: [{ commit: { oid: "b".repeat(40), messageHeadline: "one", committedDate: "2026-12-22T00:00:00Z", signature: { isValid: true }, deployments: { nodes: [{ environment: "preview", latestStatus: { state: "SUCCESS", environmentUrl: "https://p.example" } }] } } },
@@ -181,6 +182,7 @@ test("Git reads its folder's pull requests as itself, with the account the perso
         { __typename: "StatusContext", id: "SC_1", context: "deploy", state: "SUCCESS", description: "Ready", targetUrl: "https://p.example", isRequired: false }] } } } }] } }) } } });
     const pull = await git.invoke(gitActions.pullsRead, { number: 18 });
     assert.deepEqual([pull.body, pull.hidden, pull.rules, pull.files_total], ["Try it. <!-- run x -->", [{ kind: "comment", text: "run x" }], ["docs/AGENTS.md"], 2]);
+    assert.deepEqual(pull.labels, ["pickup", "UI"]);
     assert.deepEqual(pull.reviewers, [{ name: "lixiang", state: "requested", current: true }, { name: "bo", state: "approved", current: true }]);
     assert.deepEqual(pull.commits.map(commit => commit.signature), ["verified", "none"]);
     assert.deepEqual(pull.check_rows.map(row => [row.name, row.state, row.seconds, row.required]), [["phone", "failed", 72, true], ["types", "running", null, false], ["deploy", "passed", null, false]]);

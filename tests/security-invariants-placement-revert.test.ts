@@ -169,8 +169,8 @@ const putter = defineObjectPutAction("notes.placement.put", ["note"], "笔记", 
 const remover = defineObjectRemoveAction("notes.placement.remove", ["note"], "笔记", ["notes:write"]);
 
 interface CarryOptions {
-  /** Refuses the remove where the note was: a conflict, or a cut (the Host stops: neither the remove nor taking back the put happens). */
-  remove?: (from: string) => "conflict" | "cut" | undefined;
+  /** A conflict, a stop before removal, or a lost reply after removal. */
+  remove?: (from: string) => "conflict" | "cut" | "lost" | undefined;
   /** Awaited inside the put, before it writes. */
   putting?: () => Promise<void>;
   afterRemove?: (from: string) => void;
@@ -224,6 +224,7 @@ function carryWorld({ remove, putting, afterRemove, beforeExport, afterPut, unve
           if (refusal === "conflict") throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
           if (String(notes.get(at)?.version) !== revision) throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
           notes.delete(at); afterRemove?.(at);
+          if (refusal === "lost") throw new Error("移除回执丢失");
           return { subject: { kind: "note", id: "n1" }, removed: true };
         } },
       ] });
@@ -255,6 +256,17 @@ test("S-35 a carried move whose remove is refused takes back what it put: the no
   assert.deepEqual([...w.notes.keys()], ["personal"], "the put in q4 was taken back");
   assert.equal(w.service().pendingCarries(), 0);
   assert.deepEqual(w.service().locate(old), { object: old, moved: false });
+});
+
+test("a move that loses the removal reply keeps the last copy and can finish after restart", async () => {
+  const w = carryWorld({ remove: from => from === "personal" ? "lost" : undefined });
+  await assert.rejects(w.service().move(old, "q4"), /移除回执丢失/u);
+  assert.deepEqual([...w.notes], [["q4", { version: 1, body: "检查清单" }]]);
+  assert.equal(w.service().pendingCarries(), 1);
+  w.restart();
+  assert.equal(await w.service().settleCarries(), 0);
+  assert.deepEqual(w.service().locate(old), { object: { ...old, project_id: "q4" }, moved: true });
+  assert.deepEqual(Object.fromEntries(w.removes), { personal: 1 });
 });
 
 test("S-35 a carried move whose location write is refused is carried back to where it was", async () => {

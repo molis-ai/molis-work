@@ -74,8 +74,14 @@ function installDecisionKeys(close: () => boolean): void {
   const imeTail = createImeGuard();
   imeTail.bind(document);
   document.addEventListener("keydown", event => {
-    const note = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-decision-note]") : null, part = note?.closest<HTMLElement>("[data-task-decision]");
-    if (note && part && !imeTail.isActive(event) && (event.key === "Escape" || event.key === "Enter" && !event.shiftKey)) {
+    const part = event.target instanceof Element ? event.target.closest("[data-decision-note]")?.closest("[data-task-decision]") : null;
+    if (!part) return;
+    if (imeTail.isActive(event)) {
+      // Escape dismisses candidates. Leave its default action alone and keep it from closing the list.
+      if (event.key === "Escape") event.stopPropagation();
+      return;
+    }
+    if (event.key === "Escape" || event.key === "Enter" && !event.shiftKey) {
       event.preventDefault(); event.stopPropagation();
       part.querySelector<HTMLElement>(event.key === "Escape" ? "[data-decision-cancel]" : "[data-decision-send]")?.click();
     }
@@ -265,14 +271,25 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
       ...(offlineSince !== null && !taskEnded(task) ? { checking: true } : taskAsks(task) && task.open && !task.decisions.length ? { control: "decide" as const }
         : task.commands.some(command => command.role === "stop") ? { control: "stop" as const, busy: stops.busy(task) } : {}) };
   };
-  const stepsUnder = (task: BackgroundTaskRow, at: ReadonlyMap<string, BackgroundTaskRow>) => line.subtasks().filter(sub => keyOf(sub.parent) === keyOf(task.subject)).map(sub => {
-    const own = sub.subject ? at.get(keyOf(sub.subject)) : undefined;
-    return renderTaskRow(own ? { ...row(own, 2), sub: sub.key } : { id: sub.key, sub: sub.key, title: sub.title, ring: sub.ring, step: sub.step, level: 2, ...(offlineSince !== null ? { checking: true } : {}) });
-  }).join("");
-  const tree = (list: readonly BackgroundTaskRow[]): string => {
-    const all = orderedTasks(list), at = new Map(all.map(task => [keyOf(task.subject), task]));
-    const inner = new Set(line.subtasks().flatMap(sub => sub.subject && at.has(keyOf(sub.subject)) && at.has(keyOf(sub.parent)) ? [keyOf(sub.subject)] : []));
-    return all.filter(task => !inner.has(keyOf(task.subject))).map(task => renderTaskRow(row(task)) + stepsUnder(task, at)).join("");
+  const tree = (list: readonly BackgroundTaskRow[], named?: BackgroundTaskRow): string => {
+    if (!list.length) return "";
+    const at = new Map(list.map(task => [keyOf(task.subject), task]));
+    const steps = new Map<string, SubtaskRef[]>(), inner = new Set<string>();
+    for (const sub of line.subtasks()) {
+      const parent = keyOf(sub.parent);
+      if (!at.has(parent) || named && sub.subject && at.get(keyOf(sub.subject)) === named) continue;
+      const parts = steps.get(parent) ?? [];
+      parts.push(sub); steps.set(parent, parts);
+      if (sub.subject) inner.add(keyOf(sub.subject));
+    }
+    const under = (task: BackgroundTaskRow): string => (steps.get(keyOf(task.subject)) ?? []).map(sub => {
+      const child = sub.subject && at.get(keyOf(sub.subject));
+      return child ? renderTaskRow({ ...row(child, 2), sub: sub.key }) + under(child)
+        : renderTaskRow({ id: sub.key, sub: sub.key, title: sub.title, ring: sub.ring, step: sub.step, level: 2, ...(offlineSince !== null ? { checking: true } : {}) });
+    }).join("");
+    // A card names its own task already. Keep it in the tree so its steps are not also listed as separate tasks.
+    const roots = list.filter(task => task !== named && !inner.has(keyOf(task.subject)));
+    return (named ? under(named) : "") + orderedTasks(roots).map(task => renderTaskRow(row(task)) + under(task)).join("");
   };
   const paintCard = () => {
     const shown = st[0].find(task => task.id === st[1]);
@@ -322,7 +339,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
         ? button("secondary", uiText.text("workbench.work-line.stop"), { "data-task-control": "stop", "data-task": own.id, ...(stops.busy(own) || offlineSince !== null ? { disabled: "" } : {}) }) : "")
         // An event opens its own page; how the work on it goes is on the task's card. A task by itself opens that card.
         + (own && !("source" in of) ? button("ghost", uiText.text("workbench.work-line.see-process"), { "data-task-open": own.id }) : ""),
-        rows: (own ? stepsUnder(own, new Map(list.map(task => [keyOf(task.subject), task]))) : "") + tree(list.filter(task => task !== own)) };
+        rows: tree(list, own) };
     },
     unreadable: () => unread,
     unread: () => st[0].filter(task => task.state === "unavailable").map(task => task.subject.id),

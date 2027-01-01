@@ -5,6 +5,8 @@ import { type StatusMessage, showFailure, el, type Lifetime, type ShowReviews } 
 import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "../../contract.js";
+import { draw as drawAside } from "./aside.js";
+import { canExport, canFork } from "./forks.js";
 import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -296,6 +298,7 @@ export function promptOf(page: Page): string {
   const way = wayNow(page);
   // A review runs commands, so nothing says of one under way that it changes no files.
   if (way === "review" && roundActive(page)) return page.readText("coding.composer.placeholder");
+  if (page.s.brought.get(page.s.current)?.length) return page.readText("coding.aside.placeholder-brought");
   return page.readText(way === "execute" ? page.s.sessionOnShow && page.s.allRuns.length ? "coding.composer.placeholder" : "coding.composer.placeholder-first"
     : roundActive(page) ? "coding.composer.placeholder-readonly-round" : READ_ONLY_PROMPTS[way]);
 }
@@ -454,7 +457,7 @@ export interface HostReceipts {
 export type HostInteraction = InteractionClient;
 
 /** What the workbench gives Coding's page (`host`): navigation, the shared receipts and reviews, and the page's own requests. */
-export interface CodingHost extends Pick<UiPluginClientHost, "checksCard" | "surfaceCard" | "onRefresh" | "showToast" | "projectId" | "route" | "runs" | "boards" | "messages" | "recordSelected"> {
+export interface CodingHost extends Pick<UiPluginClientHost, "download" | "closeItem" | "checksCard" | "surfaceCard" | "onRefresh" | "showToast" | "projectId" | "route" | "runs" | "boards" | "messages" | "recordSelected"> {
   readonly root: HTMLElement;
   /** Makes the page's lifetime from its root; none when the root is gone or already mounted. */
   mountPluginClient(root: Element): Lifetime | null;
@@ -521,6 +524,8 @@ export const listedWorkspace = ({ s }: Page) => s.workspaceId && s.state.workspa
 export function drawComposer(page: Page) {
   const { readText, q, refs, root, s } = page, composer = refs.composer;
   if (!composer) return;
+  // The box asks beside a conversation: what follows is about a conversation's own.
+  if (s.aside) { drawAside(page); composer.refresh(); return; }
   const active = roundActive(page), busy = sessionSending(page);
   const composerBusy = Boolean(s.composerSendingSessions?.has(s.current));
   // A subtask's tab without its own input yet (being read, or not readable): nothing said then may go to the conversation instead.
@@ -528,7 +533,7 @@ export function drawComposer(page: Page) {
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : busy && !composerBusy ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, counts(page), unread(page), s.workspaceId, listedWorkspace(page), s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, s.brought.get(s.current), canFork(page), canExport(page), counts(page), unread(page), s.workspaceId, listedWorkspace(page), s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     page.input.placeholder = promptOf(page);
@@ -537,6 +542,9 @@ export function drawComposer(page: Page) {
   }
   drawRulesLabel(page);
   q("[data-coding-memory-open]").hidden = !s.current;
+  q<HTMLButtonElement>("[data-coding-aside-open]").disabled = !s.runtimeSessionId;
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-fork]")) button.disabled = !canFork(page);
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-export]")) button.disabled = !canExport(page);
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-workspace-open],[data-coding-goal-open],[data-coding-worktrees-open]")) button.disabled = shut(page);
 }
 
@@ -595,6 +603,8 @@ export function lookedPlaces({ host, s }: Page, within: Element): void {
     host.showKept(place, s.current && place.checkVisibility() ? { session_id: s.current, scene: "coding", memory_ids: ids } : null);
   }
 }
+/** The browser beside the page, on this conversation's own page. */
+export const openBrowserPanel = (): void => { document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } })); };
 /** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */
 export function followMemory({ host, s }: Page): void {
   const now = s.current + " " + (s.lastRun && isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun.ref.run_id : "");

@@ -16,6 +16,9 @@ import { officialMethodsFor } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "./request-profiles.js";
 
+/** What is read from a mailbox is the person's letters, like those of a feed (`tells_of`). */
+const MAIL = ["feed:read"];
+
 /**
  * The document sources the 成果库 can import through a connected service, the service each reads with, and the ways of connecting its
  * reading works with: an API token or an OAuth grant everywhere, and Feishu's own CLI login as well.
@@ -128,6 +131,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
     setup_links: spec.setup_links,
     ...(profile ?? {}),
     ...(spec.categories?.length ? { categories: spec.categories } : {}),
+    ...(spec.categories?.includes("email") ? { tells_of: MAIL } : {}),
     ...(spec.project_hints ? { project_hints: spec.project_hints } : {}),
         ...(CONNECTION_CARDS[connectorId] || CONNECTION_DOES[connectorId]
       ? { card: { ...CONNECTION_CARDS[connectorId], ...(CONNECTION_DOES[connectorId] ? { does: CONNECTION_DOES[connectorId] } : {}) } } : {}),

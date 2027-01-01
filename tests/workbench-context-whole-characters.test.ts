@@ -172,9 +172,10 @@ for (const { name, text } of PASSAGES) {
   });
 }
 
-test("RAC-2170 every paragraph of a long selection goes on, each whole", () => {
+test("RAC-2170 a long selection retains every whole paragraph and the blank lines between them", () => {
   const targets = targetsOf(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(PARAGRAPHS.join("\n\n")));
-  assert.deepEqual(targets.map(target => target.text), PARAGRAPHS);
+  const lines = PARAGRAPHS.flatMap((text, index) => index === 0 ? [text] : ["", text]);
+  assert.deepEqual(targets, lines.map(text => ({ kind: "text_range", role: "paragraph", text })));
 });
 
 test("Decision 91: the Assistant card keeps the spaces and line breaks between selected parts", async () => {
@@ -293,10 +294,10 @@ type Composer = ReturnType<typeof createComposer>;
 function idleComposer(): Composer {
   const unused = (name: string) => () => { throw new Error(`the strip does not use composer.${name}`); };
   return {
-    askAssistant() {}, handsOn: unused("handsOn"), name: unused("name"), namedIn: unused("namedIn"), checkingReceipt: () => false, unsent: async () => "",
+    askAssistant() {}, offer: unused("offer"), toastUnread: unused("toastUnread"), handsOn: unused("handsOn"), name: unused("name"), namedIn: unused("namedIn"), checkingReceipt: () => false, unsent: async () => "",
     syncComposer: unused("syncComposer"), stripPending: unused("stripPending"), hasPending: unused("hasPending"), hasMaterials: unused("hasMaterials"),
-    externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: unused("getDraft"),
-    offer: unused("offer"), openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
+    externalMentions: unused("externalMentions"), addFiles: unused("addFiles"), bringFiles: unused("bringFiles"), pickFile: unused("pickFile"), getDraft: () => null,
+    openConversation: unused("openConversation"), say: unused("say"), destroyComposer: unused("destroyComposer"),
   };
 }
 
@@ -521,7 +522,7 @@ function heldBox() {
     return box = assistantModule("composer", globals).createComposer({
       session, editorState, display, readText, heading: { ...heading, drawHead: noop, eventOf: () => null }, setPanel, island, compose: node(), input: node(), panel: null, host: {},
       permissions: { needsPermission: () => false }, targeting: {}, choices: {},
-      drafts: { draftFor: () => draft, draftAdapters: new Map(), noteLeft: noop }, materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null }, sender: { previousReceipt: noop },
+      drafts: { draftFor: () => draft, draftAdapters: new Map(), noteLeft: noop }, materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null }, sender: { checkingReceipt: () => false, previousReceipt: noop },
       paintAim: (sync?: boolean) => { if (sync) box.syncComposer(); }, newDraftKey: () => "new", getWork: () => null, paintItemPill: noop, closeSendTo: noop,
     });
   };

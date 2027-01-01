@@ -7,7 +7,7 @@ import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/reviews.js";
 import type { FilesTarget } from "../side-tools/files/sources.js";
 import { workLink, type createHead, type createInfo } from "./head.js";
-import { el, isMacPlatform, keyed, moveFocusByArrow, placer, readCursorPages, setText, workApiPath } from "./stage.js";
+import { el, isMacPlatform, keyed, listedWorks, moveFocusByArrow, placer, readCursorPages, setText, workApiPath } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { createStarters } from "./catalog.js";
 import { createTalk } from "./talk.js";
@@ -65,6 +65,8 @@ export function createWorks({
       return;
     }
     failure = undefined;
+    // One opened though it is in no list stays while the page does.
+    for (const work of session.works) if (work.unlisted) found.set(work.work_id, work);
     if (session.curId && session.curId !== current && !found.has(session.curId)) { void loadWorks(true); return; }
     const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
     const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state + ":" + (work.pending_control ?? "")).join(" "), was = states(session.works);
@@ -85,7 +87,13 @@ export function createWorks({
     }
     paintList(); paintAim(); info.paintSum(); heading.drawHead();
   };
-  return { loadWorks, problem: () => failure };
+  // The list includes other projects. Share the read already in flight when the page opens.
+  async function firstConversation(project: string) {
+    await (worksAgain ?? worksRead);
+    return !failure && worksAt === host.route("/api/assistant/works") && session.project?.id === project
+      && !session.works.some(work => work.scope.project_id === project);
+  }
+  return { loadWorks, problem: () => failure, firstConversation };
 }
 
 interface WorkItemOptions {
@@ -217,7 +225,7 @@ function createDirectoryListRenderer(
         return;
       }
       const groups = [say("workbench.assistant-workspace.pinned"), say("workbench.assistant-workspace.today"), say("workbench.assistant-workspace.yesterday"), say("workbench.assistant-workspace.week"), say("workbench.assistant-workspace.earlier")];
-      const today = new Date(), items = session.works.filter(visible).map(work => ({ id: work.work_id, title: work.title, group: pinned(work.work_id) ? 0 : directoryBucket(work.updated_at, today), note: describe(work), state: mark(work), pending: work.work_id !== session.curId && Boolean(work.draft || draft(work.work_id)) }));
+      const today = new Date(), items = listedWorks(session.works).filter(visible).map(work => ({ id: work.work_id, title: work.title, group: pinned(work.work_id) ? 0 : directoryBucket(work.updated_at, today), note: describe(work), state: mark(work), pending: work.work_id !== session.curId && Boolean(work.draft || draft(work.work_id)) }));
       const next = JSON.stringify([groups, items, session.curId, !!query, !!searchRequest, !!failure]);
       if (last === next) return; last = next;
       const put = placer(rows), kept = new Set<Element>(), existing = new Map([...rows.querySelectorAll<HTMLElement>("[data-conversation]")].map(row => [row.dataset.conversation, row]));

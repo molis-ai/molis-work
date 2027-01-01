@@ -49,7 +49,7 @@ use native_language::ShelfNoticeCode;
 use native_language::{text, words, NativeLanguage, NativeLanguageState, TrayStatusKind};
 use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
     Mutex,
 };
 use std::thread;
@@ -82,6 +82,7 @@ struct TrayState {
     locale: Mutex<NativeLanguageState>,
     menu_items: Mutex<Option<TrayMenuItems>>,
     status: AtomicU8,
+    opening_logs: AtomicBool,
 }
 
 impl TrayState {
@@ -89,6 +90,7 @@ impl TrayState {
         Self {
             locale: Mutex::new(NativeLanguageState::for_home(home)),
             menu_items: Mutex::new(None),
+            opening_logs: AtomicBool::new(false),
             status: AtomicU8::new(TrayStatusKind::Loading as u8),
         }
     }
@@ -169,9 +171,19 @@ fn update_tray_menu(
             eprintln!("main::update_tray_menu restore_appearance error: {error}");
             text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
         })?;
+    let opening = state.opening_logs.load(Ordering::Acquire);
+    let log_label = if opening {
+        native_language::text_for(
+            native_language::BuiltinLocale::from_tag(&locale.language.tag),
+            words::FILES_OPENING_LOGS,
+        )
+    } else {
+        locale.open_logs_label()
+    };
     items
         .open_logs
-        .set_text(locale.open_logs_label())
+        .set_enabled(!opening)
+        .and_then(|()| items.open_logs.set_text(log_label))
         .map_err(|error| {
             eprintln!("main::update_tray_menu open_logs error: {error}");
             text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
@@ -217,7 +229,7 @@ fn grant_host_capabilities(app: &tauri::AppHandle) {
     }
     for capability in host_port::capabilities(port) {
         if let Err(error) = app.add_capability(capability) {
-            eprintln!("Molis Work 页面授权未装上：{error}");
+            eprintln!("Molis Work page capability not installed: {error}");
             return;
         }
     }
@@ -241,7 +253,7 @@ fn reopen_host(app: tauri::AppHandle, request: u64) {
             let service_state = app.state::<WebServiceState>();
             match start_molis_work_web(resource_dir.as_deref(), service_state.inner()) {
                 Ok(()) => {
-                    refresh_tray_quit_item(&app);
+                    refresh_tray_menu(&app);
                     let shown = app.clone();
                     let _ = app.run_on_main_thread(move || {
                         host_running_again(&shown);
@@ -545,7 +557,7 @@ fn window_focus_event_for(label: &str, event: &WindowEvent) -> Option<serde_json
     }
 }
 
-fn refresh_tray_quit_item(app: &tauri::AppHandle) {
+fn refresh_tray_menu(app: &tauri::AppHandle) {
     let state = app.state::<TrayState>();
     let locale = current_tray_locale(state.inner()).unwrap_or_default();
     let _ = update_tray_menu(app, state.inner(), &locale);
@@ -557,6 +569,92 @@ fn show_main_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+fn open_log_folder(app: &tauri::AppHandle) {
+    if app
+        .state::<TrayState>()
+        .opening_logs
+        .swap(true, Ordering::AcqRel)
+    {
+        return;
+    }
+    refresh_tray_menu(app);
+    try_open_logs(app.clone());
+}
+
+fn try_open_logs(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = host_log::reveal(&web_service::molis_work_home(), external_links::open_folder);
+        let handle = app.clone();
+        if app
+            .run_on_main_thread(move || {
+                if let Err(reason) = result {
+                    if retry_log_folder(&handle, reason) {
+                        try_open_logs(handle);
+                        return;
+                    }
+                }
+                handle
+                    .state::<TrayState>()
+                    .opening_logs
+                    .store(false, Ordering::Release);
+                refresh_tray_menu(&handle);
+            })
+            .is_err()
+        {
+            app.state::<TrayState>()
+                .opening_logs
+                .store(false, Ordering::Release);
+            eprintln!("could not finish the log folder request on the main thread");
+        }
+    });
+}
+
+fn log_failure_text(reason: host_log::RevealError) -> (&'static str, &'static str) {
+    use host_log::RevealError::*;
+    let title = match reason {
+        Directory | Opener => words::FILES_OPEN_LOGS_FAILED,
+        Unconfirmed => words::FILES_OPEN_LOGS_UNCONFIRMED,
+    };
+    let detail = match reason {
+        Directory => words::FILES_LOGS_DIRECTORY_ERROR,
+        Opener => words::FILES_LOGS_OPENER_ERROR,
+        Unconfirmed => words::FILES_LOGS_CHECK_FIRST,
+    };
+    (text(title), text(detail))
+}
+
+#[cfg(target_os = "macos")]
+fn retry_log_folder(_app: &tauri::AppHandle, reason: host_log::RevealError) -> bool {
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication};
+    use objc2_foundation::{MainThreadMarker, NSString};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let (title, detail) = log_failure_text(reason);
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(detail));
+    alert.addButtonWithTitle(&NSString::from_str(text(words::FILES_LOGS_RETRY)));
+    let cancel = alert.addButtonWithTitle(&NSString::from_str(text(words::FILES_LOGS_CANCEL)));
+    cancel.setKeyEquivalent(&NSString::from_str("\u{1b}"));
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+    alert.runModal() == NSAlertFirstButtonReturn
+}
+
+#[cfg(not(target_os = "macos"))]
+fn retry_log_folder(app: &tauri::AppHandle, reason: host_log::RevealError) -> bool {
+    show_main_window(app);
+    if let Some(main) = app.get_webview_window("main") {
+        let (title, detail) = log_failure_text(reason);
+        let message = serde_json::json!(format!("{title}\n{detail}"));
+        let _ = main.eval(format!("window.alert({message})"));
+    }
+    false
 }
 
 fn show_appearance_recovery(app: &tauri::AppHandle) {
@@ -1043,7 +1141,7 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
                 set_tray_status_kind(&app, TrayStatusKind::Recovering);
                 let recovered =
                     start_molis_work_web(resource_dir.as_deref(), service_state.inner()).is_ok();
-                refresh_tray_quit_item(&app);
+                refresh_tray_menu(&app);
                 let shown = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     if recovered {
@@ -1539,7 +1637,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open_molis_work" => open_molis_work(app),
             "restore_builtin_appearance" => show_appearance_recovery(app),
-            "open_logs" => host_log::reveal(&web_service::molis_work_home()),
+            "open_logs" => open_log_folder(app),
             "quit_molis_work" => request_quit(app),
             _ => {}
         })
@@ -1758,7 +1856,7 @@ fn main() {
         };
         let shown = starting.clone();
         let _ = starting.run_on_main_thread(move || {
-            refresh_tray_quit_item(&shown);
+            refresh_tray_menu(&shown);
             show_molis_work_web(&shown, started);
             start_web_health_monitor(shown, resource_dir);
         });
@@ -1832,7 +1930,7 @@ fn main() {
       }
       #[cfg(target_os = "macos")]
       if let Err(error) = drop_wheel_macos::install(app.handle()) {
-        eprintln!("Molis Work 轮盘未装上：{error}");
+        eprintln!("Molis Work drop wheel not installed: {error}");
       }
       #[cfg(target_os = "macos")]
       clipboard_watch_macos::install(app.handle().clone());
@@ -1840,7 +1938,7 @@ fn main() {
       system_notices_watch_macos::install(app.handle());
       #[cfg(target_os = "macos")]
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
-        eprintln!("Molis Work 热键未装上：{error}");
+        eprintln!("Molis Work global shortcuts not installed: {error}");
       }
       Ok(())
     })

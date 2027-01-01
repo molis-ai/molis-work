@@ -19,9 +19,9 @@ import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, isPattern, newMemoryCl
 import { lookedId, matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
 import type { MemoryNightlyApi } from "./nightly.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
-import { bindableSpaces, pluginReadsKind, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
+import { bindableSpaces, pluginReadsKind, reachesPlugin, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
-import { memoryErrors, optSignal, refusedAsNothing, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryFormationInput } from "./support.js";
+import { memoryErrors, optSignal, refusedAsNothing, withoutKeys, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryFormationInput } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
 import { sameWords } from "./text.js";
 
@@ -98,8 +98,9 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
   // The model named its quotes; the note names the messages they are from, as the runtime found them.
   const source = (quote: number) => Number(entry.meta.evidence?.[quote]?.ref?.slice("source:".length)), round = (id: string) => rounds?.[id] ?? "";
   const matter = note.matter && { rounds: refs.map(one => round(one.event_id)), paragraphs: note.matter.paragraphs.map(rests => [...new Set(rests.map(source))]), ended: source(note.matter.ended) };
+  const fromPlugin = !caller.person && (reachesPlugin(caller) || caller.consumer === "plugin");
   return { candidate_id: entry.candidate_id, version: entry.version, source_refs: refs.map(({ event_id, version }) => ({ event_id, version })),
-    actor_id: caller.actor_id, spaces: facts.spaces, character_id: facts.character_id, formal_expires_at: note.until ?? target?.meta.expires_at ?? null, ...(note.check_first ? { check_first: true as const } : {}), ...(matter ? { matter } : {}),
+    actor_id: caller.actor_id, spaces: facts.spaces, character_id: facts.character_id, formal_expires_at: note.until ?? target?.meta.expires_at ?? null, ...(note.check_first ? { check_first: true as const } : {}), ...(fromPlugin ? { from_plugin: true as const } : {}), ...(matter ? { matter } : {}),
     kind: entry.meta.kind as MemoryKind, text: entry.text, applies: facts.applies, basis,
     why: basis === "explicit" ? tryUiText("workbench.memory.formation.why-explicit") ?? "Said by you in this work" : tryUiText("workbench.memory.formation.why-inferred") ?? "Inferred from what you said in this work",
     from: "extraction", work: caller.work ?? null,
@@ -359,10 +360,11 @@ export function createMemoryLearning(ports: LearningPorts) {
     learn: async (caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[]; earlier?: readonly AgentMemorySourceSnapshot[] }): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       if (!worthLearning(caller, input.said)) return skipped(caller);
-      const originals = personOriginals(caller.actor_id, input.sources ?? []);
+      const given = personOriginals(caller.actor_id, input.sources ?? []), originals = await withoutKeys(ports.backend, caller, given);
+      if (given.length && !originals.length) return skipped(caller);
       await ports.bindFormationSources?.(originals.map(({ event_id, version }) => ({ event_id, version })));
       // In turn: what one request kept is there for the next, which may correct it. One that fails does not cost the others.
-      const results: MemoryLearningResult[] = [], portions = learningPortions(originals, earlierWords(caller, input.earlier ?? [])), keys = portions.map((_, nth) => nth ? `form-${nth}` : "form");
+      const results: MemoryLearningResult[] = [], portions = learningPortions(originals, await withoutKeys(ports.backend, caller, earlierWords(caller, input.earlier ?? []))), keys = portions.map((_, nth) => nth ? `form-${nth}` : "form");
       for (const [nth, portion] of portions.entries()) {
         caller.signal?.throwIfAborted();
         results.push(await learnPortion(caller, portion, keys[nth]!, { oneOf: portions.length > 1, overtaken: keys.slice(nth + 1).some(key => ports.operations.find(caller, key)?.phase === "committed") }));
@@ -371,10 +373,22 @@ export function createMemoryLearning(ports: LearningPorts) {
     },
     /** What may be drawn on once more of what the person said in this conversation (`matterMessages`). */
     matterMessages: againFrom,
+    /** Home-level eligibility check (wakes no project/plugin): whether nightly accounting may proceed for this conversation. */
+    accountEligibility: (caller: MemoryCaller, rounds: readonly MatterRound[]): "run" | "skip" | "put_off" => {
+      const messages = againFrom(caller, rounds), last = messages.at(-1);
+      if (!last || !caller.session_id) return "skip";
+      const dated: MemoryCaller = { ...caller, said_at: new Date(messages[0]!.occurred_at_ms).toISOString() };
+      if (!worthLearning(dated, messages.map(one => one.text))) return "skip";
+      if (new Set(messages.map(one => one.run_id)).size < 2) return "skip";
+      const looked = readTask(ports.ledger, "tidy", caller.actor_id, lookedId(spaceOf(caller), caller.session_id))?.fingerprint;
+      if (looked !== undefined && !messages.some(one => one.occurred_at_ms > Number(looked))) return "skip";
+      if (!ports.nightly.checkRoom(caller.actor_id, "account")) return "put_off";
+      return "run";
+    },
     /** One look at one conversation: at most one request to the model, and none while there is nothing new in it (`matters.ts`). */
     account: async (caller: MemoryCaller, rounds: readonly MatterRound[]): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
-      const messages = againFrom(caller, rounds);
+      const messages = await withoutKeys(ports.backend, caller, againFrom(caller, rounds));
       const id = lookedId(spaceOf(caller), caller.session_id ?? ""), looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
       if (!last || !caller.session_id) return skipped(caller);
       caller = { ...caller, said_at: new Date(messages[0]!.occurred_at_ms).toISOString() };
@@ -445,7 +459,8 @@ export function prepareMemoryExtraction(
       ...(task === undefined ? {} : { task }),
       slots: {},
     };
-    const id = group.slots[slot.meta.kind!] ??= `d${slots.size}`;
+    // Named for which memory and which kind it is, not by a number counted out of a long list.
+    const id = group.slots[slot.meta.kind!] ??= `${group.replacement ?? "new"}:${slot.meta.kind!}${task === undefined ? "" : `:${slots.size}`}`;
     slots.set(id, [...slots.get(id) ?? [], slot]);
     destinations.set(key, group);
   }

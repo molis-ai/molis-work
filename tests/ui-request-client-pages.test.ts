@@ -1,3 +1,4 @@
+import { guidance, projectView, settingsView } from "./fixtures/settings-view.js";
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { runInNewContext } from "node:vm";
@@ -8,7 +9,7 @@ import nodeTest from "node:test";
 import ts from "typescript";
 import { transformSync } from "esbuild";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { htmlLang } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -27,23 +28,6 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 const TOKEN = "page-control-token-0123456789abcdef";
 const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
 
-const webService = {
-  provider: "macos-launchagent" as const, state: "absent" as const, supported: true, owned: false, running: false,
-  label: "Web", plist_path: "", command: [] as string[], stdout_log: "", stderr_log: "", message: "",
-};
-const diagnostics = { home_directory: "/tmp", installation_state: "ready" as const, version: "0.2.0", release_directory: "/tmp", project_count: 1, launchers: [] };
-const projectView = {
-  snapshot: {
-    board: { project_id: "board-1", title: "工作台", active_goal_id: null, created_at: "2026-09-17T00:00:00.000Z", updated_at: "2026-09-17T00:00:00.000Z" },
-    cursor: 0, goals: [], relations: [], goal_tree_proposals: [], 
-  },
-  project: { project_id: "project-1", display_name: "工作台" },
-  projects: [{ project_id: "project-1", display_name: "工作台" }],
-  route_prefix: "/projects/project-1", demo: false, active_goal_id: null, goals: [], archived_goals: [], trashed_goals: [], counts: {},
-  input_bindings: [], policy_bindings: [], events: [], feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-} as MolisWorkWebView;
-const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [] };
-
 const count = (html: string, part: string) => html.split(part).length - 1;
 /** The headers function every page used to carry a copy of: it is the helper's `headers`, and nothing else defines it any more. */
 const OWN_HEADERS_FUNCTION = /molisWorkControlHeaders = \(\) =>/;
@@ -58,7 +42,7 @@ function assertCarriesHelper(name: string, html: string) {
 
 test("the global settings pages carry the request helper", () => {
   for (const section of ["appearance", "projects"] as const) {
-    assertCarriesHelper(`settings/${section}`, renderer.renderMolisWorkSettings({ section, runtimes: [], projects: [], web_service: webService, diagnostics }, TOKEN));
+    assertCarriesHelper(`settings/${section}`, renderer.renderMolisWorkSettings({ section, ...settingsView }, TOKEN));
   }
 });
 

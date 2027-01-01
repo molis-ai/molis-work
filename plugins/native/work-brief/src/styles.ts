@@ -42,13 +42,15 @@ export const WORK_BRIEF_STYLES = `
 .wb-fn:hover,.wb-fn[aria-expanded=true]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .wb-fn[data-stale]{background:var(--surface-soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .wb-fn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.wb-pop{position:absolute;z-index:30;top:calc(100% + 6px);left:0;right:0;width:auto;max-width:360px;transform-origin:top left;animation:craft-drop var(--dur-move) var(--ease-quint) both;display:grid;gap:10px;padding:12px}
+.wb-pop{position:absolute;z-index:30;box-sizing:border-box;top:calc(100% + 6px);left:0;right:0;width:auto;max-width:360px;transform-origin:top left;animation:craft-drop var(--dur-move) var(--ease-quint) both;display:grid;gap:10px;padding:12px}
+.wb-pop>*{min-width:0}
 .wb-pop--end{left:auto;right:0;width:max-content;max-width:min(420px,100%);max-height:65vh;overflow-y:auto;overscroll-behavior:contain;transform-origin:top right}
+.wb-pop--end .mw-item{flex-wrap:wrap;gap:6px 10px}
 .wb-pop .mw-preview-card{box-shadow:none;padding:0;background:none}
 .wb-pop-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wb-pop-foot>.wb-slot{flex:1 1 100%}
 .wb-pop-foot>.mw-btn{margin-inline-start:auto}
-.wb-pop-note{margin:0;max-width:280px;font-size:12px;color:var(--muted)}
+.wb-pop-note{margin:0;max-width:min(280px,100%);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .wb-slot{min-width:0;max-width:100%}
 .wb-slot[data-wb-covered]{visibility:hidden}
 .wb-conflict{display:grid;gap:10px;padding:12px;border-radius:var(--r-card);background:var(--surface-soft);box-shadow:inset 0 0 0 1px var(--line)}
@@ -77,8 +79,8 @@ export const WORK_BRIEF_STYLES = `
 .wi :is(h1,h2,h3,p,ul){margin:0}
 .wi ul{list-style:none;padding:0}
 .wi-space{flex:1}
-.wi-title{display:flex;align-items:center;gap:8px;min-height:var(--control-h)}
-.wi-title h1{font-size:var(--type-page-title-size,22px);font-weight:640;letter-spacing:-.01em}
+.wi-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:var(--control-h)}
+.wi-title h1{min-width:0;overflow-wrap:anywhere;font-size:var(--type-page-title-size,22px);font-weight:640;letter-spacing:-.01em}
 .wi-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
 .wi-note{font-size:13px;line-height:1.7;color:var(--muted)}
 .wi-link{position:relative;padding:0;border:0;border-bottom:1px solid var(--line-strong);background:none;color:var(--ink-soft);font:inherit;font-size:13px;line-height:1.35;white-space:nowrap;cursor:pointer}
@@ -93,8 +95,9 @@ export const WORK_BRIEF_STYLES = `
 .wi-headline{margin-block:46px 34px!important;font-size:30px;line-height:1.62;font-weight:640;letter-spacing:-.015em;text-wrap:balance}
 .wi:not(:lang(en)) :is(.wi-headline,.wi-say){word-break:keep-all;overflow-wrap:anywhere}
 .wi-say{flex:1;min-width:0;font-size:20px;line-height:1.75}
-.wi-menu{position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:200px;padding:4px;border-radius:var(--r-card);background:var(--popover);box-shadow:var(--lift-3);font-size:13px;font-weight:400;line-height:1.5;letter-spacing:0;animation:craft-drop var(--dur-move) var(--ease-quint) both}
+.wi-menu{position:absolute;z-index:30;box-sizing:border-box;top:calc(100% + 6px);left:0;min-width:200px;max-width:min(320px,calc(100vw - 24px));padding:4px;border-radius:var(--r-card);background:var(--popover);box-shadow:var(--lift-3);font-size:13px;font-weight:400;line-height:1.5;letter-spacing:0;animation:craft-drop var(--dur-move) var(--ease-quint) both}
 .wi-menu .mw-menu{box-shadow:none;background:none;padding:0;border:0;width:auto}
+.wi-menu .mw-menu__item{white-space:normal;overflow-wrap:anywhere}
 .wi-menu--end{left:auto;right:0}
 .wi-time{display:flex;align-items:center;gap:8px;margin-top:4px;padding:8px 8px 4px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 .wi-time span{flex:1;white-space:nowrap}
@@ -189,7 +192,12 @@ export const WORK_BRIEF_STYLES = `
 /* The page's own inset is this narrow here; more would be cut off. */
 .wi{--wi-hang:3px}
 .wi-line{gap:4px 14px}
+.wi-at{max-width:100%}
+.wi-word{white-space:normal;text-align:start;overflow-wrap:anywhere}
+.wi-menu{max-width:min(320px,calc(100cqi - 16px))}
+.wi-chip{max-width:100%;white-space:normal;height:auto;min-height:32px;padding-block:4px;text-align:start}
 .wi-chip:is(:hover,[aria-expanded=true]){background:none}
+.wi-top{gap:12px}
 .wi-headline{margin-block:26px!important;font-size:24px}
 .wi :is(.wi-claim,.wi-big,.wi-doing){font-size:17px}
 .wi-say{font-size:17px}

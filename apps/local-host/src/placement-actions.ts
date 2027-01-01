@@ -13,7 +13,9 @@ import {
   PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions,
   type PlacedObject, type PlacementConvertRequest, type PlacementConvertTargetView, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -33,6 +35,7 @@ import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { ledgerDatabase } from "./home-stores.js";
 import { homeSlot, homeTable, hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { liveObservation } from "./observation-live.js";
+import { partitionObjectsChanged } from "./partition-platform-services.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { pluginRouteControl } from "./plugin-actions-client.js";
@@ -202,21 +205,27 @@ function withFixedVersionLibrary<T>(home: string, partitionId: string, pluginId:
   const file = libraryFile(home, partitionId, pluginId);
   if (!file) return undefined;
   const db = openHomeSqliteFile(file, { waitForLock: true });
+  /** The 成果库 of a space gained or lost these with the object that moved. */
+  const moved = (versionUuids: readonly string[], became: { readonly made: true; readonly state: string } | { readonly gone: true }) =>
+    partitionObjectsChanged(home, partitionId, ARTIFACTS_PROVIDER_ID, versionUuids.map(id => ({ kind: ARTIFACT_SUBJECT_KIND, id })), undefined, became);
   try {
     if (!hasFixedVersionsTable(db)) return undefined;
     const rows = fixedVersionRows(db as unknown as FixedVersionsDatabase);
     return use({
       list: (objectKind, objectId) => rows.list(objectKind, objectId),
       putAndRenumber(objectKind, objectId, versions) {
+        const arrived = versions.filter(version => !rows.get(version.version_uuid));
         homeTransaction(db, () => {
-          for (const version of versions) if (!rows.get(version.version_uuid)) rows.insert(version);
+          for (const version of arrived) rows.insert(version);
           rows.renumber(objectKind, objectId);
         }, "Kept versions");
+        moved(arrived.map(version => version.version_uuid), { made: true, state: "available" });
       },
       remove(versionUuids) {
         homeTransaction(db, () => {
           rows.remove(versionUuids);
         }, "Kept versions");
+        moved(versionUuids, { gone: true });
       },
     });
   } finally { db.close(); }
@@ -384,7 +393,8 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
 
 // ---- Placement HTTP routes ----
 
-const closedRequest = () => new ActionError("actions.cancelled", "Placement request closed", { text_key: "common.error.cancelled" });
+const placementClosed = "Placement request closed";
+const closedRequest = () => new ActionError("actions.cancelled", placementClosed, { text_key: "common.error.cancelled" });
 
 interface ConvertingState {
   readonly active: Map<string, AbortController>;
@@ -445,7 +455,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   const route = match[1]!;
   const read = route === "spaces" || route === "related";
   if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
-  const disconnected = requestAbortSignal(request, response, closedRequest());
+  const disconnected = requestAbortSignal(request, response, placementClosed);
   const stopped = new AbortController();
   let stoppable: { readonly state: ConvertingState; readonly key: string } | undefined;
   try {

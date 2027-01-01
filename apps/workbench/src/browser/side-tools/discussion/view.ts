@@ -87,7 +87,11 @@ function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, 
       ...(globalThis.molisWorkMatters
         ? [choice("bookmark", t.text("workbench.discussion.put-in-matter"), () => globalThis.molisWorkMatters?.choose({ kind: DISCUSSION_MESSAGE_KIND, id: msg.id }, from))]
         : []),
-      choice("copy", t.text("common.control.copy"), () => void navigator.clipboard?.writeText(wordsOf(msg))),
+      choice("copy", t.text("common.control.copy"), () => {
+        const show = (ok: boolean) => window.molisToast?.(ok ? t.text("common.request-client.copied") : t.text("common.request-client.could-not-copy"));
+        // The menu is removed on selection. Keep the result outside it, without moving focus.
+        void (async () => { try { await navigator.clipboard.writeText(wordsOf(msg)); show(true); } catch { show(false); } })();
+      }),
     ],
     mine
       ? [

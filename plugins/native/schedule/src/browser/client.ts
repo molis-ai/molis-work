@@ -394,7 +394,7 @@ export function scheduleClient(host: ScheduleHost): void {
     // The person may have asked by hand, edited the task or switched it while the choices were being read.
     if (before !== approvalsAsked || state.draft || state.sentence || !stillChosen(state.detail, item)) return;
     const to = takerOf(state, item.hand_to.plugin_id);
-    if (item.id === state.open && to && !to.lets && !to.problem) await letGo(item);
+    if (item.id === state.open && to && !to.problem) await letGo(item);
   });
   const editor = createScheduleEditor(host, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView, askToLet, readTakers);
   const [paintDraft, clearEditor, , leaveForm, , , readSentence, agree] = editor;

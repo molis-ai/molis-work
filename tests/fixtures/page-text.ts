@@ -5,7 +5,7 @@ import { HOST_FRAMED_SURFACES, type WebLocale } from "@molis-ai/molis-work-app-w
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PromptDeclaration, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pageTextForPacks, pageTextReaderScriptForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
 const builtins = new Map([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES].map(entry => [entry.manifest.ui.locales?.text_prefix, entry.manifest]));
 const SUPPORTED_LOCALES: readonly string[] = (
@@ -41,9 +41,6 @@ export function withPageText<T>(locale: WebLocale, plugins: readonly string[], r
 
 export function pageTextScript(locale: WebLocale, ...plugins: string[]): string {
   return pageTextScriptForPacks(locale, ownedPacks(locale, plugins));
-}
-export function pageTextReaderScript(locale: WebLocale, ...plugins: string[]): string {
-  return pageTextReaderScriptForPacks(locale, ownedPacks(locale, plugins));
 }
 
 /** The translation keys requested by the declared prompts: titles, purposes and places, including their localized arguments. */

@@ -127,12 +127,8 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
       indexTransaction(() => unindexProject(index, projectId));
       return removed;
     },
-    search: (projectId, query, limit) => searchCards(index, projectId, query, limit),
-    related: (projectId, query, limit) => {
-      const plan = relatedQueryPlan(query);
-      return plan ? (prepareFtsStatement(index, `SELECT c.kind, c.object_id FROM knowledge_card_fts JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid
-        WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY bm25(knowledge_card_fts, 4.0, 1.0) LIMIT ?`).all(plan, projectId, limit) as Row[]).map(row => ({ kind: String(row.kind), id: String(row.object_id) })) : [];
-    },
+    search: (projectId, query, limit, only) => searchCards(index, projectId, query, limit, only),
+    related: (projectId, query, limit, only) => relatedToCards(index, projectId, query, limit, only),
     usage: (projectId, day) => read(db => {
       const row = db.prepare("SELECT * FROM knowledge_usage WHERE project_id = ? AND day = ?").get(projectId, day) as Row | undefined;
       return { day, pieces: Number(row?.pieces ?? 0), chars: Number(row?.chars ?? 0), extra_pieces: Number(row?.extra_pieces ?? 0), extra_chars: Number(row?.extra_chars ?? 0) };
@@ -213,21 +209,32 @@ function forgetCards(db: DatabaseSync, projectId: string): number {
 }
 
 /** Every term must be in the card's own words; pair matches are checked against the text, as the system search does. */
-function searchCards(index: DatabaseSync, projectId: string, query: string, limit: number): KnowledgeCardMatch[] {
+function searchCards(index: DatabaseSync, projectId: string, query: string, limit: number, only?: (subject: ActionSubject) => boolean): KnowledgeCardMatch[] {
   const plan = searchQueryPlan(query);
-  if (!plan) return [];
+  if (!plan || limit < 1) return [];
   const found: KnowledgeCardMatch[] = [];
-  for (let offset = 0; ; offset += 200) {
-    const rows = prepareFtsStatement(index, `SELECT c.kind, c.object_id, c.title, c.text, bm25(knowledge_card_fts, 4.0, 1.0) AS rank FROM knowledge_card_fts
-      JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY rank, c.card_id LIMIT 200 OFFSET ?`)
-      .all(plan.expression, projectId, offset) as Row[];
-    for (const row of rows) {
-      const title = normalizeSearchText(String(row.title)).text, rest = normalizeSearchText(String(row.text)).text;
-      if (!plan.runs.every(run => title.includes(run) || rest.includes(run))) continue;
-      found.push({ subject: { kind: String(row.kind), id: String(row.object_id) }, field: plan.runs.every(run => title.includes(run)) ? "title" : "card" });
-      if (found.length >= limit) return found;
-    }
-    if (rows.length < 200) break;
+  // One pass over the ranking: `only` can pass over most of it, and a page at a time would match and rank it all again for each page.
+  for (const row of prepareFtsStatement(index, `SELECT c.kind, c.object_id, c.title, c.text, bm25(knowledge_card_fts, 4.0, 1.0) AS rank FROM knowledge_card_fts
+    JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY rank, c.card_id`)
+    .iterate(plan.expression, projectId) as Iterable<Row>) {
+    const subject = { kind: String(row.kind), id: String(row.object_id) };
+    if (only && !only(subject)) continue;
+    const title = normalizeSearchText(String(row.title)).text, rest = normalizeSearchText(String(row.text)).text;
+    if (!plan.runs.every(run => title.includes(run) || rest.includes(run))) continue;
+    if (found.push({ subject, field: plan.runs.every(run => title.includes(run)) ? "title" : "card" }) === limit) break;
+  }
+  return found;
+}
+
+/** Some of the terms are in the card's own words, ranked by how many and how rare. */
+function relatedToCards(index: DatabaseSync, projectId: string, query: string, limit: number, only?: (subject: ActionSubject) => boolean): ActionSubject[] {
+  const plan = relatedQueryPlan(query), found: ActionSubject[] = [];
+  if (!plan || limit < 1) return found;
+  for (const row of prepareFtsStatement(index, `SELECT c.kind, c.object_id FROM knowledge_card_fts JOIN knowledge_card_index c ON c.card_id = knowledge_card_fts.rowid
+    WHERE knowledge_card_fts MATCH ? AND c.project_id = ? ORDER BY bm25(knowledge_card_fts, 4.0, 1.0), c.card_id`).iterate(plan, projectId) as Iterable<Row>) {
+    const subject = { kind: String(row.kind), id: String(row.object_id) };
+    if (only && !only(subject)) continue;
+    if (found.push(subject) === limit) break;
   }
   return found;
 }

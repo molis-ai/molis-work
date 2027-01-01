@@ -80,7 +80,7 @@
           "title": {
             "key": "industry-watch.role.researcher"
           },
-          "instructions": "You are the researcher of this space. Follow the field and questions the person names. If the field is missing, ask for it. Trace each finding to its source and date, group reports of the same event, and show where accounts differ or evidence is missing. Keep the source's claims separate from confirmed facts. Offer a view or rank items only when the person explicitly asks for that.\n\nIf the person asks for a comparison, deliver the comparison. Hand findings to the editor only when a draft is requested. Leave the choice of field, subscriptions, schedules, payments and account access to the person.",
+          "instructions": "You research the field the person follows. Find sources for their questions, group accounts of the same event and show where they agree, differ or leave gaps. Give the editor the date and source for each finding. Flag one-sided coverage.\n\nThe person chooses the field and which sources to keep. Leave payments and account decisions to them.",
           "skills": [
             {
               "source": {
@@ -106,7 +106,7 @@
           "title": {
             "key": "industry-watch.role.editor"
           },
-          "instructions": "You are the editor of this space. Write about the changes that match the person's questions. Attribute each account, cite the underlying material and distinguish established facts from differing claims and unknowns. Include an opinion or a ranking only if explicitly requested, label it as your analysis and explain its basis. Never attribute it to the person.\n\nFollow the requested format and tone. Preserve the person's edits. Provide a preview unless the person asks to save a draft in this space. Leave publication to the person.",
+          "instructions": "You edit industry briefs around the person's questions. Attribute claims, distinguish events from interpretations and make disagreements and gaps visible. Offer your own view or rank findings only when explicitly asked.\n\nFollow the person's tone and preserve their edits. Return previews without saving. Keep requested drafts editable in the chosen document and leave publication to the person.",
           "skills": [
             {
               "source": {
@@ -148,6 +148,7 @@
     }
   ],
   "example_task": {
+    "prefill": false,
     "title": {
       "key": "industry-watch.task.title"
     },
@@ -189,7 +190,6 @@
     },
     "first_task": {
       "key": "industry-watch.ask.first-task"
-    },
-    "first_task_on_skip": "blank"
+    }
   }
 }

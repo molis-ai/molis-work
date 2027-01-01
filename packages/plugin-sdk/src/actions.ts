@@ -4,6 +4,7 @@ import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-wor
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectActionDeclarations } from "./action-declarations.js";
 import { canonicalJsonText } from "./json-value.js";
+import { withAudiences } from "./open-actions.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertJsonMatches, assertJsonSchema } from "./json-schema.js";
 
@@ -50,7 +51,7 @@ type LiteralSchemaDefinition<S extends ActionSchema, Output> = Omit<ActionDefini
   readonly action: Omit<ActionMetadata, "input_schema"> & { readonly input_schema: S & (string extends keyof S ? never : unknown) };
 };
 
-/** One author definition generates both manifest data and the runtime binding. The input type comes from the schema. */
+/** One author definition generates both manifest data and the runtime binding. The input type comes from the schema. Read from a `manifest.json`, it may leave `audiences` out as the Manifest may. */
 export function defineAction<const S extends ActionSchema, Output>(
   definition: LiteralSchemaDefinition<S, Output>,
   handle: (context: ActionExecutionContext, input: InferActionInput<S>) => Output | Promise<Output>,
@@ -62,10 +63,10 @@ export function defineAction<Input, Output>(
 ): { readonly definition: ActionDefinition<Input, Output>; readonly handler: ActionHandlerBinding };
 
 export function defineAction<Input, Output>(
-  definition: ActionDefinition<Input, Output>,
+  written: ActionDefinition<Input, Output>,
   handle: (context: ActionExecutionContext, input: Input) => Output | Promise<Output>,
 ): { readonly definition: ActionDefinition<Input, Output>; readonly handler: ActionHandlerBinding } {
-  const problems = inspectActionDeclarations([definition], undefined);
+  const definition = withAudiences(written), problems = inspectActionDeclarations([definition], undefined);
   if (problems.length) throw new Error("Invalid action declaration", { cause: problems });
   return {
     definition: structuredClone(definition),
@@ -131,7 +132,7 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
  * A pasted token without reported scopes gets one send attempt. Map a definite provider scope refusal to scope_required.
  */
 export function serviceAction<const S extends ActionSchema, O>(id: string,
-  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text" | "press_text"> & {
+  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text" | "press_text" | "to_repository" | "tells_of"> & {
     input: S; output: ActionSchema;
   } & ({ effect: "read"; finds?: true; result_items?: NonNullable<ActionMetadata["result_items"]>; account: ActionAccount & { send?: never } }
     | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),

@@ -2,9 +2,9 @@ import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
-import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
+import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
-import { abilityFor, isUnsaved, type Ui, type WorkflowsPage, reviewKey } from "./page.js";
+import { abilityFor, isUnsaved, type Ui, type WorkflowsPage } from "./page.js";
 import { stopEffects } from "../stop-effects.js";
 import { button, note, problem, when } from "./parts.js";
 import { pickerHtml } from "./picker.js";
@@ -116,12 +116,13 @@ function letterHtml(ui: Ui, run: WorkflowRun, index: number): string {
 /** A send that waits: the place where the platform draws what would go out, for the person to read, change and send (`openSend`). The page never draws it itself. */
 const sendPlace = (ui: Ui, run: WorkflowRun, step: RunStep): string => `${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}<div class="wf-send" data-wf-send="${esc([run.run_id, step.step_id, ...(run.outer ? [ui.run!.items[run.outer.step.step_id]!.findIndex(one => one.id === run.outer!.item.id)] : [])].join(":"))}"${run.outer ? ` data-step="${esc(run.outer.step.step_id)}" data-item="${esc(run.outer.item.id)}"` : ""} data-version="${esc(step.send?.version ?? 0)}"></div>`;
 
-function reviewCard(page: WorkflowsPage, run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
-  const key = reviewKey(run.run_id, step.step_id, run.outer?.item.id, step.again), edit = page.reviews.get(key);
-  const text = edit?.text ?? asText(written(step.output).text);
-  return `<div class="wf-review" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" data-wf-review="${esc(key)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""}${edit?.pending ? " readonly" : ""} aria-label="${t("workflows.value.text")}">
-${esc(text)}</textarea>
-    <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : stopButton(page.ui, run, t("workflows.review.end"))}</div></div>`;
+export const reviewKey = (run: string, step: string, item?: string, again = 0) => JSON.stringify([run, step, item, again]);
+function reviewCard(page: WorkflowsPage, run: WorkflowRun, step: RunStep): string {
+  const key = reviewKey(run.run_id, step.step_id, run.outer?.item.id, step.again);
+  const { text } = written(step.output);
+  return `<div class="wf-review" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(key)}" aria-label="${t("workflows.value.text")}">
+${esc(asText(text))}</textarea>
+    <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : stopButton(page.ui, run, t("workflows.review.end"), "link")}</div></div>`;
 }
 
 /** An answer with no way on, shown to the person before the run ends there. */
@@ -171,7 +172,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   if (step.state === "done") return doneResult(page, run, index);
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), step.open ? talk(run, step) : "");
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"), "data-working");
-  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(page.ui, run, step) : definition.type === "review" ? reviewCard(page, run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
+  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(page.ui, run, step) : definition.type === "review" ? reviewCard(page, run, step) : definition.type === "judge" ? lookCard(run, step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>${letterHtml(page.ui, run, index)}
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", at(run, step))}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", at(run, step))}</div>` : ""}</div>`;
   // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
@@ -303,13 +304,19 @@ export function drawFlow(page: WorkflowsPage): void {
   const live = isLive(ui), locked = live || ui.past, run = ui.run?.run, steps = locked && run ? run.definition : flow.steps;
   // After an edit the last run no longer matches the steps, so it is only in the list below.
   const shown = run && (locked || sameSteps(run.definition, flow.steps)) ? run : undefined;
-  const start = live ? stopButton(ui, run!, t("workflows.page.stop"), "secondary") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
+  const start = live ? stopButton(ui, run!, t("workflows.page.stop"), "secondary") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? ' disabled aria-busy="true"' : ""}>${icon("play")}<span>${ui.starting ? t("workflows.page.starting") : shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
   const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : ranWords(run))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
   const list = steps.length ? `${listHtml({ page, steps, lane: steps, run: shown, locked }, steps, startHtml(page, ui.past))}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
     : firstStep(page);
   const runs = !locked && ui.runs.length ? `<section class="wf-runs"><h2>${t("workflows.page.past")}</h2>${ui.runs.map(one => `<button type="button" class="wf-row" data-wf="run" data-run="${esc(one.run_id)}"><span class="wf-row__title">${esc(when(one.created_at))}</span><span class="wf-row__note">${esc(ranWords(one))}</span></button>`).join("")}${ui.runsCursor ? button(t("workflows.page.more"), "more-runs", {}, "ghost") : ""}</section>` : "";
   const title = `<h1 class="wf-title" data-wf-title role="textbox" aria-label="${t("workflows.page.name")}" data-placeholder="${t("workflows.page.name")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(ui.past && run ? run.title : flow.title)}</h1>`;
   redraw(view, `<div class="wf-head">${toList()}${title}<div class="wf-head__go">${start}</div></div><div role="status">${stopNotice(ui, shown)}</div>${ui.past ? past : unsavedHtml(page, flow.workflow_id)}${list}${runs}`);
+  // Keep the original as defaultValue so changing back to it clears the unsaved edit.
+  if (live) for (const field of view.querySelectorAll<HTMLTextAreaElement>("[data-wf-read]")) {
+    const key = field.dataset.wfRead!, edit = page.reviews.get(key);
+    field.readOnly = page.reading === key;
+    if (edit && field.value !== edit.text) field.value = edit.text;
+  }
 }
 
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);
@@ -361,7 +368,6 @@ function redraw(view: HTMLElement, html: string): void {
     const place = next.querySelector(key);
     // The very node stays: moving it keeps its selection, which writing its text again would lose.
     if (place && (!typing.isContentEditable || place.getAttribute("contenteditable") === typing.getAttribute("contenteditable"))) {
-      if (typing instanceof HTMLTextAreaElement && place instanceof HTMLTextAreaElement) typing.readOnly = place.readOnly;
       const marker = document.createComment("");
       place.replaceWith(marker);
       const range = selectionIn(typing);
@@ -379,10 +385,10 @@ function redraw(view: HTMLElement, html: string): void {
 
 const attribute = (name: string, value: string) => `[${name}="${CSS.escape(value)}"]`;
 function keyOf(element: HTMLElement): string | undefined {
-  const { wf, step, item, about, wfAsk, wfReview, after, inside, answer, run } = element.dataset;
+  const { wf, step, item, about, wfAsk, wfRead, after, inside, answer, run } = element.dataset;
   if (element.hasAttribute("data-wf-title")) return "[data-wf-title]";
   if (wfAsk) return attribute("data-wf-ask", wfAsk);
-  if (wfReview) return attribute("data-wf-review", wfReview);
+  if (wfRead) return attribute("data-wf-read", wfRead);
   if (!wf) return undefined;
   return attribute("data-wf", wf) + (step ? attribute("data-step", step) : "") + (about ? attribute("data-about", about) : "") + (after ? attribute("data-after", after) : "") + (inside ? attribute("data-inside", inside) : "") + (item ? attribute("data-item", item) : "") + (answer ? attribute("data-answer", answer) : "") + (run ? attribute("data-run", run) : "");
 }

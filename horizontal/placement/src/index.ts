@@ -400,11 +400,10 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
     await removeCarried(tools, object, exported.revision);
   } catch (error) {
     try {
-      // A lost reply can follow a committed removal. Never roll back the last copy, even on a transport error.
-      const original = await exportedAt(ports, object, from, to);
-      if (!original?.exported) throw carryUnsettled();
       const undo = await carryTools(ports, object, to, from, true);
       if (!undo) throw notMovable();
+      // A missing reply can follow a committed removal. Roll back only if the original can still be read.
+      await carryExport({ source: undo.target, exporter: tools.exporter }, object);
       await removeCarried(undo, object, written);
       // Taken back: the object is only where it was, as before the move.
       ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carry_undone");
@@ -468,8 +467,7 @@ async function exportedAt(ports: PlacementPorts, object: PlacedObject, at: strin
   const tools = await carryTools(ports, object, at, other, true);
   if (!tools) return null;
   try {
-    const exported = await carryExport(tools, object);
-    return { tools, exported };
+    return { tools, exported: await carryExport(tools, object) };
   } catch (error) {
     if (error instanceof ActionError && error.kind === "not_found") return { tools, exported: null };
     throw error;
@@ -514,11 +512,12 @@ async function settleCarry(ports: PlacementPorts, edge: ContextEdge): Promise<"s
   const source = await exportedAt(ports, object, from, to);
   if (!source || !written) return "unsettled";
   if (source.exported && source.exported.revision !== revision) {
-    if (target.exported.revision !== written) return "unsettled";
+    if (target.exported.revision !== written || !target.tools.remover) return "unsettled";
     await ports.beforeEffect?.();
     await removeCarried(target.tools, object, written);
     return done("placement.carry_undone");
   }
+  if (source.exported && !source.tools.remover) return "unsettled";
   await ports.beforeEffect?.();
   if (source.exported) await removeCarried(source.tools, object, revision);
   const location = ports.ledger.query.get(ACCESS, key("location", kind, id));

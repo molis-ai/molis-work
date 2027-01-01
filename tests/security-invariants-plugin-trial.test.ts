@@ -15,7 +15,7 @@ import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { pluginCallUnderWay } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { asHostLook } from "../apps/local-host/dist/extension-host/host-adapters.js";
 import { outOfSight, shownIn } from "../apps/local-host/dist/plugin-holdings.js";
-import { renewTrial, trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
+import { assertTrialMayJoin, renewTrial, TRIAL_NOT_BACK, trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
 import { packageInstallHtml } from "../apps/workbench/dist/package-install-card.js";
 import { codeBundle, packageAuthor, type PackageFiles } from "./fixtures/code-package.js";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
@@ -214,13 +214,13 @@ test("S-plugin-trial what one version shows is held against the other by its ent
 });
 
 /** A renewal of `old` by `new` over ports of its own; `reads` answers for whichever of the two is in place. */
-function renewing(reads: (digest: string, signal: AbortSignal) => unknown, underWay: () => Promise<{ ended: Promise<void> } | undefined> = async () => undefined) {
+function renewing(reads: (digest: string, signal: AbortSignal) => unknown, underWay: () => Promise<{ ended: Promise<void> } | undefined> = async () => undefined, comesBack: () => void = () => {}) {
   const { manifest } = codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload, source = { plugin_id: ID, ref: DRAFT }, done: string[] = [];
   let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", trial: { source, since: "" } }, held = false;
   const answer = renewTrial({
     consent: { watch: () => () => {} }, underWay, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }),
     packages: { record: () => record, installed: () => ({ packaged: { manifest } }), discard: (_id: string, digest: string) => { done.push(`discard ${digest}`); }, async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
-    install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new" }; await settled(); }, installRelease: async () => { record = { ...record, package_digest: "old" }; done.push("back"); },
+    install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new" }; await settled(); }, installRelease: async () => { comesBack(); record = { ...record, package_digest: "old" }; done.push("back"); },
     read: async (_plugin: string, _read: string, signal: AbortSignal) => reads(record.package_digest, signal),
   } as never, { plugin_id: ID, source, bundle: {}, expected: { installation_generation: "one", package_digest: "old" }, assertCurrent: () => {} });
   return { answer, done, held: () => held };
@@ -233,6 +233,12 @@ test("S-plugin-trial a version that starts and does not come to an answer is not
   t.mock.timers.tick(20_000);
   assert.equal((await h.answer).status, "kept");
   assert.deepEqual([h.held(), signal.aborted, h.done], [false, true, ["back", "discard new"]]);
+});
+
+test("S-plugin-trial where the version before does not come back either, it is said to be gone from its place, and what is kept of it is not thrown away", async () => {
+  const h = renewing(digest => digest === "old" ? [{ id: "1", text: "kept" }] : [], undefined, () => { throw new Error("no room on the disk"); });
+  await assert.rejects(h.answer, (error: ActionError & { cause?: unknown }) => error.text_key === TRIAL_NOT_BACK && error.recovery === "check_result" && (error.cause as ActionError).text_key === "workbench.plugin-trial.error.data-unseen");
+  assert.deepEqual([h.held(), h.done], [false, []]);
 });
 
 test("S-plugin-trial a read the version in use does not answer holds up nothing: it is asked once, and what goes on of it is not taken for something the person is in the middle of", async t => {
@@ -292,28 +298,35 @@ test("S-package-install-sheet only a draft of the person's own is said to be mad
 
 test("S-plugin-trial what the person is in the middle of finishes before the version under it is replaced", slow, async t => {
   const h = await trialHome(t);
-  // Adding a note takes a while here, as asking a model or another service does.
-  // It says that it runs beside other calls, or everything of the space would wait in line behind it, whatever a renewal does.
-  const takesTime: Change = (files, manifest) => { for (const { action } of manifest.actions ?? []) (action as { scheduling?: string }).scheduling = "concurrent"; files["index.mjs"] = files["index.mjs"]!.replace("handle: (_caller, input) => {", "handle: async (_caller, input) => {\n        await new Promise(done => setTimeout(done, 1500));"); };
-  await h.agree(h.version("1", takesTime));
+  // Adding a note waits here until somebody says "go", as asking a model or another service waits. It says that it runs beside other calls, or
+  // everything of the space would wait in line behind it, whatever a renewal does.
+  const waits: Change = (files, manifest) => { for (const { action } of manifest.actions ?? []) (action as { scheduling?: string }).scheduling = "concurrent"; files["index.mjs"] = files["index.mjs"]!.replace("const read =", "const waiting = [];\n    const read =")
+    .replace("handle: (_caller, input) => {", 'handle: async (_caller, input) => {\n        if (input.text === "go") { for (const go of waiting.splice(0)) go(); return true; }\n        await new Promise(done => waiting.push(done));'); };
+  await h.agree(h.version("1", waits));
   await h.notes("notes.list");
   const add = (text: string) => h.notes("notes.add", { text }).then(value => ({ value }), (error: unknown) => ({ error }));
-  const adding = add("in the middle");
-  await new Promise(resolve => setTimeout(resolve, 300));
-  assert.equal((await h.renew(h.version("2", takesTime))).status, "replaced");
-  assert.deepEqual(await adding, { value: true });
-  assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "in the middle" }]);
-  // While it waits, switching the plugin off is not held up, and what the person switched off is not replaced.
-  const again = add("switched off under it"), before = h.record().package_digest;
-  await new Promise(resolve => setTimeout(resolve, 300));
-  const renewing = h.renew(h.version("3", takesTime)).then(({ status }) => status, (error: ActionError) => error.code);
+  const called = async () => { while (!await pluginCallUnderWay(h.f.home, ID)) await new Promise(resolve => setTimeout(resolve, 20)); };
+  const adding = add("in the middle"), order: string[] = [];
+  await called();
+  const renewed = h.renew(h.version("2", waits)).finally(() => { order.push("replaced"); });
   await new Promise(resolve => setTimeout(resolve, 200));
-  const asked = Date.now(), off = await h.f.request(h.home + "/api/plugin-trust/installed/disable", { method: "POST", body: { plugin_id: ID } });
+  assert.equal(order.length, 0, "it waits for the call");
+  order.push("go");
+  assert.deepEqual(await add("go"), { value: true });
+  assert.equal((await renewed).status, "replaced");
+  assert.deepEqual([order, await adding], [["go", "replaced"], { value: true }]);
+  assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "in the middle" }]);
+  // While it waits, switching the plugin off is not held up: nobody says "go" this time, so whatever stood in line behind the call would stand there for good.
+  const again = add("switched off under it"), before = h.record().package_digest;
+  await called();
+  const renewing = h.renew(h.version("3", waits)).then(({ status }) => status, (error: ActionError) => error.code);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const off = await h.f.request(h.home + "/api/plugin-trust/installed/disable", { method: "POST", body: { plugin_id: ID } });
   assert.equal(off.status, 200, await off.clone().text());
-  assert.ok(Date.now() - asked < 900, `switched off after ${Date.now() - asked} ms`);
+  // What the person switched off is not replaced.
   assert.equal(await renewing, "plugin.state_invalid");
   assert.equal(h.record().package_digest, before);
-  await again;
+  assert.ok("error" in await again, "what ran in it ended with it");
 });
 
 test("S-plugin-trial taken back is taken back: no agreement, or one taken back and given again meanwhile, replaces nothing", slow, async t => {
@@ -425,4 +438,15 @@ test("S-plugin-trial a project that is copied here with its plugins comes withou
   projects.lifecycle.syncStagedPlugins(record.project_id, [ID, other], "owner", []);
   assert.deepEqual(projects.query.listProjectPlugins(record.project_id), [other]);
   assert.ok(joins.asked.every(partition => partition === record.project_id));
+});
+
+test("S-plugin-trial a plugin on trial does not come into a project behind another one it goes with: neither of the two is there then", t => {
+  const db = openTestSqlite(":memory:"), other = "6a0c7a52-1f6b-4b0e-9a55-3f6d0f6a7c12";
+  t.after(() => db.close());
+  createProjectsSchema(db);
+  const plugins = { has: () => true, companions: (id: string) => id === other ? [ID] : [], assertMayJoin: (id: string, partition: string) => { assertTrialMayJoin(id === ID ? { source: { plugin_id: "maker", ref: DRAFT }, since: "" } : undefined, partition); } };
+  const projects = new ProjectsModule({ db, projects_directory: "/unused", outputs_directory: "/unused", plugins }), record = projects.lifecycle.prepareRecord({ display_name: "Somewhere" });
+  projects.lifecycle.register(record, "project.created", "owner");
+  assert.throws(() => projects.commands.addProjectPlugin({ project_id: record.project_id, plugin_id: other, actor_id: "owner" }), refused("plugin.trial_only"));
+  assert.deepEqual(projects.query.listProjectPlugins(record.project_id), []);
 });

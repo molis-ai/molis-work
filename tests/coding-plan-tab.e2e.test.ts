@@ -69,12 +69,14 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
     frame.evaluate(`(()=>{const form=${card}.querySelector('${selector}');form.querySelector('textarea').value=${JSON.stringify(words)};form.requestSubmit();})()`);
   await frame.click(`[data-coding-plan-progress="${ref.run_id}"] [data-step-add]`, 1, "center", 30_000);
   await write("[data-step-new]", "Try it on a real file");
-  await frame.waitFor(`${card}.querySelectorAll('li[data-step]').length===3`, 60_000);
+  await frame.waitFor(`${card}.querySelectorAll('li[data-step]').length===3 && ${card}.querySelector('.mw-step-said')`, 60_000);
+  assert.equal(await frame.evaluate(`${card}.querySelector('[data-step-new] textarea').value`), "");
   assert.deepEqual((await frame.evaluate<string[][]>(steps)).map(([title]) => title), ["Read the parser", "Change the parser", "Try it on a real file"]);
   await frame.evaluate(`${last}.querySelector('.coding-plan-tools button').click()`);
-  await frame.waitFor(`${last}.querySelector('[data-step-who]')`, 60_000);
-  await frame.evaluate(`(()=>{const who=${last}.querySelector('[data-step-who]');who.value='me';who.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-  await frame.waitFor(`${last}.querySelector('[data-step-who] option[selected]')?.value==='me'`, 60_000);
+  // Who does it is chosen in the menu under those words: the choice that holds takes no press, so only the other one is offered.
+  await frame.waitFor(`${last}.querySelector('[data-step-who="me"]')`, 60_000);
+  await frame.evaluate(`${last}.querySelector('[data-step-who="me"]').click()`);
+  await frame.waitFor(`${last}.querySelector('[data-step-who="session"]') && !${last}.querySelector('[data-step-who="me"]')`, 60_000);
 
   finish();
   assert.equal((await home.ended(ref)).phase, "completed");

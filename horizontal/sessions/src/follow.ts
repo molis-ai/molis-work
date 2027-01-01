@@ -15,13 +15,15 @@ import type { AddedEntry, SessionsPorts } from "./ports.js";
 import {
   assertPersonalCaller, filedProject, findTopLevelTool, isPersonalCaller, isSourceCurrentlyAllowed, nowDate, nowIso, sourceKey, type SessionsCaller,
 } from "./runtime-view.js";
-import { filedSessions, requireProjectAiRead, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
+import { filedSessions, followCounts, requireProjectAiRead, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow, StoredNews } from "./store.js";
 
 /** A source that is a program to start or a service to ask is looked at less often than files on this computer. */
 const ASK_EVERY_MS = 5 * 60_000;
 /** A source that has not answered within this is left to itself: the round ends without it, and the next ones go on with the others. */
 const ANSWER_WITHIN_MS = 60_000;
+/** A round reads one session after another: what it finds is told to the pages together. */
+export const SESSIONS_TOLD_AFTER_MS = 300;
 /** A tool that does not say when its turn is over is taken to have stopped once it has been quiet this long. */
 const QUIET_MS = 5 * 60_000;
 /** Some tools write the time of an activity in whole seconds: one read this soon after it may not have had all of it. */
@@ -49,13 +51,21 @@ export class SessionFollows {
   /** The sources being looked at, by key. One that does not answer stays here and keeps no other waiting. */
   private readonly looking = new Map<string, Promise<void>>();
   private readonly stopping = new Map<string, AbortController>();
+  private readonly inFlight = new Map<string, Set<{ readonly project_id: string; readonly controller: AbortController }>>();
   private readonly retryAt = new Map<string, number>();
   private readonly listeners = new Set<(read: SessionNewsRead) => void>();
+  private readonly checkedListeners = new Set<(project_id: string) => void>();
+  private readonly changedListeners = new Set<(project_id: string) => void>();
+  /** What the last round saw of each project's sessions, and the projects that are about to be told of. */
+  private readonly shown = new Map<string, string>();
+  private readonly telling = new Set<string>();
+  private tells: NodeJS.Timeout | undefined;
   private closed = false;
 
   constructor(
     private readonly store: SessionsStore, private readonly ports: SessionsPorts,
     private readonly discovery: DiscoveryCoordinator, private readonly activeOps: ActiveSessionOperations,
+    private readonly onTracked?: (session: StoredExternalSessionRow, project_id: string) => void,
   ) {}
 
   onNews(listener: (read: SessionNewsRead) => void): () => void {
@@ -63,7 +73,34 @@ export class SessionFollows {
     return () => { this.listeners.delete(listener); };
   }
 
-  private say(read: SessionNewsRead): void { for (const listener of this.listeners) listener(read); }
+  /** Heard once a round has looked at every session of a project, also when nothing was new: when it was last looked at is on the page. */
+  onChecked(listener: (project_id: string) => void): () => void {
+    this.checkedListeners.add(listener);
+    return () => { this.checkedListeners.delete(listener); };
+  }
+
+  /**
+   * Heard once anything a page shows of a project's sessions may have changed: what is new in them, whether one is at work, its name, which there
+   * are, and whether they are followed. What changes one after another is said together (`SESSIONS_TOLD_AFTER_MS`), once for each project.
+   */
+  onChanged(listener: (project_id: string) => void): () => void {
+    this.changedListeners.add(listener);
+    return () => { this.changedListeners.delete(listener); };
+  }
+
+  private tell(project_id: string): void {
+    this.telling.add(project_id);
+    if (!this.closed) this.tells ??= setTimeout(() => {
+      const projects = [...this.telling];
+      this.telling.clear(); this.tells = undefined;
+      for (const project of projects) for (const listener of this.changedListeners) listener(project);
+    }, SESSIONS_TOLD_AFTER_MS);
+  }
+
+  private say(read: SessionNewsRead): void {
+    for (const listener of this.listeners) listener(read);
+    this.tell(read.project_id);
+  }
   private sayOf(session: StoredExternalSessionRow, project_id: string): void {
     const news = this.store.news(session.session_key);
     if (news) this.say({ session, project_id, news, added: 0 });
@@ -71,7 +108,53 @@ export class SessionFollows {
 
   close(): void {
     this.closed = true;
+    clearTimeout(this.tells);
     for (const stop of this.stopping.values()) stop.abort(new Error("Sessions service closed"));
+    this.stopping.clear();
+    for (const entries of this.inFlight.values()) for (const entry of entries) entry.controller.abort(new Error("Sessions service closed"));
+    this.inFlight.clear();
+  }
+
+  get anyInFlight(): boolean { return this.inFlight.size > 0; }
+
+  abortSession(sessionKey: string, reason = "Session follow changed"): void {
+    const active = this.inFlight.get(sessionKey);
+    if (!active) return;
+    this.inFlight.delete(sessionKey);
+    for (const entry of active) entry.controller.abort(new Error(reason));
+  }
+
+  async abortInvalid(covers: (session: StoredExternalSessionRow) => boolean): Promise<void> {
+    const remaining: Array<[string, StoredExternalSessionRow, Set<{ readonly project_id: string; readonly controller: AbortController }>]> = [];
+    for (const [sessionKey, entries] of [...this.inFlight]) {
+      const session = this.store.getSession(sessionKey);
+      if (!session || !covers(session)) this.abortSession(sessionKey, "Session left the read scope");
+      else remaining.push([sessionKey, session, entries]);
+    }
+    for (const [sessionKey, session, entries] of remaining) {
+      const current = await filedProject(session, this.store, this.ports);
+      for (const entry of [...entries]) {
+        if (current !== entry.project_id) {
+          entries.delete(entry);
+          entry.controller.abort(new Error("Session project filing changed"));
+        }
+      }
+      if (!entries.size && this.inFlight.get(sessionKey) === entries) this.inFlight.delete(sessionKey);
+    }
+  }
+
+  purgeProject(projectId: string): void {
+    this.shown.delete(projectId);
+    this.stopping.get(projectId)?.abort(new Error("Project deleted"));
+    this.stopping.delete(projectId);
+    for (const [sessionKey, entries] of [...this.inFlight]) {
+      for (const entry of [...entries]) {
+        if (entry.project_id !== projectId) continue;
+        entries.delete(entry);
+        entry.controller.abort(new Error("Project deleted"));
+      }
+      if (!entries.size && this.inFlight.get(sessionKey) === entries) this.inFlight.delete(sessionKey);
+    }
   }
 
   async read(_input: ExternalSessionFollowReadInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
@@ -85,6 +168,7 @@ export class SessionFollows {
       await caller.beforeEffect?.();
       caller.assert_authority_current?.();
       this.store.setFollow(project_id, true, nowIso(this.ports));
+      this.tell(project_id);
       this.check(undefined, other => other !== project_id).catch(() => { /* The next round looks again. */ });
     }
     return this.view(project_id);
@@ -101,6 +185,7 @@ export class SessionFollows {
     this.stopping.get(project_id)?.abort(new Error("No longer followed"));
     this.stopping.delete(project_id);
     for (const session of await filedSessions(project_id, this.store, this.ports)) this.sayOf(session, project_id);
+    this.tell(project_id);
     return {};
   }
 
@@ -116,6 +201,7 @@ export class SessionFollows {
   async skip({ session_key, skipped }: ExternalSessionFollowSkipInput, caller: SessionsCaller): Promise<Record<string, never>> {
     const { session, project_id } = await this.checked(session_key, caller);
     await caller.beforeEffect?.();
+    this.abortSession(session_key, "Session follow skipped");
     this.store.saveNews({ ...FRESH, session_key, ...this.store.news(session.session_key), skipped });
     this.sayOf(session, project_id);
     return {};
@@ -125,7 +211,8 @@ export class SessionFollows {
   async seen({ session_key, position }: ExternalSessionFollowSeenInput, caller: SessionsCaller): Promise<Record<string, never>> {
     const { session, project_id } = await this.checked(session_key, caller);
     if (!this.store.follow(project_id)?.following || this.store.news(session_key)?.skipped) return {};
-    const before = this.store.news(session_key)?.last_position, added = await this.readOne(session, project_id, caller.signal) ?? [];
+    const before = this.store.news(session_key)?.last_position, added = await this.readOne(session, project_id, caller.signal, { always: true });
+    if (added === null) return {};
     await caller.beforeEffect?.();
     const news = this.store.news(session_key), at = added.findIndex(entry => entry.position === position);
     // Shown less than was read before, it keeps what is new until the page has it.
@@ -149,6 +236,7 @@ export class SessionFollows {
     const stands = session && this.store.follow(project_id)?.following && !this.store.news(session_key)?.skipped && getSessionAdapter(session.entry_id)?.readNews
       && this.store.decisions.getProjectAiRead(project_id)?.allowed && await filedProject(session, this.store, this.ports) === project_id;
     if (!stands) throw errors.not_found("External session is not followed in this project or its AI may not read it", { key: "workbench.sessions.error.outside-scope" });
+    this.onTracked?.(session, project_id);
   }
 
   /**
@@ -204,7 +292,13 @@ export class SessionFollows {
     for (const { project_id } of followed) {
       const sessions = await filedSessions(project_id, this.store, this.ports);
       if (signal.aborted || this.closed) return;
-      if (this.store.follow(project_id)?.following && !sessions.some(one => this.looking.has(sourceKey(one.entry_id, one.location_key)))) this.store.followChecked(project_id, nowIso(this.ports));
+      // A session can come to a stop, be renamed or go without a word that is new. What a source that did not answer holds is seen by a later round.
+      const shown = JSON.stringify(sessions.map(({ session_key, title, activity, last_activity_at }) => [session_key, title, activity, last_activity_at]));
+      if (this.shown.get(project_id) !== shown) { this.shown.set(project_id, shown); this.tell(project_id); }
+      if (this.store.follow(project_id)?.following && !sessions.some(one => this.looking.has(sourceKey(one.entry_id, one.location_key)))) {
+        this.store.followChecked(project_id, nowIso(this.ports));
+        for (const listener of this.checkedListeners) listener(project_id);
+      }
     }
   }
 
@@ -253,7 +347,14 @@ export class SessionFollows {
       && Date.parse(session.last_activity_at) < Date.parse(before.read_at!) - SAME_MOMENT_MS) return null;
     const stop = this.stopping.get(project_id) ?? new AbortController();
     this.stopping.set(project_id, stop);
-    const tracked = this.activeOps.track({ entry_id: session.entry_id, location_key: session.location_key, project_id: null }, outer ? AbortSignal.any([outer, stop.signal]) : stop.signal);
+    const own = { project_id, controller: new AbortController() };
+    let active = this.inFlight.get(session.session_key);
+    if (!active) this.inFlight.set(session.session_key, active = new Set());
+    active.add(own);
+    const tracked = this.activeOps.track(
+      { entry_id: session.entry_id, location_key: session.location_key, project_id: null },
+      AbortSignal.any(outer ? [outer, stop.signal, own.controller.signal] : [stop.signal, own.controller.signal]),
+    );
     try {
       const context = await sourceContext(session, this.store, this.ports), read_at = nowIso(this.ports);
       const found = await adapter.readNews(context, session.native_id, before?.cursor != null ? { cursor: before.cursor } : { since: follow.since }, tracked.signal);
@@ -272,19 +373,24 @@ export class SessionFollows {
       });
       const read: SessionNewsRead = { session, project_id, news: this.store.news(session.session_key)!, added: added.filter(isMessage).length };
       if (read.added || found.lost) this.say(read);
+      else this.onTracked?.(session, project_id);
       return added;
     } catch (error) {
       if (tracked.signal.aborted) return null;
       throw error;
-    } finally { tracked.release(); }
+    } finally {
+      tracked.release();
+      active.delete(own);
+      if (!active.size && this.inFlight.get(session.session_key) === active) this.inFlight.delete(session.session_key);
+    }
   }
 
   private async view(project_id: string): Promise<ExternalSessionFollowView> {
-    const follow = this.store.follow(project_id), sessions = await filedSessions(project_id, this.store, this.ports);
-    const skipped = sessions.filter(({ session_key }) => this.store.news(session_key)?.skipped).length;
+    const counts = await followCounts(project_id, this.store, this.ports);
+    const follow = this.store.follow(project_id);
     return {
       following: follow?.following ?? false, since: follow?.since ?? null, checked_at: follow?.checked_at ?? null,
-      sessions: sessions.length - skipped, skipped, unfiled: (await filedSessions(null, this.store, this.ports)).length,
+      ...counts,
       project_ai_read: this.store.decisions.getProjectAiRead(project_id)?.allowed === true,
     };
   }

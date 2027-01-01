@@ -59,14 +59,28 @@ pub(crate) fn rotate_if_full(log: &Path, limit: u64) -> bool {
     }
 }
 
-/// Opens the log folder in the system's file manager, off the calling thread.
-pub(crate) fn reveal(home: &Path) {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RevealError {
+    Directory,
+    Opener,
+    Unconfirmed,
+}
+
+/// Retry from the beginning: a failed folder may have been repaired since the last attempt.
+pub(crate) fn reveal(
+    home: &Path,
+    open: impl FnOnce(std::ffi::OsString) -> std::io::Result<()>,
+) -> Result<(), RevealError> {
     let folder = directory(home);
-    let _ = std::fs::DirBuilder::new()
+    std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(&folder);
-    let _ = crate::external_links::open_with_system(folder.into_os_string());
+        .create(&folder)
+        .map_err(|_| RevealError::Directory)?;
+    open(folder.into_os_string()).map_err(|error| match error.kind() {
+        std::io::ErrorKind::TimedOut => RevealError::Unconfirmed,
+        _ => RevealError::Opener,
+    })
 }
 
 /// Appends a desktop cold-start failure line to `logs/desktop-host.log` so fast-fails occurring
@@ -99,6 +113,36 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ))
+    }
+
+    #[test]
+    fn reveal_observes_both_directory_and_opener_failures() {
+        let dir = home();
+        std::fs::create_dir(&dir).unwrap();
+        let logs = directory(&dir);
+        std::fs::write(&logs, b"occupied").unwrap();
+        assert_eq!(
+            reveal(&dir, |_| panic!("cannot open a failed directory")),
+            Err(RevealError::Directory)
+        );
+        assert_eq!(std::fs::read(&logs).unwrap(), b"occupied");
+        std::fs::remove_file(&logs).unwrap();
+        assert_eq!(
+            reveal(&dir, |_| Err(std::io::ErrorKind::PermissionDenied.into())),
+            Err(RevealError::Opener)
+        );
+        assert_eq!(
+            reveal(&dir, |_| Err(std::io::ErrorKind::TimedOut.into())),
+            Err(RevealError::Unconfirmed)
+        );
+        reveal(&dir, |path| {
+            assert_eq!(path, logs.as_os_str());
+            assert!(logs.is_dir());
+            Ok(())
+        })
+        .unwrap();
+        std::fs::remove_dir(logs).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

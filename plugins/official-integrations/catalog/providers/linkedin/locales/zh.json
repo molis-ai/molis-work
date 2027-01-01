@@ -6,7 +6,7 @@
     "linkedin.post.publish": "在 LinkedIn 公开发帖",
     "linkedin.post.publish.description": "以所选 LinkedIn 会员的身份发布公开文字帖。",
     "linkedin.connection.auth-help": "请使用包含 openid 和 profile 权限的 LinkedIn 会员访问令牌。连接时只验证身份。发帖还需要 w_member_social 权限。",
-    "linkedin.connection.inbound": "通过 OpenID 读取会员资料，验证账号身份",
+    "linkedin.connection.inbound": "读取 LinkedIn 会员资料",
     "linkedin.connection.summary": "验证会员身份，获准后以该账号公开发布文字帖。",
     "linkedin.connection.token-label": "LinkedIn 访问令牌",
     "linkedin.guide.oauth-link": "查看 LinkedIn OAuth 2.0",

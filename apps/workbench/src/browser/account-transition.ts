@@ -27,7 +27,7 @@ const scopedNameEntry = (kind: "draft" | "state", base: string): AccountStorageE
 const exactStateKeys = /* @__PURE__ */ new Set([
   "molis-work:return-trips", "molis-work:return-window", "molis-work:return-window-handoff",
   "molis-work-decision-receipt", "molis-work:search-scope", "molis-work:search-landing",
-  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", "molis-memory-side", FIRST_TASK_KEY, OPENING_KEY,
+  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:entering", "molis-work:kit-package", "molis-memory-side", FIRST_TASK_KEY, OPENING_KEY,
 ]);
 
 /**
@@ -55,6 +55,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   { kind: "draft", match: key => composerDraftInner(key) !== null, lasting: true },
   // Account state keys: partitioned and cleared on account leave (not unsaved user drafts).
   prefixEntry("state", "molis.assistant."),
+  prefixEntry("state", "molis.directory:"),
   prefixEntry("state", "molis.discussion.place:"),
   prefixEntry("state", PLUGIN_PAGE_PREFIX),
   prefixEntry("state", "molis-connectors-"),

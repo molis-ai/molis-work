@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "clickup.task.search": "ClickUp · Find tasks",
-    "clickup.task.search.help": "Filter ClickUp workspace tasks by status, assignee or tag.",
+    "clickup.task.search.help": "Filter ClickUp workspace tasks by status, assignee, or tag.",
     "clickup.task.read": "ClickUp · Read a task",
     "clickup.task.read.help": "Read one ClickUp task and its comments.",
     "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps and paste just the token here.",
@@ -15,7 +15,7 @@
     "clickup.guide.mcp-link": "View the official ClickUp MCP",
     "clickup.guide.oauth-link": "View ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "Open ClickUp Apps settings",
-    "clickup.permission.network.reason": "Read, create, update and comment on tasks in authorized ClickUp workspaces",
+    "clickup.permission.network.reason": "Read ClickUp tasks and comments, and create, update, or comment on tasks with your approval",
     "clickup.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "clickup.permission.secret.reason": "Use your securely stored ClickUp connection credentials",
     "clickup.task.create": "ClickUp · Create a task",

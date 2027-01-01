@@ -128,6 +128,12 @@
 
 - **SDIR-17** 五页双栏均可用四格按钮切回卡片墙，保留查询、分类、页码和焦点。普通详情不再显示重复的返回行。单栏不显示四格按钮，返回目的地明确。复验关联条目、Esc、提示词草稿、工作台内嵌设置和独立页，比较 1440、1024、790、720、600 和 390 像素下的实拍。
 
+### #4813 合入后复查
+
+项目设置的技能目录可以切到角色和提示词。SDIR-17 的返回目标以当前目录为准，双栏的悬停提示和读屏名称、单栏的返回文字都要指向所选分类。保留原筛选和焦点。从关联条目返回仍优先显示来源，全部能力内筛选后仍回到全部能力。沿用现有返回动作和三语词典，在 `tests/skill-directory.e2e.test.ts` 里复验项目页和全局页。
+
+SDIR-16 的预装插件组在上次构建中超出 5,378 字节。重建 `d30e6b666a` 后预装插件组和工作台分别超出 17,673 和 399 字节。工作简报只需项目的对象类型来生成来源链接，从浏览器和服务共用的事项线合同取值，避免带入整套操作定义。工作台创建内容、拖放和讨论笔记沿用文档已安装的状态环绘制。保留导出、权限、文案和各插件的独立加载。运行工作简报及三处工作台入口的浏览器测试、`pnpm page-assets:check` 和远端 T1。按相同路径对比宿主返回的字节，不改限额。
+
 ## 验证命令
 
 - SDIR-17 用 `MOLIS_WORK_KIT_EVIDENCE` 指向独立截图目录，运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts` 留存五页实拍。运行 `node scripts/run-tests.mjs --test-name-pattern="global settings open each record|the judgment editor scrolls its fields" tests/workbench-frame.e2e.test.ts tests/workbench-market.e2e.test.ts` 检查内嵌设置切换和判断规则布局。

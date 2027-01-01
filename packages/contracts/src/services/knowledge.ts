@@ -285,10 +285,13 @@ export interface KnowledgeCardStorePort {
   put(record: KnowledgeCardRecord): void;
   remove(projectId: string, subject: ActionSubject): void;
   removeProject(projectId: string): number;
-  /** Cards whose title, brief, keywords or section notes hold every term of the query, best first. */
-  search(projectId: string, query: string, limit: number): KnowledgeCardMatch[];
-  /** Cards whose own words hold some of the words of a question, best first (the loose ranking of §6.4). */
-  related(projectId: string, query: string, limit: number): ActionSubject[];
+  /**
+   * Cards whose title, brief, keywords or section notes hold every term of the query, best first. With `only`, those it refuses
+   * are passed over as the answer is filled, so that they take nobody's place in `limit`.
+   */
+  search(projectId: string, query: string, limit: number, only?: (subject: ActionSubject) => boolean): KnowledgeCardMatch[];
+  /** Cards whose own words hold some of the words of a question, best first (the loose ranking of §6.4); `only` as in `search`. */
+  related(projectId: string, query: string, limit: number, only?: (subject: ActionSubject) => boolean): ActionSubject[];
   usage(projectId: string, day: string): KnowledgeUsage;
   addReceipt(receipt: KnowledgeReadReceipt): void;
   /** Newest first; of one piece when `subject` is given. */
@@ -470,8 +473,10 @@ export interface KnowledgeDispatchControl {
   beforeDispatch(): Promise<() => void>;
   dispose(): void;
 }
+/** All the pieces a round could list, before choosing which cards to send. */
+export interface KnowledgeTally { total: number; sources: Array<{ plugin_title: string; count: number }> }
 /** The knowledge directory of one round, as the Host prepared it. */
 export interface PreparedKnowledgeCatalog {
-  catalog: { total: number; whole: boolean; pieces: KnowledgeListEntry[] };
+  catalog: KnowledgeTally & { whole: boolean; pieces: KnowledgeListEntry[] };
   control?: KnowledgeDispatchControl;
 }

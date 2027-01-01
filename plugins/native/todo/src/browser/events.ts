@@ -8,8 +8,6 @@ import { renderLinks } from "./detail-panels.js";
 import { fitArea, targetElement, type TodoPage } from "./page.js";
 import { choiceFor } from "./review.js";
 
-const fieldAttribute = (name: string) => (name.startsWith("waiting.") ? "waiting" : name);
-
 async function openRecord(page: TodoPage, id: string): Promise<boolean> {
   const { el, state } = page;
   if (id.startsWith("batch:")) {
@@ -73,17 +71,18 @@ export function listen(page: TodoPage): void {
       if (found) { const choice = choiceFor(page, found.batch, found.candidate); if (accept.checked) choice.accept.add(accept.dataset.field ?? ""); else choice.accept.delete(accept.dataset.field ?? ""); }
       return;
     }
-    const field = target.closest<HTMLElement>("[data-todo-field]");
-    if (field && state.selected) { page.queueSave(fieldAttribute(field.dataset.todoField ?? "")); page.paintDraft(); }
+    const field = target.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-field]");
+    // Text was queued on input. Blur is not another edit, especially after the address has gone to save.
+    if (field && state.selected) { if (field.type === "checkbox") page.queueSave(field.dataset.todoField!); page.paintDraft(); }
   }, { signal });
   el.bench.addEventListener("input", (event) => {
     const field = targetElement(event)?.closest<HTMLInputElement>("[data-todo-field]");
-    if (!field || !state.selected || ["checkbox", "date", "time", "datetime-local"].includes(field.type)) return;
+    if (!field || !state.selected || field.type === "checkbox") return;
     const name = field.dataset.todoField ?? "";
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();
     if (name === "title" && showsText(field.value)) { field.setAttribute("aria-invalid", "false"); page.$("[data-todo-title-error]").hidden = true; }
-    page.queueSave(fieldAttribute(name));
+    page.queueSave(name);
     if (field.type === "hidden") page.paintDraft();
   }, { signal });
   window.addEventListener("resize", () => { if (state.selected) { fitArea(page.field("title")); fitArea(page.field("notes")); } }, { signal });

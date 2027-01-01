@@ -7,7 +7,8 @@ import type { AgentHost, AgentStartAuthority } from "../index.js";
 import type { Dispatches } from "./dispatch.js";
 import { openThere, standingThere, standsAt, takenState } from "./hand-over.js";
 import { callerTells, newsHere, newsOfPart } from "./news.js";
-import { calledBy, handoutChanged, handoutOf, nextOf, openSteps, partSteps, standsAs, unstartedOf, workOfRound, worksFor } from "./parts.js";
+import { handoutChanged, handoutOf, nextOf, openSteps, partSteps, standsAs, unstartedOf, workHanded, worksFor } from "./parts.js";
+import { givenUp } from "./returns.js";
 import type { OutsideParts } from "./outside.js";
 import type { DispatchConversation, DispatchScene, DispatchTakers, HandedBackNow } from "./port.js";
 
@@ -152,10 +153,7 @@ export async function handedInRound(state: PluginSceneState, part: DispatchConve
  * goes on from another, or takes up the answer to its question, has it from there (`AgentHost.start`). What the person asks of the part in their own words is theirs.
  */
 export async function forWorkOfPart(state: PluginSceneState, part: DispatchConversation, { person, request }: Pick<PartStart, "person" | "request">): Promise<Pick<AgentStartAuthority, "pieces_of_work">> {
-  const handout = handoutOf(state.boards, state.dispatches.scene.parentOf(part), part), from = person || request === undefined || !handout ? undefined : calledBy(handout);
-  if (!from) return {};
-  await state.boards.handouts.load(from.session_id);
-  const pieces_of_work = workOfRound(state.boards.handouts, from);
+  const pieces_of_work = person || request === undefined ? undefined : await workHanded(state.boards, state.dispatches.scene.parentOf(part), part);
   return pieces_of_work ? { pieces_of_work } : {};
 }
 
@@ -261,6 +259,7 @@ export function tellNews(state: PluginSceneState, id: string, late = false): voi
     const news = own ? ownNews?.here ? ownNews.news : null : await newsOfPart({ adapter: state.adapter, boards: state.boards, returns: state.dispatches.returns, forCaller: session => state.host.newsForCaller(sessionRef(session)) }, part);
     if (state.closed) return;
     state.ports.tell(of, part, news, late ? ownNews?.at : undefined);
+    if (own && givenUp(state.boards.handouts, own)) tellPartsNews(state, id);
     const wait = (await openThere(state.adapter, part.space, id))?.wait;
     state.waiting.get(id)?.(); state.waiting.delete(id);
     if (!wait || state.closed) return;
@@ -269,6 +268,9 @@ export function tellNews(state: PluginSceneState, id: string, late = false): voi
   });
 }
 
+/** What the parts of this conversation ask may be the person's from now on. */
+function tellPartsNews(state: PluginSceneState, id: string): void { for (const { part_id } of state.boards.handouts.of(id)) tellNews(state, part_id); }
+
 /** A round that was told what a part asks is over: what it left unanswered is the person's. */
 export function afterTurnNews(state: PluginSceneState, id: string, told: HandedBackNow): void {
   const run_id = state.dispatches.scene.latestRun(conversationOf(state, id)!);
@@ -276,7 +278,7 @@ export function afterTurnNews(state: PluginSceneState, id: string, told: HandedB
   const off = state.adapter.observe({ session_id: id, run_id }, view => {
     if (!agentRoundOver(view) || state.closed) return;
     queueMicrotask(() => off());
-    for (const { part_id } of state.boards.handouts.of(id)) tellNews(state, part_id);
+    tellPartsNews(state, id);
   });
 }
 

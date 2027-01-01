@@ -1,16 +1,15 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderButton, renderNote, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { notedLines, notedUnder } from "../memory/noted.js";
+import { notedLines, notedSince } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
@@ -558,10 +557,14 @@ export function createConversation(options: Options) {
   const reviewText = (work: AssistantWork, asks: string | undefined) => async (review_id: string, at: string) =>
     (await api<{ text: string }>("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review_id) + "/text?at=" + encodeURIComponent(at))).text;
   const mountedReviews = new WeakMap<HTMLElement, ReturnType<typeof reviews.mountWorkReview>>();
+  // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again. What another tool asks is decided here.
+  const reviewOwner = (review: Review) => {
+    const from = review.delegated_from?.work_id;
+    return session.view?.delegated?.some(one => one.work_id === from && inTool(one)) ? undefined : from;
+  };
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
-    // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again. What another tool asks is decided here.
-    const from = review.delegated_from?.work_id, asks = session.view?.delegated?.some(one => one.work_id === from && inTool(one)) ? undefined : from;
+    const asks = reviewOwner(review);
     if (!mounted) {
       mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
         const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
@@ -578,8 +581,9 @@ export function createConversation(options: Options) {
   const mountedGroups = new WeakMap<HTMLElement, ReturnType<typeof mountReviewGroup>>();
   const renderReviewGroup = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedGroups.get(card);
-    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: root => reviews.bindDrawn(root, () => review.review_id, reviewText(work, review.delegated_from?.work_id)),
-      answer: async (review, decision, more) => { await api<View>("/works/" + encodeURIComponent(review.delegated_from?.work_id ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version: review.version, ...more }); },
+    const asks = reviewOwner(review);
+    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: root => reviews.bindDrawn(root, () => review.review_id, reviewText(work, asks)),
+      answer: async (asked, decision, more) => { await api<View>("/works/" + encodeURIComponent(reviewOwner(asked) ?? work.work_id) + "/reviews/" + encodeURIComponent(asked.review_id), "POST", { decision, version: asked.version, ...more }); },
       settled: failure => { if (failure) showWorkError(work.work_id, failure); if (session.curId === work.work_id) void refresh().then(poll); } }));
     mounted.update(review);
   };
@@ -643,11 +647,21 @@ export function createConversation(options: Options) {
   const notedOf = (round: Round): string => {
     const view = session.view;
     if (!view) return "";
-    const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
-    if (under?.id !== round.run_id) return "";
+    const since = notedSince(view.rounds, round.run_id);
+    if (since === undefined) return "";
     // Stopped, the person says it differently: what the night added waits for an answer that stands.
-    const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, under.since) : [];
-    return notedLines([...view.memory_changes ?? [], ...night], under.since, { project_id: view.work.scope.project_id, title: session.project?.title });
+    const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, since) : [];
+    return notedLines([...view.memory_changes ?? [], ...night], since, { project_id: view.work.scope.project_id, title: session.project?.title });
+  };
+  /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 151). */
+  const putInOf = (round: Round): string => {
+    const view = session.view;
+    if (!view || view.earlier_rounds || view.rounds[0]?.run_id !== round.run_id) return "";
+    return (view.undoable ?? []).flatMap(({ undo_id, put_in, state }) => {
+      if (!put_in) return [];
+      const out = state === "undone", text = globalThis.t.text(out ? "workbench.assistant-conversation.taken-out" : "workbench.assistant-conversation.put-in", { name: put_in.name }), undo = readText("workbench.assistant-island.undo");
+      return `<div class="assistant-put-in">${renderNote({ icon: out ? "undo" : "check", text, attrs: { role: "status" } })}${out ? "" : renderButton({ label: undo, variant: "secondary", attrs: { "data-put-in-undo": undo_id, "aria-label": globalThis.t.text("workbench.assistant-conversation.put-in-undo", { name: put_in.name }) } })}</div>`;
+    }).join("");
   };
   const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
@@ -664,7 +678,7 @@ export function createConversation(options: Options) {
     };
     // The line keeps its place from the first word of the round to its end: right under what the person said, before anything was answered.
     let processPut = false;
-    const putProcess = () => { if (processPut) return; processPut = true; slot("process", parts.process); putReviews(node, work, round, put); };
+    const putProcess = () => { if (processPut) return; processPut = true; slot("put-in", putInOf(round)); slot("process", parts.process); putReviews(node, work, round, put); };
     // Over the reply to the words it came with: those that opened the round, or a message it was given while it ran.
     const putTerminal = (input?: string) => {
       // A message that waited for the next round is shown there; what it brought was kept with the round it was sent to.
@@ -718,7 +732,9 @@ export function createConversation(options: Options) {
       catch (error) { showWorkError(work.work_id, error); }
     });
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
-    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
+    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image),
+      // The browser beside the page is this project's: a conversation of another one's has its page there.
+      undefined, live && work.state === "running" && work.scope.project_id === document.body.dataset.projectId ? () => { document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } })); } : undefined);
     for (const one of taken) put(one);
     slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;

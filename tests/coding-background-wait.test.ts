@@ -45,7 +45,7 @@ test("a cancellation that lost the step or its start race neither closes another
       check();
       effects.push("marked");
     },
-    async endParts() { effects.push("ended"); return false; },
+    async endParts(_session: string, _actor: unknown, _note: string, _on: unknown, before: () => Promise<void>) { await before(); effects.push("ended"); return true; },
   };
   const { collaboration } = createPrologueWaits(runtime as never, sessions as never, starts as never, {} as never);
   const cancel = () => collaboration.control("project", { kind: "cancel-wait", wait_id: "wait" }, "person");

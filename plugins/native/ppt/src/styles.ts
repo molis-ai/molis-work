@@ -9,12 +9,21 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
   }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
-  [data-ppt-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
-  .plugin-stage-detail-bar [data-ppt-editor-status] { flex: none; max-width: 100%; overflow-wrap: anywhere; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  [data-ppt-stage-workspace] > .plugin-stage-detail-bar {
+    position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap;
+    > .plugin-stage-about { min-width: 0; }
+    > .plugin-stage-about:has([data-mw-state="failed"]) { flex-wrap: wrap; }
+  }
+  .plugin-stage-detail-bar [data-ppt-editor-status] {
+    flex: none; white-space: nowrap;
+    &:empty { display: none; }
+    &[data-mw-state="failed"] { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+    .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
+  }
   .ppt-export-menu > summary { list-style: none; }
   @container plugin-stage (max-width: 600px) { .ppt-export-menu > .plugin-stage-more-actions { left: 0; right: auto; } }
   .ppt-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
-  .ppt-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); }
+  .ppt-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); overflow-wrap: anywhere; }
 
   /* One axis for the title, the colors and the slides. The scroller keeps the full width. */
   .ppt-workspace {

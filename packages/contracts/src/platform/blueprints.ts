@@ -13,7 +13,8 @@ export interface Blueprint {
   /** A package always says what it is for and shows a first task. What a person saved from their own space says neither, and nothing is made up for it. */
   purpose?: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
-  example_task?: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  /** A demonstration can depend on a choice the person has yet to make. Set prefill to false to keep it out of their input. */
+  example_task?: { title: TextRef; input: TextRef; prefill?: boolean; step_ids: string[]; result: { part_id: string; location: TextRef } };
   /** How the space stands when it is opened for the first time. */
   opening?: BlueprintOpening;
   /** Where the scene goes until the person says otherwise: their own space. Absent, a project of its own. */
@@ -24,7 +25,7 @@ export interface Blueprint {
 /**
  * The one thing worth asking before the plan. The page shows it in the platform's question shape (`AgentQuestion`: a choice with room for the
  * person's own words, or a text field without `options`), so no model is needed. It can always be left blank; the scene then keeps its own
- * `title` and uses `example_task.input` unless the package asks for a blank message.
+ * `title` and offers `example_task.input` only when the example allows prefilling.
  */
 export interface BlueprintAsk {
   prompt: TextRef;
@@ -32,8 +33,6 @@ export interface BlueprintAsk {
   /** What the space is called and what the first task is once the question is answered. The answer goes, as the person gave it, where each says `BLUEPRINT_ANSWER`. */
   title: TextRef;
   first_task: TextRef;
-  /** Leave the message empty if its subject depends on the person's answer. */
-  first_task_on_skip?: "blank";
 }
 /** The slot of a `BlueprintAsk` sentence that takes the answer. */
 export const BLUEPRINT_ANSWER = "{answer}";

@@ -108,7 +108,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
   const projectId = ports.project_id, gate = gateFor(context, projectId, assertActive, record);
   const reading = (list = "all") => {
     const scope = gate.read(PLUGIN_ATTENTION_READ_PERMISSION);
-    return attentionReader(attentionIn(main, home, projectId), scope ? pageCaller(scope.caller) : ports.actor_id, [manifest.plugin_uuid, context.install_id, list]);
+    return attentionReader(attentionIn(main, home, projectId, scope?.caller), scope ? pageCaller(scope.caller) : ports.actor_id, [manifest.plugin_uuid, context.install_id, list]);
   };
   return Object.freeze<PluginAttentionClient>({
     list: page => reading().page(page),
@@ -127,7 +127,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
       // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
       await awaitPluginEffect();
       gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
-      return handleAttentionEntry(attentionIn(main, home, projectId), target, status, seenRevision, actorOf(scope, ports.actor_id));
+      return handleAttentionEntry(attentionIn(main, home, projectId, scope.caller), target, status, seenRevision, actorOf(scope, ports.actor_id));
     },
   });
 }

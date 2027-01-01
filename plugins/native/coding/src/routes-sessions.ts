@@ -15,7 +15,7 @@ import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessio
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
-import { inspectCodingEnvironment } from "./git-actions.js";
+import { canSeparate, inspectCodingEnvironment } from "./git-actions.js";
 import { ActionError, defineErrorCodes, searchRevisionOf, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -132,16 +132,17 @@ async function readWorkspaceEnvironment(
     beforeWrite,
   );
 }
-/** The workspace a send names, as the directory it will run in. */
-const directoryOf = async (api: Capabilities, workspaceId: unknown) => {
-  const workspace = (await projectFolders(api)).find(entry => entry.workspace_id === workspaceId);
+/** Resolve the same authorized folder and writer for the preview and the final check before queuing. */
+const directoryOf = async (a: CodingActivation, api: Capabilities, body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) => {
+  const workspace = (await projectFolders(api)).find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-  return workspace.canonical_path;
+  const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
+  return { tree, directory: tree?.canonical_path ?? workspace.canonical_path };
 };
 /** Other conversations under way that overlap what a send names: its text, and its plan's steps when it runs one. */
 const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, record: CodingSessionRecord, body: Record<string, unknown>, beforeWrite: CodingBeforeWrite, directoryOverride?: string) => {
   const { context, projectId } = a;
-  const directory = directoryOverride ?? await directoryOf(api, body.workspace_id);
+  const directory = directoryOverride ?? (await directoryOf(a, api, body, beforeWrite)).directory;
   const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
   const plan = planForExecution(context, record.session_id, body, draft, body.continue_plan_of !== undefined);
   const task = typeof body.task === "string" ? requestWords({ text: body.task, ...noticeFields(body.material_notice_offsets) }) : "";
@@ -314,6 +315,7 @@ const ROUTES: RouteMaker[] = [
       const inputPatch=codingInputPatch(body), held=codingHeldChange(body.held);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
       if (materials && busy.has(record.session_id)) throw codingSessionErrors.materials_busy("Cannot change materials during submission or delivery", { key: "coding.server.materials-busy" });
+      const brought = body.brought === undefined ? undefined : materialSelection(body.brought);
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
       const picked = body.character === undefined ? undefined : characterSelection(body.character);
       // Keep the checked role reference and its title. The Host reads current content when the next round begins.
@@ -337,6 +339,7 @@ const ROUTES: RouteMaker[] = [
       if (budget === null) context.services!.storage!.delete(`budget:${record.session_id}`);
       else if (budget !== undefined) context.services!.storage!.set(`budget:${record.session_id}`, JSON.stringify(budget));
       if (materials) context.services!.storage!.set(`materials:${record.session_id}`, JSON.stringify(materials));
+      if (brought) context.services!.storage!.set(`brought:${record.session_id}`, JSON.stringify(brought));
       return {
         session,
         input_revision: savedInputs?.revision ?? execution.sessions.inputs.read(record.session_id).revision,
@@ -382,11 +385,7 @@ const ROUTES: RouteMaker[] = [
           const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("coding.turn.ask-again")
             : requestWords({ text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined),
               ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
-          const workspaces = await projectFolders(api!);
-          const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
-          if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-          const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
-          const directory = tree?.canonical_path ?? workspace.canonical_path;
+          const { tree, directory } = await directoryOf(a, api!, body, beforeWrite);
           chosenEffort(body, chosenModel(execution.models, body));
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);
@@ -432,7 +431,7 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       checkRoundNotices(body);
       const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite);
-      return { overlaps };
+      return { overlaps, ...(overlaps.length ? { separable: await canSeparate(a.context.services?.actions, String(body.workspace_id), codingActionControl(beforeWrite)) } : {}) };
     });
   },
   // A parked session: start it now (the wait is taken up by the person), give the wait up, or stop the sub-tasks left going.
@@ -643,7 +642,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
   const lines = [`Status: ${record.state}${intent ? `; next turn mode: ${intent}` : ""}`, summary];
   // A copied session keeps its historical requests and answers even before it has a local runtime binding.
-  for (const run of codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, 3).runs) {
+  for (const run of (await codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, undefined, 3)).runs) {
     lines.push("", ...run.turns.filter(turn => (turn.kind === "user" || turn.kind === "assistant") && turn.text).map(turn => turn.text));
   }
   if (record.runtime_session_id) {

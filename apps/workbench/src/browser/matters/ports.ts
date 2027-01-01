@@ -5,7 +5,8 @@ import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline
 
 /** What waits on the person and what is under way, as this window last read it: the bar at the bottom, its cards and this page show the one state. */
 export interface MattersLine {
-  read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly state: "loading" | "ready" | "error" };
+  /** When the last full line read began. Refreshing one plugin does not reread conversations. */
+  read(): { readonly started?: number; readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly state: "loading" | "ready" | "error" };
   /** The tasks that ask the person something they put off: they do not count as waiting for them now. */
   quiet(): readonly BackgroundTaskRow[];
   /** What stopped for the person with no task behind it, but for what they put off. */
@@ -45,6 +46,8 @@ export interface MattersHost {
   putIn(itemId: string, entries?: readonly MainlineContentEntryView[]): void;
   /** Runs when anything in the project changed, whichever plugin's it is. */
   heard(run: () => void): void;
+  /** Runs when what stands on another project's line may have changed, with that project; with null when it is not known what was missed. */
+  heardElsewhere(run: (projectId: string | null) => void): void;
   /** The column at the left, which the line may stand in. Lending it changes nothing the person keeps: given back, it is as they had it. */
   readonly column: { readonly list: HTMLElement | null; isOpen(): boolean; lend(on: boolean): void; changed(run: () => void): void };
 }

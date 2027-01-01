@@ -1,7 +1,6 @@
 import type { ActionReference, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { activeUiIntlLocale, activeUiLocale, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Ability } from "./catalog.js";
 import { asText, isStepValue, type AbilityStep, type ValueSource, type WorkflowStart, type WorkflowStep } from "./shape.js";
 import { flatSteps } from "./tree.js";
@@ -112,13 +111,13 @@ export function beyond({ agreed, now }: Pick<AutoRecord, "agreed" | "now">): str
 export const addsNothing = (record: Pick<AutoRecord, "agreed" | "now">): boolean => !beyond(record).length;
 
 /** What the platform's card lists, and the grant covers. The words come from the steps; what each action is comes from its owner. */
-export function usesOf(steps: readonly WorkflowStep[], ability: AbilityNow, say: { readonly writes: (instructions: string) => string; readonly reads: () => string; /** Reads how a role works, for a step that writes as one. */ readonly role?: ExactActionReference }): UnattendedUse[] {
+export function usesOf(steps: readonly WorkflowStep[], ability: AbilityNow, say: { readonly writes: (instructions: string) => string; readonly reads: () => string; readonly list?: (items: readonly string[]) => string; /** Reads how a role works, for a step that writes as one. */ readonly role?: ExactActionReference }): UnattendedUse[] {
   const uses: UnattendedUse[] = [];
   for (const step of flatSteps(steps)) {
     if (step.type === "ability") {
       const now = ability(step.action), account = step.input.account, sources = Object.entries(step.input).filter(([name]) => name !== "account");
       const labels = sources.flatMap(([, source]) => "label" in source && source.label ? [source.label] : []);
-      const about = labels.length < 2 ? labels[0] : activeUiLocale() ? format.list.text(labels) : new Intl.ListFormat(activeUiIntlLocale()).format(labels);
+      const about = labels.length ? (say.list ? say.list(labels) : labels.join(", ")) : "";
       const later = sources.some(([name, source]) => isStepValue(source) && (NAMES_A_THING.test(name) || !!now?.fields.find(field => field.name === name)?.subject));
       uses.push({ action: { ...step.action }, ...(account && "value" in account && account.value ? { account: asText(account.value) } : {}), ...(about ? { about } : {}), ...(later && now?.effect !== "read" ? { later: true as const } : {}) });
       // Work it starts is followed to its end.

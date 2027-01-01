@@ -43,7 +43,7 @@ function bindImmersiveListeners(
     toggle.focus({ preventScroll: true });
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || document.querySelector("dialog[open], .mw-help-card"))
+    if (event.key !== "Escape" || composing(event) || event.defaultPrevented || document.querySelector("dialog[open], .mw-help-card"))
       return;
     if (workspace.dataset.assistantDirectory || workspace.dataset.directory !== "over") return;
     event.preventDefault();

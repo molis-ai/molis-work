@@ -218,9 +218,12 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
     },
     async sync({ cursor, mode }, control) {
       control.current();
-      if (spec.source_available === false) return integrationLiveFailure("configuration", "Catalog service has no REST feed", {
-        action: catalogFallback("catalog.error.no-feed", { service: spec.title }, activeUiLocale()),
-      });
+      if (spec.source_available === false) {
+        const locale = activeUiLocale();
+        return integrationLiveFailure("configuration", "Catalog service has no REST feed", {
+          action: catalogFallback("catalog.error.no-feed", { service: spec.display_title?.(locale) ?? spec.title }, locale),
+        });
+      }
       const previous = catalogCursor(cursor, spec.id);
       const syncAt = now();
       if (previous && mode !== "rebuild_cursor" && mode !== "preview" && !previous.more && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
@@ -315,6 +318,6 @@ export function catalogAccountPresentation(spec: CatalogServiceSpec, cursor: unk
     : currentAccountLabel;
   return {
     account_label: accountLabel,
-    scope: catalogFallback("catalog.account.readonly-scope", { provider: spec.title }, locale),
+    scope: catalogFallback("catalog.account.readonly-scope", { provider: spec.display_title?.(locale) ?? spec.title }, locale),
   };
 }

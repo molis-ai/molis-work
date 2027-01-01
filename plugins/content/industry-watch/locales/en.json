@@ -16,7 +16,7 @@
     "industry-watch.step.gather": "Find and compare sources",
     "industry-watch.step.write": "Write the industry brief",
     "industry-watch.task.title": "Write your first industry brief",
-    "industry-watch.task.input": "Compare this week’s coverage of the industry I specify. Write a brief with sources and distinguish confirmed facts from what each source says.",
+    "industry-watch.task.input": "Use the material I provide to summarize this week’s changes in the industry. Cite the sources and show where they disagree.",
     "industry-watch.task.location": "A new document in Pages",
     "industry-watch.ask.prompt": "Which industry would you like to follow?",
     "industry-watch.ask.ai": "AI",
@@ -31,7 +31,7 @@
     "industry-watch.skill.compare-sources.when-not-to-use": "When you already have the material and need a full draft (use “Write an industry brief”), only want to rewrite a passage, or need a plan for a goal.",
     "industry-watch.skill.compare-sources.argument-hint": "Target field and time range",
     "industry-watch.skill.write-observation.name": "Write an industry brief",
-    "industry-watch.skill.write-observation.description": "Write a brief around your questions. Cite the sources, distinguish facts from each source’s account and flag open questions. Include opinions or rankings only on request.",
+    "industry-watch.skill.write-observation.description": "Write an industry brief around your questions. Cite the sources, distinguish facts from differing accounts, and give an opinion or ranking only on request.",
     "industry-watch.skill.write-observation.when-to-use": "When you have material from several sources and want a weekly industry brief or concise commentary.",
     "industry-watch.skill.write-observation.when-not-to-use": "When you don’t have material yet (use “Gather and compare sources” first), or only need to rewrite or translate a passage, organize meeting notes, or write a report on your own work.",
     "industry-watch.skill.write-observation.argument-hint": "Topic, time range, and target audience"

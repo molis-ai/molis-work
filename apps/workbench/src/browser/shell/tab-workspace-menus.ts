@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CATEGORY_LABEL_KEYS } from "@molis-ai/molis-work-design-system/browser";
 import type { CarryDetail } from "../contextual/carry-source.js";
 import type { Group, LayoutNode, Pane, Tab, WorkspaceState } from "./ports.js";
@@ -136,7 +137,7 @@ function fillTabMenu(
     ),
     "x",
     "close",
-    () => workspace.places.closeTabBack(pane.id, tab.id),
+    () => workspace.places.closeByPerson(pane.id, tab.id),
   );
 }
 
@@ -161,7 +162,7 @@ function fillGroupMenu(
     workspace.panes.persist();
   });
   name.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229 || event.key !== "Enter") return;
+    if (composing(event) || event.key !== "Enter") return;
     event.preventDefault();
     commitTitle();
     workspace.tabMenu.hidePopover();
@@ -193,11 +194,20 @@ function fillGroupMenu(
   add(globalThis.t.text("workbench.tab-workspace-menus.ungroup"), "x", "ungroup", () =>
     workspace.ops.ungroup(workspace.state, paneId, group.id),
   );
-  add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", async () => {
+  add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", () => {
     const close = (state: WorkspaceState) => workspace.ops.closeGroup(state, paneId, group.id);
-    const ready = beforeTabChange(workspace, close);
-    if (ready && !(await ready)) return false;
-    close(workspace.state);
+    workspace.places.closing(
+      close,
+      async () => {
+        const ready = beforeTabChange(workspace, close);
+        if (ready && !(await ready)) return;
+        close(workspace.state);
+        workspace.panes.apply();
+        workspace.panes.persist();
+        if (!document.activeElement || document.activeElement === document.body) workspace.strip.focusActiveTab();
+      },
+    );
+    return false;
   });
   return name;
 }
@@ -331,7 +341,7 @@ function bindMenuPopoverDismissAndKeys(
     });
   }
   plusMenu.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (composing(event)) return;
     if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), anchors.closePlus(true);
     const field = (event.target as HTMLElement).matches("input"),
       items = [...plusMenu.querySelectorAll<HTMLElement>("[role^=menuitem]")].filter(
@@ -346,7 +356,7 @@ function bindMenuPopoverDismissAndKeys(
     else item.click();
   });
   allTabsMenu.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (composing(event)) return;
     if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), anchors.closeAllTabs(true);
     const items = [...allTabsMenu.querySelectorAll<HTMLElement>("[role=menuitem]")].filter(
       (item) => !item.closest<HTMLElement>("[hidden]"),

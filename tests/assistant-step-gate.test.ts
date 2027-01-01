@@ -143,7 +143,7 @@ test("PWA-156 每步先问我: 「后面不用问了」 on the card goes on and 
   await f.say("写这周的周报");
   const [review] = (await f.state("waiting-review")).reviews;
   assert.deepEqual(review!.decisions.keep, ["conversation"]);
-  assert.match(assistantReviewHtml(review!, pageText("zh"), assistantReviewDisplay(review!)), /继续执行[\s\S]*暂不执行[\s\S]*data-assistant-decision="approve" data-assistant-remember="conversation"[^>]*>[\s\S]*后面不用问了/u);
+  assert.match(assistantReviewHtml(review!, pageText("zh"), assistantReviewDisplay(review!)), /继续执行[\s\S]*暂不执行[\s\S]*data-assistant-decision="approve" data-assistant-remember="conversation"[^>]*>[\s\S]*后续步骤不再逐一确认/u);
   // Nothing else a card can keep is offered here, and a no keeps nothing.
   await assert.rejects(f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "approve", remember: "permanent" }), { text_key: "workbench.agent-review.error.remember-unsupported" });
   await assert.rejects(f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "reject", remember: "conversation" }), { text_key: "workbench.agent-review.error.remember-unsupported" });

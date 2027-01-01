@@ -263,6 +263,8 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
 
   // Closing overlay restores forwarding; plaintext-only contenteditable still suppresses Mod+Shift+T.
   openOverlay = false;
+  assert.equal(fireKey({ key: "Escape", code: "Escape", keyCode: 229 }), false);
+  assert.equal(fireKey({ key: "[", code: "BracketLeft", metaKey: true, keyCode: 229 }), false);
   assert.equal(fireKey({ key: "T", code: "KeyT", metaKey: true, ctrlKey: false, shiftKey: true, altKey: false, target: new FakeHTMLElement(true) }), false);
   assert.equal(posted.length, 0);
   assert.equal(fireKey({ key: "[", code: "BracketLeft", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, target: new FakeElement(false) }), true);
@@ -305,6 +307,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
     return prevented;
   };
   assert.equal(fireContextKey({ repeat: true }), false, "childContext must ignore held key repeats");
+  assert.equal(fireContextKey({ keyCode: 229 }), false);
   assert.equal(fireContextKey({ isComposing: true }), false, "childContext must ignore IME composition events");
   assert.equal(ctxPosted.length, 0);
   assert.equal(fireContextKey({}), true, "childContext forwards genuine Mod+.");

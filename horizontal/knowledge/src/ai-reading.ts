@@ -1,5 +1,5 @@
 import {
-  actionDotPathValue, actionInputSubject, actionResultSubject, answersModel, isFileContentSource, isSubjectReader,
+  ActionError, actionDotPathValue, actionInputSubject, actionResultSubject, answersModel, isFileContentSource, isSubjectReader,
   type ActionCallContext, type ActionDefinition, type ActionInputAuthority, type ActionSubject,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord as isItem } from "@molis-ai/molis-work-contracts/platform/json";
@@ -11,18 +11,26 @@ type Metadata = ActionDefinition["action"];
 type Item = Readonly<Record<string, unknown>>;
 type Kept = readonly ActionSubject[];
 export type SameContentResolver = (projectId: string) => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined;
+/** Whether a fixed version tells of something the caller goes without (`reads_without`), by what its producer's own reading of it says. */
+export type GoesWithout = (caller: Pick<ActionCallContext, "reads_without">, projectId: string, versionUuid: string) => boolean;
 
 interface KeptSet {
   readonly pieces: Kept;
   matches(candidate: ActionSubject): boolean;
   matchesId(kind: string, id: string | undefined): boolean;
   matchesVersion(versionUuid: string | undefined): boolean;
+  refuse(): never;
 }
 
-const EMPTY_KEPT: KeptSet = { pieces: [], matches: () => false, matchesId: () => false, matchesVersion: () => false };
+const refuseExcluded = (): never => { throw excludedFromAi(); };
+const EMPTY_KEPT: KeptSet = { pieces: [], matches: () => false, matchesId: () => false, matchesVersion: () => false, refuse: refuseExcluded };
 
-function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined): KeptSet {
-  if (!pieces.length) return EMPTY_KEPT;
+function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined, goneWithout?: (versionUuid: string) => boolean): KeptSet {
+  if (!pieces.length && !goneWithout) return EMPTY_KEPT;
+  const asked = new Map<string, boolean>(), gone = (id: string) => {
+    if (goneWithout && !asked.has(id)) asked.set(id, goneWithout(id));
+    return asked.get(id) === true;
+  };
   let sameMatchers: Array<(other: ActionSubject) => boolean> | undefined;
   const sameOf = () => {
     if (!sameMatchers) {
@@ -32,12 +40,16 @@ function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSub
     return sameMatchers;
   };
   const matches = (candidate: ActionSubject): boolean =>
-    isKept(pieces, candidate) || sameOf().some(same => same(candidate));
+    isKept(pieces, candidate) || sameOf().some(same => same(candidate)) || candidate.kind === ARTIFACT_SUBJECT_KIND && gone(candidate.id);
   return {
     pieces,
     matches,
     matchesId: (kind, id) => id !== undefined && matches({ kind, id }),
-    matchesVersion: versionUuid => versionUuid !== undefined && pieces.some(piece => piece.kind === ARTIFACT_SUBJECT_KIND && piece.id === versionUuid),
+    matchesVersion: versionUuid => versionUuid !== undefined && (pieces.some(piece => piece.kind === ARTIFACT_SUBJECT_KIND && piece.id === versionUuid) || gone(versionUuid)),
+    refuse: () => {
+      if (pieces.length && ![...asked.values()].includes(true)) refuseExcluded();
+      throw new ActionError("actions.forbidden", "The caller goes without what this version tells of", { text_key: "common.error.forbidden" });
+    },
   };
 }
 
@@ -45,7 +57,7 @@ export const excludedFromAi = () => knowledgeErrors.excluded("Knowledge source e
 
 /** The one refusal of a piece the person keeps from AI (`knowledge.card.exclude`), whichever way it is read. */
 export function assertGivenToAi(card: { readonly excluded: boolean } | null): void {
-  if (card?.excluded) throw excludedFromAi();
+  if (card?.excluded) refuseExcluded();
 }
 
 const text = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined;
@@ -108,7 +120,7 @@ const ofAction = (action: Metadata, record: Item): boolean => action.subject_kin
  * is another thing's. A fixed version is the platform's, and has one name everywhere.
  */
 function holdsKept(action: Metadata, record: Item, kept: KeptSet): boolean {
-  if (!kept.pieces.length) return false;
+  if (kept === EMPTY_KEPT) return false;
   const own = ownIds(action, record);
   if (own.length && action.subject_kinds.some(kind => own.some(id => kept.matches({ kind, id })))) return true;
   if (action.subject_kinds.some(kind => idFields(kind).some(field => kept.matchesId(kind, text(record[field]))))) return true;
@@ -153,7 +165,7 @@ function without(action: Metadata, value: unknown, keptOf: (record: Item, inheri
     return walked.every((part, index) => part === entries[index]![1]) ? node : Object.fromEntries(entries.map(([key], index) => [key, walked[index]]));
   };
   const kept = keptOf(isItem(value) ? value : {}, EMPTY_KEPT);
-  if (isItem(value) && !isReference(value) && holds(value, kept)) assertGivenToAi({ excluded: true });
+  if (isItem(value) && !isReference(value) && holds(value, kept)) kept.refuse();
   return walk(value, keptOf({}, EMPTY_KEPT), false);
 }
 
@@ -174,16 +186,18 @@ function charsGiven(action: Metadata, operation: ActionDefinition["operation"], 
  * What the dispatcher asks before a model is told anything (`ActionExecutionEffects.inputAuthority`), so that a piece kept from AI is kept
  * whichever action it is asked of. A question about it is refused before it runs, and so is a command given it among the things it acts on,
  * however many; whatever else answers comes without it (`without`). A reading that hands its text over goes on the piece's record. The person's own calls, and whatever
- * answers no model, are not asked.
+ * answers no model, are not asked. A fixed version that tells of what this caller goes without is kept from it the same way (`goesWithout`): the
+ * library holds what every plugin made, and says of none of it by what it is read.
  */
 export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "excluded" | "addReceipt">, caller: ActionCallContext, definition: ActionDefinition, input: unknown,
-  now: () => Date = () => new Date(), sameContent?: SameContentResolver): ActionInputAuthority | undefined {
+  now: () => Date = () => new Date(), sameContent?: SameContentResolver, goesWithout?: GoesWithout): ActionInputAuthority | undefined {
   if (!answersModel(caller)) return undefined;
   const { action, operation } = definition, project = caller.project_id ?? null, named = project === null ? [] : namedByInput(action, input);
   // A platform service that reads on its way (project knowledge, search, a move) says itself what of it was given.
   const kept = (partition: string) => {
     const pieces = cards.excluded(partition);
-    return keptSetOf(pieces, pieces.length && sameContent ? () => sameContent(partition) : undefined);
+    return keptSetOf(pieces, pieces.length && sameContent ? () => sameContent(partition) : undefined,
+      goesWithout && caller.reads_without?.length ? version => goesWithout(caller, partition, version) : undefined);
   };
   // A question that a model answers takes in what it names, as a command does: there is no leaving it out afterwards.
   const acted = (operation === "command" || action.execution?.cost === "metered") && project !== null && action.subject_kinds.length ? namesGiven(input) : [];
@@ -199,14 +213,14 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
     assertCurrent: () => {
       if (!(named.length + acted.length)) return;
       const current = kept(project!);
-      if (!current.pieces.length) return;
+      if (current === EMPTY_KEPT) return;
       if (named.some(subject => current.matches(subject))
-        || action.subject_kinds.some(kind => acted.some(name => current.matches({ kind, id: name })))) assertGivenToAi({ excluded: true });
+        || action.subject_kinds.some(kind => acted.some(name => current.matches({ kind, id: name })))) current.refuse();
     },
     kept: subjects => {
       if (project === null || !subjects.length) return [];
       const current = kept(project);
-      return current.pieces.length ? subjects.filter(subject => current.matches(subject)) : [];
+      return subjects.filter(subject => current.matches(subject));
     },
     deliver: result => {
       recorded(result);

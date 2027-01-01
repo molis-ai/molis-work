@@ -81,6 +81,13 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
   const note = `${card("mail")} [data-decision-note]`, words = "第三段写清楚从西门进";
   await page.click(`${card("mail")} [data-decision-answer=revise]`);
   await page.wait(`document.querySelector('${note}')`);
+  assert.deepEqual(await page.evaluate(`(() => {
+    const field = document.querySelector('${note}');
+    field.focus();
+    field.value = ${JSON.stringify(words)};
+    const forIme = field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true }));
+    return [forIme, field.checkVisibility(), document.activeElement === field, field.value];
+  })()`), [true, true, true, words], "Escape dismisses the input method's candidates and leaves the reason open");
   await page.evaluate(`(() => {
     const field = document.querySelector('${note}');
     field.value = "第三段写清楚从东门进";

@@ -13,8 +13,15 @@ import type { MattersHost } from "./ports.js";
  * cross-space switch, the one the settings have. They stand among the person's own by the same rule, each with its project's name, to be looked at:
  * what is done about one is done in its project. Nothing of this is kept here, and nothing in a project is changed from here.
  */
-const AWAY = "away", FRESH_EVERY_MS = 60_000, SWITCH = "/api/settings/personal/cross-space";
+const AWAY = "away", SWITCH = "/api/settings/personal/cross-space";
+/** A burst of changes ends first. Each read asks every plugin of every joined project that is open, so one where much goes on has them read no more often than this. */
+const SETTLES_MS = 700, AT_MOST_EVERY_MS = 60_000;
 type LineStep = NonNullable<ElsewhereLine["now"]> | ProjectLineRow;
+/** The next moment at which what stands here says something else by itself: the time of something comes, or the day is over. */
+export const turnsAt = (steps: readonly LineStep[], now: number): number => Math.min(new Date(now).setHours(24, 0, 0, 0), ...steps.flatMap(step => {
+  const way = "way" in step ? step.way : undefined, reason = "reason" in step ? step.reason : way?.code === "waiting" ? way.reason : undefined;
+  return [way, reason, reason?.code === "turn" ? reason.of : undefined].flatMap(one => one && "at" in one && one.at && one.at.length > 10 && Date.parse(one.at) > now ? [Date.parse(one.at)] : []);
+}));
 interface Away { readonly key: string; readonly project: ElsewhereProject; readonly step: LineStep }
 export const isAway = (step: Pick<WorkPathStep, "subject">): boolean => step.subject.kind === AWAY;
 
@@ -54,9 +61,9 @@ function projectStatus(project: ElsewhereProject, empty: boolean): string[] {
 }
 
 /** `choosing`: the person has every project before them, not only those that are joined. */
-export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
+export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast" | "heardElsewhere">, inView: () => boolean, choosing: () => boolean, changed: () => void) {
   const personal = host.projectId === PERSONAL_SPACE_PROJECT_ID;
-  let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), besides = new Map<string, Away>(), every = 0, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
+  let read: ElsewhereReadResult | undefined, known = new Map<string, Away>(), besides = new Map<string, Away>(), watching = false, timer = 0, turning = 0, askedAt = -Infinity, turn = 0, latest: Promise<boolean> = Promise.resolve(false), ready = !personal, opening = false;
   /** What the person went past here, and what it said then: it stands behind the rest until it says something else. Only this window's. */
   const passed = new Map<string, string>(), said = ({ step }: Away) => JSON.stringify([step.title, reasonOf(step)]);
   const joined = () => read?.projects.filter(project => project.joined) ?? [];
@@ -67,15 +74,19 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     // One that is open and was never kept is only now being read: what it has may go before everything here.
     ready ||= fresh || !joined().some(project => standingOf(project) === "reading"); known = new Map(joined().flatMap(stepsOf).map(away => [away.key, away]));
     for (const [key, words] of passed) { const now = known.get(key); if (!now || said(now) !== words) passed.delete(key); }
-    changed();
+    untilTurn(); changed();
+    // What an open project did not say is asked for again, until it does.
+    if (fresh && joined().some(({ live, unread }) => live && unread)) soon(AT_MOST_EVERY_MS);
   };
   const look = async (): Promise<boolean> => {
+    askedAt = Date.now();
     const mine = ++turn, all = opening || choosing(), ask = async (fresh: boolean) => { const next = await host.call<ElsewhereReadResult>("/api/mainline/elsewhere/read", { fresh, ...(all ? { all } : {}) }); if (mine === turn) take(next, fresh); };
     try { await ask(false); }
     catch (error) {
       if (mine !== turn) return latest;
       if (opening) host.toast(error, true);
       if (!ready) { ready = true; changed(); }
+      soon(AT_MOST_EVERY_MS);
       return false;
     }
     // Asked again meanwhile: that answer is the one that counts.
@@ -86,10 +97,23 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
   };
   /** Answers once what was kept is here; what the open projects say now follows by itself. A failure leaves what stands, and is said to whoever pressed for it. */
   const now = (): Promise<boolean> => personal ? latest = look() : latest;
-  const again = () => { if (inView() && !document.hidden) void now(); };
+  const again = () => {
+    if (inView() && !document.hidden) void now();
+    // Something stands over it: what changed is read once it is before the person. A page in the background is read again as it comes back.
+    else if (!document.hidden) soon(AT_MOST_EVERY_MS);
+  };
+  // Nothing is read on a beat: only once something changed, a time came or a read failed.
+  function soon(least = SETTLES_MS): void {
+    if (watching) timer ||= window.setTimeout(() => { timer = 0; again(); }, Math.max(least, askedAt + AT_MOST_EVERY_MS - Date.now()));
+  }
+  function untilTurn(): void {
+    clearTimeout(turning);
+    turning = watching && known.size ? window.setTimeout(again, turnsAt([...known.values()].map(({ step }) => step), Date.now()) - Date.now() + 1_000) : 0;
+  }
+  if (personal) host.heardElsewhere(projectId => { if (projectId === null || !read || read.projects.some(project => project.project_id === projectId)) soon(); });
   // The switch is the settings' own: whatever is allowed or taken back there holds here at once, also while the settings cover the page.
   if (personal) window.addEventListener("molis:authorization-changed", () => { if (turn) void now(); });
-  const at = (key: string) => known.get(key) ?? besides.get(key), href = (key: string) => { const away = at(key); return away && hrefFor(away.project.project_id, away.step.open); };
+  const at = (key: string) => known.get(key) ?? besides.get(key), href = (key: string) => { const away = at(key); return away && hrefFor(away.project.project_id, away.step); };
 
   return {
     personal, now, again,
@@ -97,8 +121,8 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
     ready: () => ready,
     /** Reads every project for the person who is about to choose. False when there is none to show them, or a press before this one is still on its way. */
     async open(): Promise<boolean> { if (opening) return false; opening = true; try { return await now(); } finally { opening = false; } },
-    /** The page is in view: what the open projects say is read again now and then. */
-    watch(on: boolean): void { clearInterval(every); every = personal && on ? window.setInterval(again, FRESH_EVERY_MS) : 0; },
+    /** The page is in view: what the open projects say is read again once it changed. */
+    watch(on: boolean): void { const was = watching; watching = personal && on; if (!watching) { clearTimeout(timer); timer = 0; } if (was !== watching) untilTurn(); },
     read: () => read,
     pass(step: WorkPathNow): void { const away = known.get(step.key); if (away) { passed.delete(step.key); passed.set(step.key, said(away)); } },
     /** Opens it in its project; false when it is one of this page's own. */

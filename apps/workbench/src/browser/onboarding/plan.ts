@@ -1,9 +1,10 @@
 import type { BlueprintAdoptionPreviewResult, BlueprintApplyStep, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { chip, editable, errorLine, esc, layer, layerHead, layerRow, miniWorkbench, opens, primary, say, secondary, sideCard, spoken, ticks, token, type Attributes, type Step, type Tick } from "./parts.js";
-import { folderName, type AskHost } from "./ask.js";
+import { folderName, stateCard, type AskHost } from "./ask.js";
 import { historyOf } from "./talk.js";
 import { codeRootFile } from "@molis-ai/molis-work-contracts/services/materials";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { failureText, type Choices } from "./state.js";
 import { skillName } from "../../setup-parts.js";
 
@@ -172,7 +173,8 @@ function notTaken({ selection }: PlanHost): string[] {
 }
 
 export function planView(host: PlanHost): Step {
-  const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state, leaving } = host.adopting(), before = state === "idle" ? historyOf(host) : "", failure = errorLine(page.error ? failureText(page.error) : "");
+  const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state, leaving } = host.adopting(), before = state === "idle" ? historyOf(host) : "";
+  const failure = page.error && !(state === "unconfirmed" && stepOf(page.error) === "check_result" && !statusOf(page.error)) ? errorLine(failureText(page.error)) : "";
   if (!preview && state !== "idle") return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? "workbench.arrange.adopt.stopped" : "workbench.arrange.adopt.setting")), state === "failed" ? journey.error ?? "" : say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave"), failure),
     actions: state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : "" };
   if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say(page.error ? "workbench.arrange.plan.failed" : "workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
@@ -188,10 +190,11 @@ export function planView(host: PlanHost): Step {
     : tidy ? say(short.length ? "workbench.arrange.adopt.tidied-mostly" : "workbench.arrange.adopt.tidied") : say(short.length ? "workbench.arrange.adopt.mostly" : "workbench.arrange.adopt.ready-plain");
   const sub = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy-sub" : "workbench.arrange.plan.press") : state === "failed" ? journey.error ?? "" : interrupted ? say(state === "unconfirmed" ? "workbench.arrange.adopt.unconfirmed" : "workbench.arrange.adopt.part-way-sub") : busy ? say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave")
     : tidy ? say("workbench.arrange.adopt.tidied-sub") : !short.length && host.firstTask().trim() ? say("workbench.arrange.adopt.ready") : "";
-  const body = (tidy ? tidyText(host, preview) : planText(host, preview)) + (state === "idle" ? "" : ticks(ticksOf(host, preview))) + (short.length ? `<p class="ob-quiet">${short.map(esc).join("<br>")}</p>` : "") + failure
+  const progress = state === "idle" || state === "unconfirmed" ? null : ticksOf(host, preview);
+  const body = (tidy ? tidyText(host, preview) : planText(host, preview)) + (progress ? ticks(progress) : "") + (short.length ? `<p class="ob-quiet">${short.map(esc).join("<br>")}</p>` : "") + failure
     + (state === "idle" ? whatLayer(host, preview) + (draftsOf(host).length ? todosLayer(host) : "") + (selection.picked().some(source => source.issues?.length) ? unreadLayer(host) : "") : "");
   const names = partsOf(preview, "plugin").filter(part => possible(part) && !part.proposal.put_away && !host.choices.left.has(part.part_id)).map(part => named(host, part, part.proposal.name)), roles = partsOf(preview, "role").filter(part => possible(part) && !host.choices.left.has(part.part_id)).map(part => named(host, part, part.proposal.template.title));
-  const lit = state === "idle" ? undefined : ticksOf(host, preview).filter(tick => tick.state === "done").length + (state === "done" ? 4 : 0);
+  const lit = !progress ? undefined : progress.filter(tick => tick.state === "done").length + (state === "done" ? 4 : 0);
   const actions = state === "done" ? (tidy ? secondary(say("workbench.arrange.adopt.undo"), "undo-tidy") : "") + primary(say(tidy ? "workbench.arrange.adopt.back" : short.length ? "workbench.arrange.adopt.enter-anyway" : "workbench.arrange.adopt.enter"), "land")
     : state === "failed" || interrupted ? primary(say("workbench.arrange.talk.again"), "adopt") : primary(say(tidy ? "workbench.arrange.plan.tidy-go" : "workbench.arrange.plan.go"), "adopt", { disabled: busy || !chosenParts(preview, host.choices).length && !selection.picked().length });
   return { id: "plan", view: state === "idle" ? "plan" : "adopting", back: state === "idle", deco: !tidy, left: before + spoken(esc(heading), sub, body),
@@ -212,7 +215,9 @@ function tidyText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
 }
 
 function beforeAndAfter(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {
-  const { left } = host.choices, open = host.space()?.plugins ?? [], parts = partsOf(preview, "plugin").filter(part => possible(part) && !left.has(part.part_id));
+  const space = host.space();
+  if (!space) return host.adopting().state === "idle" ? stateCard(host) : "";
+  const { left } = host.choices, open = space.plugins, parts = partsOf(preview, "plugin").filter(part => possible(part) && !left.has(part.part_id));
   const gone = new Set(parts.filter(part => part.proposal.put_away).map(part => part.proposal.plugin_uuid)), have = new Set(open.map(plugin => plugin.plugin_uuid));
   const added = [...parts.filter(part => !part.proposal.put_away && !have.has(part.proposal.plugin_uuid)).map(part => named(host, part, part.proposal.name)), ...partsOf(preview, "role").filter(part => possible(part) && !left.has(part.part_id)).map(part => named(host, part, part.proposal.template.title))];
   const row = (heading: string, chips: string) => `<section><h3>${esc(heading)}</h3><div class="ob-brought">${chips}</div></section>`;

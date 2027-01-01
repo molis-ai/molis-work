@@ -66,7 +66,7 @@ export interface JellyState {
   load: "loading" | "ready" | "failed"; error: unknown;
   draft: Draft | null;
   /** Opening the day as a page returns to that day. The list keeps its order while a note saves. */
-  fromDay?: { body: number; main: number; rail: number };
+  fromDay?: { day: string; body: number; main: number; rail: number };
   selection?: { title: boolean; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"] };
   noteOrder?: string[];
   /** The rail's note for the selected day and the notes tab's open note. */

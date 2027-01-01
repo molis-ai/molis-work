@@ -193,6 +193,21 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
 function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]> {
   const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = ref => readSessionView(deps, ref);
   const end = async (ref: AgentSessionRef) => (await endConversationSession(deps, ref)).ended;
+  /**
+   * Every conversation still open ends and loses its board first; then all are purged in one batch, each sub-task
+   * without an index of its own along with the conversation that opened it. `owned`: parents first.
+   */
+  const erase = async (owned: readonly SessionIndex[]) => {
+    for (const index of owned) {
+      const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
+      const session = await deps.runtime.sessions.open(index.ref);
+      if (!session || session.state === "purged") continue;
+      await end(ref);
+      if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
+      await overWith(deps, index);
+    }
+    for (const id of await purgeConversations(deps, owned)) { deps.state.sessions.delete(id); deps.state.sourceLinks.delete(id); }
+  };
   return {
     async handoffWrites(ref) {
       const { index } = await openIndexedSession(deps, ref);
@@ -266,19 +281,23 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       if (current) await overWith(deps, chain[0]!);
       return ended;
     },
-    async removeProject(projectId) {
-      const owned = parentsFirst(await deps.index.ownedBy(projectId));
-      // Every conversation still open ends and loses its board first; then all are purged in one batch, each sub-task
-      // without an index of its own along with the conversation that opened it.
-      for (const index of owned) {
-        const ref = { runtime_id: PROLOGUE_RUNTIME_ID, session_id: index.ref.id };
-        const session = await deps.runtime.sessions.open(index.ref);
-        if (!session || session.state === "purged") continue;
-        await end(ref);
-        if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
-        await overWith(deps, index);
+    async erase(ref) {
+      if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Session belongs to another runtime", { key: "common.error.invalid" });
+      const index = await deps.index.read(ref.session_id);
+      if (!index) return;
+      if (index.continues || index.continued_by) throw agentErrors.session_busy("Conversation spans several sessions", { key: "workbench.handoff.closed" });
+      const its = [index];
+      for (const one of its) for (const { session } of one.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
+        const child = its.some(known => known.ref.id === session.id) ? undefined : await deps.index.read(session.id);
+        if (child) its.push(child);
       }
-      for (const id of await purgeConversations(deps, owned)) { deps.state.sessions.delete(id); deps.state.sourceLinks.delete(id); }
+      // As in `remove`: what another plugin took of it goes on, and stays offline where this one was.
+      const state = (await deps.runtime.sessions.open(index.ref))?.state;
+      if (state && state !== "purged") await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
+      await erase(its);
+    },
+    async removeProject(projectId) {
+      await erase(parentsFirst(await deps.index.ownedBy(projectId)));
       await deps.conversationBoards.removeProject(projectId);
       await deps.mcpLibrary.removeProject(projectId);
     },
@@ -366,7 +385,7 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
     search: sessionSearchPort(deps),
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);
-      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs } : undefined;
+      return saved ? { owner: saved.owner, recovery: saved.recovery, latest: saved.runs.at(-1), planned: saved.planned, goes_on_runs: saved.goes_on_runs, forked_from: saved.forked_from } : undefined;
     },
   };
 }

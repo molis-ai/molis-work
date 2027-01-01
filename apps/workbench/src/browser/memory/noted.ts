@@ -1,4 +1,6 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryForgetting, MemoryKept, MemoryKeptHere, MemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, renderButton, renderProcessLine } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -19,12 +21,13 @@ const takenBack = (change: MemoryKept) => forgotten.has(change.change_id) || cha
 /** Where the conversation is, by name: a memory used only there says so by that name. */
 type NotedPlace = { [Key in keyof MemoryKeptHere["place"]]: MemoryKeptHere["place"][Key] | undefined };
 
-/** A round of a conversation as far as this line goes: whether it is over, and whether the person spoke in it or it went on by itself. */
-export interface NotedRound { id: string; started_at: string; over: boolean; spoken: boolean }
-/** The answer the line stands under, and since when it counts: only the latest one, once it is over, from the round the person last spoke in. Rounds that went on from that one by themselves are still the answer to it. */
-export function notedUnder(rounds: readonly NotedRound[]): { id: string; since: string } | undefined {
-  const latest = rounds.at(-1), spoken = [...rounds].reverse().find(one => one.spoken) ?? rounds[0];
-  return latest?.over && spoken ? { id: latest.id, since: spoken.started_at } : undefined;
+/** Only the latest answer carries the line. Count back through any continuations to the person's own message. */
+export function notedSince(rounds: readonly Pick<AssistantRound, "run_id" | "started_at" | "phase" | "written_by" | "goes_on">[], runId: string): string | undefined {
+  const last = rounds.at(-1);
+  if (last?.run_id !== runId || (last.phase !== "unknown" && !isTerminalOrReconcilingAgentPhase(last.phase))) return;
+  let at = rounds.length - 1;
+  while (at > 0 && (rounds[at]!.written_by || rounds[at]!.goes_on)) at--;
+  return rounds[at]!.started_at;
 }
 
 /** One for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say. */

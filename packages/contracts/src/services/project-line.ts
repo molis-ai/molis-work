@@ -1,7 +1,8 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_SUBJECT_SCHEMA, defineSubjectContextAction, type ActionDefinition, type ActionSubject, type WorkEvent } from "../platform/actions.js";
 import { MAINLINE_READ_PERMISSION } from "./mainline.js";
-import { mergeInOrder, reasonOrder, type WorkPathAhead, type WorkPathReason } from "./work-line.js";
+import { mergeInOrder, PROJECT_KIND, reasonOrder, type WorkPathAhead, type WorkPathReason } from "./work-line.js";
+export { PROJECT_KIND };
 
 /**
  * A project's line of matters in a few facts, as it stood when it was last read while the project was open. The project list shows it, and the personal
@@ -77,8 +78,6 @@ const LINE_SCHEMA = { type: "object", properties: { read_at: text, waiting: { ty
   required: ["read_at", "past", "now", "rows"] } as const;
 
 const forPages = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, audiences: ["user", "plugin", "workflow"] } });
-/** A project as an object of the personal space: what a brief there names as the source of a sentence. */
-export const PROJECT_KIND = "project";
 export interface JoinedProjectNames { projects: { project_id: string; title: string }[] }
 
 /** The one way a line of matters is read from outside its project (S-mainline-own-line): in the personal space, by the person or their own Assistant, to look at only. */

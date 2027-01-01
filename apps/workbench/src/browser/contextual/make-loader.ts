@@ -27,9 +27,9 @@ export interface MakeRequest {
   failed(title: string, why: unknown): void;
   readonly from: { readonly focus: SurfaceFocus; readonly landing?: SurfaceLanding; readonly key: string }
     | { readonly plugin_id: string; readonly intake_id: string; readonly text: string };
-  /** What this replaces (「改放到」): taken back once every selected replacement is made. */
+  /** What this replaces (「改放到」): taken back once all selected replacements are made. */
   readonly instead?: readonly string[];
-  /** Put away without completing the move: what it would have replaced stands, with its own undo. */
+  /** Put away before finishing the move: what it would have replaced stands, with its own undo. */
   unused?(): void;
   readonly wrote?: Wrote;
 }

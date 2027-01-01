@@ -7,14 +7,14 @@ import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 // The page's modules read the page's own words once, as they load.
 Object.assign(globalThis, { t: uiText, say, format });
-const { leftCount, sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js"), { NO_REVIEW } = await import("../plugins/native/git/src/browser/pull-writes-view.js");
+const { sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js"), { NO_REVIEW } = await import("../plugins/native/git/src/browser/pull-writes-view.js");
 type State = Parameters<typeof sectionHtml>[0];
 
 const HEAD = "c".repeat(40);
 const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18", number: 18, title: "Pickup <b>window</b>", url: "https://github.com/corner/shop/pull/18", state: "open", draft: false, updated_at: "2026-12-23T01:00:00Z", merged_at: null, author: "linwan", mine: true,
   head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, can_merge: false, standing: { turn: "you", state: "failed" }, ...more });
 const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null, job_id: 9001 });
-const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
+const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", labels: ["pickup"], additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
   reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], merge_methods: ["squash", "merge"], read_at: "2026-12-23T01:00:00Z", ...more });
 const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, note: null, ...more });
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
@@ -26,14 +26,13 @@ const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, 
 
 test("the title of an open pull request counts exactly what is listed before its merge", () => {
   const html = drawn();
-  assert.equal(withPageText("zh", ["git"], () => leftCount(state())), 3);
-  assert.match(words(html), /合并前还剩 3 项待处理.*1 项检查未通过 phone.*1 条未处理讨论 lixiang.*lixiang 还没有批准.*1 项检查已通过.*改动.*说明与提交/u);
+  assert.match(words(html), /合并前还剩 3 项待处理.*1 项检查未通过 phone.*1 条未处理讨论 lixiang.*lixiang 还没有批准.*1 项检查已通过.*提交.*pickup/u);
   assert.ok(words(html).includes(pageText("zh", "git")("git.pulls.unsigned", { count: 1 })));
   // GitHub holds it back and nothing listed says why.
   const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
   assert.match(words(held), /合并前还剩 1 项待处理.*GitHub 暂不允许合并/u);
   // Counted before the discussion is read as well, from what GitHub said with the pull request.
-  assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
+  assert.match(words(drawn({ talk: null })), /合并前还剩 3 项待处理.*1 条未处理讨论 正在加载讨论/u);
   const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
   const text = pageText("zh", "git");
   assert.ok(words(unreadable).includes(`${text("git.pulls.checks-unreadable")} ${text("git.pulls.checks-unreadable-help")}`), "unreadable checks are distinct from a run without checks");
@@ -67,6 +66,10 @@ test("a pull request that can be merged is said to be ready only by what was rea
     { talk: talk({ threads: [], cut: true, more: true }) }, { talk: talk({ threads: [], head_sha: "a".repeat(40) }) }]) {
     const html = said({}, unread);
     for (const claim of [ready, unchecked, text("git.pulls.nothing-left")]) assert.ok(!html.includes(claim));
+    if (unread.talkFailed) {
+      assert.ok(html.includes(text("git.pulls.talk-failed")) && html.includes(text("git.pulls.try-again")));
+      assert.ok(!html.includes(text("git.pulls.nobody-said")));
+    }
   }
   // A review nobody requires is told, and does not stand before the merge.
   const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });
@@ -93,7 +96,7 @@ test("under a comment that begins with /molis stands what became of it, while th
   assert.deepEqual(page(own()), ["检测到后将自动开始处理。", false]);
   assert.deepEqual(page(own({ at: "2026-12-22T00:00:00Z" })), ["发表于启用自动执行之前，不会自动运行。", true]);
   assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: "要修的文件在 pickup 分支上，先切过去才能修。" }] }), ["未执行：要修的文件在 pickup 分支上，先切过去才能修。", true]);
-  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["未自动开始。如需处理，可点「去修复」。", true], "this computer stopped right as it was to begin");
+  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["未自动开始。需要处理时，可选择「去修复」。", true], "this computer stopped right as it was to begin");
   assert.deepEqual(page(own(), { on: false }), [null, true], "off, the person can still have it done by a press");
   for (const [note, said] of [["stranger", /非你本人发表/u], ["edited", /发表后被编辑过/u], ["folded", /已被折叠隐藏/u], ["unseen", /不可见的隐藏内容/u], ["empty", /未填写具体要求/u]] as const) {
     const [words, button] = page(own({ note, mine: note !== "stranger" }));
@@ -112,9 +115,10 @@ test("under a comment that begins with /molis stands what became of it, while th
 
 test("what others wrote and named reaches the page as text", () => {
   const evil = "<script>run()</script><img src=x onerror=run()>";
-  const html = drawn({ items: new Set(["talk", "about", "files", "checks"]), more: new Set(["c1"]), detail: detail({ title: evil, head: evil, body: `${evil} [x](javascript:run())`, files: [{ path: evil, change: "modified", additions: 0, deletions: 0 }], commits: [{ sha: HEAD, title: evil, at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [{ ...row("k1", evil, "failed"), url: "javascript:run()" }] }),
+  const content: Partial<State> = { more: new Set(["c1"]), detail: detail({ labels: [evil], title: evil, head: evil, body: `${evil} [x](javascript:run())`, files: [{ path: evil, change: "modified", additions: 0, deletions: 0 }], commits: [{ sha: HEAD, title: evil, at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [{ ...row("k1", evil, "failed"), url: "javascript:run()" }] }),
     answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary({ title: evil, head: evil })], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" },
-    talk: talk({ threads: [thread({ comments: [message({ author: evil, body: evil, outside: true, hidden: [{ kind: "comment", text: evil }] })] })] }) });
+    talk: talk({ threads: [thread({ comments: [message({ author: evil, body: evil, outside: true, hidden: [{ kind: "comment", text: evil }] })] })] }) };
+  const html = drawn({ ...content, items: new Set(["about", "checks"]) }) + drawn({ ...content, items: new Set(["files"]) });
   assert.doesNotMatch(html, /<script|<img|onerror=run\(\)>(?!&)|href="javascript/iu);
   assert.match(html, /<pre translate="no">&lt;script&gt;/u, "asked for, the hidden text is shown as written");
 });
@@ -181,10 +185,10 @@ test("refresh failures and partial results stay distinct from an empty list in e
 
 test("what can be written stands where it goes, one at a time, and not where the last one is unknown", () => {
   const talking: Partial<State> = { items: new Set(["talk", "checks"]) };
-  assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["reply", "t1", true], ["settle", "t1", true], ["comment", "", true]]);
+  assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["comment", "", true], ["reply", "t1", true], ["settle", "t1", true]]);
   // While one is on its card, the others wait, and its own button is the card.
   const card = { ...talking, card: { place: "reply:t1", stage: "shown" as const } };
-  assert.deepEqual(offered(card, "reply", "settle", "comment"), [["settle", "t1", false], ["comment", "", false]]);
+  assert.deepEqual(offered(card, "reply", "settle", "comment"), [["comment", "", false], ["settle", "t1", false]]);
   assert.match(drawn(card), /class="pr-card" data-pull-card/u);
   const send = { id: "s1", number: 18, kind: "reply" as const, target: "t1", problem: null, result: null, place_url: "https://github.com/corner/shop/pull/18", attempted_at: null };
   const lost = { ...talking, sends: [{ ...send, state: "unknown" as const }] };
@@ -225,7 +229,7 @@ test("a merge is offered only when GitHub would take it, by the ways the reposit
 });
 
 test("a review asked of the person goes out only with something in it", () => {
-  const asked: Partial<State> = { detail: detail({ mine: false, review_requested: true, standing: { turn: "you", state: "review" } }) }, note = { path: "src/order.ts", line: 4, side: "after" as const, text: "x", commit: HEAD }, can = (review: Partial<State["review"]>) => offered({ ...asked, review: { ...NO_REVIEW, ...review } }, "review").map(([, , on]) => on);
+  const asked: Partial<State> = { items: new Set(["files"]), detail: detail({ mine: false, review_requested: true, standing: { turn: "you", state: "review" } }) }, note = { path: "src/order.ts", line: 4, side: "after" as const, text: "x", commit: HEAD }, can = (review: Partial<State["review"]>) => offered({ ...asked, review: { ...NO_REVIEW, ...review } }, "review").map(([, , on]) => on);
   assert.deepEqual([can({}), can({ verdict: "changes" }), can({ verdict: "approve" }), can({ summary: "Fine" }), can({ notes: [note] }), can({ jot: { ...note, text: "being written" } }), can({ jot: { ...note, text: " " } })], [[false], [false], [true], [true], [true], [true], [false]]);
   // A note about an earlier commit is told where the review ends, and holds it back until the person has looked.
   const old = { ...note, commit: "b".repeat(40), text: "Too tall" }, html = drawn({ ...asked, review: { ...NO_REVIEW, verdict: "approve", notes: [note, old] } });
@@ -244,7 +248,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.
   for (const none of [{ fixes: null }, { fixes: fixes({ takers: [] }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
   assert.deepEqual(starts({ fixes: fixes(), starting: "check:phone" }), [["thread:t1", false]], "one at a time");
-  for (const [more, said] of [[{ detail: detail({ here: false }) }, /请先切换到该分支。 切换到此分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /修改了项目规则文件/u], [{ detail: detail({ here: true, files_total: 140 }) }, /共改动 140 个文件，无法完整检查/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /请先拉取更新后再修复/u], [{ fixes: fixes({ takers: [{ ...taker, here: false }] }) }, /其他文件夹/u]] as [Partial<State>, RegExp][]) {
+  for (const [more, said] of [[{ detail: detail({ here: false }) }, /请先切换到这个分支。 切换到此分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /修改了项目规则文件/u], [{ detail: detail({ here: true, files_total: 140 }) }, /共改动 140 个文件，无法完整检查/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /请先拉取更新后再修复/u], [{ fixes: fixes({ takers: [{ ...taker, here: false }] }) }, /其他文件夹/u]] as [Partial<State>, RegExp][]) {
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }
@@ -263,7 +267,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
   assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, beside: ["pnpm-lock.yaml"] }] }) })), /pnpm-lock\.yaml 也发生了变化，无法确认是否属于本次修复，不会一并提交/u);
   const away = { detail: detail({ here: false, head: "pickup" }) };
   assert.deepEqual(ships(away), [[], null, false], "what is not committed goes along to another branch, and is not pushed there");
-  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*请先切换到该分支再提交并推送/u);
+  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*请先切换到这个分支再提交并推送/u);
   assert.deepEqual(ships({ waits: "other" }), [[["fix-ship", false]], "修复检查「phone」", false], "one review at a time");
   assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
   assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);

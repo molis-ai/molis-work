@@ -15,7 +15,7 @@ import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type O
 import { codeOf, untilCancelled } from "./sources.js";
 import { belongingTo, checkItemPlacement, inReads, itemLineScope, placeInItem, revertChanges, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { compareCodeUnits, isNonEmptyString as text, isRecord as record } from "@molis-ai/molis-work-contracts/platform/json";
-import { actionReferenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf as referenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference as same } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
 export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, suggestRelation, undoRelation, withdrawRelation } from "./relation-actions.js";
@@ -40,7 +40,7 @@ function openOf(value: unknown): OpenTarget | null {
   if (value.kind === "surface") return value.id === null ? { kind: "surface", surface: value.surface, id: null, title: value.title, label: value.label } : null;
   return (value.kind === "item" || value.kind === "group") && text(value.id, 400) ? { kind: value.kind, surface: value.surface, id: value.id, title: value.title, label: value.label } : null;
 }
-function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
+function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume", "end"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
   if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || !record(value.input) || !record(value.action)) return null;
   const { capability_id, provider_id } = value.action;
   if (!text(capability_id, 200) || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
@@ -145,8 +145,6 @@ const lineSources = async (caller: ActionCallContext, client: MainlineClient): P
 };
 
 const isTaskSource = (view: Pick<ActionView, "action" | "operation">) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
-const referenceOf = actionReferenceOf;
-const same = sameActionReference;
 
 /** Whether a page is told less than the provider sent: a task left out, or one whose place to open was not one. */
 const partlyRead = (output: unknown, rows: readonly SourceTaskRow[]): boolean => {
@@ -287,23 +285,29 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 
 export async function workLineContains(caller: ActionCallContext, client: MainlineClient, { subject, window }: WorkLineContainsRequest,
-  discovered?: readonly ActionView[]): Promise<{ on_line: boolean }> {
+  items?: MainlineItemPorts, discovered?: readonly ActionView[]): Promise<{ on_line: boolean }> {
   const reader: ActionCallContext = { ...caller, query_only: true };
   const directory = discovered ?? await lineSources(reader, client);
   const sources = directory.filter(view => isWorkEventSource(view) && view.action.subject_kinds.includes(subject.kind));
   const answers = await gatherWorkEvents(reader, client, window, sources);
-  return { on_line: answers.some(answer => answer.events?.some(event => !event.along_the_way && sameSubject(event.subject, subject))) };
+  const matches = answers.flatMap(answer => answer.events ?? []).filter(event => !event.along_the_way && sameSubject(event.subject, subject));
+  return { on_line: (await notPlaced(reader, client, items, window, directory, matches)).events.length > 0 };
 }
 
 /** What was left open and is in a work item, in an open one, in several or in one that is complete, is not open by itself: the item is, or is not. Before the window it then has no place on the line. */
-async function notPlaced(caller: ActionCallContext, client: ActionClient, items: MainlineItemPorts | undefined, window: WorkEventWindow, directory: readonly ActionView[], events: GatheredWorkEvent[]): Promise<GatheredWorkEvent[]> {
+async function notPlaced(caller: ActionCallContext, client: ActionClient, items: MainlineItemPorts | undefined, window: WorkEventWindow, directory: readonly ActionView[], events: GatheredWorkEvent[]): Promise<{ events: GatheredWorkEvent[]; issues: MainlineIssue[] }> {
   const asked = events.filter(event => event.left_open !== undefined);
-  if (!items || !asked.length) return events;
+  if (!items || !asked.length) return { events, issues: [] };
   // Put in one by hand, or opened in one from the start: that, its owner keeps, and an item taken off the line holds nothing any more.
   const { there, placed } = withMainlineStore(items, caller, store => ({ there: store.read().items.map(item => item.item_id), placed: new Set(asked.filter(event => store.holding(event.subject).length).map(event => subjectKey(event.subject))) }));
-  for (const { subjects } of (await belongingTo(caller, client, there, directory)).groups) for (const subject of subjects) placed.add(subjectKey(subject));
-  return events.flatMap(({ left_open, ...event }) => left_open === undefined ? [event]
-    : !placed.has(subjectKey(event.subject)) ? [{ ...event, left_open }] : withinWorkEventWindow(event.occurred_at, window) ? [event] : []);
+  const { groups, issues } = await belongingTo(caller, client, there, directory);
+  for (const { subjects } of groups) for (const subject of subjects) placed.add(subjectKey(subject));
+  // Only the owner can say a conversation stands alone across windows. Its dated event is still evidence.
+  const unread = new Set(issues.map(issue => issue.source.provider_id));
+  const visible = events.flatMap(({ left_open, ...event }) => left_open === undefined ? [event]
+    : !placed.has(subjectKey(event.subject)) && !unread.has(event.source.provider_id) ? [{ ...event, left_open }]
+    : withinWorkEventWindow(event.occurred_at, window) ? [event] : []);
+  return { events: visible, issues };
 }
 
 export async function readWorkLine(caller: ActionCallContext, client: MainlineClient, request: WorkLineReadRequest, items?: MainlineItemPorts, reviews?: TaskReviewPorts, slice?: WorkEventSliceReader): Promise<WorkLineReadResult> {
@@ -317,7 +321,11 @@ export async function readWorkLine(caller: ActionCallContext, client: MainlineCl
   const [answers, wholeTable] = await Promise.all([gatherWorkEvents(reader, client, window, selected.filter(isWorkEventSource), slice), readBackgroundTasks(caller, client, selected, reviews)]);
   const table = scope ? { ...wholeTable, tasks: wholeTable.tasks.filter(task => taskBelongsToItem(task, scope.item.item_id, scope.subjects)) } : wholeTable;
   const issues: MainlineIssue[] = answers.flatMap(answer => !answer.failure || answer.failure.code === "actions.plugin_disabled" ? [] : [{ source: answer.source, title: answer.view.action.title, code: answer.failure.code }]);
-  const gathered = (await notPlaced(reader, client, items, window, directory, answers.flatMap(answer => answer.events ?? []))).filter(event => !scope || inScope(scope, event.subject));
+  const visible = await notPlaced(reader, client, items, window, directory, answers.flatMap(answer => answer.events ?? []));
+  const gathered = visible.events.filter(event => !scope || inScope(scope, event.subject));
+  for (const issue of visible.issues) {
+    if (!scope?.issues.some(other => other.source.provider_id === issue.source.provider_id && other.source.capability_id === issue.source.capability_id)) issues.push(issue);
+  }
   if (scope) gathered.push(...await heldEvents(reader, client, scope, window, selected, gathered));
   const bySubject = workLineTasksBySubject(table);
   const events = gathered.map(event => placedWorkLineEvent({
@@ -327,7 +335,7 @@ export async function readWorkLine(caller: ActionCallContext, client: MainlineCl
   const revisions = new Map(answers.map(answer => [answer.view, answer.revision]));
   const slices = selected.flatMap(view => view.availability.available && view.provider.plugin_id && (isWorkEventSource(view) || isTaskSource(view)) ? [{
     ...referenceOf(view), plugin_uuid: view.provider.plugin_id, partition_id: view.provider.project_id ?? null,
-    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }),
+    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }), ...(isTaskSource(view) ? { tasks: true as const } : {}),
   }] : []);
   return { ...(slices.length ? { slices } : {}), events: rankWorkLineEvents(events), table, issues: [...issues, ...table.issues, ...scope?.issues ?? []] };
 }
@@ -422,7 +430,7 @@ export async function placeTask(caller: ActionExecutionContext, client: ActionCl
   const directory = await client.discover(caller);
   const visible = async () => (await readBackgroundTasks({ ...caller, query_only: true }, client, directory)).tasks.some(task => sameSubject(task.subject, request.task));
   if (request.to && request.item) await checkItemPlacement(caller, items!, request.task, request.item, visible);
-  const placed = request.to ? await placeServes(caller, client, { ...request, to: request.to }, directory) : { task: request.task, serves: await currentServes(caller, client, request.task, directory) };
+  const placed = request.to ? await placeServes(caller, client, { ...request, to: request.to }, directory, items) : { task: request.task, serves: await currentServes(caller, client, request.task, directory) };
   if (!request.item) return placed;
   const { items: held, undo } = await placeInItem(caller, items!, request.task, request.item, visible), changes = [...placed.undo ?? [], ...(undo ? [undo] : [])];
   return { ...placed, items: held, ...(changes.length ? { undo: changes } : {}) };
@@ -452,7 +460,7 @@ function servesParts(task: ActionSubject, directory: readonly ActionView[]): (ro
   return role => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
 }
 
-async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[]): Promise<TaskPlaceResult> {
+async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[], items?: MainlineItemPorts): Promise<TaskPlaceResult> {
   const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
   const part = servesParts(task, directory), list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
   if (!list || !change) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
@@ -460,7 +468,7 @@ async function placeServes(caller: ActionExecutionContext, client: ActionClient,
   const before = servesOf(await client.invoke(reader, list, { task }));
   if (to.kind === "event") {
     const event = to.subject!;
-    const membership = await workLineContains(reader, client, { subject: event, window: request.window! }, directory);
+    const membership = await workLineContains(reader, client, { subject: event, window: request.window! }, items, directory);
     if (!membership.on_line) throw mainlineErrors.event_unreadable("Event missing or unreadable on the work line", { key: "workbench.mainline.error.event-unreadable" });
     if (before.length === 1 && sameSubject(before[0]!, event)) return { task, serves: before };
   } else if (to.kind === "none" && !before.length) return { task, serves: [] };

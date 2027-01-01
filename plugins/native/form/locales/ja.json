@@ -91,17 +91,17 @@
     "form.export.csv-format": {
       "plural_arg": "count",
       "forms": {
-        "other": "回答 {count} 件 · Excel や Numbers で開けます"
+        "other": "回答 {count} 件・Excel や Numbers で開けます"
       }
     },
     "form.export.csv-suffix": " · 回答.csv",
     "form.export.fill-file": "オフライン入力ページをエクスポート",
-    "form.export.fill-file-format": "オフライン入力ページ · 相手にブラウザーで開いて回答してもらい、届いた回答ファイルを「結果」でインポートします。",
+    "form.export.fill-file-format": "オフライン入力ページ・相手にブラウザーで開いて回答してもらい、届いた回答ファイルを「結果」でインポートします。",
     "form.export.fill-suffix": " · 入力ページ.html",
     "form.field.description": "説明",
     "form.field.description-placeholder": "説明を追加（任意）",
     "form.field.title": "タイトル",
-    "form.fill.done-count": "回答は合計 {count} 件です。次の方にこの端末をお渡しください。",
+    "form.fill.done-count": "回答は合計 {count} 件です。次の方にこのコンピューターをお渡しください。",
     "form.fill.done-title": "送信しました。ありがとうございます",
     "form.fill.exit": "入力ページを終了",
     "form.fill.edits-unsubmitted": "前の回答は送信されました。その後の変更はまだ送信されていません。",
@@ -173,7 +173,7 @@
     "form.question.type": "質問の種類",
     "form.question.up": "上へ移動",
     "form.result.answered": "{count} 件回答",
-    "form.result.answered-multi": "回答 {count} 件 · 複数選択可。割合はこの質問への回答件数を基に計算します。",
+    "form.result.answered-multi": "回答 {count} 件・複数選択可。割合はこの質問への回答件数を基に計算します。",
     "form.result.average": "平均 {score} / 5",
     "form.result.count": {
       "plural_arg": "count",
@@ -181,9 +181,9 @@
         "other": "回答 {count} 件"
       }
     },
-    "form.result.dated-response": "回答 {number} · {date}",
+    "form.result.dated-response": "回答 {number}・{date}",
     "form.result.each": "個別の回答",
-    "form.result.empty-hint": "回答の収集中はこの端末で入力ページを開けます。「その他の操作」からオフライン入力ページをエクスポートし、届いた回答ファイルをここでインポートすることもできます。",
+    "form.result.empty-hint": "回答の収集中はこのコンピューターで入力ページを開けます。「その他の操作」からオフライン入力ページをエクスポートし、届いた回答ファイルをここでインポートすることもできます。",
     "form.result.loading": "読み込み中…",
     "form.result.read-failed": "回答を更新できませんでした",
     "form.result.retry": "結果を再読み込み",
@@ -265,8 +265,8 @@
     "form.cap.placement-export.description": "個人スペースとプロジェクト間でフォームを移動・コピーするため、フォーム、受け取った回答、元のソーステキストを読み取ります。",
     "form.cap.placement-put.title": "移動・コピーしたフォームを受け取る",
     "form.cap.placement-put.description": "移動するとフォーム、回答、収集状況が引き継がれます。コピーすると回答を含まない新しい下書きが作成されます。どちらも元のソーステキストは保持されます。",
-    "form.cap.placement-remove.title": "元の場所からフォームを削除",
-    "form.cap.placement-remove.description": "フォームの移動後、移動中にフォームと回答のどちらにも変更がなかった場合に限り、元の場所からフォームと回答を削除します。",
+    "form.cap.placement-remove.title": "元の場所からフォームを取り除く",
+    "form.cap.placement-remove.description": "フォームの移動後、移動中にフォームと回答のどちらにも変更がなかった場合に限り、元の場所からフォームと回答を取り除きます。",
     "form.cap.publish.description": "このコンピューターで回答の収集を始めます。本機の入力ページや、書き出したオフライン入力ページ経由で回答を集められます。アシスタント・ワークフロー・プラグイン・MCP からの送信や取り込みも収集中のみ受け付けます。外部公開リンクや成果物は作成しません。",
     "form.cap.publish.title": "回答の収集を開始",
     "form.cap.questions-add.description": "入力した文章をそのまま自由記述の質問として追加します。このコンピューター内で処理し、AI モデルは呼び出しません。",
@@ -291,7 +291,7 @@
     "form.notification.kind-table-stopped-about": "自動追加がオンの状態で、新しい回答を選択したテーブルに追加できなかったとき",
     "form.notification.table-stopped": "新しい回答をテーブルに追加できませんでした",
     "form.notification.table-stopped-body": "「{form}」の新しい回答はフォームに保存されましたが、「{table}」には追加できませんでした。フォームの「結果」で保存先を確認してください。",
-    "form.permission.notifications-write.reason": "新しい回答を選んだテーブルに自動追加できなかったときに通知するため",
+    "form.permission.notifications-write.reason": "新しい回答を選んだテーブルに自動追加できなかったときに通知します",
     "form.permission.form-submit.reason": "このスペースのフォームに回答を送信、または回答ファイルをインポートします",
     "form.permission.form-write.reason": "フォームの作成・編集・削除や、回答収集の開始・停止を行います",
     "form.permission.model-invoke.reason": "AI で質問を作成するときや、ワークフローから受け取った内容をもとに質問を作成するときに、設定済みのテキストモデルを呼び出します",
@@ -305,7 +305,7 @@
     "form.fillpage.ok-text": "回答ファイルを依頼者に送ってください。同じ回答は何度でもダウンロードできます。入力し直すと別の回答になるので、修正した場合は新しいファイルだけを送ってください。",
     "form.fillpage.redownload": "同じ回答を再ダウンロード",
     "form.fillpage.again": "回答を消して入力し直す",
-    "form.fillpage.foot": "Molis Work フォーム · ブラウザー上でオフライン入力でき、アカウントは不要です",
+    "form.fillpage.foot": "Molis Work フォーム・ブラウザー上でオフライン入力でき、アカウントは不要です",
     "form.question.default-answer-prompt": "回答を入力してください",
     "form.question.default-title": "質問 {n}",
     "form.option.default-label": "選択肢 {n}",
@@ -322,7 +322,7 @@
     "form.table.target": "保存先",
     "form.table.choose": "データテーブルを選択",
     "form.table.none": "テーブルに保存しない（連携を解除）",
-    "form.table.new": "新規 · {plugin}",
+    "form.table.new": "新規・{plugin}",
     "form.table.make": "新しいテーブルに保存",
     "form.table.automatic": "未追加の回答と新しい回答を自動で追加",
     "form.table.none-yet": "回答はまだありません。回答が届くと新しいテーブルに保存できます。",
@@ -343,6 +343,6 @@
     "form.table.missing": "選択したデータテーブルが見つかりません。別のテーブルを選んでください。",
     "form.table.read-failed": "回答の保存先を読み込めませんでした。結果を再読み込みしてください。",
     "form.table.gone-option": "{title}（利用できません）",
-    "form.table.elsewhere": "{title} · {plugin}"
+    "form.table.elsewhere": "{title}・{plugin}"
   }
 }

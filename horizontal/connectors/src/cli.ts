@@ -23,7 +23,7 @@ import {
   loadNodePty,
   resolveLocalExecutable,
 } from "@molis-ai/molis-work-service-runtime-host";
-import { hostLog, readWorkbenchText, resolveActionErrorText, runProgram, untilAborted } from "@molis-ai/molis-work-host-base";
+import { hostLog, ProgramStopped, readWorkbenchText, resolveActionErrorText, runProgram, untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import type { RegisteredConnectionService } from "./integration-declarations.js";
 import { connectLocalMcp, localMcpEnvironment, localMcpSetupPlan, pinnedLocalMcpLaunch } from "./mcp-local.js";
@@ -236,10 +236,16 @@ export interface CliAvailability {
 
 const MODULE_MISSING = 3;
 
-/** What one of the CLI's declared commands printed. A non-zero exit is an error that carries its code. */
+/** What a client that reports failures as JSON says went wrong: lark-cli's `{ ok: false, error: { type, subtype, code } }`, on standard error. Its message is not read. */
+interface CliProblem { readonly type?: unknown; readonly subtype?: unknown; readonly code?: unknown }
+function cliProblem(printed: string): CliProblem {
+  return record(record(parseJson<unknown>(printed.slice(Math.max(0, printed.indexOf("{"))), undefined)).error);
+}
+
+/** What one of the CLI's declared commands printed. A non-zero exit is an error that carries its code and what the client said of it. */
 async function cliOutput(spec: CliCall["spec"], binary: string, argv: readonly string[], output_limit: number, signal?: AbortSignal): Promise<string> {
-  const { exit_code, stdout } = await runProgram({ program: binary, argv, cwd: homedir(), env: cliEnvironment(spec), output_limit, signal });
-  if (exit_code !== 0) throw Object.assign(new Error("CLI command failed"), { code: exit_code });
+  const { exit_code, stdout, stderr } = await runProgram({ program: binary, argv, cwd: homedir(), env: cliEnvironment(spec), output_limit, signal });
+  if (exit_code !== 0) throw Object.assign(new Error("CLI command failed"), { code: exit_code, problem: cliProblem(stderr.toString("utf8")) });
   return stdout.toString("utf8");
 }
 
@@ -298,16 +304,32 @@ function recordCliCheck(home: string, service: string, caller: ActionCallContext
   } catch (error) { hostLog.warn("observation", "connector_cli_check_record_failed", error); }
 }
 
+const problemOf = (error: unknown): CliProblem => record(record(error).problem);
+
 async function run({ spec, current }: CliCall, args: readonly string[], signal?: AbortSignal): Promise<string> {
   const binary = await program(spec);
   current(); signal?.throwIfAborted();
   if (!binary) throw new ConnectorCliError("CLI executable not found", { key: "workbench.connectors.error.cli-install", args: { program: spec.binary } });
   const output = await cliOutput(spec, binary, args, 512_000, signal)
-    .catch(() => { signal?.throwIfAborted(); throw new ConnectorCliError("CLI account read failed", { key: "workbench.connectors.error.cli-read", args: { program: spec.binary } }); });
+    .catch(error => {
+      signal?.throwIfAborted();
+      if (error instanceof ProgramStopped) throw new ConnectorCliError("CLI answer exceeds the size limit", { key: "common.service.upstream" });
+      if (problemOf(error).type === "network") throw new ConnectorCliError("CLI could not reach its service", { key: "workbench.connectors-settings.can-t-reach-service-right-now-please-retry" });
+      throw new ConnectorCliError("CLI account read failed", { key: "workbench.connectors.error.cli-read", args: { program: spec.binary } });
+    });
   current(); signal?.throwIfAborted();
   return output;
 }
 
+/** The HTTP answer a client's failure stands for. The service's own code goes through as the service answers it, for the reader that knows it. */
+function failedApiAnswer({ type, subtype, code }: CliProblem): { status: number; body: object } {
+  if (type === "authentication" || type === "config") return { status: 401, body: {} };
+  if (subtype === "rate_limit") return { status: 429, body: {} };
+  if (typeof code === "number" && code !== 0) return { status: 200, body: { code } };
+  return { status: type === "authorization" ? 403 : 502, body: {} };
+}
+
+/** Like `fetch`, a service that was not reached rejects. An answer over the limit rejects with `ProgramStopped`. */
 function cliApiFetch(call: CliCall): typeof fetch {
   const { spec, current } = call;
   const api = spec.api;
@@ -318,17 +340,25 @@ function cliApiFetch(call: CliCall): typeof fetch {
       || (init?.method ?? (input instanceof Request ? input.method : "GET")) !== "GET") throw new ConnectorCliError("CLI request is outside the read-only API", { key: "workbench.connectors.error.cli-read-only", args: { program: spec.binary } });
     const args = api.args.map(arg => arg === "{path}" ? url.pathname : arg);
     if (url.search) args.push(api.params, JSON.stringify(Object.fromEntries(url.searchParams)));
-    let output = "";
-    try {
-      const binary = await program(spec);
+    const answer = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const binary = await program(spec);
+    current();
+    if (!binary) throw new ConnectorCliError("CLI executable not found", { key: "workbench.connectors.error.cli-install", args: { program: spec.binary } });
+    let output: string;
+    try { output = await cliOutput(spec, binary, args, 3 * 1024 * 1024, init?.signal ?? undefined); }
+    catch (error) {
+      init?.signal?.throwIfAborted();
       current();
-      if (binary) output = await cliOutput(spec, binary, args, 3 * 1024 * 1024, init?.signal ?? undefined);
-    } catch { init?.signal?.throwIfAborted(); }
+      if (error instanceof ProgramStopped) throw error;
+      const problem = problemOf(error);
+      if (problem.type === "network") throw new TypeError("CLI could not reach its service");
+      const { status, body } = failedApiAnswer(problem);
+      return answer(status, body);
+    }
     current();
     const result = record(readData(output, call)), data = record(result.data);
-    const ok = result.ok === true && (typeof data.code !== "number" || data.code === 0);
-    const status = ok ? 200 : 401, body = !ok ? {} : data.code === 0 ? data : { code: 0, data };
-    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (result.ok !== true) return answer(502, {});
+    return answer(200, typeof data.code === "number" ? data : { code: 0, data });
   };
 }
 

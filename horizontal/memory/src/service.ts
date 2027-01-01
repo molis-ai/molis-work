@@ -31,7 +31,7 @@ import { createMemoryScopeCommands, viewedSpaces, type MemoryHabitsRequest, type
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
-import { refusedAsNothing, formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
+import { refusedAsNothing, formatMemoryDate, memoryErrors, personOnly, withoutKeys, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { isMemoryForgotten } from "./upkeep-steps.js";
 import { createMemoryWrites } from "./writes.js";
@@ -40,6 +40,8 @@ export { applies } from "./facts.js";
 export { type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryCandidatePort, type MemoryServicePorts } from "./support.js";
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
+
+const INCOGNITO_REASON = "This was not added to long-term memory because of incognito mode.";
 
 /** Platform memory service facade over the cohesive domain modules. */
 export class MemoryService {
@@ -192,6 +194,8 @@ export class MemoryService {
     return { isForgotten: phase.hidden, cleanupPending: phase.pending };
   }
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
+  /** Of these messages, those a memory may rest on: one with a provider's key in it is none (`support.ts`). */
+  withoutKeys<Source extends { readonly text: string }>(caller: MemoryCaller, sources: readonly Source[]): Promise<Source[]> { return withoutKeys(this.ports.backend, caller, sources); }
   /**
    * Whether an AI in another conversation may be shown these words of an earlier one: not what was said while that was in 无痕, or before it was
    * turned off, and not a message of the person's a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.
@@ -267,7 +271,10 @@ export class MemoryService {
   }
   private namesSince(): string { return memoryNamesSince(this.ports.now?.() ?? new Date()); }
   /** The names that went by a memory, the latest first, as they were given: in one place, or in all of them. */
-  namesBy(actorId: string, memoryId: string, projectId?: string): MemoryNameGiven[] { return this.ports.ledger.namesBy(actorId, memoryId, this.namesSince(), projectId); }
+  namesBy(actorId: string, memoryId: string, projectId?: string): MemoryNameGiven[] {
+    if (this.forgetting.hidden("memory", memoryId)) return [];
+    return this.ports.ledger.namesBy(actorId, memoryId, this.namesSince(), projectId);
+  }
   /** What a thing's name went by, while it still has the name it was given and the person has not taken the habit back. */
   nameWentBy(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, name: string): string[] {
     const given = this.ports.ledger.nameOf(actorId, thing, this.namesSince());
@@ -326,13 +333,13 @@ export class MemoryService {
   }
   /** Whether what an AI heard here may be kept: `said_at` says when, and once 无痕 was on nothing is kept without it. */
   keeps(caller: MemoryCaller): boolean { return this.conversations.keeps(caller); }
-  /** Nothing an AI hears in 无痕 is kept, however it is asked for. */
+  /** Incognito prevents adding long-term memories, including on request. */
   private assertKept(caller: MemoryCaller): void {
-    if (!this.conversations.keeps(caller)) throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
+    if (!this.conversations.keeps(caller)) throw memoryErrors.off(INCOGNITO_REASON, { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
   }
 
   async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
-    if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? "This conversation is incognito: nothing said in it is kept",
+    if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? INCOGNITO_REASON,
       applies_text: "", memory: null, candidate: null, change_id: null };
     const result = await this.writes.write(caller, request, options);
     this.patternWorded(caller, result.memory);
@@ -438,6 +445,8 @@ export class MemoryService {
   worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }
   /** What the person said in one conversation that may be drawn on once more, for what took several rounds. */
   matterMessages(caller: MemoryCaller, rounds: readonly MatterRound[]) { return this.learning.matterMessages(caller, rounds); }
+  /** Home-level pre-check (wakes no project/plugin) for whether a nightly matter-accounting run is eligible. */
+  accountEligibility(caller: MemoryCaller, rounds: readonly MatterRound[]) { return this.learning.accountEligibility(caller, rounds); }
   /** At night: one account of each matter that took several rounds of this conversation. */
   accountForMatters(caller: MemoryCaller, rounds: readonly MatterRound[]) { return this.learning.account(caller, rounds); }
   learningContext(caller: MemoryCaller) { return this.learning.context(caller); }

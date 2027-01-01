@@ -1,9 +1,10 @@
 import { requireSynchronous, setOffByItself, type ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
-import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { conversationText, typedFor } from "./material-instructions.js";
+import { type AgentAsideInput, type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { exportConversation } from "./conversation-export.js";
+import { conversationText, goesOnFrom, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { standing } from "./dispatch/hand-over.js";
 import { withParts } from "./dispatch/part-view.js";
@@ -38,6 +39,12 @@ export interface AsideMaterial {
   readonly tasks: ReadonlyArray<{ readonly title: string; readonly state: string }>;
 }
 
+/** What it is answered with: the conversation's own model (absent: the person's default) and the folder it works in, which the Host opens only while it may be read. */
+export interface AsideMeans {
+  readonly model?: { readonly provider_id: string; readonly model_id: string };
+  readonly folder?: string;
+}
+
 /**
  * What the Agent Host's registration resolves for every call (capability-registration.ts), shared by the families of
  * actions it registers: who calls, in which project, with which start authority, and whether a session or round is the caller's.
@@ -56,8 +63,8 @@ export interface AgentCallPorts<C extends Call> {
   authority(call: C): Promise<AgentStartAuthority>;
   /** After an owner's MCP servers changed: republished for that owner alone, never undoing the change. */
   mcpChanged(call: C, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner): Promise<void>;
-  /** One answer from the configured model, read from the material alone. */
-  answerAside(call: C, aside: AsideMaterial): Promise<AgentConversationAskResult>;
+  /** One answer from the model named, read from the material and the folder alone. */
+  answerAside(call: C, aside: AsideMaterial, means: AsideMeans): Promise<AgentConversationAskResult>;
   /** The session is in this project and is the caller's own (its plugin, installation and person). */
   readScopedSession(call: C, session: AgentSessionRef): Promise<AgentSessionView>;
   /** As readScopedSession, and the round is one of that session's own. */
@@ -65,6 +72,21 @@ export interface AgentCallPorts<C extends Call> {
   /** The run with its capability steps' titles in the reader's language. */
   readableRun(call: C, run: AgentRunView): Promise<AgentRunView>;
   takeBack(call: C, run: AgentRunView, undoId: string): Promise<AgentStepUndo>;
+}
+
+/** The page chooses by ID only. An unavailable selection never sends the model back to a different folder. */
+async function asideFolder(authority: AgentStartAuthority, choice: AgentAsideInput["folder_selection"], last: AgentRunView | undefined) {
+  if (!choice || last && !agentRoundOver(last)) return last?.frozen.directory?.canonical_path;
+  if (authority.noFolderFor || !authority.directories) return undefined;
+  if (choice.worktree_id === undefined) return authority.directories.folders.find(row => row.workspace_id === choice.workspace_id)?.canonical_path;
+  if (choice.workspace_id !== authority.directories.default.workspace_id) return undefined;
+  return (await authority.worktrees?.())?.find(tree => tree.worktree_id === choice.worktree_id)?.canonical_path;
+}
+
+/** The model a round's calls go to now, where one was chosen: switched to, or started with. */
+function modelNow({ model_switch, frozen }: AgentRunView): AsideMeans["model"] {
+  const provider_id = model_switch?.now_provider_id ?? frozen.provider_id, model_id = model_switch?.now ?? frozen.model_id;
+  return provider_id ? { provider_id, model_id } : undefined;
 }
 
 /** A conversation's goal, step pause and sessions, for the plugin that owns it (agent-conversations). */
@@ -112,13 +134,21 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       await own(call, session);
       return ports.agentHost(call).compactConversation(session, ports.pluginFor(call)!.plugin_id, working(await ports.authority(call)), call.invocation.signal);
     }),
-    register(actions.ask, async (call, { session, question, earlier = [] }) => {
+    register(actions.export, async (call, { session, saved_history = [], format, title }) => {
+      if (!ports.pluginFor(call)) throw ports.denied();
+      if (!session && !saved_history.length) throw new ActionError("actions.input_invalid", "Missing conversation", { text_key: "common.error.invalid" });
+      const local = session && { view: await ports.readScopedSession(call, session), adapter: ports.agentHost(call).adapter(session.runtime_id) };
+      return exportConversation(local, saved_history, format, title, run => ports.readableRun(call, run));
+    }),
+    register(actions.ask, async (call, { session, question, earlier = [], model_selection, folder_selection }) => {
       const adapter = ports.agentHost(call).adapter(session.runtime_id);
       if (!ports.pluginFor(call)) throw ports.denied();
-      await ports.readScopedSession(call, session);
+      const last = await goesOnFrom(adapter, await ports.readScopedSession(call, session));
       const tasks = (await adapter.conversationBoard?.read(session))?.tasks.map(({ title, state }) => ({ title, state })) ?? [], conversation = await conversationText(adapter, session);
-      (await ports.authority(call)).assertMayStart?.();
-      return ports.answerAside(call, { question, earlier, tasks, conversation });
+      const authority = await ports.authority(call);
+      authority.assertMayStart?.();
+      const model = model_selection ?? (last && modelNow(last)), folder = await asideFolder(authority, folder_selection, last);
+      return ports.answerAside(call, { question, earlier, tasks, conversation }, { ...(model ? { model } : {}), ...(folder ? { folder } : {}) });
     }),
   ];
 }
@@ -388,7 +418,7 @@ interface AgentCapabilityPorts<Context> {
   /** Takes back what a step of that round changed without asking (`AgentToolActivity.undos`), as the person, who asked for it: the owner's own undo, once. */
   takeBack?(context: Context, run: AgentRunView, undoId: string, invocation: HostCapabilityInvocation): Promise<AgentStepUndo>;
   /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
-  answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
+  answerAside?(context: Context, aside: AsideMaterial, means: AsideMeans, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
 }
 
 export function registerAgentHostCapabilities<Context>(
@@ -470,7 +500,7 @@ export function registerAgentHostCapabilities<Context>(
     }
     return view;
   };
-  const answerAside = (call: Call, aside: AsideMaterial) => owners.answerAside?.(call.source, aside, call.invocation)
+  const answerAside = (call: Call, aside: AsideMaterial, means: AsideMeans) => owners.answerAside?.(call.source, aside, means, call.invocation)
     ?? Promise.reject(agentErrors.capability_unavailable("No model answers questions beside a conversation", { key: "common.error.model-required" }));
   const calls: AgentCallPorts<Call> = { ...ports, answerAside, pluginFor, denied, readScopedSession, requireRun };
   const disposers = [

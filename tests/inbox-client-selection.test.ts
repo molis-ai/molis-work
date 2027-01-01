@@ -321,6 +321,8 @@ function interactiveFixture() {
     entryKeys?: string[];
     documentTitle?: string;
     onWrite?: (key: string, status: string, revision: number) => Promise<{ revision: number; status: string }>;
+    onUndo?: (input: { entry_key: string; status: string; after: { revision: number } }) => void;
+    previous?: string | null;
     onRefreshEntries?: () => Promise<unknown>;
   } = {}) => {
     let alive = true;
@@ -368,6 +370,11 @@ function interactiveFixture() {
     bar.appendChild(doneBtn);
     bar.appendChild(clearBtn);
 
+    async function answer(key: string, status: string, revision: number) {
+      const entry = opts.onWrite ? await opts.onWrite(key, status, revision) : { revision, status };
+      const row = rows.find(item => item.row.dataset.inboxEntryKey === key)!.row;
+      return { entry_key: key, subject_type: row.dataset.inboxSubjectType, reason: row.dataset.inboxReason, updated_at: row.dataset.updatedAt, ...entry };
+    }
     const doc = Object.assign(new EventTarget(), {
       documentElement: { lang: "zh", hasAttribute: (name: string) => name === "data-craft-still" && Boolean(opts.still) },
       activeElement: null as FakeEl | null,
@@ -429,9 +436,10 @@ function interactiveFixture() {
             const match = /\/entries\/([^/]+)\/status$/u.exec(url);
             const key = match ? decodeURIComponent(match[1]!) : "";
             const status = String(init.body?.status ?? "done");
-            const entry = opts.onWrite ? await opts.onWrite(key, status, Number(init.body?.seen_revision)) : { revision: 1, status };
-            const row = rows.find(item => item.row.dataset.inboxEntryKey === key)!.row;
-            return { entry: { entry_key: key, subject_type: row.dataset.inboxSubjectType, reason: row.dataset.inboxReason, updated_at: row.dataset.updatedAt, ...entry } };
+            const seen = Number(init.body?.seen_revision);
+            const entry = await answer(key, status, seen);
+            if (opts.previous === null || entry.revision !== seen || entry.status !== status) return { entry };
+            return { entry, before: opts.previous ?? "open", after: { status, revision: seen, handled_at: "2026-02-04T10:00:00Z" } };
           }
           const items = opts.documentTitle ? [{ request_id: "draft", entry_keys: ["e1"], title: opts.documentTitle, document_id: "document", status: "completed" }] : [];
           return { items, next_cursor: null };
@@ -470,7 +478,11 @@ function interactiveFixture() {
       openPlugin() {},
       surfaceFor: () => "pages",
       pluginTitle: (id: string) => id === "pages" ? "Documents" : "Messages",
-      invokeAction: async () => {
+      invokeAction: async ({ capability_id }: { capability_id: string }, input: Parameters<NonNullable<typeof opts.onUndo>>[0]) => {
+        if (capability_id === "inbox.entry.status.undo") {
+          opts.onUndo?.(input);
+          return { entry: await answer(input.entry_key, input.status, input.after.revision) };
+        }
         refreshCalls += 1;
         if (opts.onRefreshEntries) return opts.onRefreshEntries();
         return { entries: [], subjects: [], judgments: [] };
@@ -490,7 +502,7 @@ function interactiveFixture() {
     };
 
     return {
-      root, list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls, opened, history, original,
+      doc, root, list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls, opened, history, original,
       text: pageTextForPacks(locale, packs),
       undo: () => (toasts.at(-1)?.options as { undo?: () => void } | undefined)?.undo,
       refreshCalls: () => refreshCalls,
@@ -529,11 +541,14 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     const motion = Promise.withResolvers<void>();
     const m = mountInteractive({ still: false });
     m.list.animations = [{ finished: motion.promise }];
+    m.doc.activeElement = m.rows[0]!.mark;
     m.clickTarget(m.list, m.rows[0]!.mark);
     await drain();
+    m.doc.activeElement = m.clearBtn; // The person moved to the search box during the tick.
     t.mock.timers.tick(320);
     await drain();
     assert.equal(m.reflowCalls.length, 1);
+    assert.equal(m.rows[1]!.mark.focused, 0, "the row sliding away must not take back focus");
     m.unmount();
     motion.resolve();
     await drain();
@@ -583,17 +598,37 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     assert.equal(m.refreshCalls(), 0, "aborted batch must not refreshEntries");
     assert.equal(m.toasts.length, 0, "aborted batch must not show undo or error toast");
   }
+  // 5. The list is stale. Only the write knows what it actually changed.
+  for (const [shown, before, saved] of [["in_progress", "open", "done"], ["open", "in_progress", "done"], ["open", undefined, "done"], ["open", undefined, "open"]] as const) {
+    const writes: unknown[] = [], undos: unknown[] = [];
+    const after = { status: saved, revision: saved === "open" ? 2 : 1, handled_at: "2026-02-04T10:00:00Z" };
+    const m = mountInteractive({ still: true, previous: before ?? null, onUndo: input => undos.push(structuredClone(input)), onWrite: async (key, status, seen) => {
+      writes.push([key, status, seen]);
+      return after;
+    } });
+    m.rows[0]!.row.dataset.inboxStatus = shown;
+    m.clickTarget(m.list, m.rows[0]!.mark);
+    await drain();
+    const { undo, tone } = m.toasts.at(-1)!.options as { undo?: () => void; tone?: string };
+    assert.equal(tone, saved === "open" ? "error" : undefined, "a newer open entry was not completed");
+    assert.equal(Boolean(undo), Boolean(before), "no undo when the entry was already handled");
+    assert.deepEqual(writes, [["e1", "done", 1]]);
+    undo?.();
+    await drain();
+    assert.deepEqual(writes.slice(1), before ? [["e1", before, 1]] : []);
+    assert.deepEqual(undos, before ? [{ entry_key: "e1", status: before, after }] : []);
+  }
 });
 
-test("IPRV-01 undo restores in-progress entries through open on the same source revision", async () => {
+test("IPRV-01 one undo restores the actual status on the same source revision", async () => {
   const { mountInteractive, drain } = interactiveFixture();
   for (const mode of ["open", "in_progress", "newer", "refreshed", "failed"] as const) {
     const from = mode === "open" ? "open" : "in_progress";
     const writes: [string, number][] = [];
-    const m = mountInteractive({ still: true, onRefreshEntries: readFailed, onWrite: async (_key, status, seen) => {
+    const m = mountInteractive({ still: true, previous: from, onRefreshEntries: readFailed, onWrite: async (_key, status, seen) => {
       writes.push([status, seen]);
-      if (mode === "newer" && status === "open") return { revision: 2, status };
-      if (mode === "refreshed" && status === "open") row.dataset.inboxRevision = "2";
+      if (mode === "newer" && status === "in_progress") return { revision: 2, status };
+      if (mode === "refreshed" && status === "in_progress") row.dataset.inboxRevision = "2";
       if (mode === "failed" && status === "in_progress") throw new Error("Disconnected");
       return { revision: seen, status };
     } });
@@ -607,13 +642,12 @@ test("IPRV-01 undo restores in-progress entries through open on the same source 
     undo();
     await drain();
     const newer = mode === "newer" || mode === "refreshed";
-    const back = mode === "open" || newer ? [["open", 1]] : [["open", 1], ["in_progress", 1]];
-    assert.deepEqual(writes.slice(1), back, mode);
+    assert.deepEqual(writes.slice(1), [[from, 1]], mode);
     if (newer) {
       assert.ok(m.toasts.at(-1)?.message.includes(m.text("inbox.error.entry-changed")));
     } else {
-      assert.equal(row.dataset.inboxStatus, mode === "failed" ? "open" : from);
-      assert.equal(row.hidden, false);
+      assert.equal(row.dataset.inboxStatus, mode === "failed" ? "done" : from);
+      assert.equal(row.hidden, mode === "failed");
       assert.equal(m.toasts.at(-1)?.message.includes(m.text("inbox.note.undone-refresh-failed")), mode !== "failed");
     }
   }

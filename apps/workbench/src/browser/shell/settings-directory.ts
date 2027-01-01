@@ -1,4 +1,5 @@
 import type { SettingsReread } from "../settings/reread.js";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   KIT_SETTINGS_SECTION,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
@@ -82,7 +83,7 @@ function ensurePageScripts(wrap: HTMLElement, prepared: string) {
   if (has("[data-functions], [data-mcp-access], [data-authorization-settings]"))
     pending.push(globalThis.molisWorkLoadCapabilities());
   if (has("[data-kit-settings]")) pending.push(globalThis.molisWorkLoadKit());
-  return Promise.all(pending);
+  return pending.length ? Promise.all(pending) : undefined;
 }
 
 function prepareSection(section: string) {
@@ -107,7 +108,8 @@ async function readEmbeddedSection(section: string, source: string, current: () 
     if (!current()) return;
     const page = new DOMParser().parseFromString(html, "text/html");
     const wrap = settingsContentOf(page) as HTMLElement;
-    await ensurePageScripts(wrap, section);
+    const scripts = ensurePageScripts(wrap, section);
+    if (scripts) await scripts;
     if (locale === document.documentElement.dataset.uiLanguageTag) return { page, wrap };
   }
 }
@@ -264,6 +266,8 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
     }
   }
   env.host.noteCover?.(options.kind, place);
+  // Start the HTML and script requests before mutating the loading surface so they overlap without waiting on DOM work.
+  const embeddedPromise = readEmbeddedSection(section, fetchPath || sectionPath, () => panel.loading === request);
   const status = document.createElement("p");
   status.dataset.settingsLoading = "1";
   status.className = "mw-loading";
@@ -273,7 +277,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   // The directory is on the page that was asked for from the start, not on the one it had before while this one is read.
   panel.markNav(section);
   try {
-    const embedded = await readEmbeddedSection(section, fetchPath || sectionPath, () => panel.loading === request);
+    const embedded = await embeddedPromise;
     if (panel.loading !== request || embedded === undefined) return;
     panel.mountSection(section, embedded, fetchPath);
   } catch (error) {
@@ -507,7 +511,7 @@ function bindSettingsNavigationEvents(s: SettingsNavState) {
       event.key !== "," ||
       event.defaultPrevented ||
       event.repeat ||
-      event.isComposing ||
+      composing(event) ||
       event.shiftKey ||
       event.altKey
     )
@@ -850,6 +854,11 @@ export function showSettingsPanel(
   restore?: () => void,
 ) {
   if (!body || !node) return;
+  // Reset scroll before mutating DOM when scrolled: preserves synchronous top-reset without forcing style+layout after DOM writes.
+  if (!quiet && !restore && (body.scrollTop || body.scrollLeft)) {
+    body.scrollTop = 0;
+    body.scrollLeft = 0;
+  }
   if (node.ownerDocument !== document) document.adoptNode(node);
   const hadPanel = [...body.children].some((child) => child !== node && child.matches("[data-settings-panel]"));
   [...body.children].forEach((child) => {
@@ -870,11 +879,9 @@ export function showSettingsPanel(
     globalThis.molisCraft?.turn?.(node, turnDirection === "back");
   }
   if (restore) return restore();
-  const resetScroll = () => {
+  requestAnimationFrame(() => {
     if (node.parentElement !== body || node.hidden) return;
     body.scrollTop = 0;
     body.scrollLeft = 0;
-  };
-  resetScroll();
-  requestAnimationFrame(resetScroll);
+  });
 }

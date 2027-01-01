@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { accessLost, afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
@@ -39,7 +39,7 @@ const subjectOf = (value: string) => { const [kind = "", id = ""] = value.split(
 function initialState(): RiskPageState {
   return { view: "overview", scroll: 0, searchOpen: false, showClosed: false, log: "progress", linkQuery: "",
     filter: { keyword: "", status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" },
-    rows: [], anyClosed: false, owners: [], next: null, overviewError: null,
+    rows: [], rowsOf: "", anyClosed: false, owners: [], next: null, overviewError: null,
     loading: true, record: null, recordError: null, review: null, reviewError: null, recordId: "", editing: false, pop: "", reviewPick: null, busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
@@ -199,6 +199,8 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal,
   const { status, impact, owner_name, linked, linkedSubject, keyword } = state.filter;
   clearTimeout(page.listTimer);
   page.listTimer = undefined;
+  // Rows read under this very filter are still its rows: reading them again that fails leaves them on screen.
+  const filter = JSON.stringify(state.filter), kept = state.rows.length > 0 && state.rowsOf === filter;
   state.loading = !more && !refresh;
   if (state.loading) page.render();
   try {
@@ -215,13 +217,14 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal,
     if (more) {
       const known = new Set(state.rows.map(row => row.risk_id));
       state.rows.push(...answer.items.filter(row => !known.has(row.risk_id)));
-    } else state.rows = [...answer.items];
+    } else { state.rows = [...answer.items]; state.rowsOf = filter; }
     Object.assign(state, { owners: answer.owners, next: answer.next_cursor, anyClosed, overviewError: null });
   } catch (error) {
     if (!current()) return;
     if (more) throw error;
+    if (kept && !accessLost(error)) page.failure(error, { retry: () => page.run(() => loadOverview(page, false, page.scope.signal)) });
     // Not read is not none: the page says it could not read, never that there are no risks.
-    state.overviewError = { error };
+    else Object.assign(state, { rows: [], next: null, overviewError: { error } });
   } finally {
     if (state.overviewEpoch === epoch) state.loading = false;
   }
@@ -266,6 +269,13 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     if (!current()) return;
     const missing = unreadable(page, riskId, error);
     if (options.quiet && statusOf(error) === 404) { state.view = "overview"; void loadOverview(page); return; }
+    if (state.record && !missing) {
+      page.failure(error, { retry: () => page.run(async () => {
+        if (state.view === "record" && state.recordId === riskId && !state.editing && !state.pop && !state.busy) await openRecord(page, riskId, { refresh: page.scope.signal });
+      }) });
+      page.render(Boolean(options.refresh));
+      return;
+    }
     state.recordError = { error };
     if (missing) { leaveNote(page); state.noteDraft = ""; }
     state.record = missing ? null : options.created ? { risk: options.created, links: [], events: [] } : state.record;
@@ -295,6 +305,7 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
     state.reviewError = null;
   } catch (error) {
     if (!current()) return;
+    if (signal && state.review && !accessLost(error)) { page.failure(error, { retry: () => page.run(() => loadReview(page, "review", state.recordEpoch, page.scope.signal)) }); return; }
     state.review = null;
     state.reviewError = { error };
   }

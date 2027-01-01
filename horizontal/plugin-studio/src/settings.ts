@@ -36,7 +36,7 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   }) },
   // ② Interface and experience.
   { id: "semantic-tokens", group: "interface", enabled: true,
-    text: "Style with the workbench's semantic CSS variables (`var(--…)`) where they fit, so the plugin follows the person's theme. Hard-coded colours are fine where the plugin's own look calls for them." },
+    text: "Style with the workbench's semantic CSS variables (`var(--…)`) where they fit, so the plugin follows the person's theme. Hard-code a colour only for a look the person asked for." },
   { id: "dark-mode", group: "interface", enabled: true,
     text: "Check that every view reads well in both light and dark appearance." },
   { id: "narrow-panes", group: "interface", enabled: true,
@@ -70,8 +70,10 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   // ⑥ Platform collaboration through the Manifest (`platformIntegration`, spec §5.7).
   { id: "manifest-capabilities", group: "platform", enabled: true,
     text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
+  { id: "assistant-can-use", group: "platform", enabled: true,
+    text: "Whatever the person can do with the plugin, their Assistant can do for them. Put it behind an action, also what a page could work out by itself, and leave `audiences` out, which opens the action to both. Write `audiences: [\"user\"]` only for what an AI must not do, and name everyone when a workflow is to use it too: `[\"user\", \"agent\", \"workflow\"]`." },
   { id: "ai-by-declaration", group: "platform", enabled: true,
-    text: "Declare what the plugin brings to the person's AIs and write no loop, retry, wait or resume of your own: roles in `agent.roles`, Skills in `methods`, actions with `agent` among their `audiences`, the plugin's own conversation in `agent.conversation`, and `takes_work: {}` there when others may hand it work. Use `services.model` for one answer or judgment, and `services.agents.start` for work an AI is to get done: keep its id to read it and stop it." },
+    text: "Declare what the plugin brings to the person's AIs and write no loop, retry, wait or resume of your own: roles in `agent.roles`, Skills in `methods`, the plugin's own conversation in `agent.conversation`, and `takes_work: {}` there when others may hand it work. Use `services.model` for one answer or judgment, and `services.agents.start` for work an AI is to get done: keep its id to read it and stop it." },
   { id: "refresh-discipline", group: "platform", enabled: true,
     text: "For a stage with `stage_data`, draw the first result from `host.view.initial` and use `host.view.readData({ signal })` on `host.onRefresh`. Declare extra refresh triggers or a refresh action only when needed. Commands list the topics they change in `invalidates`. Queries list none. Use `services.ui.invalidate(target)` for scoped changes outside a command." },
   { id: "pagination-and-streaming", group: "platform", enabled: true,

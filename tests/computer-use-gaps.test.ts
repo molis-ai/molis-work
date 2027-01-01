@@ -518,7 +518,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
       },
     }, UI_HOST_CLIENT_CODES);
     const done = Promise.withResolvers<void>();
-    const live = { set textContent(text: string) { said.push(text); done.resolve(); } };
+    const live = { set textContent(text: string) { said.push(text); if (said.length === 2) done.resolve(); } };
     const button = { dataset: { computerAction: "shelf" }, hidden: true };
     const panel = Object.assign(new EventTarget(), {
       querySelector: (selector: string) => selector === "[data-computer-live]" ? live : { dataset: {}, contains: () => false, getContext: () => null, toggleAttribute() {} },
@@ -529,11 +529,12 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     runInNewContext(SIDE_CONTROLS_SCRIPT, {
       TextEncoder, URLSearchParams,
       document: Object.assign(new EventTarget(), { body: { dataset: { projectId: "p1" } }, querySelector: (selector: string) => selector === "[data-computer]" ? panel : null }),
-      WebSocket: function () { return socket; }, location: {}, clearTimeout, t: { text: readText },
+      WebSocket: function () { return socket; }, location: {}, setTimeout: () => 0, clearTimeout, t: { text: readText },
       molisWorkRequest: Object.assign(request, { show(node: typeof live, error: Error) { node.textContent = error.message; } }),
     });
     socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "state", state: { enabled: true, record_id: "rec-1" } }) }));
     assert.equal(button.hidden, false);
+    panel.dispatchEvent(new Event("click"));
     panel.dispatchEvent(new Event("click"));
     await done.promise;
     return { calls, said };
@@ -544,10 +545,11 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
   assert.ok(!posted.title.includes("算一笔"), "the title is not cut out of the goal");
   assert.ok(posted.text.includes(goal), "the goal goes whole into the text");
   assert.match(posted.text, /- 「TextEdit」打开/);
-  assert.deepEqual(stored.said, ["已添加到置物架。"]);
+  assert.deepEqual(stored.said, [readText("workbench.side-panel-computer.adding-shelf"), "已添加到置物架。"]);
   const failed = await run({ ok: false, status: 500, body: { error: "Shelf 不在" } });
-  assert.equal(failed.said.length, 1);
-  assert.notEqual(failed.said[0], "已添加到置物架。");
+  assert.equal(failed.said.length, 2);
+  assert.equal(failed.said[0], readText("workbench.side-panel-computer.adding-shelf"));
+  assert.notEqual(failed.said[1], "已添加到置物架。");
 });
 
 test("RAC-910 RAC-911: the Host puts a record on the Shelf only through Shelf's actions, and takes the text back when the screenshot cannot follow", async () => {

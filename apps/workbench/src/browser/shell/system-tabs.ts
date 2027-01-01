@@ -7,6 +7,7 @@ import {
   type FileHandlerTarget,
   type MatchedFileHandler,
 } from "../../file-handlers.js";
+import { MATTER_HASH } from "../../place-hash.js";
 import { toastFailure } from "../browser-utils.js";
 import { mountAttention } from "./attention.js";
 import type { Shell } from "./initialization.js";
@@ -515,20 +516,26 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
       });
   };
 
+  // Restore the current matter's layout before opening the one the person came here to see.
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent).detail || {};
     const nextId = typeof detail.item_id === "string" && detail.item_id ? detail.item_id : null;
-    if (nextId === workspace.currentWorkItemId) {
-      if (workspace.openingSource && detail.source && !sourceReadPending)
-        openSource(detail.source, nextId!, itemSwitch);
-      return;
+    const requested = location.hash?.startsWith(MATTER_HASH) && new URLSearchParams(location.hash.slice(1)).get("matter");
+    if (nextId !== workspace.currentWorkItemId) {
+      for (const node of workspace.panes.collectMounted()) if (!node.hidden) workspace.rememberScroll(node);
+      workspace.panes.persist();
+      sourceReadPending = false;
+      workspace.places.restoreItem(() =>
+        restoreWorkItemLayout(workspace, nextId, requested ? {} : detail, activeItemStorageKey, ++itemSwitch, openSource),
+      );
+    } else if (!requested && workspace.openingSource && detail.source && !sourceReadPending) {
+      openSource(detail.source, nextId!, itemSwitch);
     }
-    for (const node of workspace.panes.collectMounted()) if (!node.hidden) workspace.rememberScroll(node);
-    workspace.panes.persist();
-    sourceReadPending = false;
-    workspace.places.restoreItem(() =>
-      restoreWorkItemLayout(workspace, nextId, detail, activeItemStorageKey, ++itemSwitch, openSource),
-    );
+    if (requested) {
+      history.replaceState(history.state, "", location.pathname + location.search);
+      workspace.openingSource = false;
+      globalThis.molisWorkMatters?.open(requested);
+    }
   });
 }
 
@@ -573,19 +580,18 @@ function bindShellWindowEvents(page: Shell, refs: ShellRestoreRefs) {
 }
 
 function readStoredShellUi(page: Shell) {
-  let restoredUi = false, restoredMobileView = "";
   try {
     const stored = JSON.parse(sessionStorage.getItem(page.storageKey) || "null");
     if (stored) {
       page.documents.applyUiState(stored);
-      restoredUi = true;
-      restoredMobileView = stored.mobileView === "document" || stored.mobileView === "tree" ? stored.mobileView : "";
+      const restoredMobileView = stored.mobileView === "document" || stored.mobileView === "tree" ? stored.mobileView : "";
+      return { restoredUi: true, restoredMobileView };
     }
   } catch {
-    /* Fall back to default view when persisted UI state is unreadable. */
+    /* Fall back to the default view when the saved state is unreadable. */
   }
-  if (!restoredUi) page.documents.openDefaultView();
-  return { restoredUi, restoredMobileView };
+  page.documents.openDefaultView();
+  return { restoredUi: false, restoredMobileView: "" };
 }
 
 function handleShellQueryParams(page: Shell) {

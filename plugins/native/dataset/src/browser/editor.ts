@@ -97,7 +97,12 @@ function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
 function createVersionLoader(page: DatasetPage) {
   const { el, s, scope } = page;
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
-  const reset = () => { versionCount = 0; versionCursor = null; };
+  const reset = () => {
+    versionRead++;
+    versionCount = 0;
+    versionCursor = null;
+    el.versionsEl.replaceChildren();
+  };
   const load = async (id: string, signal?: AbortSignal, more = false) => {
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();
@@ -337,15 +342,14 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     page.showNote("", false);
     s.editorSeq++;
+    page.showPanel("grid", true);
+    s.grouped = false;
+    s.totals = null;
     const switching = s.selected?.id !== record.id;
     if (switching) {
       tools.clear();
       versions.reset();
-      el.versionsEl.replaceChildren();
       el.groupBy.replaceChildren();
-      el.groupsEl.replaceChildren();
-      s.totals = null;
-      s.grouped = false;
     }
     el.filterInput.value = s.query = "";
     s.removedRows.clear();
@@ -370,6 +374,7 @@ export function installEditor(page: DatasetPage): void {
     s.saveError = null;
     s.saveRun = null;
     s.editorSeq += 1;
+    page.showPanel("grid", true);
     tools.clear(discardDrafts);
     s.selected = s.read = s.pendingCheck = null;
     saveWatcher.dispose();
@@ -397,6 +402,7 @@ export function installEditor(page: DatasetPage): void {
     const base = uncertain ? afterSave(read, read, pendingCheck.sent, stored) : stored;
     let next = afterSave(read, sent, before, base);
     s.pendingCheck = null;
+    if (s.preview && record.version !== s.preview.read_version) page.showNote(uiText.text("dataset.preview.updated"));
     s.read = record;
     if (outside?.length) {
       // Keep a row that left the page only while a change or deletion still needs to be saved.

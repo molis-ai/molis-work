@@ -6,6 +6,7 @@ import { showWorkspace } from "./workspace.js";
 import { drawWelcome, placeResume, renderHome, settleHome } from "./home.js";
 import { controls, defaultWay, api, status, sessionSending, openMaterials, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
+import { drawForkLines, drawOrigin } from "./forks.js";
 import { drawWelcomePrep, refreshRunPrep } from "./prep-fold.js";
 import type { SessionRecord, StateRead, ContinuationRead, RecoveryReport, RoundSelection, StartedRound } from "./shapes.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -163,6 +164,8 @@ async function readState(page: Page) {
   readWrites(page, result);
   applyConfiguration(page);
   drawEnvironmentReadiness(page, result.environment_readiness);
+  if (s.lastData?.forked_from && s.lastData.session.session_id === s.current) drawOrigin(page, s.lastData);
+  drawForkLines(page);
   renderHome(page);
   controls(page);
   void settleHome(page);

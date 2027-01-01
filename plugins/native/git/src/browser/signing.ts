@@ -35,7 +35,7 @@ function howHtml(state: Shown): string {
   const missing = view.missing === "git-too-old" ? uiText.text("git.signing.git-too-old") : view.missing === "no-agent" ? uiText.text("git.signing.no-agent") : view.keys.length ? undefined : uiText.text("git.signing.no-keys");
   return `${renderSettingRow({ name: uiText.text("git.signing.how"), ...(missing ? { hint: missing } : {}), detail: signedNow(state), control: `<select class="mw-select mw-select--sm" data-git-signing-how aria-label="${uiText("git.signing.how")}">${
       keys.map(key => option("ssh:" + key.public_key, keyWords(key))).join("")}${option("git", uiText("git.signing.as-git"))}${option("none", uiText("git.signing.none"))}</select>` })}
-    ${view.how === "ssh" && known === false ? renderSettingRow({ name: uiText.text("git.signing.add"), hint: uiText.text("git.signing.add-hint"), control: `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-key-copy><span>${uiText("git.signing.copy")}</span></button><a class="mw-btn mw-btn--secondary mw-btn--sm" href="https://github.com/settings/ssh/new" target="_blank" rel="noopener noreferrer">${uiText("git.signing.open-github")}</a>` }) + '<p class="git-say" data-git-copy-say role="status"></p>' : ""}`;
+    ${view.how === "ssh" && known === false ? renderSettingRow({ name: uiText.text("git.signing.add"), hint: uiText.text("git.signing.add-hint"), control: `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-git-key-copy><span>${uiText("git.signing.copy")}</span></button><a class="mw-btn mw-btn--secondary mw-btn--sm" href="https://github.com/settings/ssh/new" target="_blank" rel="noopener noreferrer">${uiText("git.signing.open-github")}</a>` }) : ""}`;
 }
 
 /** Whether what is typed is something else to save. Both or neither: half an identity waits for the other half. */
@@ -171,19 +171,18 @@ export function installSigning(page: GitPage): void {
     if (target.closest("[data-git-identity-save]")) { saveIdentity(); return; }
     const copy = target.closest<HTMLButtonElement>("[data-git-key-copy]"), key = shown.get(page)?.view.key;
     if (copy && key) {
-      const label = copy.querySelector("span")!;
-      const say = element.querySelector<HTMLElement>("[data-git-copy-say]")!;
-      const failed = () => {
-        if (!copy.isConnected) return;
-        label.textContent = uiText.text("git.signing.copy");
-        say.textContent = uiText.text("git.signing.copy-failed");
-      };
-      if (!navigator.clipboard) failed();
-      else void navigator.clipboard.writeText(`${key.public_key} ${key.name}`.trim()).then(() => {
-        if (!copy.isConnected) return;
-        label.textContent = uiText.text("git.signing.copied");
-        say.replaceChildren();
-      }, failed);
+      const text = `${key.public_key} ${key.name}`.trim(), say = element.querySelector<HTMLElement>("[data-git-signing-say]")!;
+      if (copy.ariaBusy === "true") return;
+      delete copy.dataset.copy;
+      say.replaceChildren();
+      void (async () => {
+        const ok = await window.molisCopy?.(copy, text, { done: uiText.text("git.signing.copied"), failed: uiText.text("git.signing.copy-failed") });
+        if (ok || !copy.isConnected || shown.get(page)?.view.key !== key) return;
+        const manual = document.createElement("textarea");
+        manual.readOnly = true; manual.value = text; manual.className = "mw-textarea";
+        manual.setAttribute("aria-label", uiText.text("git.signing.copy"));
+        say.replaceChildren(uiText.text("git.signing.manual-copy"), manual);
+      })();
       return;
     }
     const link = target.closest<HTMLAnchorElement>("a[href]");

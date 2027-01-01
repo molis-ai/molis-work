@@ -11,8 +11,11 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { isRecord, redactSecrets, compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterNews, type AdapterReadOutput, type AdapterSourceContext, type AddedEntry, type DiscoveredSessionCandidate, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
+
+export const unreadAttachmentNote = (): string => tryUiText("workbench.sessions.attachment-unread") ?? "[Attachment not read]";
 
 export const DISCOVERY_BATCH_SIZE = 50;
 export const DISCOVERY_SCAN_BYTES = 2 * 1024 * 1024;
@@ -472,12 +475,16 @@ async function linesAfter(files: SessionsPorts["files"], root: string, relative:
 
 const NEWS_TAIL_BYTES = 1024 * 1024;
 
-/** `readNews` of a file that grows by whole lines. `entriesOf` tells what one line says. */
+/**
+ * `readNews` of a file that grows by whole lines. `entriesOf` tells what one line says. `overOf`, for a tool that writes down when a turn
+ * begins and ends: `false` and `true` at those lines, `null` at any other. The last of them holds until the next. A turn that has begun and
+ * not ended may also have been cut off, which nobody writes down: that is `null`, and its silence decides.
+ */
 export async function readLineNews(
   files: SessionsPorts["files"], root: string, relative: string, from: { cursor: string } | { since: string }, signal: AbortSignal,
-  entriesOf: (line: JsonlLineRecord) => AddedEntry[],
-): Promise<Omit<AdapterNews, "over">> {
-  const known = "cursor" in from ? JSON.parse(from.cursor) as LineMark | null : null;
+  entriesOf: (line: JsonlLineRecord) => AddedEntry[], overOf?: (line: JsonlLineRecord) => boolean | null,
+): Promise<AdapterNews> {
+  const known = "cursor" in from ? JSON.parse(from.cursor) as LineMark & { over?: boolean | null } | null : null;
   let lines = known ? await linesAfter(files, root, relative, known, signal) : null, lost = false;
   if (!lines) {
     const stat = await files.stat(root, relative, signal), size = stat?.size ?? 0;
@@ -487,9 +494,10 @@ export async function readLineNews(
     if (still && !lines.length) lines = await lastLines(files, root, relative, size, EXTERNAL_SESSION_FILE_MAX_BYTES, signal);
     lost = known !== null;
   }
-  const since = "since" in from ? from.since : "";
+  const since = "since" in from ? from.since : "", mark = markOf(lines) ?? known;
+  const over = overOf ? lines.reduce<boolean | null>((last, line) => overOf(line) ?? last, lost ? null : known?.over ?? null) : null;
   return {
-    cursor: JSON.stringify(markOf(lines) ?? known), lost,
+    cursor: mark ? JSON.stringify({ at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }) : null, lost, over: over || null,
     added: lost ? [] : lines.flatMap(entriesOf).filter(({ at }) => !since || at !== null && at > since),
   };
 }
@@ -500,7 +508,7 @@ export function newsOfWhole(entries: readonly ExternalSessionEntry[], from: { cu
   const first = entries[0] && sha256Json(entries[0].text), index = known ? entries.findIndex(({ position }) => position === known.last) : -1;
   const lost = known !== null && (first !== known.first || index < 0), since = "since" in from ? from.since : "";
   return {
-    cursor: JSON.stringify(first ? { first, last: entries.at(-1)!.position } : null), lost, over: null,
+    cursor: first ? JSON.stringify({ first, last: entries.at(-1)!.position }) : null, lost, over: null,
     added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !since || at !== null && at > since).map(({ position, role, at }) => ({ position, role, at, message_id: null })),
   };
 }
@@ -546,18 +554,18 @@ export async function passFiles(context: AdapterSourceContext & { root: string }
 /** What a session file says of its session. Of one read before only the lines since are read; `same` when it has not changed at all. */
 export async function fileMetadata(
   context: AdapterSourceContext & { root: string }, item: { relative: string; entry: SessionDirectoryEntry }, signal: AbortSignal,
-  options: { subagent: boolean; scanBytes?: number; parentOf(meta: JsonlMetadata, lines: readonly JsonlLineRecord[]): string | null },
+  options: { subagent: boolean; scanBytes?: number; recordOf?: RecordOf; parentOf(meta: JsonlMetadata, lines: readonly JsonlLineRecord[]): string | null },
 ): Promise<{ meta: JsonlMetadata; parent: string | null; same: boolean; stopped: JsonlReadStop | null }> {
   const { relative, entry: { size, mtime_ms } } = item, { files } = context.ports, seen = context.files?.byPath.get(relative);
   if (seen && seen.size === size && seen.mtime_ms === mtime_ms) return { meta: seen.meta, parent: seen.parent, same: true, stopped: seen.stopped };
   const grown = seen?.mark ? await linesAfter(files, context.root, relative, seen.mark, signal) : null;
   if (seen && grown) {
-    const meta = extractJsonlMetadata(grown, mtime_ms, options.subagent, seen.meta);
+    const meta = extractJsonlMetadata(grown, mtime_ms, options.subagent, seen.meta, options.recordOf);
     context.files!.byPath.set(relative, { ...seen, size, mtime_ms, mark: markOf(grown) ?? seen.mark, meta });
     return { meta, parent: seen.parent, same: false, stopped: seen.stopped };
   }
   const { lines, stopped } = await readJsonlLines(await files.open(context.root, relative, signal), signal, options.scanBytes);
-  const read = extractJsonlMetadata(lines, mtime_ms, options.subagent);
+  const read = extractJsonlMetadata(lines, mtime_ms, options.subagent, undefined, options.recordOf);
   // Read in part, it says when it began; when it was last written is the file's own time.
   const meta = stopped?.byte_limit ? { ...read, lastActivityAt: normalizeIsoTimestamp(undefined, mtime_ms) ?? read.lastActivityAt } : read;
   const parent = options.parentOf(meta, lines);
@@ -676,6 +684,13 @@ export async function findJsonlSessionFile<TCheck extends { candidate: boolean; 
   return found;
 }
 
+/**
+ * One line of a tool's own record in the shape the parsers here read (a Claude Code message). `null`: a line that says nothing of the
+ * conversation. A line of a format newer than the one known comes back as `NEWER_FORMAT`.
+ */
+export type RecordOf = (record: Record<string, unknown>) => Record<string, unknown> | null;
+export const NEWER_FORMAT = { schemaVersion: 2 } as const;
+
 type JsonlRecordKind = "housekeeping" | "sidechain" | "session_header" | "message" | "unsupported_version" | "unknown_type" | "other";
 const HOUSEKEEPING_TYPES = new Set(["summary", "file-history-snapshot", "queue-operation", "progress", "custom-title", "pr-link", "last-prompt"]);
 const KNOWN_MESSAGE_TYPES = new Set(["user", "human", "assistant", "model", "tool", "system"]);
@@ -745,7 +760,7 @@ export function createTranscriptAccumulator(alone = false): TranscriptAccumulato
       const bType = typeof block.type === "string" ? block.type : "";
       if (bType === "thinking" || bType === "redacted_thinking" || bType === "reasoning") continue;
       if (bType === "image" || bType === "document" || bType === "audio" || bType === "file") {
-        push({ role: "note", at, text: "[附件未读取]" });
+        push({ role: "note", at, text: unreadAttachmentNote() });
       } else if (bType === "text" && typeof block.text === "string" && block.text.trim()) {
         const said = rawRole === "user" || rawRole === "human";
         push({ role: said && INTERRUPTIONS.has(block.text) ? "note" : said ? "you" : "tool", at, text: block.text });
@@ -784,8 +799,8 @@ export function finalizeTranscript(
   };
 }
 
-/** Shared parser for JSONL message-style local session logs (Claude Code, Qoder CN, Kimi Code, MiniMax Code). */
-export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false, alone = false): ParsedTranscriptResult {
+/** Shared parser for JSONL message-style local session logs: Claude Code, Qoder and MiniMax Code as they are, others through `recordOf`. */
+export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false, alone = false, recordOf?: RecordOf): ParsedTranscriptResult {
   const acc = createTranscriptAccumulator(alone);
   let partialStop: ParsedTranscriptResult["partial_stop"] = null;
   let nonEmptyLines = 0, parseErrors = 0, unsupportedRecords = 0, lastNonEmptyIdx = -1;
@@ -806,6 +821,7 @@ export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initia
       }
       continue;
     }
+    if (isRecord(obj) && recordOf) obj = recordOf(obj);
     if (!isRecord(obj)) continue;
     const kind = classifyJsonlRecord(obj, subagent);
     if (kind === "housekeeping" || kind === "sidechain") continue;
@@ -859,7 +875,7 @@ interface MetadataSoFar {
 }
 
 /** What the lines say of their session, going on from what the lines `before` them said. */
-export function extractJsonlMetadata(lines: readonly JsonlLineRecord[], fallbackMtimeMs: number, subagent = false, before?: MetadataSoFar) {
+export function extractJsonlMetadata(lines: readonly JsonlLineRecord[], fallbackMtimeMs: number, subagent = false, before?: MetadataSoFar, recordOf?: RecordOf) {
   let sessionId = before?.sessionId ?? null, title = before?.ownTitle ?? null, firstUserText = before?.firstUserText ?? null;
   let cwd = before?.cwd ?? null, lastActivityAt = before?.lastActivityAt ?? null, forkedFrom = before?.forkedFrom ?? null;
   let validJsonCount = before?.validJsonCount ?? 0, hasSessionContent = before?.hasSessionContent ?? false;
@@ -871,6 +887,8 @@ export function extractJsonlMetadata(lines: readonly JsonlLineRecord[], fallback
     try { obj = JSON.parse(trimmed); } catch { continue; }
     if (!isRecord(obj)) continue;
     validJsonCount++;
+    if (recordOf) obj = recordOf(obj);
+    if (!isRecord(obj)) continue;
     const kind = classifyJsonlRecord(obj, subagent);
     if (kind === "sidechain") { sidechainCount++; continue; }
     if (kind === "unsupported_version" || kind === "unknown_type") { unsupportedVersionCount++; continue; }

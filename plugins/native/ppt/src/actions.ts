@@ -198,7 +198,7 @@ const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items
 /** Picture bytes are for the page that shows or places them; a model would only be handed long Base64. */
 const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject" | "undo">>> = {
-  create: { ...recordChange, ...takenBack }, outline: { ...recordChange, ...takenBack }, outline_ai: recordChange,
+  create: { ...recordChange, result_subject: { ...deckResult.result_subject, made: true }, ...takenBack }, outline: { ...recordChange, ...takenBack }, outline_ai: recordChange,
   update: deckChange, "images.add": deckChange, "charts.set": deckChange,
   delete: { ...afterWrite, undo: { capability_id: "ppt.restore", input: { id: "presentation_id", version: "version" } } }, restore: { ...afterWrite, result_subject: false },
   // The same figures read again leave the deck as it was: a refresh says a new version only when it wrote one.

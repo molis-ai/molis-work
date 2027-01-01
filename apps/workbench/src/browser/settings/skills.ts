@@ -1,5 +1,4 @@
 import type {
-  SkillBodyReadAnswer,
   SkillCatalogEntry,
   SkillImportCandidate,
   SkillImportConfirmRequest,
@@ -7,25 +6,19 @@ import type {
   SkillImportPreview,
   SkillInstallPreview,
   SkillSceneChoice,
-  SkillState,
   SkillUnavailableReason,
 } from "@molis-ai/molis-work-contracts/services/skills";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
+import { requestSkills, setSkillState, skillStateText, type SkillSetting } from "../skill-client.js";
 
-interface SkillReplies {
-  list: { skills: SkillCatalogEntry[]; scenes?: SkillSceneChoice[] };
-  set: SkillCatalogEntry;
-  body: SkillBodyReadAnswer;
-}
 interface InstallReplies {
   "skills/import/directory": { status: "cancelled" } | { status: "selected"; directory_id: string };
   "skills/import/preview": SkillImportPreview;
   "skills/import/confirm": SkillImportConfirmResult;
 }
-type Restore = SkillState | "inherit";
 type Retry = () => void;
 
 const readText = globalThis.t.text;
@@ -34,24 +27,13 @@ const button = (text: string, fn: () => void, variant = "secondary") => {
   n.addEventListener("click", fn);
   return n;
 };
-const api = <K extends keyof SkillReplies>(project: string, path: K, body: object = {}, key?: string) => {
-  return molisWorkRequest<SkillReplies[K]>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/skills/" + path, {
-    body,
-    key,
-    readOnly: path === "list" || path === "body",
-  });
-};
+const readList = (project: string) => requestSkills(project, "list");
 const installApi = <K extends keyof InstallReplies>(project: string, path: K, body: object = {}) =>
   molisWorkRequest<InstallReplies[K]>(
     "/projects/" + encodeURIComponent(project || "personal") + "/api/plugin-trust/" + path,
     { body },
   );
 
-const STATES = {
-  off: "workbench.skill-picks.state-off",
-  auto: "workbench.skill-picks.state-auto",
-  manual: "workbench.skill-picks.state-manual",
-};
 const CHANGE = {
   added: "workbench.settings.add",
   body_changed: "workbench.settings-skills.body-changed",
@@ -103,9 +85,9 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
 };
 
 interface SettingChange {
-  state: Restore;
+  state: SkillSetting;
   key?: string;
-  saved(restore: Restore): void;
+  saved(restore: SkillSetting): void;
   failed(cause: unknown): void;
 }
 const settingId = (project: string, { ref }: SkillCatalogEntry) => JSON.stringify([project, ref.install_id, ref.skill_id]);
@@ -127,21 +109,20 @@ const writeSetting = (project: string, skill: SkillCatalogEntry, request: Settin
   const verify = async () => {
     const target = latest().skill;
     unconfirmed.add(target);
-    const current = (await api(project, "list")).skills.find(item => settingId(project, item) === id);
+    const current = (await readList(project)).skills.find(item => settingId(project, item) === id);
     if (!current) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
     if (target === latest().skill) accept(current);
   };
   const save = async (): Promise<void> => {
-    let restore: Restore;
+    let restore: SkillSetting;
     try {
       // A missing receipt can mean either outcome. Read this scope before the next requested change.
       if (unconfirmed.has(latest().skill)) await verify();
       restore = latest().skill.local_state ?? "inherit";
       const before = undoVersion(latest().skill);
       if (!undoFrom || undoFrom === before) {
-        const next = await api(project, "set", {
-          scope: project ? "project" : "home", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: request.state,
-        }, request.key);
+        const next = { ...latest().skill };
+        await setSkillState(project, next, request.state, request.key);
         // A reload can already show a later choice, for both Save and Undo.
         const visible = latest().skill;
         if (before !== undoVersion(visible) && undoVersion(next) !== undoVersion(visible)) await verify();
@@ -166,7 +147,7 @@ const writeSetting = (project: string, skill: SkillCatalogEntry, request: Settin
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
-  changed: (restore?: Restore) => void,
+  changed: (restore?: SkillSetting) => void,
   failure: (cause: unknown, retry: Retry) => void,
 ) => {
   const pending = pendingSettings.get(settingId(project, skill));
@@ -182,7 +163,7 @@ const stateControls = (
       value: state,
       checked: (pending?.key ? pending.state : skill.state) === state,
     });
-    label.append(radio, el("span", "", readText(STATES[state])));
+    label.append(radio, el("span", "", readText(skillStateText[state])));
     const failed = (cause: unknown, key: string) => {
       for (const choice of group.querySelectorAll("input")) choice.checked = choice.value === skill.state;
       failure(cause, () => void set(key));
@@ -273,9 +254,9 @@ export const preview = (
 };
 
 export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) =>
-  renderEnable(panel, project, pluginId, done, await api(project, "list"));
+  renderEnable(panel, project, pluginId, done, await readList(project));
 
-const renderEnable = (panel: HTMLElement, project: string, pluginId: string, done: () => void, data: SkillReplies["list"]) => {
+const renderEnable = (panel: HTMLElement, project: string, pluginId: string, done: () => void, data: Awaited<ReturnType<typeof readList>>) => {
   if (Array.isArray(data.scenes)) setScenes(data.scenes);
   const skills = data.skills.filter((s) => s.pack.plugin_id === pluginId);
   if (!skills.length) return done();
@@ -438,7 +419,7 @@ export const importPanel = (panel: HTMLElement, project: string, reload: () => P
       try {
         if (!loaded) { await reload(); loaded = true; }
         if (!current()) return;
-        const data = await api(scope, "list");
+        const data = await readList(scope);
         if (current()) renderEnable(panel, scope, pluginId, close, data);
       } catch (cause) {
         if (!current()) return;
@@ -509,7 +490,7 @@ const showSavedNotice = (
   { notice, reload }: SkillDetailHooks,
   skill: SkillCatalogEntry,
   project: string,
-  restore: Restore,
+  restore: SkillSetting,
 ) => {
   notice.hidden = false;
   notice.className = "mw-alert";
@@ -582,7 +563,7 @@ export const detail = (
   );
   const failure = el("div", "", null, { hidden: true });
   const usage = el("div", "kit-skill-use");
-  const changed = (restore?: Restore) => {
+  const changed = (restore?: SkillSetting) => {
     // The kit can be cached offscreen. A replaced detail no longer shares its page's Undo.
     if (box.closest("[data-kit-settings]") !== hooks.notice.closest("[data-kit-settings]")) return;
     failure.hidden = true;
@@ -633,7 +614,7 @@ export const detail = (
     const read = async () => {
       full.ariaBusy = "true";
       try {
-        const result = (await api(project, "body", { refs: [skill.ref] })).results[0];
+        const result = (await requestSkills(project, "body", { refs: [skill.ref] })).results[0];
         if (!full.isConnected) return;
         if (!result?.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
         full.removeAttribute("role");

@@ -1,3 +1,4 @@
+import { matchSelector, miniClassList, miniDataset, parseMiniHtml } from "./fixtures/mini-element.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACCEPTANCE_REPORT_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
@@ -174,97 +175,6 @@ test("listGoals continues from saved sort keys after the cursor goal changes", (
 
 const EVENT_DOC_BUNDLE = readFileSync(new URL("../plugins/native/goals/dist/event-document-bundle.js", import.meta.url), "utf8");
 const PROPOSAL_BUNDLE = readFileSync(new URL("../plugins/native/goals/dist/proposal-bundle.js", import.meta.url), "utf8");
-const GOAL_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-const goalKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-const goalDecode = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
-
-function goalSplitTop(input: string, sep: string): string[] {
-  const parts: string[] = [];
-  let depth = 0, quote = "", start = 0;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    if (quote) { if (ch === quote) quote = ""; continue; }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "(" || ch === "[") depth++;
-    else if (ch === ")" || ch === "]") depth--;
-    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
-  }
-  parts.push(input.slice(start).trim());
-  return parts.filter(Boolean);
-}
-
-function goalMatchSimple(el: GoalDomNode, simple: string): boolean {
-  let rest = simple.trim();
-  while (rest) {
-    if (rest.startsWith(":not(")) {
-      let depth = 0, end = -1;
-      for (let i = 4; i < rest.length; i++) {
-        if (rest[i] === "(") depth++;
-        else if (rest[i] === ")") { depth--; if (depth === 0) { end = i; break; } }
-      }
-      if (goalMatchSelector(el, rest.slice(5, end))) return false;
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith(":disabled")) { if (!el.disabled) return false; rest = rest.slice(9); }
-    else if (rest.startsWith(":checked")) { if (!el.checked) return false; rest = rest.slice(8); }
-    else if (rest.startsWith(":invalid")) { return false; }
-    else if (rest.startsWith("[")) {
-      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
-      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
-      else {
-        const key = expr.slice(0, eq).trim();
-        let val = expr.slice(eq + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
-        if (el.getAttribute(key) !== val) return false;
-      }
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith(".")) {
-      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (!el.classList.contains(m[1]!)) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("#")) {
-      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (el.getAttribute("id") !== m[1]) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
-    else {
-      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
-      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
-      rest = rest.slice(m[0].length);
-    }
-  }
-  return true;
-}
-
-function goalMatchSelector(el: GoalDomNode, selector: string): boolean {
-  for (const branch of goalSplitTop(selector, ",")) {
-    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
-    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
-    for (let i = 0; i < branch.length; i++) {
-      const ch = branch[i]!;
-      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
-      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
-      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
-      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
-      if (depth === 0 && (ch === " " || ch === ">")) {
-        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
-        if (ch === ">") rel = ">";
-        continue;
-      }
-      cur += ch;
-    }
-    if (cur) tokens.push({ rel, part: cur });
-    const check = (node: GoalDomNode, idx: number): boolean => {
-      if (!goalMatchSimple(node, tokens[idx]!.part)) return false;
-      if (idx === 0) return true;
-      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
-      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
-      return false;
-    };
-    if (tokens.length && check(el, tokens.length - 1)) return true;
-  }
-  return false;
-}
-
 class GoalDomNode {
   readonly tagName: string;
   parentNode: GoalDomNode | null = null;
@@ -279,33 +189,11 @@ class GoalDomNode {
   inert = false;
   open = false;
   private _text = "";
-  readonly dataset: Record<string, string>;
-  readonly classList = {
-    add: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) if (n) set.add(n);
-      this.className = [...set].join(" ");
-    },
-    remove: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) set.delete(n);
-      this.className = [...set].join(" ");
-    },
-    toggle: (name: string, force?: boolean) => {
-      const next = force ?? !this.classList.contains(name);
-      if (next) this.classList.add(name); else this.classList.remove(name);
-      return next;
-    },
-    contains: (name: string) => this.className.split(/\s+/u).includes(name),
-  };
+  readonly dataset = miniDataset(this);
+  readonly classList = miniClassList(this);
 
   constructor(tag: string) {
     this.tagName = tag.toUpperCase();
-    this.dataset = new Proxy<Record<string, string>>({}, {
-      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + goalKebab(prop)) : undefined,
-      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + goalKebab(prop), String(val)); return true; },
-      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + goalKebab(prop)); return true; },
-    });
   }
   get parentElement(): GoalDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
   get children(): GoalDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
@@ -326,7 +214,7 @@ class GoalDomNode {
     this._text = String(v ?? "");
   }
   get innerHTML(): string { return this.textContent; }
-  set innerHTML(html: string) { this.replaceChildren(...parseGoalHtml(html)); }
+  set innerHTML(html: string) { this.replaceChildren(...parseMiniHtml(html, createGoalNode).childNodes); }
   setAttribute(name: string, value: string) {
     const lower = name.toLowerCase();
     this.attrs.set(lower, String(value));
@@ -374,7 +262,7 @@ class GoalDomNode {
   }
   getClientRects() { return [{ width: 10, height: 10 }]; }
   focus() {}
-  matches(selector: string): boolean { return goalMatchSelector(this, selector); }
+  matches(selector: string): boolean { return matchSelector(this, selector); }
   closest(selector: string): GoalDomNode | null {
     for (let cur: GoalDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
     return null;
@@ -423,27 +311,6 @@ function createGoalNode(tag: string): GoalDomNode {
   }
 }
 
-function parseGoalHtml(html: string): GoalDomNode[] {
-  const root = new GoalDomNode("#FRAGMENT"), stack = [root];
-  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
-  for (const m of html.matchAll(token)) {
-    const parent = stack.at(-1)!;
-    if (m[1]) {
-      const closing = m[1].toUpperCase();
-      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
-    } else if (m[2]) {
-      const tag = m[2].toLowerCase();
-      const el = createGoalNode(tag);
-      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
-        el.setAttribute(attr[1]!, goalDecode(attr[2] ?? attr[3] ?? attr[4] ?? ""));
-      }
-      parent.append(el);
-      if (!m[4] && !GOAL_VOID.has(tag)) stack.push(el);
-    } else if (m[5]) parent.append(goalDecode(m[5]));
-  }
-  return root.childNodes;
-}
-
 class FakeFormData {
   private readonly entries = new Map<string, string[]>();
   constructor(form: GoalDomNode) {
@@ -467,7 +334,7 @@ function createGoalSandbox(options: {
   const body = new GoalDomNode("body");
   const pane = new GoalDomNode("div");
   pane.setAttribute("data-document-pane", "");
-  pane.append(...parseGoalHtml(options.paneHtml));
+  pane.append(...parseMiniHtml(options.paneHtml, createGoalNode).childNodes);
   body.append(pane);
 
   const packs = chinesePagePacks("goals");

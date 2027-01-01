@@ -322,9 +322,9 @@ function createDesktopSurfaceDriver(baseCtx: DeskContext): HostSurfaceDriver {
     async driver => operation(driver, await driver.requireOriginal(expected)));
   const release = async (context: HostSurfaceContext, ended?: HostSurfaceRoundEnd) => {
     retired.add(context);
-    const round = rounds.get(context); if (!round) return;
-    round.live = false;
-    baseCtx.release(context, ended); rounds.delete(context);
+    const round = rounds.get(context);
+    if (round) { round.live = false; rounds.delete(context); }
+    baseCtx.release(context, ended);
   };
   return {
     kind: "desktop", project_id: null,

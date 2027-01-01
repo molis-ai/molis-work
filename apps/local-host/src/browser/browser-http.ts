@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { ACTION_ERROR_TEXT_KEYS, ActionError, requireSynchronous, type ActionPro
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { BROWSER_MESSAGE_MAX_BYTES, BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { bindWebSocketAuthority, hostLog, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
+import { bindWebSocketAuthority, hostLog, localizeActionErrorResponse, localizeWebErrorMessage, pageOwnRequest, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { browserErrors, isBrowserError, type BrowserHost, type BrowserListener, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 import type { RawData, WebSocket } from "ws";
@@ -14,6 +15,7 @@ import { webEffectControl } from "../authorization-settings-control.js";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { servePageSocket } from "../page-socket.js";
 import { homePermissionServiceFor } from "../permission-host.js";
+import { pluginPageRequest } from "../plugin-page-authority.js";
 import type { HostActionClients, HostProjects } from "../project-host-ports.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
@@ -283,217 +285,226 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
   const isSettingsRoute = url.pathname === "/api/browser/search-engine"
     || ((url.pathname === "/api/browser/ai" || url.pathname === "/api/browser/local-pages") && Boolean(ports.sites))
     || (url.pathname === "/api/browser/sites" && Boolean(ports.sites));
-  if (isSettingsRoute) {
-    const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
-    const entry: BrowserSettingsEntry = { browsers: ports.browsers, ...(ports.sites ? { sites: ports.sites } : {}) };
-    const call = ports.host ? { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent } : undefined;
-    const assertWorkbench = () => {
-      control.assertCurrent();
-      if (request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
-        throw new ActionError("actions.forbidden", "Browser settings belong to the person's own page", { text_key: "common.error.forbidden" });
-      }
-    };
-    try {
-      if (url.pathname === "/api/browser/search-engine") {
-        if (request.method === "POST") {
-          assertWorkbench();
-          const body = await readNativePluginJsonBody(request);
-          assertWorkbench();
-          if (typeof body.engine !== "string" || !body.engine) {
-            throw browserErrors.load_failed("Unknown browser search engine", { key: "common.error.invalid" });
-          }
-          const result = call
-            ? await browserDoor.invoke(call, browserActions.searchEngine.definition, { engine: body.engine })
-            : selectBrowserSearchEngine(entry, body.engine);
-          assertWorkbench();
-          writeNativePluginJsonResponse(response, { status: 200, body: result });
-          return true;
-        }
-        if (request.method !== "GET") {
-          writeNativePluginJsonResponse(response, { status: 405, body: { error: "Method not allowed" } });
-          return true;
-        }
-        assertWorkbench();
-        const result = call
-          ? await browserDoor.invoke(call, browserActions.read.definition, { section: "search_engine" })
-          : readBrowserSettings(entry, "search_engine");
-        assertWorkbench();
-        writeNativePluginJsonResponse(response, { status: 200, body: result });
-        return true;
-      }
-      if (url.pathname === "/api/browser/ai" && ports.sites) {
-        // Whether AI may use the side panel browser at all; the next round reads this when it starts, one under way before each look and act.
-        if (request.method === "GET") {
-          assertWorkbench();
-          const result = call
-            ? await browserDoor.invoke(call, browserActions.read.definition, { section: "ai" })
-            : readBrowserSettings(entry, "ai");
-          assertWorkbench();
-          writeNativePluginJsonResponse(response, { status: 200, body: result });
-          return true;
-        }
-        if (request.method === "POST") {
-          assertWorkbench();
-          const body = await readNativePluginJsonBody(request, 1_000);
-          assertWorkbench();
-          if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
-          const result = call
-            ? await browserDoor.invoke(call, browserActions.ai.definition, { enabled: body.enabled })
-            : setBrowserAiEnabled(entry, body.enabled);
-          assertWorkbench();
-          writeNativePluginJsonResponse(response, { status: 200, body: result });
-          return true;
-        }
-        return false;
-      }
-      if (url.pathname === "/api/browser/local-pages" && ports.sites) {
-        // Whether steps on pages this computer serves go on unasked; a round under way hears it at its next step.
-        if (request.method !== "GET" && request.method !== "POST") return false;
-        assertWorkbench();
-        let result: { unasked: boolean };
-        if (request.method === "GET") result = (call ? await browserDoor.invoke(call, browserActions.read.definition, { section: "local_pages" }) : readBrowserSettings(entry, "local_pages")) as typeof result;
-        else {
-          const { unasked } = await readNativePluginJsonBody(request, 1_000);
-          assertWorkbench();
-          if (typeof unasked !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
-          result = call ? await browserDoor.invoke(call, browserActions.localPages.definition, { unasked }) : setLocalPagesUnasked(entry, unasked);
-        }
-        assertWorkbench();
-        writeNativePluginJsonResponse(response, { status: 200, body: result });
-        return true;
-      }
-      if (url.pathname === "/api/browser/sites" && ports.sites) {
-        // Sites AI may use without asking, or never; read and changed only by the local person.
-        if (request.method === "GET") {
-          assertWorkbench();
-          const result = call
-            ? await browserDoor.invoke(call, browserActions.read.definition, { section: "sites" })
-            : readBrowserSettings(entry, "sites");
-          assertWorkbench();
-          writeNativePluginJsonResponse(response, { status: 200, body: result });
-          return true;
-        }
-        if (request.method === "POST") {
-          assertWorkbench();
-          const body = await readNativePluginJsonBody(request, 10_000);
-          assertWorkbench();
-          const decision = body.decision === "allow" || body.decision === "block" || body.decision === "forget" ? body.decision : null;
-          if (!decision || typeof body.scope !== "string") throw new ActionError("actions.input_invalid", "Invalid browser site decision or scope", { text_key: "common.error.invalid" });
-          if (!SITE_ORIGIN_PATTERN.test(body.scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
-          const result = call
-            ? await browserDoor.invoke(call, browserActions.decideSite.definition, { scope: body.scope, decision })
-            : decideBrowserSite(entry, body.scope, decision);
-          assertWorkbench();
-          writeNativePluginJsonResponse(response, { status: 200, body: result });
-          return true;
-        }
-        return false;
-      }
-    } catch (error) {
-      fail(error);
-      return true;
-    } finally {
-      control.dispose();
+  const match = isSettingsRoute ? null : PROJECT_BROWSER_ROUTE.exec(url.pathname);
+  if (!isSettingsRoute && !match) return false;
+  const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
+  const assertWorkbench = () => {
+    control.assertCurrent();
+    if (!webManagementAuthenticated(request) || !pageOwnRequest(request)
+      || pluginPageRequest(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+      throw new ActionError("actions.forbidden", "Browser access belongs to the person's own page", { text_key: "common.error.forbidden" });
     }
-  }
-  const match = PROJECT_BROWSER_ROUTE.exec(url.pathname);
-  if (!match) return false;
-  const projectId = decodeURIComponent(match[1]!);
-  const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  const uploadControl = match[2] === "upload" && request.method === "POST"
-    ? webEffectControl(request, response, ports.host, ports.assertAccountCurrent) : undefined;
+  };
   try {
-  if (!await ports.projectExists(projectId)) {
-    sendLocalWebRefusal(response, browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
-    return true;
-  }
-    uploadControl?.assertCurrent();
-  // The page of a conversation, named as `BrowserPageState.conversation_id` names it; without one, the person's own.
-  const conversation = url.searchParams.get("conversation");
-  if (conversation !== null && !isConversationId(conversation)) {
-    sendLocalWebRefusal(response, browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
-    return true;
-  }
-  const page = ports.browsers().existingPage(projectId, conversation);
-    if (match[2] === "glance" && request.method === "GET") {
-      await sendGlance(ports.browsers(), projectId, conversation, response);
-      return true;
-    }
-    if (match[2] === "capture" && request.method === "POST") {
-      if (!page) throw browserErrors.page_missing("No browser page to capture", { key: "common.error.browser-no-page" });
-      json(200, { capture: await page.capture() });
-      return true;
-    }
-    if (match[2] === "picture" && request.method === "POST") {
-      if (!page) throw browserErrors.page_missing("No browser page with a picture", { key: "common.error.browser-no-page" });
-      json(200, { picture: await page.picture(String((await readNativePluginJsonBody(request, 1_000)).key ?? "")) });
-      return true;
-    }
-    if (uploadControl) {
-      if (!page) throw browserErrors.page_missing("No browser page for upload", { key: "common.error.browser-no-page" });
-      const body = await readNativePluginJsonBody(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4));
-      uploadControl.assertCurrent();
-      const files = Array.isArray(body.files) ? body.files as Array<{ name?: unknown; data?: unknown }> : [];
-      if (!files.length) throw browserErrors.invalid("Browser upload has no files", { key: "common.error.invalid" });
-      // C-03: a separator or control character cannot become part of a path on disk; otherwise the name is the person's, whole (decision 91).
-      const names = files.map(file => String(file.name ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_") || "file");
-      // L5: a file system holds a name of at most 255 bytes; a longer one is refused, never shortened.
-      if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {
-        throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.desktop-shelf.invalid-filename" });
-      }
-      const browser = ports.browsers(), staged: string[] = [];
+    if (isSettingsRoute) {
+      const entry: BrowserSettingsEntry = { browsers: ports.browsers, ...(ports.sites ? { sites: ports.sites } : {}) };
+      const call = ports.host ? { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: assertWorkbench } : undefined;
       try {
-        fs.mkdirSync(browser.uploadsRoot, { recursive: true, mode: 0o700 });
-        let total = 0;
-        const written = files.map((file, index) => {
-          const bytes = Buffer.from(String(file.data ?? ""), "base64");
-          total += bytes.byteLength;
-          if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed("Browser upload exceeds the byte limit", { key: "common.error.browser-file-too-large" });
-          // Keep each name even when two selected files share it, including after filename sanitization.
-          const dir = fs.mkdtempSync(path.join(browser.uploadsRoot, "file-"));
-          staged.push(dir);
-          const target = path.join(dir, names[index]!);
-          fs.writeFileSync(target, bytes, { mode: 0o600 });
-          return target;
-        });
-        await page.chooseFiles(String(body.chooser_id ?? ""), written, uploadControl.assertCurrent);
-        json(200, { chosen: written.map(file => path.basename(file)) });
+        if (url.pathname === "/api/browser/search-engine") {
+          if (request.method === "POST") {
+            assertWorkbench();
+            const body = await readNativePluginJsonBody(request);
+            assertWorkbench();
+            if (typeof body.engine !== "string" || !body.engine) {
+              throw browserErrors.load_failed("Unknown browser search engine", { key: "common.error.invalid" });
+            }
+            const result = call
+              ? await browserDoor.invoke(call, browserActions.searchEngine.definition, { engine: body.engine })
+              : selectBrowserSearchEngine(entry, body.engine);
+            assertWorkbench();
+            writeNativePluginJsonResponse(response, { status: 200, body: result });
+            return true;
+          }
+          if (request.method !== "GET") {
+            writeNativePluginJsonResponse(response, { status: 405, body: { error: "Method not allowed" } });
+            return true;
+          }
+          assertWorkbench();
+          const result = call
+            ? await browserDoor.invoke(call, browserActions.read.definition, { section: "search_engine" })
+            : readBrowserSettings(entry, "search_engine");
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        if (url.pathname === "/api/browser/ai" && ports.sites) {
+          // Whether AI may use the side panel browser at all; the next round reads this when it starts, one under way before each look and act.
+          if (request.method === "GET") {
+            assertWorkbench();
+            const result = call
+              ? await browserDoor.invoke(call, browserActions.read.definition, { section: "ai" })
+              : readBrowserSettings(entry, "ai");
+            assertWorkbench();
+            writeNativePluginJsonResponse(response, { status: 200, body: result });
+            return true;
+          }
+          if (request.method === "POST") {
+            assertWorkbench();
+            const body = await readNativePluginJsonBody(request, 1_000);
+            assertWorkbench();
+            if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
+            const result = call
+              ? await browserDoor.invoke(call, browserActions.ai.definition, { enabled: body.enabled })
+              : setBrowserAiEnabled(entry, body.enabled);
+            assertWorkbench();
+            writeNativePluginJsonResponse(response, { status: 200, body: result });
+            return true;
+          }
+          return false;
+        }
+        if (url.pathname === "/api/browser/local-pages" && ports.sites) {
+          // Whether steps on pages this computer serves go on unasked; a round under way hears it at its next step.
+          if (request.method !== "GET" && request.method !== "POST") return false;
+          assertWorkbench();
+          let result: { unasked: boolean };
+          if (request.method === "GET") result = (call ? await browserDoor.invoke(call, browserActions.read.definition, { section: "local_pages" }) : readBrowserSettings(entry, "local_pages")) as typeof result;
+          else {
+            const { unasked } = await readNativePluginJsonBody(request, 1_000);
+            assertWorkbench();
+            if (typeof unasked !== "boolean") throw new ActionError("actions.input_invalid", "Expected a boolean browser setting", { text_key: "common.error.invalid" });
+            result = call ? await browserDoor.invoke(call, browserActions.localPages.definition, { unasked }) : setLocalPagesUnasked(entry, unasked);
+          }
+          assertWorkbench();
+          writeNativePluginJsonResponse(response, { status: 200, body: result });
+          return true;
+        }
+        if (url.pathname === "/api/browser/sites" && ports.sites) {
+          // Sites AI may use without asking, or never; read and changed only by the local person.
+          if (request.method === "GET") {
+            assertWorkbench();
+            const result = call
+              ? await browserDoor.invoke(call, browserActions.read.definition, { section: "sites" })
+              : readBrowserSettings(entry, "sites");
+            assertWorkbench();
+            writeNativePluginJsonResponse(response, { status: 200, body: result });
+            return true;
+          }
+          if (request.method === "POST") {
+            assertWorkbench();
+            const body = await readNativePluginJsonBody(request, 10_000);
+            assertWorkbench();
+            const decision = body.decision === "allow" || body.decision === "block" || body.decision === "forget" ? body.decision : null;
+            if (!decision || typeof body.scope !== "string") throw new ActionError("actions.input_invalid", "Invalid browser site decision or scope", { text_key: "common.error.invalid" });
+            if (!SITE_ORIGIN_PATTERN.test(body.scope)) throw new ActionError("actions.input_invalid", "Expected an HTTP or HTTPS origin", { text_key: "workbench.browser.error.site-address" });
+            const result = call
+              ? await browserDoor.invoke(call, browserActions.decideSite.definition, { scope: body.scope, decision })
+              : decideBrowserSite(entry, body.scope, decision);
+            assertWorkbench();
+            writeNativePluginJsonResponse(response, { status: 200, body: result });
+            return true;
+          }
+          return false;
+        }
       } catch (error) {
-        // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
-        for (const dir of staged) browser.removeUpload(dir);
-        throw error;
+        fail(error);
+        return true;
+      }
+      return false;
+    }
+    const projectId = decodeURIComponent(match![1]!);
+    const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
+    try {
+      assertWorkbench();
+      if (!await ports.projectExists(projectId)) {
+        assertWorkbench();
+        sendLocalWebRefusal(response, browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
+        return true;
+      }
+      assertWorkbench();
+      // The page of a conversation, named as `BrowserPageState.conversation_id` names it; without one, the person's own.
+      const conversation = url.searchParams.get("conversation");
+      if (conversation !== null && !isConversationId(conversation)) {
+        sendLocalWebRefusal(response, browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
+        return true;
+      }
+      const page = ports.browsers().existingPage(projectId, conversation);
+      if (match![2] === "glance" && request.method === "GET") {
+        await sendGlance(ports.browsers(), projectId, conversation, response, assertWorkbench);
+        return true;
+      }
+      if (match![2] === "capture" && request.method === "POST") {
+        if (!page) throw browserErrors.page_missing("No browser page to capture", { key: "common.error.browser-no-page" });
+        const capture = await page.capture();
+        assertWorkbench();
+        json(200, { capture });
+        return true;
+      }
+      if (match![2] === "picture" && request.method === "POST") {
+        if (!page) throw browserErrors.page_missing("No browser page with a picture", { key: "common.error.browser-no-page" });
+        const body = await readNativePluginJsonBody(request, 1_000);
+        assertWorkbench();
+        const picture = await page.picture(String(body.key ?? ""));
+        assertWorkbench();
+        json(200, { picture });
+        return true;
+      }
+      if (match![2] === "upload" && request.method === "POST") {
+        if (!page) throw browserErrors.page_missing("No browser page for upload", { key: "common.error.browser-no-page" });
+        const body = await readNativePluginJsonBody(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4));
+        assertWorkbench();
+        const files = Array.isArray(body.files) ? body.files as Array<{ name?: unknown; data?: unknown }> : [];
+        if (!files.length) throw browserErrors.invalid("Browser upload has no files", { key: "common.error.invalid" });
+        // C-03: a separator or control character cannot become part of a path on disk; otherwise the name is the person's, whole (decision 91).
+        const names = files.map(file => String(file.name ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_") || "file");
+        // L5: a file system holds a name of at most 255 bytes; a longer one is refused, never shortened.
+        if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {
+          throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.desktop-shelf.invalid-filename" });
+        }
+        const browser = ports.browsers(), written: string[] = [];
+        try {
+          let total = 0;
+          for (const [index, file] of files.entries()) {
+            const bytes = Buffer.from(String(file.data ?? ""), "base64");
+            total += bytes.byteLength;
+            if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed("Browser upload exceeds the byte limit", { key: "common.error.browser-file-too-large" });
+            // Files from different folders can have the same name. The page owns each copy's parent directory.
+            const target = path.join(browser.uploadsRoot, randomUUID(), names[index]!);
+            written.push(target);
+            fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+            fs.writeFileSync(target, bytes, { mode: 0o600 });
+          }
+          assertWorkbench();
+          await page.chooseFiles(String(body.chooser_id ?? ""), written, assertWorkbench);
+        } catch (error) {
+          // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
+          for (const file of written) browser.removeUpload(path.dirname(file));
+          throw error;
+        }
+        assertWorkbench();
+        json(200, { chosen: names });
+        return true;
+      }
+      if (match![3] && request.method === "GET") {
+        const download = page?.download(match![3]);
+        const file = download?.state === "completed" ? fs.statSync(ports.browsers().downloadPath(match![3]), { throwIfNoEntry: false }) : undefined;
+        if (!download || !file?.isFile()) throw browserErrors.download_missing("Browser download missing or incomplete", { key: "common.error.browser-download-missing" });
+        assertWorkbench();
+        response.writeHead(200, {
+          "content-length": file.size,
+          "content-type": "application/octet-stream",
+          "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(download.filename)}`,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        });
+        // The answer has begun, so what goes wrong now can only end it: `pipeline` closes both sides, and a person who left is no failure.
+        await pipeline(fs.createReadStream(ports.browsers().downloadPath(match![3])), response).catch(error => {
+          if (!request.socket.destroyed) hostLog.warn("browser", "download_send_failed", error);
+        });
+        return true;
+      }
+      json(405, { error: "Method not allowed" });
+      return true;
+    } catch (error) {
+      if (isBrowserError(error)) {
+        const failed = localizeActionErrorResponse(error);
+        writeLocalJson(response, 409, failed.body);
+      } else {
+        sendLocalWebRefusal(response, error);
       }
       return true;
     }
-    if (match[3] && request.method === "GET") {
-      const download = page?.download(match[3]);
-      const file = download?.state === "completed" ? fs.statSync(ports.browsers().downloadPath(match[3]), { throwIfNoEntry: false }) : undefined;
-      if (!download || !file?.isFile()) throw browserErrors.download_missing("Browser download missing or incomplete", { key: "common.error.browser-download-missing" });
-      response.writeHead(200, {
-        "content-length": file.size,
-        "content-type": "application/octet-stream",
-        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(download.filename)}`,
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-      });
-      // The answer has begun, so what goes wrong now can only end it: `pipeline` closes both sides, and a person who left is no failure.
-      await pipeline(fs.createReadStream(ports.browsers().downloadPath(match[3])), response).catch(error => {
-        if (!request.socket.destroyed) hostLog.warn("browser", "download_send_failed", error);
-      });
-      return true;
-    }
-    json(405, { error: "Method not allowed" });
-    return true;
-  } catch (error) {
-    if (isBrowserError(error)) {
-      const failed = localizeActionErrorResponse(error);
-      writeLocalJson(response, 409, failed.body);
-    } else {
-      sendLocalWebRefusal(response, error);
-    }
-    return true;
   } finally {
-    uploadControl?.dispose();
+    control.dispose();
   }
 }
 

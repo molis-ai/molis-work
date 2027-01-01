@@ -55,6 +55,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   scopeSeq: number;
   filings: { started: number; latestSaved: number };
   invalidate: () => void;
+  setStale?: (error: unknown) => void;
   saved: (next: SessionScopeWithMeta) => void;
   readonly droidBar: HTMLElement;
   readonly unfiledBadge: HTMLElement;
@@ -181,7 +182,7 @@ async function loadSurfaceScopeMeta(ctx: SurfaceCtx) {
   return true;
 }
 
-async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset" | "refresh" | "next" | "previous" = "reset"): Promise<void> {
+async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset" | "refresh" | "next" | "previous" = "reset", background = false): Promise<void> {
   if (!ctx.scope && !await loadSurfaceScopeMeta(ctx)) return;
   if (page === "next" && !ctx.nextCursor || page === "previous" && ctx.pageCursors.length === 1) return;
   const pageCursors = page === "reset" ? [null] : page === "next" ? [...ctx.pageCursors, ctx.nextCursor]
@@ -234,6 +235,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
       paintReader(ctx);
     }
     read.state = "ready";
+    ctx.setStale?.(null);
     if (page === "reset") void ctx.follow?.refresh();
     // The first empty read often precedes discovery. Reserve stop() for unmount.
     ctx.poller.kick(!ctx.sources.some((s) => s.state === "reading"));
@@ -250,8 +252,14 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
     read.state = "failed";
     read.error = error;
     read.retry = () => { if (ctx.listRead === read) void loadSurfaceList(ctx, withSuggest, page); };
-    // With nothing listed yet, the list says it in place with its own retry; a toast would say it twice.
-    if (visibleSessions(ctx).length) showError(error);
+    if (background) {
+      const { status = 0 } = error as { status?: number };
+      if (status >= 400 && status < 500) { ctx.invalidate(); return; }
+      ctx.setStale?.(error);
+    } else if (visibleSessions(ctx).length) {
+      // With nothing listed yet, the list says it in place with its own retry; a toast would say it twice.
+      showError(error);
+    }
   } finally {
     if (ctx.listRead === read) paintSurfaceList(ctx);
   }
@@ -329,7 +337,7 @@ async function markSeen(ctx: SurfaceCtx, hist: { session: ExternalSessionRow; en
 }
 
 /** What a run added at the end of the record: put after what is already read, with the reader left where the person has it. */
-async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string): Promise<void> {
+async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string, background = false): Promise<void> {
   const seq = ctx.detailSeq;
   if (ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
   // Delivery and completion both request the newest page, sometimes before the other read returns.
@@ -359,7 +367,7 @@ async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string): Promise<v
       el.scrollTop = low ? el.scrollHeight : top;
     }
   } catch (error) {
-    if (current()) showError(error);
+    if (current() && !background) showError(error);
   }
 }
 
@@ -484,9 +492,13 @@ function createScopeLifecycle(
     organizer.invalidate();
     void organizer.refresh();
   }
-  async function recheck(refresh = false) {
+  async function recheck(refresh = false, online = false) {
     const before = ctx.scope, seq = ctx.scopeSeq;
-    if (!before || signal?.aborted) return;
+    if (signal?.aborted) return;
+    if (!before) {
+      if ((refresh || online) && ctx.listRead?.state === "failed") void loadSurfaceList(ctx);
+      return;
+    }
     try {
       const next = await sessionsApi.scopeRead(false);
       if (seq !== ctx.scopeSeq || before !== ctx.scope) return;
@@ -500,10 +512,12 @@ function createScopeLifecycle(
       if (turned) resetOrganizer();
       ctx.scope = next;
       if (turned) ctx.follow?.paint();
-      const stale = ctx.root.hasAttribute("data-stale");
-      sayStale(null);
-      if (stale && !refresh) void ctx.follow?.refresh();
-      if (refresh || stale) await loadSurfaceList(ctx, true, refresh ? "reset" : "refresh");
+      const stale = ctx.root.hasAttribute("data-stale") || (online && ctx.listRead?.state === "failed");
+      if (refresh || !stale) sayStale(null);
+      if (refresh || stale) {
+        await loadSurfaceList(ctx, true, refresh ? "reset" : "refresh", !refresh);
+        if (stale && !refresh && ctx.listRead?.state === "ready") void ctx.follow?.refresh();
+      }
     } catch (error) {
       if (seq !== ctx.scopeSeq || before !== ctx.scope) return;
       // Refused, so the person may no longer read this. With no answer nothing says the scope changed: what they are reading and writing stays.
@@ -549,7 +563,7 @@ function createScopeLifecycle(
     resetOrganizer();
     void recheck();
   }
-  return { recheck, scopeSaved, permitChanged };
+  return { recheck, scopeSaved, permitChanged, sayStale };
 }
 
 interface SessionNavigation {
@@ -570,7 +584,7 @@ function mountSessionsSurface(
   let lifecycle!: ReturnType<typeof createScopeLifecycle>;
   const poller = createDiscoveryPoller({
     isActive: () => root.isConnected && !root.closest("[hidden], [data-surface-pool]") && ctx.listRead?.state !== "loading" && ctx.sources.some((s) => s.state === "reading"),
-    async onTick() { await loadSurfaceList(ctx, false, "refresh"); return ctx.sources.some((s) => s.state === "reading"); },
+    async onTick() { await loadSurfaceList(ctx, false, "refresh", true); return ctx.sources.some((s) => s.state === "reading"); },
   });
   ctx = {
     root, sourcesEl: q("[data-sessions-sources]"), sourceButton: q("[data-sources-toggle]"), bodyEl: q("[data-sessions-body]"),
@@ -598,10 +612,12 @@ function mountSessionsSurface(
       shown: () => ctx.view === "project" && ctx.sources.some(source => source.state !== "not_allowed" && source.state !== "unsupported"),
       changed: async () => { await loadSurfaceScopeMeta(ctx); await loadSurfaceList(ctx, false, "refresh"); },
       look: async () => {
-        if (!ctx.scope) return;
-        await loadSurfaceList(ctx, false, "refresh");
+        if (!ctx.scope) return false;
+        await loadSurfaceList(ctx, false, "refresh", true);
+        if (ctx.listRead?.state !== "ready") return false;
         const row = ctx.detail && ctx.rows.find(one => one.session_key === ctx.detail!.row.session_key);
-        if (row?.news?.new_count) await loadNewestEntries(ctx, row.session_key);
+        if (row?.news?.new_count) await loadNewestEntries(ctx, row.session_key, true);
+        return true;
       },
       showUnfiled: () => { ctx.view = "unfiled"; void loadSurfaceList(ctx); },
     });
@@ -645,6 +661,7 @@ function mountSessionsSurface(
     changed: () => void organizer.refresh(),
   });
   lifecycle = createScopeLifecycle(ctx, organizer, q("[data-sessions-undo]"), q("[data-sessions-attention]"), q("[data-sessions-stale]"), signal);
+  ctx.setStale = lifecycle.sayStale;
   signal?.addEventListener("abort", () => {
     ctx.listRead?.controller.abort();
     ++ctx.scopeSeq;
@@ -706,7 +723,7 @@ function mountSessionsSurface(
     toast: (msg, err) => showToast?.(msg, err),
   }, signal);
   scopeSheet.onSaved(lifecycle.scopeSaved, signal, lifecycle.permitChanged);
-  watchSessionChanges(signal, projectId, () => void lifecycle.recheck(), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
+  watchSessionChanges(signal, projectId, (online) => void lifecycle.recheck(false, online), (scope) => scope ? lifecycle.scopeSaved() : lifecycle.permitChanged());
   void organizer.refresh();
   paintSurfaceList(ctx);
   void loadSurfaceList(ctx);

@@ -27,7 +27,26 @@ interface BatchBody { materials: StoredMaterial[]; candidates: TodoCandidate[]; 
 type TodoChangeField = NonNullable<TodoCandidate["existing"]>["protected"][number]["field"];
 
 const BATCH_COLUMNS = ["origin", "method", "title", "body_json", "status", "created_at", "updated_at", "revision", "request_id"] as const;
-const fingerprint = (title: string) => title.trim();
+// Remember the decision for this task in this source. Keep addresses out of the memory key.
+function fingerprint({ existing, title, kind, owner, waiting, due_date, due_time, due_phrase }: Omit<TodoCandidateDraft, "ref">): string {
+  if (existing) return existing.item_id;
+  const target = [kind, owner.stated ? owner.value : null, waiting?.who, waiting?.what, waiting?.address];
+  return createHash("sha256").update(JSON.stringify([target, title.trim(), due_date ?? due_phrase, due_time])).digest("hex");
+}
+
+const rank = { conflict: 5, update: 4, reopen: 3, maybe_done: 2, same: 1 };
+function combine(first: TodoCandidateDraft, next: TodoCandidateDraft): TodoCandidateDraft {
+  // A split call can repeat the same new task without seeing its source. Keep only the grounded draft.
+  if (!first.existing && !next.existing && Boolean(first.evidence.length) !== Boolean(next.evidence.length)) return first.evidence.length ? first : next;
+  const replace = first.existing && next.existing && rank[next.existing.relation] > rank[first.existing.relation];
+  const [chosen, other] = replace ? [next, first] : [first, next];
+  // A passage about the task cannot verify a different claim that it changed or was completed.
+  return { ...chosen, ...(other.unverified ? { unverified: true } : {}),
+    depends_on: [...chosen.depends_on, ...other.depends_on],
+    evidence: [...chosen.evidence, ...other.evidence.filter(entry => !chosen.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
+    uncertain: [...new Set([...chosen.uncertain, ...other.uncertain])] };
+}
+
 const preselected = (candidate: Pick<TodoCandidateDraft, "kind" | "existing" | "unverified">) =>
   candidate.kind !== "suggestion" && candidate.existing?.relation !== "conflict" && !candidate.unverified;
 const stripMaterial = ({ source_key: _key, ...rest }: StoredMaterial): TodoBatchMaterial => rest;
@@ -171,50 +190,53 @@ export class TodoOrganizer {
       source_key: materialSourceKey(material),
     }));
     const visibleItems = new Map(this.store.list(access).map(item => [item.id, item]));
-    let ignoredAgain = 0, handledAgain = 0;
-    const aliases = new Map<string, string>(), byFingerprint = new Map<string, TodoCandidateDraft>();
-    for (const draft of input.candidates) {
-      const print = fingerprint(draft.title);
-      const keys = [...new Set(draft.evidence.map(entry => materials[entry.material - 1]?.source_key).filter((key): key is string => Boolean(key)))];
-      const memory = keys.map(key => this.db.get("SELECT * FROM todo_source_memory WHERE source_key = ? AND fingerprint = ?", [key, print]) as { decision: string; item_id: string | null } | undefined).find(Boolean);
-      if (memory?.decision === "ignored") { ignoredAgain += 1; continue; }
-      let candidate = draft;
-      const handled = memory?.item_id ? visibleItems.get(memory.item_id) : undefined;
-      if (handled && !candidate.existing) candidate = { ...candidate, existing: { item_id: handled.id, title: handled.title, relation: "same", changes: {}, protected: [], reason: "" } };
-      if (candidate.existing && ["same", "conflict"].includes(candidate.existing.relation) && !Object.keys(candidate.existing.changes).length) {
-        const item = visibleItems.get(candidate.existing.item_id);
-        if (item && keys.every(key => item.sources.some(source => materialSourceKey({ subject: source.subject, text: source.excerpt }) === key)) && candidate.existing.relation === "same") {
-          handledAgain += 1; continue;
-        }
-      }
-      const twin = byFingerprint.get(print);
-      if (twin) {
-        aliases.set(candidate.ref, twin.ref);
-        // A repeated title from another call can have no usable source in that call. Only the
-        // sourced draft contributes details in this case. Never transfer its verification.
-        if (!twin.existing && !candidate.existing && Boolean(twin.evidence.length) !== Boolean(candidate.evidence.length)) {
-          if (candidate.evidence.length) byFingerprint.set(print, { ...candidate, ref: twin.ref });
-          continue;
-        }
-        const { unverified: twinUnverified, ...twinRest } = twin;
-        byFingerprint.set(print, { ...twinRest, ...(twinUnverified || candidate.unverified ? { unverified: true } : {}),
-          depends_on: [...twin.depends_on, ...candidate.depends_on],
-          evidence: [...twin.evidence, ...candidate.evidence.filter(entry => !twin.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))] });
-        continue;
-      }
-      byFingerprint.set(print, candidate);
+    const ignoredAgain = new Set<string>(), handledAgain = new Set<string>();
+    // Recall each source before combining proposals. An ignored claim cannot decide what another source says.
+    const taskOf = new Map<string, string>(), byTask = new Map<string, TodoCandidateDraft>(), ids = new Map<string, string>();
+    const decisions = new Map<string, Map<string, string | null>>();
+    const sourceKey = (entry: TodoCandidate["evidence"][number]) => materials[entry.material - 1]!.source_key;
+    for (const key of new Set(input.candidates.flatMap(draft => draft.evidence.map(sourceKey)))) {
+      const rows = this.db.all("SELECT fingerprint, item_id FROM todo_source_memory WHERE source_key = ?", [key]);
+      // Null means ignored. An absent entry has no decision.
+      decisions.set(key, new Map(rows.map(row => [row.fingerprint as string, row.item_id as string | null])));
     }
-    const ids = new Map<string, string>();
-    for (const draft of byFingerprint.values()) ids.set(draft.ref, crypto.randomUUID());
-    for (const [ref, target] of aliases) ids.set(ref, ids.get(target)!);
-    const candidates: TodoCandidate[] = [...byFingerprint.values()].map(({ ref, ...rest }) => {
-      const ownId = ids.get(ref)!;
-      return { ...rest, candidate_id: ownId, depends_on: [...new Set(rest.depends_on.map(other => ids.get(other)).filter((cid): cid is string => !!cid && cid !== ownId))], selected: preselected(rest), decision: null };
+    for (const draft of input.candidates) {
+      const print = fingerprint(draft);
+      const remembered = (entry: TodoCandidate["evidence"][number]) => decisions.get(sourceKey(entry))!.get(print);
+      const evidence = draft.evidence.filter(entry => remembered(entry) !== null);
+      if (draft.evidence.length && !evidence.length) { ignoredAgain.add(print); continue; }
+      const candidate = { ...draft, evidence };
+      const target = draft.existing?.item_id ?? evidence.map(remembered).find(Boolean);
+      const item = target ? visibleItems.get(target) : undefined;
+      if (item && !candidate.existing) candidate.existing = { item_id: item.id, title: item.title, relation: "same", changes: {}, protected: [], reason: "" };
+      // Archived targets were absent from the model input. Only a recorded adoption with the original passage counts.
+      if (!target && evidence.length && evidence.every(entry => [...decisions.get(sourceKey(entry))!].some(([key, id]) => {
+        const past = id === key && visibleItems.get(key);
+        return past && past.archived_at && past.title === draft.title && past.waiting?.who === draft.waiting?.who &&
+          past.sources.some(s => s.excerpt === entry.excerpt && (!s.subject || materialSourceKey({ subject: s.subject, text: s.excerpt }) === sourceKey(entry)));
+      }))) { handledAgain.add(print); continue; }
+      const task = candidate.existing?.item_id ?? print;
+      taskOf.set(draft.ref, task);
+      if (item && candidate.existing?.relation === "same" && !Object.keys(candidate.existing.changes).length &&
+        evidence.every(entry => item.sources.some(source => source.subject
+          ? materialSourceKey({ subject: source.subject, text: source.excerpt }) === sourceKey(entry)
+          : remembered(entry) === item.id && source.excerpt === entry.excerpt))) {
+        handledAgain.add(task); continue;
+      }
+      const first = byTask.get(task);
+      if (!first) ids.set(task, crypto.randomUUID());
+      byTask.set(task, first ? combine(first, candidate) : candidate);
+    }
+    const idOf = (ref: string) => ids.get(taskOf.get(ref)!);
+    const candidates: TodoCandidate[] = [...byTask.values()].map(({ ref, ...rest }) => {
+      const ownId = idOf(ref)!;
+      const depends_on = [...new Set(rest.depends_on.map(idOf).filter((cid): cid is string => !!cid && cid !== ownId))];
+      return { ...rest, candidate_id: ownId, depends_on, selected: preselected(rest), decision: null };
     });
     const unread = input.raw_replies?.filter(reply => !reply.truncated).length;
     const note_entries: TodoBatchNoteEntry[] = [
-      ...(ignoredAgain ? [{ kind: "ignored_again" as const, count: ignoredAgain }] : []),
-      ...(handledAgain ? [{ kind: "handled_again" as const, count: handledAgain }] : []),
+      ...(ignoredAgain.size ? [{ kind: "ignored_again" as const, count: ignoredAgain.size }] : []),
+      ...(handledAgain.size ? [{ kind: "handled_again" as const, count: handledAgain.size }] : []),
       ...(unread ? [{ kind: "unread_replies" as const, count: unread }] : []),
       ...materials.filter((m): m is StoredMaterial & { read: "truncated" | "failed" } => m.read !== "read")
         .map(m => ({ kind: "material_unreadable" as const, index: m.index, title: m.title, read: m.read, note: m.note })),
@@ -322,7 +344,7 @@ export class TodoOrganizer {
         for (const key of keys) {
           this.db.run(`INSERT INTO todo_source_memory (source_key, fingerprint, decision, item_id, reason, at) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (source_key, fingerprint) DO UPDATE SET decision = excluded.decision, item_id = excluded.item_id, reason = excluded.reason, at = excluded.at`,
-          [key, fingerprint(candidate.title), outcome === "ignored" ? "ignored" : "handled", itemId, reason, at]);
+          [key, fingerprint(candidate), outcome === "ignored" ? "ignored" : "handled", itemId, reason, at]);
         }
         if (itemId) adopted.add(candidate.candidate_id);
         body.candidates[index] = { ...candidate, existing: record, decision: { action: outcome, item_id: itemId, reason, at, change_id: changeBatch } };
@@ -364,7 +386,7 @@ export class TodoOrganizer {
     body.candidates = body.candidates.map(candidate => {
       if (candidate.decision?.change_id !== changeId || candidate.decision.action !== "ignored") return candidate;
       for (const { material } of candidate.evidence) {
-        this.db.run("DELETE FROM todo_source_memory WHERE source_key = ? AND fingerprint = ? AND decision = 'ignored'", [body.materials[material - 1]!.source_key, fingerprint(candidate.title)]);
+        this.db.run("DELETE FROM todo_source_memory WHERE source_key = ? AND fingerprint = ? AND decision = 'ignored'", [body.materials[material - 1]!.source_key, fingerprint(candidate)]);
       }
       return { ...candidate, decision: null };
     });

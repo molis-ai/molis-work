@@ -82,7 +82,7 @@ test("manifest parses, every action runs in its partition and none is irreversib
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
   const irreversible = todoManifest.actions!.filter(definition => isIrreversible(definition.action.effect)).map(definition => definition.capability_id);
   assert.deepEqual(irreversible, []);
-  assert.deepEqual(actions.create.action.result_subject, { id: "item.id", revision: "item.revision" });
+  assert.deepEqual(actions.create.action.result_subject, { id: "item.id", revision: "item.revision", state: "item.status" });
 });
 
 test("113-B2 Todo publishes only committed changes, with their subjects and affected projections", async t => {

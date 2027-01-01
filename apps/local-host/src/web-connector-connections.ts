@@ -16,7 +16,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 import { settleConnectionNotices } from "./notifications/platform-notices.js";
 import type { HostActionClients } from "./project-host-ports.js";
 import { confirmAddresses, connectorWebDoor, connectorWebDoorActions } from "./web-connector-door-actions.js";
-import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { requestAbortSignal, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 export { connectorWebDoorActions, connectorWebDoorProvider, type ConnectorCliAvailabilityView } from "./web-connector-door-actions.js";
 export { handleConnectorApiMethodsHttp, handleConnectorLocalHttp, handleConnectorMethodsHttp } from "./web-connector-methods-http.js";
@@ -277,15 +277,12 @@ export async function handleConnectorConnectionsHttp(
   const item = url.pathname.match(CONNECTION_ITEM_PATH);
   if (!collection && !item) return false;
   // A page that goes away while its key is being checked is a cancelled call: the check stops, and nothing is written after it (AGENTS.md).
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Settings request ended", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
+  const controller = requestAbortSignal(request, response, "Settings request ended");
   const assertCurrent = () => {
     controller.signal.throwIfAborted();
     sessionCurrent();
     accountCurrent?.();
   };
-  request.once("aborted", cancel); response.once("close", disconnected);
   try {
     if (request.method === "GET" && collection) {
       const serviceId = url.searchParams.get("service_id") || undefined;
@@ -324,6 +321,6 @@ export async function handleConnectorConnectionsHttp(
     }
     respondLocalWebRefusal({ respond: (status, body) =>
       writeLocalJson(response, body.code === "connector.connection.not_found" ? 404 : status, body) }, error);
-  } finally { request.off("aborted", cancel); response.off("close", disconnected); }
+  } finally { controller.dispose(); }
   return true;
 }

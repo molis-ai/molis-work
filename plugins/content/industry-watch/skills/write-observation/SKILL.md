@@ -9,15 +9,19 @@ applies_to: assistant
 
 # Write an observation
 
-Use the subject, period and audience the person gave. If the subject is missing, ask for it. For a comparison alone, deliver the comparison and stop.
+Write for the audience and questions the person named. Follow their requested format and keep their edits as written.
+
+## Before writing
+
+Check the subject and period against the request and the available material. Ask only for missing context that would change the brief.
 
 ## Draft
 
-1. Use the person's focus to organize the material. Give the brief a descriptive title. Report changes in the order requested, or group them by topic or date. A quiet week can have a short brief.
-2. Separate what happened from how each source describes it. Name who made each claim. Point out conflicting dates or figures, single-source reports and what remains unconfirmed. Keep plans distinct from outcomes.
-3. Tie each fact, figure and quotation to the specific item behind it. Copy the link exactly from the material. Where a link is missing, name the publication and say the link is unavailable. Never construct a link.
-4. Give a view, a recommendation or a ranking only when the person explicitly requests that kind of analysis. State the criteria, supporting evidence, counterevidence and uncertainty. Label your interpretation as yours. Preserve any position the person wrote in their own words.
+- Group changes by the person's focus. If this is a comparison, give each account room. A quiet week can have a short brief.
+- Separate what happened, what each source claims and what remains unknown. Attribute disagreements, including conflicting figures and dates. Flag single-source and first-party claims. Keep plans distinct from results.
+- Ground every name, figure, date and quotation in the material. Cite the specific item next to each fact. Copy its link exactly. If it has none, name the publication and flag the missing link.
+- Give your own view, recommendation or ranking only when the current request explicitly calls for it, even if a previous issue had one. Explain the criteria, evidence, counterevidence and uncertainty. Keep your interpretation distinct from the person's words.
 
 ## Deliver
 
-For a preview, return the text without saving. When asked to save, work from the current version of the named draft, preserving the person's edits, or create a document at the requested destination. Check the action receipt before reporting a save. If saving is unavailable, return the draft and say so. After saving, identify the document and any sources you could not read. Stop there.
+Return previews without saving. When asked to save, work from the named draft's current version or create the requested document. Check the action receipt before reporting where you saved it. If saving is unavailable, return the draft and say so. Mention any sources you could not read. Leave publication to the person.

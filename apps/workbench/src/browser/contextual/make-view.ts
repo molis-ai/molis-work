@@ -45,7 +45,7 @@ export const MAKE_STYLES = `
   @media (prefers-reduced-motion: reduce) { .mw-make { animation: none; } }
 `;
 
-/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `pending` belongs to this row alone;
+/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in.
  *  `moved` is the field standing in for words written in another entry's first field, until the person writes in it here. */
 export interface MakeRow {
   draft: ContextualDraft;

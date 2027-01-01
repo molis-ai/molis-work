@@ -3,13 +3,14 @@ import { constants } from "node:fs";
 import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, isDeliveredIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { drawnIn } from "./drawn.js";
+import type { MovedProblem } from "./moved.js";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -84,7 +85,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out" | MovedProblem["code"];
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -102,6 +103,9 @@ export interface StudioBuildResult<Failure = StudioBuildFailure> {
   /** Shown as they are (K-23); never a reason to refuse. */
   warnings: (StudioBuildMessage | (ManifestAdvisory & { text?: string }))[];
 }
+
+/** Which file and line of the draft each line of the built entry came from, for what the sandbox says about an error. */
+export const STUDIO_BUILD_MAP = "index.mjs.map";
 
 /** Not copied: a repository's history is no part of a plugin and is never bundled. */
 const NOT_COPIED = new Set([".git"]);
@@ -322,6 +326,7 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       text: "Build ignores tsconfig.json and compiles with the platform settings",
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.tsconfig-ignored" } }] : [];
   const result: StudioBuildResult = { ok: true, outputs: [], version: "", errors: [], warnings: [...notes, ...ignored] };
+  let pages: readonly string[] = [];
   for (const { output, sources, target } of PLUGIN_ENTRIES) {
     signal?.throwIfAborted();
     const [source, ...shadowed] = await present(root, sources);
@@ -331,10 +336,13 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
     }
     for (const file of shadowed) result.warnings.push({ code: "entry_shadowed", file, text: `Not built: ${source} is there too and is taken first. Keep one of them.`,
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.entry-shadowed", args: textArgs({ file: source! }) } });
-    const { code, problems, warnings } = await bundlePluginEntry(root, source, target);
+    const { code, map, problems, warnings, files } = await bundlePluginEntry(root, source, target, { map: target === "node" });
+    if (output === PLUGIN_PACKAGE_FILES.client && files) pages = files;
     result.errors.push(...problems.map(buildFailure));
     result.warnings.push(...warnings.map(({ code: kind, text, file, line }) => ({ code: kind, text, ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }) })));
     if (code) { await writeFile(join(out, output), code); result.outputs.push(output); }
+    // Beside the outputs, not one of them: it goes into no package and is no part of the version.
+    if (map) await writeFile(join(out, STUDIO_BUILD_MAP), map);
   }
   // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
   // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.
@@ -363,7 +371,7 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       if (source !== null) files.set(file, source);
     }
     for (const note of manifestAdvisories(authored, files)) result.warnings.push(note);
-    await checkSources(root, out, authored, result);
+    await checkSources(root, out, authored, new Set(pages), result);
   }
   result.ok = result.errors.length === 0;
   return result;
@@ -374,12 +382,13 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
  * build as it would stop the package, and anything else it says is advice. A Manifest that does not parse is reported where the plugin
  * starts, so its words are not looked at yet. Sources come from the build's own copy, the language files as they are packaged.
  * What the pages draw themselves though the component board has it is advice too: whether the person asked for it the build cannot know (`qa.ts`).
+ * That is looked for in `pages`, the files the page's code came from, and not in what only somebody else gets to see, such as a letter the plugin writes.
  */
-async function checkSources(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
+async function checkSources(root: string, out: string, authored: unknown, pages: ReadonlySet<string>, result: StudioBuildResult): Promise<void> {
   let manifest: PluginManifest;
   try { manifest = parsePluginManifest(authored); } catch { return; }
   // The checker brings the TypeScript parser with it, so it is loaded by the first build and not with the Studio.
-  const { checkPluginTranslations, isSourceDirectory, isSourceFile } = await import("@molis-ai/molis-work-translation-check");
+  const { checkPluginTranslations, isSourceDirectory, isSourceFile, withoutComments } = await import("@molis-ai/molis-work-translation-check");
   const texts = new Map<string, string>();
   const collect = async (folder: string): Promise<void> => {
     for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
@@ -390,11 +399,12 @@ async function checkSources(root: string, out: string, authored: unknown, result
   };
   await collect("");
   const style = result.outputs.includes(PLUGIN_PACKAGE_FILES.style) ? await readFile(join(out, PLUGIN_PACKAGE_FILES.style), "utf8") : null;
-  for (const [path, text] of [...texts, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) if (!/(?:^|\/)tests?\//u.test(path)) for (const { file, line, what, take } of drawnIn(path, text)) {
+  const drawn = [...texts].flatMap(([path, text]) => pages.has(path) ? [[path, withoutComments(path, text)] as const] : []);
+  for (const [path, text] of [...drawn, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) for (const { file, line, what, take } of drawnIn(path, text)) {
     result.warnings.push({ code: "drawn_by_hand", file, line, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
   }
   // A figure or a chart without its group of styles is bare words on the page: the part is right, and does not look like one.
-  const charted = manifest.ui?.style_features?.includes("charts") ? undefined : [...texts].flatMap(([path, text]) => { const at = /tests?\//u.test(path) ? -1 : text.search(/\brender(?:Figure|TrendChart|ColumnChart|ShareBar)\(/u); return at < 0 ? [] : [{ file: path, line: text.slice(0, at).split("\n").length }]; })[0];
+  const charted = manifest.ui?.style_features?.includes("charts") ? undefined : drawn.flatMap(([path, text]) => { const at = text.search(/\brender(?:Figure|TrendChart|ColumnChart|ShareBar)\(/u); return at < 0 ? [] : [{ file: path, line: text.slice(0, at).split("\n").length }]; })[0];
   if (charted) {
     const what = "a figure or chart without its styles", take = `"style_features": ["charts"] under ui in ${PLUGIN_PACKAGE_FILES.manifest}`;
     result.warnings.push({ code: "drawn_by_hand", ...charted, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
@@ -402,6 +412,7 @@ async function checkSources(root: string, out: string, authored: unknown, result
   // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
   if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
     text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out or shows them as they are. Give one to each that the person should read, write choices as oneOf with const and title_text, and point result_view.title_pointer at the answer itself.` });
+  for (const text of outOfReach(manifest)) result.warnings.push({ code: "assistant_left_out", file: PLUGIN_PACKAGE_FILES.manifest, text });
   // The interface asks for `zh`: a file for `zh-CN` alone answers nobody but the reader who falls back to it, and no error is read in a fallback.
   const languages = manifest.ui?.locales?.available ?? [];
   for (const tag of languages) if (tag.includes("-") && !languages.includes(tag.split("-")[0]!)) result.warnings.push({ code: "interface_text", file: `locales/${tag}.json`,
@@ -412,6 +423,20 @@ async function checkSources(root: string, out: string, authored: unknown, result
     if (blocking) result.errors.push({ ...at, text_key: "workbench.plugin-studio.error.interface-text", detail });
     else result.warnings.push({ ...at, text: detail });
   }
+}
+
+/**
+ * What the person can do with the plugin and their Assistant cannot. Some are the person's for a reason the Manifest shows: a part the platform asks
+ * for (`input_type`, `thread_source`, a delivered intake), and a decision of their own with what it is made from. Any other may be, which its author
+ * knows and the build does not.
+ */
+export function outOfReach(manifest: Pick<PluginManifest, "actions" | "ui">): string[] {
+  const actions = manifest.actions ?? [], decidedFrom = new Set(actions.map(({ action }) => action.trusted_decision_request?.capability_id));
+  const alone = actions.filter(({ capability_id, action }) => action.audiences.includes("user") && !action.audiences.includes("agent") && action.input_type === undefined && !action.thread_source
+    && !(action.intake && isDeliveredIntake(action.intake)) && !action.requires_trusted_decision && !decidedFrom.has(capability_id));
+  if (alone.length) return [`Only the person can use ${alone.map(({ capability_id }) => capability_id).join(", ")}: their Assistant cannot when they ask it to. Leave audiences out to open an action to both. Keep ["user"] only where an AI must not do it, and say why.`];
+  return manifest.ui.contributions.length && !actions.some(({ action }) => action.audiences.includes("agent"))
+    ? ["The page is all there is: the person's Assistant finds nothing here it could use for them. Put what the page does behind actions, also what it works out by itself, and have the page call them."] : [];
 }
 
 /** What the actions a person may call answer with and have no word for: single values, at any depth, and the choices of one that has a word itself. */

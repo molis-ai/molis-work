@@ -43,7 +43,7 @@ export interface MainlineSwitcherHost {
   readonly menus: import("./shell/bar-menus.js").BarMenus;
   openObject(subject: { kind: string; id: string }, beside?: boolean): Promise<boolean>;
   /** What the page of all matters needs of the workbench; without it (a page with no bar) there is none. */
-  readonly matters?: Pick<MattersHost, "line" | "openPlace" | "pluginTitle" | "front" | "ask" | "putIn" | "heard" | "column">;
+  readonly matters?: Pick<MattersHost, "line" | "openPlace" | "pluginTitle" | "front" | "ask" | "putIn" | "heard" | "heardElsewhere" | "column">;
 }
 
 interface CraftGlobals {
@@ -482,7 +482,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   };
   const strip = mountProjectStrip(panel, slot);
   host.menus.on("projects", {
-    opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(false); },
+    opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(!hydrated); },
     keepOpenOnItemRestore: true,
     closed() {
       strip?.reset(); matters?.menu(null); line.hidden = false; index.hidden = true;

@@ -6,6 +6,9 @@ import { openedByPerson } from "./parts.js";
 import type { DispatchConversation } from "./port.js";
 import type { DispatchReturns } from "./returns.js";
 
+/** What the news of a round's end goes by. */
+export const roundDoneKey = (run_id: string): string => `round-done:${run_id}`;
+
 /**
  * What there is to tell the person of a conversation as it stands: what its latest round asks, that it goes on only by their word, or how it
  * ended (`run`: the round that is said of). Nothing while it goes on or waits for something of its own, and nothing the person did themselves: a
@@ -36,7 +39,7 @@ export async function newsHere(adapter: Pick<AgentRuntimeAdapter, "readSession" 
   // As a round ends, its step says that it waits a moment before there is a wait to read.
   if (of?.board && (await boards!.read(of.board)).some(step => step.attempt_run === run.run_id && step.continuation?.state === "armed")) return undefined;
   if (await helpersAtWork(adapter, run)) return undefined;
-  return { run, at, news: { what: phase === "completed" ? "done" : "unfinished", key: `round-done:${run.run_id}` } };
+  return { run, at, news: { what: phase === "completed" ? "done" : "unfinished", key: roundDoneKey(run.run_id) } };
 }
 /** Whether helpers this round sent off are at work still: the conversation goes on from what they bring, though for a moment after the round there is no wait to read. */
 export const helpersAtWork = async ({ subagents }: Pick<AgentRuntimeAdapter, "subagents">, run: AgentRunRef): Promise<boolean> =>

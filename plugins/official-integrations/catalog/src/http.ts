@@ -74,6 +74,8 @@ type CatalogFeed =
 export interface CatalogConnectorSpec {
   readonly id: string;
   readonly title: string;
+  /** Localized display title when the service name differs by language (e.g. Feishu, WeCom). */
+  display_title?(locale?: string | null): string;
   readonly group_id: ConnectorDirectoryGroupId;
   readonly summary: PluginConnectionWord;
   readonly inbound: PluginConnectionWord;

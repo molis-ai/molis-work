@@ -41,6 +41,26 @@ const idOf = (data: PatternsAsked, text: string) => data.memories.find(one => on
 const TIME = "发通知先写时间和地点", ASK = "请人帮忙的通知先写要他做什么", SHORT = "通知第一行就把事情说完", SUM = "写给别人的通知，先写对方要做的事和时间，来由放后面。";
 const sum = (data: PatternsAsked, over: Partial<PatternsTold["patterns"][number]> = {}): PatternsTold => ({ ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: [TIME, ASK, SHORT].map(text => idOf(data, text)), ...over }] });
 
+test("116-5: summed up in a language the memories are not in, it is not kept; words of another one inside do not matter", { timeout: 60_000 }, async t => {
+  const { card, write, tell, night, list } = await nights(t);
+  for (const text of [TIME, ASK, SHORT]) await write(text, card);
+  tell(data => sum(data, { text: "Notices to others say first what the reader has to do, and when." }));
+  assert.equal((await night()).patterns, 0);
+  await write("海报的标题写在最上面", card);
+  const mixed = "写给别人的 notice，先写对方要做的事。";
+  tell(data => sum(data, { text: mixed }));
+  assert.equal((await night()).patterns, 1);
+  assert.ok((await list()).some(one => one.text === mixed));
+});
+
+test("116-5: commands and names in the memories do not make them English: what sums them up in their own language is kept", { timeout: 60_000 }, async t => {
+  const { card, write, tell, night, list } = await nights(t), RUNS = ["提交前跑 pnpm typecheck", "发版前跑 pnpm run build"], SUMMED = "动手交出去之前先把检查跑一遍。";
+  for (const text of RUNS) await write(text, card);
+  tell(data => ({ ...nothing, patterns: [{ kind: "preference", text: SUMMED, rests_on: RUNS.map(text => idOf(data, text)) }] }));
+  assert.equal((await night()).patterns, 1);
+  assert.ok((await list()).some(one => one.text === SUMMED));
+});
+
 test("116-4: several memories are summed up on their card, marked as the AI's own, and nothing is asked again until something changes", { timeout: 60_000 }, async t => {
   const { service, card, asked, write, tell, night, list } = await nights(t);
   await write(TIME, card);

@@ -51,6 +51,27 @@ test("rows are read a page at a time in table order, forward, back and from the 
   assert.throws(() => store.rowPage(id, { cursor: "bad" }), { code: "dataset.invalid", text_key: "common.error.invalid" });
 });
 
+test("insert after a stable row keeps later edits and refuses a missing anchor or an existing row ID", t => {
+  const { store, id, table, name } = openStore(t);
+  const anchor = table.rows[1]!, other = table.rows[3]!;
+  const row = { id: "added", cells: { [name]: "李华" } };
+  const insert = { read_version: table.version, rows: [row], insert_after: anchor.id };
+  store.edit(id, { read_version: table.version, rows: [{ id: other.id, cells: { [name]: "新名字" } }] });
+  const before = store.get(id);
+  const written = store.edit(id, insert);
+  const after = store.get(id);
+  assert.equal(after.rows[2]!.cells[name], "李华");
+  assert.deepEqual(after.rows.filter(item => item.id !== row.id), before.rows);
+  assert.throws(() => store.edit(id, insert), { code: "dataset.invalid" });
+  assert.deepEqual(store.get(id), after);
+  store.restore(id, written.dataset.version);
+  assert.deepEqual(store.get(id).rows.map(item => item.cells), before.rows.map(item => item.cells));
+  store.edit(id, { read_version: store.get(id).version, removed_rows: [anchor.id] });
+  const removed = store.get(id);
+  assert.throws(() => store.edit(id, insert), { code: "dataset.conflict" });
+  assert.deepEqual(store.get(id), removed, "a missing anchor never turns into an append");
+});
+
 test("number columns add up exactly over the whole table and by group; an empty cell is not a zero", t => {
   const { store, id, show, people, name } = openStore(t);
   const { totals, groups, row_count } = store.summary(id, { group_by: show });

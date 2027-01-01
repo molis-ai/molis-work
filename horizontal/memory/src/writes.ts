@@ -11,15 +11,15 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { saidReason } from "./change-content.js";
 import { carriesVendorKey, createMemoryChanges, type MemoryWritesPorts } from "./changes.js";
-import { candidateView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, saidInWork, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, evidenceAfter, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, saidInWork, toEntryMeta } from "./facts.js";
 import { createMemoryDuplicates } from "./mutations.js";
 import type { MemoryOperations } from "./operations.js";
 import { assertFormationFacts, autoOffText, drawnMeta, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
-import { newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
+import { cardMemorySpaces, newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
 import { signalSpacePrefix } from "./storage/memory-ledger.js";
-import { memoryErrors, optSignal, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
+import { memoryErrors, optSignal, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { looksLikeInstruction } from "./text.js";
 
 export type { MemoryWritesPorts } from "./changes.js";
@@ -102,7 +102,7 @@ async function replaceApproved(
   if (caller.person) ports.bindEditTargets?.([target.entry.memory_id]);
   const replacement = ports.operations.formal(caller, target, "replace", prepared.restatedVersion), before = replacement.expected_version;
   const meta: MemoryMetaRecord = { ...target.meta, kind: input.kind, applies: input.applies, source: input.source, basis: input.basis, approved_by: input.approved_by,
-    evidence: [...new Map([...target.meta.evidence, ...input.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), expires_at: input.expires_at ?? target.meta.expires_at, updated_at: at };
+    evidence: evidenceAfter({ text: target.entry.text, evidence: target.meta.evidence }, text, input.evidence), expires_at: input.expires_at ?? target.meta.expires_at, updated_at: at };
   const settled = requiresPromotion ? await settleByPolicy(ports, caller, { ...input, policy }, target.entry, text, meta) : undefined;
   const updated = settled?.entry ?? await ports.backend.withCaller(caller).update({ memory_id: target.entry.memory_id,
     ...replacement, change: { text, meta: toEntryMeta(meta, target.entry.meta) } });
@@ -142,7 +142,7 @@ async function createApproved(
 ): Promise<MemoryWriteResult> {
   const { text, at, appliesText, commitMark } = prepared;
   const { automatic, requiresPromotion, by, personalWrite, policy, rule } = flags;
-  const origin = input.origin ?? formatOrigin(caller, input.spaces, input.source, ports.date(at), { said: input.said, why: input.why });
+  const origin = input.origin ?? formatOrigin(await withoutKeyedTitle(ports.backend, caller), input.spaces, input.source, ports.date(at), { said: input.said, why: input.why });
   const facts = { kind: input.kind, source: input.noted ? "auto" as const : input.source, basis: input.basis, evidence: input.evidence.slice(-6), applies: input.applies, expires_at: input.expires_at,
     approved_by: input.approved_by, spaces: input.spaces, character_id: input.character?.id ?? null, plugin_id: input.retainedMeta?.namespace ?? (caller.consumer === "plugin" ? caller.plugin_id ?? null : null) };
   const creation = ports.operations.begin(caller, "append", { kind: "append", asks: true, spaces: input.spaces });
@@ -356,7 +356,8 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       caller = ports.operations.caller({ ...caller, ...(options.originals || options.sources ? { source_use: "explicit" as const } : {}) });
       const card = ports.cards.chosen(caller, request.card_id), here = spaceOf(caller);
       // The person had what is filed on this card used everywhere: their standing choice, unless they name the places for this one.
-      const spaces = card?.everywhere && !request.for_character && request.spaces === undefined ? [MEMORY_EVERYWHERE] : newMemorySpaces(caller, request.spaces);
+      const spaces = card?.everywhere && !request.for_character && request.spaces === undefined
+        ? cardMemorySpaces(caller, request.kind ?? "preference", here, true) : newMemorySpaces(caller, request.spaces);
       if (request.for_character && !caller.character) throw memoryErrors.scope("Character memory requires a character in this run", { key: "workbench.memory.error.no-character" }, { reason: "no-character" });
       const place = { spaces, card_id: card?.card_id ?? null, character: request.for_character ? caller.character! : null };
       const stamp = ports.operations.begin(caller, "write", { kind: "write" });
@@ -384,7 +385,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       const note = input.candidate_id ? ports.ledger.candidates(caller.actor_id).find(item => item.candidate_id === input.candidate_id) : undefined;
       const card = ports.cards.chosen(caller, note?.card_id);
-      return commit(caller, { spaces: card?.everywhere && !input.supersedes ? [MEMORY_EVERYWHERE] : [spaceOf(caller)], card_id: card?.card_id ?? null, text: input.text, kind: input.kind, applies: input.applies ?? {}, expires_at: note?.formal_expires_at ?? null, source: "auto", basis: input.basis,
+      return commit(caller, { spaces: input.supersedes ? [spaceOf(caller)] : cardMemorySpaces(caller, input.kind, spaceOf(caller), card?.everywhere === true), card_id: card?.card_id ?? null, text: input.text, kind: input.kind, applies: input.applies ?? {}, expires_at: note?.formal_expires_at ?? null, source: "auto", basis: input.basis,
         classificationMeta: newMemoryClassification(caller, null), evidence: input.evidence ?? [],
         approved_by: { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION }, why: input.why, from: input.from,
         ...(input.supersedes ? { replaces: input.supersedes } : {}), ...(input.candidate_id ? { candidate_id: input.candidate_id } : {}), ...(note?.check_first ? { check_first: true } : {}),

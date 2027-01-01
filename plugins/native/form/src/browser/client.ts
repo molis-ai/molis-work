@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Reflow } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -155,21 +155,15 @@ const COMMANDS: readonly Command[] = [
       page.work.unchoose();
       if (!await leaveEditing(page)) return;
       const { editRev, answerRev } = page;
-      const payload = await page.request<FormAnswer>("POST", "", {});
-      if (page.host.scope.signal.aborted) return;
-      if ((page.editRev !== editRev || page.answerRev !== answerRev) && !await leaveEditing(page)) return loadList(page);
-      if (page.host.scope.signal.aborted) return;
-      const created = payload.form;
-      setTab(page, "editor");
-      fillEditor(page, created, created.version);
-      placed({ verb: "created", title: formTitle(created), object: { kind: "form", id: created.id } });
-      await loadList(page);
-      if (page.host.scope.signal.aborted || page.sel !== created) return;
-      const fresh = page.directory.records.find(row => row.id === created.id);
-      if (fresh && fresh.version > created.version) {
-        if (page.tab === "editor" && !hasUnsaved(page) && !page.savePromise) fillEditor(page, fresh);
-        else page.bench.removeAttribute("data-stage-new");
-      }
+      await createAndOpen(() => page.request<FormAnswer>("POST", "", {}), async payload => {
+        if ((page.editRev !== editRev || page.answerRev !== answerRev) && !await leaveEditing(page)) return;
+        if (page.host.scope.signal.aborted) return;
+        const fresh = page.directory.records.find(row => row.id === payload.form.id);
+        const opened = fresh && fresh.version >= payload.form.version ? fresh : payload.form;
+        setTab(page, "editor");
+        fillEditor(page, opened, payload.form.version);
+        placed({ verb: "created", title: formTitle(opened), object: { kind: "form", id: opened.id } });
+      }, () => loadList(page), page.note, result => page.host.scope.alive && page.sel?.id === result.form.id);
     },
   },
   {
@@ -322,7 +316,8 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
     };
     await (command!.when === "here" ? run() : page.work.press(button, () => command!.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
-    if (!page.sel && directoryError) {
+    if (isAbort(error) || !page.host.scope.alive) return;
+    if (page.workspace.hidden && directoryError) {
       showFailure({ host: page.host, note: directoryError, noteScope: "" }, error, {
         steps: { check_result: () => { directoryError.hidden = true; void loadList(page); } },
       });
@@ -352,7 +347,7 @@ function mountFormWorkbench(root: HTMLElement): void {
         <p data-placement-target></p>
       </div>
       <p class="mw-placement-line" data-placement-target></p>
-      <p class="form-status-note" role="alert" data-form-directory-error hidden></p>
+      <p class="mw-alert mw-alert--danger" role="alert" data-form-directory-error hidden></p>
       <div data-form-rows></div>
       <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-more hidden>${uiText("form.list.more")}</button>
     </div>

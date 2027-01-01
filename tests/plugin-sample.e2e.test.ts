@@ -804,7 +804,7 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["build.mjs", "index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
+    for (const file of ["index.mjs", "client.mjs", "build.mjs", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }
@@ -865,6 +865,8 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
       bundle: true, write: false, format: "esm", platform: "node", packages: "bundle", target: "node24", logLevel: "silent" });
     const copy = await import(`data:text/javascript;base64,${Buffer.from(single.outputFiles[0]!.text).toString("base64")}`) as { default: PluginDefinition; t: typeof hostT };
     assert.notEqual(copy.t, hostT, "a copy of its own");
+    assert.equal(copy.default.manifest.ui.views?.find(view => view.slot === "home")?.view_id, "glance");
+    assert.equal(copy.default.manifest.presentation?.blocks?.find(block => block.id === "daily")?.capability_id, "com.example.notes.presentation.daily");
     const activation = { install_id: "bundled-example", installation_generation: "test" };
     const copyWords = registerPluginText(pluginLocaleReader(copy.default.manifest, path => existsSync(join(repositorySample, path)) ? readFileSync(join(repositorySample, path), "utf8") : null)!, { t: true, activation });
     try {

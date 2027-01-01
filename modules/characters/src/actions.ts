@@ -99,23 +99,23 @@ export const charactersActions = {
     input_schema: deleteInput, output_schema: object({ character }),
   }),
   /** Sessions cleanup SC-2: Characters' own records, without the terminal output. */
-  runs: define<{ runs: CharacterNativeRun[] }>()("runs", "角色运行记录", "查看用外部 AI 工具运行该角色的记录（时间、目录与启动状态，不含终端屏幕输出）",
+  runs: define<{ runs: CharacterNativeRun[] }>()("runs", "角色运行记录", "View records of running this role with external AI tools (time, folder, and launch status; excludes terminal output).",
     "query", runsInput, object({ runs: { type: "array", items: run } }), [], LOCAL),
-  discover: define<{ candidates: unknown[] }>()("imports.discover", "扫描可导入的 AI 工具", "在电脑上已安装的 AI 工具设置文件夹中查找可导入的规则与技能",
+  discover: define<{ candidates: unknown[] }>()("imports.discover", "扫描可导入的 AI 工具", "Search configuration folders of installed AI tools on this computer for importable rules and Skills.",
     "query", { type: "object" }, object({ candidates: { type: "array" } }), [], LOCAL),
-  importFile: define<unknown>()("imports.file", "预览导入文件", "预览可导入设定中的单个文件内容", "query",
+  importFile: define<unknown>()("imports.file", "预览导入文件", "Preview the contents of a single file from an importable setup.", "query",
     importFileInput, { type: "object" }, [], LOCAL),
-  import: define<{ character: unknown; replayed: boolean }>()("imports.import", "导入为角色", "将电脑上 AI 工具的规则与技能导入为新角色或更新现有角色",
+  import: define<{ character: unknown; replayed: boolean }>()("imports.import", "导入为角色", "Import rules and Skills from an AI tool on this computer as a new role or update an existing role.",
     "local_write", importInput, { type: "object", required: ["character", "replayed"] }, [], LOCAL),
-  sourceFile: define<unknown>()("source.file", "预览角色来源文件", "预览角色导入备份中的单个文件", "query", sourceFileInput, { type: "object" }, [], LOCAL),
-  execution: define<unknown>()("execution", "角色运行准备", "查看外部工具与项目目录",
+  sourceFile: define<unknown>()("source.file", "预览角色来源文件", "Preview a single file from the role's imported backup.", "query", sourceFileInput, { type: "object" }, [], LOCAL),
+  execution: define<unknown>()("execution", "角色运行准备", "Inspect available external AI tools and project folders.",
     "query", executionInput, { type: "object" }, [], LOCAL),
   /** Where a capability, or a plugin, sits in this project's roles; the capability library reads it next to other owners' references. */
   usages: defineActionUsagesAction("characters.usages", "角色里的使用位置", []),
-  /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/archive/capability-pack/contract-design.md §4.8). */
-  kitReport: defineKitReportAction("characters.kit.report", "角色的能力包条目", [], { scope: "project", title_text: { key: "workbench.kit-report.characters.title" } }),
+  /** The person's Characters as AI catalog roles, in the 「你的角色」 group (specs/archive/capability-pack/contract-design.md §4.8). */
+  kitReport: defineKitReportAction("characters.kit.report", "角色的 AI 能力目录条目", [], { scope: "project", title_text: { key: "workbench.kit-report.characters.title" } }),
   /** Sessions cleanup SC-2: the run is Characters' own record and the terminal is reached by its panel alone, without a Session. */
-  launch: define<{ run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>()("launch", "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "exec",
+  launch: define<{ run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>()("launch", "用外部 AI 工具运行角色", "Launch an external AI tool in a project folder to run a task.", "exec",
     launchInput, object({ run, spawn: object({ panelId: id, attachOnly: { type: "boolean" } }),
       // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).
       folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), [], LOCAL),

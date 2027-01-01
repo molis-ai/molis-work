@@ -73,8 +73,9 @@ test("PMAT-15 PMAT-16 the knowledge routes list, find, edit and keep pieces from
     assert.equal(listed.model_ready, false);
     assert.equal(listed.states.length, 2, JSON.stringify(listed));
     assert.ok(listed.states.every(row => row.state === "pending" && !row.excluded));
-    const overview = await get<KnowledgeCardsResponse & { recent: KnowledgeReceiptsResponse }>("/api/knowledge/overview?state=pending");
-    assert.deepEqual([overview.total, overview.model_ready, overview.listing, overview.recent.total], [2, false, false, 0]);
+    const { recent, ...overview } = await get<KnowledgeCardsResponse & { recent: KnowledgeReceiptsResponse }>("/api/knowledge/overview?state=pending");
+    assert.deepEqual([overview.total, overview.model_ready, overview.listing, recent.total], [2, false, false, 0]);
+    assert.deepEqual(await get("/api/knowledge/overview?state=pending&view=cards"), overview, "picking exposes the same cards without read history");
     assert.deepEqual((await get<KnowledgeCardsResponse>("/api/knowledge/overview?state=ready")).cards, [], "a state filter is applied by the service");
 
     // The PDF's text is found by content, before any card is organized.

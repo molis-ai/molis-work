@@ -182,11 +182,14 @@ export class AssistantWorkSubtasks {
     try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { graph.dispose(); held.release(); }, accepted: () => { accepted = true; } }; } catch (error) { graph.dispose(); throw error; }
   }
 
-  async review(workId: string, input: PartReview, caller: AssistantRoundControl & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }): Promise<AssistantWorkView> {
+  async review(workId: string, input: PartReview, caller: AssistantRoundControl & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void; assertStanding(): void }): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     if (frozen.subtask?.work_id !== workId) throw assistantErrors.invalid("Incomplete subtask review binding", { key: "common.error.invalid" });
     const scope = await this.scope(frozen.subtask, caller);
-    try { return await this.link.outcomes.decide(workId, frozen, { beforeEffect: scope.beforeEffect, assertCurrent: request => { scope.current(); caller.assertReview?.(request); } }, frozen.subtask.run); }
+    try { return await this.link.outcomes.decide(workId, frozen, { beforeEffect: scope.beforeEffect, assertCurrent: request => { scope.current(); caller.assertReview?.(request); },
+      // This answer's hold on the subtask is given back below: a later step reads anew whose it is.
+      laterSteps: { beforeSave: () => assertSubtaskGraph(scope.adapter, assertSubtaskWork(this.store, this.actor, frozen.subtask), this.store.get(this.actor, frozen.subtask.parent_work_id)),
+        assertCurrent: () => { caller.assertStanding(); assertSubtaskWork(this.store, this.actor, frozen.subtask); } } }, frozen.subtask.run); }
     finally { scope.dispose(); }
   }
 

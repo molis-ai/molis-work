@@ -75,6 +75,8 @@
 
 **名字。** 界面与文档只用一个名字：**场景包**。没保存的叫「场景包草稿」，不另叫「方案」；「场景方案」不用（容易和「消费场景」混）。随安装包带上的那几个叫「官方场景包」（原称「官方场景套组」，用户 11-04 在合同台的弹窗里定改名，第 13 节第 4 条）。英文键用 `blueprint`：`scene` 已被消费场景占用（`action_scenes`、`scenes:use`、`services.scenes`，GLOSSARY「消费场景 | scene」）。合同 PR 里在 GLOSSARY 加一行（「场景包」｜`blueprint`｜旧称：场景方案、方案）；第 2 项的 Manifest 键沿用 `blueprint`。
 
+在项目对话里，助理推荐官方或本人保存的场景包时，按来源展示对应的项目，和草稿一样让本人逐项取舍。技能显示要设成的状态，功能已停用时不说未安装。账号未连接时展示用途，不代为连接。确认前不生效。键盘勾选后焦点留在原项，未选时不能提交。只对勾选项执行。原任务可继续时按钮说明会继续原任务，已停止、仍在运行或等本人答复时只应用设置，即使保存期间该轮结束也不追加消息，沿用决定 147。用 `tests/assistant-setup-card.test.ts` 和 `tests/arrangement-tools.test.ts` 核对。
+
 **三种来路，一个形状。**
 
 | 来路 | 保存位置 | 安装方式 |
@@ -91,7 +93,7 @@ interface Blueprint {
   parts: BlueprintPart[];        // 至少一项；part_id 在场景包内唯一、跨版本稳定（升级差异按它对）
   purpose: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
-  example_task: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  example_task: { title: TextRef; input: TextRef; prefill?: boolean; step_ids: string[]; result: { part_id: string; location: TextRef } };
   place?: "personal";            // 默认放个人空间；不写就是新建一个项目（118-3）
   ask?: BlueprintAsk;            // 看摆法之前问的一句，可以不答（118-3）
 }
@@ -152,7 +154,7 @@ Manifest 只加 `blueprint?: { locales: string[] }`，不内嵌第二份 Bluepri
 | 首页与起步内容 | `content` 的首页类型、主人的内容类型；现有页面合同表达内容和动作绑定 | 首页服务、各内容主人；生成页面不变成插件；没有依赖不显示可用假按钮 |
 | 示范任务 | `example_task` 的标题、真实输入说明、`step_ids` 和结果 `part_id/location` | 结果部分须指向 `plugin` 或 `content` 的实际主人；location 是对结果位置的说明，不是假造的对象 ID。完成后对象由主人返回 |
 
-**问一句和默认放哪（118-3）。** `ask` 只决定这个空间叫什么、第一件事怎么写，不改零件；没答时用场景包自己的 `title` 和 `example_task.input`。代码放哪个文件夹不写进场景包，引导也不问：它打开的插件里有声明接收 `code_root` 的，方案就写明代码放在默认文件夹，人可以当场用系统窗口换成自己的；换了以后它成为这个空间的默认文件夹，并交给那个插件。选不选都有第一件事，助理推荐的也一样（用户 2026-12-23）。助理推荐一套现成的时直接指向那个包，不抄成草稿；这个空间采用过某套又没撤销时，不再列出这一套。
+**问一句和默认放哪（118-3）。** `ask` 只决定这个空间叫什么、第一件事怎么写，不改零件；没答时保留场景名，默认用示范任务的输入。行业观察与写作等需要本人选题的场景可声明 `example_task.prefill: false`，仅把示例用于展示。跳过后方案和聊天输入框留空，不让助理代选，不发送消息。回答后按原话准备第一件事，保留本人后续修改。用 `tests/blueprint-adoption-owners.test.ts` 和 `tests/onboarding-journey.e2e.test.ts` 验证。代码放哪个文件夹不写进场景包，引导也不问：它打开的插件里有声明接收 `code_root` 的，方案就写明代码放在默认文件夹，人可以当场用系统窗口换成自己的；换了以后它成为这个空间的默认文件夹，并交给那个插件。选不选都有第一件事，助理推荐的也一样（用户 2026-12-23）。助理推荐一套现成的时直接指向那个包，不抄成草稿；这个空间采用过某套又没撤销时，不再列出这一套。
 
 所有场景共用这些字段，不设 `official` 或三个内置场景的分支。声明不能用文本冒充能力：缺少 owner schema、公开动作、目录绑定时只保留建议并说明未就绪。长正文仍在 `content.body`／`RoleTemplate.instructions`，不拆入界面词表；示范任务使用用户自己的输入，需要展示样例的正文须明确说明是示例。
 
@@ -490,7 +492,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 | `blueprints.adoption.preview@1` | user | command（write：存一份预览记录、发 `preview_id`，沿 `plugins.install.preview` 的预览句柄） | 输入：草稿或已装的场景包、目标（新项目、某个项目、个人）、选了哪些部分、本次改了哪些值。先做主人检查（第 3 节），再输出每个部分：会新建、复用、修改、要先安装还是跳过；当前值与来源、建议值、写到哪一层；后果标记；依赖是否就绪、缺了挡哪一步；同名冲突。主人的当前值按主人一次读齐 |
 | `blueprints.adoption.apply@1` | user | command | 输入 `preview_id`、接受的 `part_id`、`request_id`。逐步调主人的动作，幂等键是 `<adoption_id>:<part_id>`；写完回读，读到才标「已生效」。电脑上没有的插件标「没有这个插件」，不装；还没连接账号的标 `needs_connection` |
 | `blueprints.adoption.read@1` | user | query | 一次采用的逐步状态：未执行、要先安装、要本人批准、已生效、失败（带主人的错误）、待核对、跳过 |
-| `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」 |
+| `blueprints.adoption.revert@1` | user | command | 撤销这次采用仍归它的部分：主人当前的 revision 还是采用写下的那个，才恢复；否则跳过并写「之后被你改过」。助理对话中的「撤销」也按逐项回执显示保留项及原因，未完成时沿用同一次撤销重试。 |
 | `blueprints.adoption.remove@1` | user | command | 从项目移除一个已采用的场景包（ONB-56）：同 `revert` 的规则，解除它拥有的配置与绑定；插件只在没有别的场景包和你自己用着时才撤出项目；稿件、待办、代码改动、你的角色都不动 |
 | `blueprints.setups.capture@1` | user | query | 把当前空间读成一套：打开的插件、改过的 Skill、角色、在项目里设过的值，以及各插件用 `adopts.offer` 给出的内容。只读不写；没读到的主人列在 `missed` |
 | `blueprints.setups.save@1` | user | command | 存一套，或按 `setup_id` 换掉、放回自己的一套，返回之前的样子用来撤销。必须有名字和至少一样东西，不收账号 |

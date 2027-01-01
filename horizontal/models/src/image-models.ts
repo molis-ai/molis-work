@@ -2,7 +2,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { isImageModelApiFormat, type ModelChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { createModelSecretPort, modelCredentialMetadata, modelSendBinding, openConfiguredModels } from "./configured-models.js";
+import { createModelSecretPort, modelCredentialMetadata, modelSendBinding, openConfiguredModels, type ModelProviderAvailability } from "./configured-models.js";
 import { imageModelSizes } from "./model-provider-store.js";
 import { savedImageModel } from "./model-settings.js";
 
@@ -56,14 +56,38 @@ function pickOf(home: string): ModelChoice | null {
   try { return savedImageModel(home); } catch { return null; }
 }
 
-/** What the model settings show of this use: the models to pick from, the one in use, and the pick that no longer holds. */
-export function imageModelStatus(home: string): { choices: (ModelChoice & { label: string })[]; current: ModelChoice | null; unavailable?: { label: string } } {
-  const rows = configuredImageModels(home), usable = rows.filter(row => row.available), standing = usable.find(row => row.is_default), picked = pickOf(home);
+function imageStatusFromRows(rows: readonly ConfiguredImageModel[], picked: ModelChoice | null) {
+  const usable = rows.filter(row => row.available), standing = usable.find(row => row.is_default);
   const choice = ({ provider, model }: ConfiguredImageModel): ModelChoice => ({ provider_id: provider.provider_id, model_id: model.model_id });
   const gone = picked && !(standing && picked.provider_id === standing.provider.provider_id && picked.model_id === standing.model.model_id)
     ? rows.find(({ provider, model }) => provider.provider_id === picked.provider_id && model.model_id === picked.model_id)?.model.display_name ?? picked.model_id : undefined;
   return { choices: usable.map(row => ({ ...choice(row), label: `${row.provider.display_name} · ${row.model.display_name ?? row.model.model_id}` })),
     current: standing ? choice(standing) : null, ...(gone === undefined ? {} : { unavailable: { label: gone } }) };
+}
+
+/** Same as `imageModelStatus`, reusing an already-read provider list, connector availability map and image choice. */
+export function imageModelStatusFrom(
+  providers: readonly ModelProviderRecord[],
+  availability: ModelProviderAvailability,
+  picked: ModelChoice | null,
+): { choices: (ModelChoice & { label: string })[]; current: ModelChoice | null; unavailable?: { label: string } } {
+  const raw = providers.filter(provider => provider.enabled && isImageModelApiFormat(provider.api_format)).flatMap(provider => {
+    const meta = provider.auth_mode !== "none" && URL.parse(provider.base_url)?.protocol === "https:"
+      ? availability.get(provider.provider_id) : undefined;
+    const available = Boolean(meta?.available && meta.connection_id !== null);
+    return provider.models.filter(model => model.enabled).map(model => {
+      const sizes = imageModelSizes(provider, model.model_id);
+      return { provider, model, available, ...(sizes ? { sizes } : {}) };
+    });
+  });
+  const usable = raw.filter(row => row.available);
+  const standing = usable.find(({ provider, model }) => provider.provider_id === picked?.provider_id && model.model_id === picked.model_id) ?? usable[0];
+  return imageStatusFromRows(raw.map(row => ({ ...row, is_default: row === standing })), picked);
+}
+
+/** What the model settings show of this use: the models to pick from, the one in use, and the pick that no longer holds. */
+export function imageModelStatus(home: string): { choices: (ModelChoice & { label: string })[]; current: ModelChoice | null; unavailable?: { label: string } } {
+  return imageStatusFromRows(configuredImageModels(home), pickOf(home));
 }
 
 

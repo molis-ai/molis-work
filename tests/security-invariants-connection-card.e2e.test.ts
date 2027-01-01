@@ -1002,3 +1002,81 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === true");
   await pickAccountOnCard(browser, child, card.account);
 });
+
+for (const finish of ["connected", "cancelled"] as const) test(`Sign-in recovery: retry the same authorization until ${finish}`, { timeout: 90_000 }, async t => {
+  const card = await smallestWindowCard(t), { browser, child } = card;
+  const area = "[data-connection-need-area]", control = (name: string) => `${area} [data-framed-control=${name}]`;
+  const press = async (name: string) => {
+    await browser.waitFor(`document.querySelector('${control(name)}')?.checkVisibility()`);
+    await browser.evaluate(`document.querySelector('${control(name)}').scrollIntoView({ block: 'nearest' })`);
+    await holdCardStill(browser, child);
+    await browser.click(control(name));
+  };
+  await card.settled();
+  await browser.evaluate(`(() => {
+    const real = window.fetch;
+    Object.assign(window, { starts: 0, visits: 0, reads: 0, cancels: 0, answer: "pending" });
+    window.molisWorkOpenExternalUrl = async () => { visits++; if (window.rejectOpen) throw new Error("refused"); };
+    window.fetch = async (input, init) => {
+      const path = new URL(input?.url ?? input, location.href).pathname;
+      if (path.endsWith("/api/host/plugin-page-connection")) {
+        const { operation } = JSON.parse(init.body);
+        if (operation === "prepare") return Response.json({ service_id: "github", service_title: "GitHub",
+          authorization: { authorization_id: "setup", method: "oauth" } });
+        if (operation === "read" && answer === "connected") return Response.json({ connection: { label: "Example", state: "connected" } });
+      }
+      if (path.endsWith("/methods/oauth/start")) return Response.json({ authorization_id: "pending-" + (++starts), authorization_url: "https://example.invalid/sign-in" });
+      if (path.includes("/connectors/authorizations/pending-")) {
+        if (init?.method === "DELETE") { cancels++; return Response.json({}); }
+        reads++;
+        if (answer === "offline") throw new TypeError("offline");
+        if (answer === "held") await new Promise(resolve => { window.deliver = resolve; });
+        if (typeof answer === "number") return Response.json({ error: { message: "Unavailable" } }, { status: answer });
+        return Response.json({ status: answer, expires_at: Date.now() + 60000 });
+      }
+      return real(input, init);
+    };
+  })()`);
+  if (finish === "cancelled") await browser.evaluate("window.rejectOpen = true");
+  await press("connect");
+  await browser.waitFor("reads === 1 && visits === 1");
+  if (finish === "cancelled") {
+    const error = `document.querySelector('${area} .is-error')`;
+    await browser.waitFor(error);
+    await press("reopen");
+    await browser.waitFor(`visits === 2 && ${error}`);
+    await browser.evaluate("window.rejectOpen = false");
+    await press("reopen");
+    await browser.waitFor(`visits === 3 && !(${error})`);
+  }
+  const lost = `document.querySelector('${control("recheck")}') && document.querySelector('${area} .is-error')`;
+  const focus = (answer: string | number) => browser.evaluate(`window.answer = ${JSON.stringify(answer)}; window.dispatchEvent(new Event("focus"))`);
+  await focus("offline");
+  await browser.waitFor(lost);
+  await browser.evaluate("window.answer = 503");
+  for (const reads of [3, 4]) {
+    await press("recheck");
+    await browser.waitFor(`reads === ${reads} && ${lost}`);
+  }
+  assert.deepEqual(await browser.evaluate("[starts, visits]"), [1, finish === "cancelled" ? 3 : 1]);
+  if (finish === "connected") {
+    await browser.evaluate("window.answer = 'connected'");
+    await press("recheck");
+    await child.waitFor("window.cnOutcome === 'connected: Example'");
+    assert.deepEqual(await browser.evaluate("[starts, visits, cancels]"), [1, 1, 0]);
+  } else {
+    await browser.evaluate("window.answer = 404");
+    await press("recheck");
+    await browser.waitFor(`!document.querySelector('${control("recheck")}') && document.querySelector('${control("connect")}')`);
+    await browser.evaluate("window.answer = 'held'");
+    await press("connect");
+    await browser.waitFor("typeof window.deliver === 'function'");
+    await press("cancel");
+    await child.waitFor("window.cnOutcome === 'cancelled'");
+    await browser.evaluate("window.answer = 'connected'; deliver()");
+    await browser.waitFor("cancels === 1");
+    await holdCardStill(browser, child);
+    assert.equal(await child.evaluate("window.cnOutcome"), "cancelled");
+    assert.equal(await browser.evaluate("starts"), 2);
+  }
+});

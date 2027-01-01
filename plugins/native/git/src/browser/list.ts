@@ -1,4 +1,5 @@
-import { bindListboxSelection, escapeHtml, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { accessLost } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindListboxSelection, escapeHtml, icon, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeGroups, changeId, folderId, sideOf } from "../changes.js";
 import { resetEditors } from "./form-drafts.js";
 import { handedAgain, takeHandover } from "./handover.js";
@@ -13,8 +14,10 @@ const uiText = globalThis.t;
 const drawn = new WeakMap<HTMLElement, string>();
 function drawRow(row: HTMLElement, item: ListItem, waits: boolean): void {
   const { letter, sign, said } = changeOf(item), name = item.path.at(-1) ?? "", folder = item.path.slice(0, -1).join("/");
-  const html = `<span class="git-lead">${waits ? renderStateRing({ state: "approval", size: 14 }) : `<b data-change="${letter}" aria-hidden="true">${sign}</b>`}${
-    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(folder)}</small></span><span class="mw-sr-only">${escapeHtml(said)}</span>`;
+  const unstage = item.kind === "staged", label = uiText(unstage ? "git.op.unstage-file" : "git.op.stage-file", { path: item.path.join("/") });
+  const single = item.kind === "conflicts" || waits ? "" : `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-single="${unstage ? "unstage" : "stage"}" tabindex="-1" aria-label="${label}" title="${label}">${icon(unstage ? "minus" : "plus")}</button>`;
+  const html = `<span class="git-lead">${waits ? renderStateRing({ state: "approval", size: 14 }) : `<b data-change="${letter}" aria-hidden="true">${letter === "!" ? sign : icon("file")}</b>`}${
+    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}</span><small class="git-change" data-change="${letter}">${escapeHtml(said)}</small>${single}`;
   row.title = item.label;
   if (drawn.get(row) === html) return;
   drawn.set(row, html);
@@ -82,6 +85,10 @@ export function paintPicks(page: GitPage): void {
   say(stage, changes.size ? uiText.text("git.list.stage-picked", { count: changes.size }) : uiText.text("git.list.stage-all"), changes);
   unstage.hidden = merging;
   unstage.disabled = stage.disabled = held;
+  page.q("[data-git-list]").querySelectorAll<HTMLButtonElement>("[data-git-single]").forEach(button => {
+    button.hidden = merging && button.dataset.gitSingle === "unstage";
+    button.disabled = held;
+  });
 }
 
 export const rowOf = (page: GitPage, key: string): ListItem | undefined => page.changeRows.find(item => changeId(item.path, sideOf(item.kind)) === key);
@@ -140,7 +147,11 @@ export function showFolder(page: GitPage, folder: string | undefined): void {
     page.handing = null;
     page.handedTo = null;
   }
-  if (page.workspace && (folder === undefined ? page.elsewhere : folder !== page.workspace)) leaveFolder(page);
+  if (page.workspace && (folder === undefined ? page.elsewhere : folder !== page.workspace)) {
+    quiet(page, status => { status.textContent = uiText.text("git.list.reading"); });
+    page.workspace = ""; page.workspaceName = ""; page.landed = new Set();
+    page.reopen = null; page.afterRead = null;
+  }
   page.folder = folder;
   void refresh(page);
 }
@@ -176,13 +187,20 @@ export async function moreChanges(page: GitPage): Promise<void> {
   }
 }
 
-function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
-  clearResultSelection(page, true);
-  resetEditors(page);
+/** A path (and its button) belongs to one folder. Detach it before another folder can accept a press on the same path. */
+function clearFolder(page: GitPage): void {
+  showPage(page, "none");
   page.changeRows = [];
   page.changesCursor = null;
   page.view = null;
-  showPage(page, "none");
+  page.q("[data-git-list]").querySelectorAll("[data-git-path]").forEach(row => row.remove());
+  page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
+  clearResultSelection(page, true);
+  resetEditors(page);
+}
+
+function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
+  clearFolder(page);
   page.q("[data-git-quiet]").hidden = false;
   page.q("[data-git-quiet-mark]").hidden = !folder;
   page.q("[data-git-quiet-folder]").hidden = !folder;
@@ -190,13 +208,25 @@ function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", fol
   say(page.status);
 }
 
-/** The previous folder's list and controls must disappear before a new folder can answer a request. */
-function leaveFolder(page: GitPage, say?: (status: HTMLElement) => void): void {
-  if (page.handing?.folder === page.workspace) page.handing = null;
-  quiet(page, say ?? (status => { status.textContent = uiText.text("git.list.reading"); }));
-  page.workspace = ""; page.workspaceName = ""; page.landed = new Set();
-  page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
-  page.reopen = null; page.afterRead = null;
+/** A list that could not be read again stays as it was read, with what is open and picked in it, and the failure is said beside it. */
+function unread(page: GitPage, error: unknown, fallback: string, help = ""): void {
+  const retry = () => void refresh(page);
+  if (!page.view || page.viewFolder !== page.folder || accessLost(error)) {
+    quiet(page, status => molisWorkRequest.show(status, error, fallback, { retry }), help);
+    return;
+  }
+  sayFailure(page, target => {
+    const line = document.createElement("span");
+    line.dataset.gitUnread = "";
+    molisWorkRequest.show(line, error, fallback, { retry });
+    target.replaceChildren(line);
+  });
+}
+
+/** What `unread` said, once the list has been read. */
+function readAgain(page: GitPage): void {
+  for (const line of page.host.root.querySelectorAll("[data-git-unread]")) line.remove();
+  if (!page.notice.hasChildNodes()) page.q("[data-git-note]").hidden = true;
 }
 
 /** Reads the workspace's changes and where its branch stands, and draws both. `then` decides what to open after it. */
@@ -210,7 +240,12 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     const value = await readChanges(page, Math.max(PAGE_SIZE, page.changeRows.length), null);
     if (!active(page, epoch)) return;
     const view: View = value.view;
-    if (page.workspace && page.workspace !== value.workspace.workspace_id) leaveFolder(page);
+    if (page.workspace && page.workspace !== value.workspace.workspace_id) {
+      if (page.handing?.folder === page.workspace) page.handing = null;
+      page.landed = new Set();
+      clearFolder(page);
+      page.reopen = null; if (!then) page.afterRead = null;
+    }
     page.workspace = value.workspace.workspace_id;
     page.workspaceName = value.workspace.name ?? "";
     page.elsewhere = value.elsewhere === true;
@@ -220,11 +255,13 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
       else if (view.phase === "not-a-repository") quiet(page, status => {
         status.textContent = view.reason === "directory_not_created" ? uiText.text("git.projection.directory-not-created") : uiText.text("git.stage.not-repository", { name: page.workspaceName });
       }, view.recovery, true);
-      else quiet(page, status => molisWorkRequest.show(status, view, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }), uiText.text("git.projection.retry"));
+      else unread(page, view, uiText.text("git.error.status-unreadable"), uiText.text("git.projection.retry"));
       return;
     }
+    readAgain(page);
     if (!await page.hooks.loadSource(epoch) || !active(page, epoch)) return;
     page.view = view;
+    page.viewFolder = page.folder;
     page.changeRows = [...value.items];
     page.changesCursor = value.next_cursor;
     paint(page);
@@ -244,7 +281,8 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   } catch (error) {
     if (active(page, epoch)) {
       const place = page.reopen;
-      leaveFolder(page, status => molisWorkRequest.show(status, error, uiText.text("git.error.read-failed"), { retry: () => void refresh(page) }));
+      unread(page, error, uiText.text("git.error.read-failed"));
+      if (!page.view) page.workspace = "";
       page.reopen = place;
     }
   } finally {
@@ -278,7 +316,7 @@ export function installList(page: GitPage): void {
     // The selection helper reports both a person's choice and a redraw after reading files.
     let drawing = false;
     const redraw = bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
-      signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check",
+      signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check", action: "[data-git-single]",
       keyOf: row => row.dataset.gitPath ?? "",
       open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
       onChange: () => {
@@ -289,6 +327,12 @@ export function installList(page: GitPage): void {
     return () => { drawing = true; try { redraw(); } finally { drawing = false; } };
   };
   refreshers.set(page, [pick("staged"), pick("changes")]);
+  lifetime.listen(page.q("[data-git-list]"), "click", event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-git-single]");
+    if (!button || button.disabled || button.hidden) return;
+    const item = rowOf(page, button.closest<HTMLElement>("[data-git-path]")?.dataset.gitPath ?? "");
+    if (item && item.kind !== "conflicts") void page.hooks.stageFiles(item.kind === "staged" ? "unstage" : "stage", [item.path]);
+  });
   const conflicts = page.q('[data-git-group="conflicts"]');
   const openFrom = (event: Event) => {
     const row = (event.target as Element | null)?.closest<HTMLElement>("[data-git-path]"), item = row && rowOf(page, row.dataset.gitPath ?? "");

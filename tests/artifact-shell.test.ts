@@ -52,13 +52,13 @@ function inputPicker() {
   const calls: Request[] = [], notices: string[] = [];
   let refreshes = 0;
   const reads: (object | Error)[] = [], write = Promise.withResolvers<void>();
-  const status = { textContent: "" }, button = { disabled: false };
-  let more: { onclick(): Promise<void>; remove(): void; textContent: string };
+  const status = { textContent: "" }, button = { disabled: false, busy: false };
+  let more: { onclick(): Promise<void>; remove(): void; textContent: string; disabled: boolean };
   class Option {
     constructor(readonly text: string, readonly value: string) {}
   }
   const select = {
-    options: [] as Option[], value: "", onchange: null as (() => void) | null,
+    options: [] as Option[], value: "", disabled: false, onchange: null as (() => void) | null,
     get selectedOptions() { return this.options.filter(o => o.value === this.value); },
     add(option: Option) {
       if (!this.options.length) this.value = option.value;
@@ -76,12 +76,13 @@ function inputPicker() {
     dataset: { artifactReference: JSON.stringify(reference) },
     elements: { target: select },
     closest: () => form,
-    querySelector: (selector: string) => selector === "button[type=submit]" ? button : status,
+    querySelector: (selector: string) => selector === "button[type=submit]" ? button : selector === "[data-attach-more]" ? more : status,
   };
   class Details {
     open = false;
     matches() { return true; }
     querySelector(selector: string) {
+      if (selector === "button[type=submit][aria-busy=true]") return button.busy ? button : null;
       return selector === "select" ? select : selector === "[data-artifact-attach-target-form]" ? form
         : selector === "[data-attach-more]" ? more : status;
     }
@@ -104,6 +105,10 @@ function inputPicker() {
   }, { show: (node: typeof status, error: Error) => { node.textContent = error.message; } });
   const { bindAttachTarget } = browserModule("shell/plugin-clients", {
     document, t, AbortController, Option, HTMLDetailsElement: Details, molisWorkRequest,
+    molisBusy: async (target: typeof button, run: () => Promise<void>) => {
+      target.disabled = target.busy = true;
+      try { await run(); } finally { target.disabled = target.busy = false; }
+    },
     window: { molisToast: (message: string) => notices.push(message) },
   });
   bindAttachTarget(route, () => () => { refreshes++; });
@@ -114,12 +119,15 @@ function inputPicker() {
     },
     async reopen() { await toggle(false); await toggle(true); },
     choose(id: string) {
+      assert.equal(select.disabled, false);
       assert.ok(select.options.some(o => o.value === target(id)));
       select.value = target(id);
       select.onchange?.();
     },
     submit: () => listeners.get("submit")!({ target: form, preventDefault() {} }),
     more: () => more.onclick(),
+    locks: () => [button.disabled, select.disabled, more.disabled],
+    leave() { form.isConnected = false; },
     refreshes: () => refreshes, select, reads, calls, write, status, notices,
   };
 }
@@ -177,22 +185,25 @@ test("an unconfirmed input stays on the chosen target without refreshing or writ
   f.write.reject(new Error("offline"));
   await sent;
   assert.equal(f.status.textContent, "offline");
+  assert.deepEqual(f.locks(), [false, false, false]);
   assert.equal(f.select.value, target("B"));
   assert.equal(f.refreshes(), 0);
   assert.equal(f.calls.length, 1);
 });
 
-test("loading the next page keeps the new choice and a late input receipt never clears it", async () => {
+test("paging keeps the choice, reopening during a write stays locked and a late receipt names the original target", async () => {
   const f = inputPicker();
-  f.page(["A", "B"]);
+  f.page(["A", "B"], "more");
   await f.reopen();
   f.choose("B");
-  const sent = f.submit();
-  f.page(["C"], "more");
-  await f.reopen();
-  f.choose("C");
-  f.page(["B"]);
+  f.page(["C"]);
   await f.more();
+  assert.equal(f.select.value, target("B"));
+  const sent = f.submit();
+  await f.reopen();
+  assert.deepEqual(f.locks(), [true, true, true]);
+  assert.equal(f.select.value, target("B"));
+  f.leave();
   f.write.resolve();
   await sent;
   assert.deepEqual(f.calls, [{
@@ -200,7 +211,6 @@ test("loading the next page keeps the new choice and a late input receipt never 
     target: { kind: "goal", id: "B" }, mode: "fixed",
   }]);
   assert.equal(f.refreshes(), 0);
-  assert.equal(f.select.value, target("C"));
   assert.ok(f.notices.some(text => text.includes("标题B")));
 });
 

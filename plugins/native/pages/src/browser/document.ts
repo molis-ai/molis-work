@@ -612,28 +612,30 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
   const selected = () => page.selectionSeq === requested && page.editorEpoch === epoch;
   if (selected() && !await leaveDocument(page)) return false;
   if (page.editorEpoch !== epoch || !current() || page.lifetime?.signal?.aborted) return false;
-  const payload = await page.api<CreatedPagesDocument>("POST", "", body || {});
-  storeDocument(page, payload.document);
-  placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id },
+  const records = page.records;
+  const { document, creation_token } = await page.api<CreatedPagesDocument>("POST", "", body || {});
+  placed({ verb: "created", title: document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: document.id },
     ...(!selected() && target?.warning ? { note: target.warning } : {}) });
   // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
   try {
-    await loadList(page);
+    // A refresh during creation may already have seen a saved version or a removal.
+    if (records === page.records) storeDocument(page, document);
+    else if (!page.records.some(record => record.id === document.id && record.version >= document.version)) await readDocuments(page, [document.id]);
     if (selected() && current()) {
-      const latest = page.records.find(record => record.id === payload.document.id);
+      const latest = page.records.find(record => record.id === document.id);
       if (!latest) return true;
       const opening = openDocument(page, latest, current), selection = page.selectionSeq;
       if (await opening && page.selectionSeq === selection) {
         if (target?.warning) showNote(page, target.warning, true);
         if (!body?.title && !body?.body && !body?.template_id && !page.dirty &&
-            page.sel?.id === payload.document.id && page.sel.version === payload.document.version && !page.sel.fixed_ordinal) {
-          setCreationToken(page, payload.creation_token);
+            page.sel?.id === document.id && page.sel.version === document.version && !page.sel.fixed_ordinal) {
+          setCreationToken(page, creation_token);
         }
         page.titleInput.focus();
         page.titleInput.select();
       }
     }
-  } catch (error) { noteFailure(page, error, uiText.text("pages.list.unreadable")); }
+  } catch (error) { noteFailure(page, error, uiText.text("pages.error.request")); }
   return true;
 }
 

@@ -121,10 +121,16 @@ export const HOME_MODEL_SETTINGS_CLIENT_SCRIPT =
 const settingsClients = new Map(
   (Object.keys(settingsEntries) as SettingsEntry[]).map((entry) => [settingsPath(entry), entry]),
 );
+const settingsClientBodies = new Map<SettingsEntry, string>();
 export function settingsClientAsset(pathname: string): string | undefined {
   const entry = settingsClients.get(pathname);
   if (!entry) return;
-  return readDist("settings-" + entry + "-client.js");
+  let body = settingsClientBodies.get(entry);
+  if (body === undefined) {
+    body = readDist("settings-" + entry + "-client.js");
+    settingsClientBodies.set(entry, body);
+  }
+  return body;
 }
 
 const shell = readDist("shell-client.js", true);

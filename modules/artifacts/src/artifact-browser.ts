@@ -102,11 +102,11 @@ function importedDocumentText(record: ArtifactVersionRecord): string | null {
 /** Provenance comes from immutable owner fields; opaque payload metadata cannot replace it. */
 export function artifactAnalysisContext(
   record: ArtifactVersionRecord,
-  attached: readonly ActionSubject[] = [],
+  attached: readonly ActionSubject[] | null = [],
   page?: { request: SubjectContextRequest; caller: ActionCallContext },
   kept?: string,
 ): ActionSubjectContext {
-  const related = [...new Map(attached.map(subject => [JSON.stringify([subject.kind, subject.id]), { kind: subject.kind, id: subject.id }])).entries()]
+  const related = [...new Map((attached ?? []).map(subject => [JSON.stringify([subject.kind, subject.id]), { kind: subject.kind, id: subject.id }])).entries()]
     .sort(([a], [b]) => compareCodeUnits(a, b)).map(([, subject]) => subject);
   const context = subjectContext({
     subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
@@ -118,6 +118,7 @@ export function artifactAnalysisContext(
       created_at: record.created_at, payload: record.payload, metadata: record.metadata,
     }),
     attached_to: related,
+    ...(attached === null ? { attached_unread: true } : {}),
     open: { surface: "artifacts", id: artifactVersionPath(record) },
   });
   return page ? subjectContextPage(context, page.request, page.caller) : context;

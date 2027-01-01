@@ -43,8 +43,7 @@ interface Reading {
   revision: string;
   windows: TextWindow[];
   next: string | null;
-  quote: HeldItem | null;
-  pinned: HeldItem | null;
+  held: HeldItem | null;
 }
 interface ReaderOptions {
   name: "stage-materials" | "side-materials" | "picker-materials";
@@ -264,7 +263,7 @@ function paintHeldItem(
   state: Reading | null,
 ): void {
   const readText = globalThis.t.text;
-  const item = state?.quote || state?.pinned;
+  const item = state?.held;
   held.hidden = !item;
   held.innerHTML = item
     ? "<span>" + escape(item.label) + "</span>" +
@@ -332,29 +331,6 @@ async function readMaterialWindow(
   };
 }
 
-async function captureMaterialPassage(
-  post: ReaderOptions["post"],
-  range: Partial<Passage>,
-  port: Port | undefined,
-  target: Reading,
-  isCurrent: () => boolean,
-  say: (error: unknown) => void,
-): Promise<MaterialsCaptureResult | null> {
-  const input: MaterialsCaptureInput = {
-    workspace_id: target.workspace_id, path: target.path,
-    ...(range.cursor ? { cursor: range.cursor } : { fingerprint: target.revision }),
-    ...(range.end !== undefined ? { start: range.start, end: range.end } : {}),
-    ...(port ? { port } : {}),
-  };
-  try {
-    const result = await post<MaterialsCaptureResult>("/api/materials/capture", input);
-    return isCurrent() ? result : null;
-  } catch (error) {
-    if (isCurrent()) say(error);
-    return null;
-  }
-}
-
 function showPinPopover(menu: HTMLDivElement, button: HTMLButtonElement): void {
   menu.showPopover();
   const box = button.getBoundingClientRect();
@@ -364,7 +340,7 @@ function showPinPopover(menu: HTMLDivElement, button: HTMLButtonElement): void {
 }
 
 function addMaterialItem(state: Reading, take: ReaderOptions["take"]): void {
-  const item: HeldItem = state.quote || state.pinned || {
+  const item: HeldItem = state.held || {
     ref: { subject: state.subject, pin: { mode: "current", read_revision: state.revision } },
     title: state.title, label: "",
   };
@@ -397,23 +373,21 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
   const paintHeld = () => {
     paintHeldItem(name, escape, tools, held, state);
     const add = tools.querySelector<HTMLButtonElement>(sel("add"));
-    if (add) add.textContent = state?.pinned || state?.quote
+    if (add) add.textContent = state?.held
       ? readText(take ? "workbench.picker.add-choice" : "workbench.materials-reader.add-task")
       : readText(take ? "workbench.materials-reader.choose-file" : "workbench.materials-reader.add-file");
   };
-  // Keep focus on the trigger. A pending quote or snapshot must never turn into adding the entire file.
   let saving = false;
-  const setSaving = (busy: boolean) => {
+  // Keep keyboard focus on the trigger. Until the capture returns, Add would take the old choice or the entire file.
+  const setCapturing = (busy: boolean) => {
     saving = busy;
-    for (const action of ["quote", "pin", "add", "drop"]) {
-      const button = tools.querySelector<HTMLButtonElement>(sel(action));
-      if (busy) button?.setAttribute("aria-disabled", "true");
-      else button?.removeAttribute("aria-disabled");
+    for (const control of tools.querySelectorAll(sel())) {
+      if (busy) control.setAttribute("aria-disabled", "true");
+      else control.removeAttribute("aria-disabled");
     }
   };
   const close = () => {
     state = null;
-    setSaving(false);
     say(null);
     tools.hidden = true;
     held.hidden = true;
@@ -433,7 +407,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     if (!where || file.encoding !== "utf8" || file.revision === "unreadable") { close(); return false; }
     const target: Reading = (state = {
       subject, ...where, title: file.title || item?.title || "", media_type: file.media_type, file, whole: true,
-      text: file.data, revision: file.revision, windows: [{ text: file.data, start: 0, cursor: null }], next: null, quote: null, pinned: null,
+      text: file.data, revision: file.revision, windows: [{ text: file.data, start: 0, cursor: null }], next: null, held: null,
     });
     // What the panel showed in place of a long file is a sentence; the file itself is read on in windows.
     if (/^size:/.test(file.revision)) {
@@ -458,43 +432,38 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
         return true;
       }
     }
+    setCapturing(false);
     tools.hidden = false;
     paintReaderText(name, escape, body, renderFile, target);
     paintHeld();
     onPreview?.(true);
     return true;
   };
-  const quote = async (range: Passage) => {
+  const capture = async (range: Passage | null, port?: Port) => {
     const target = state;
-    if (!target) return;
-    const label = labelOfRange(target, range);
-    if (saving) return;
-    setSaving(true);
-    const fixed = await captureMaterialPassage(post, range, undefined, target, () => state === target, say);
-    if (state === target) setSaving(false);
-    if (fixed && state === target) {
-      target.quote = { ref: fixed.ref, label: readText("workbench.materials-reader.selection") + " · " + label, title: target.title + " · " + label };
+    if (!target || saving || (!range && !target.whole)) return;
+    const input: MaterialsCaptureInput = {
+      workspace_id: target.workspace_id, path: target.path,
+      ...(range?.cursor ? { cursor: range.cursor } : { fingerprint: target.revision }),
+      ...(range ? { start: range.start, end: range.end } : {}),
+      ...(port ? { port } : {}),
+    };
+    setCapturing(true);
+    try {
+      const { ref } = await post<MaterialsCaptureResult>("/api/materials/capture", input);
+      if (state !== target) return;
+      if (range) {
+        const label = labelOfRange(target, range);
+        target.held = { ref, label: readText("workbench.materials-reader.selection") + " · " + label, title: target.title + " · " + label };
+      } else {
+        const label = readText("workbench.picker.pin-snapshot");
+        target.held = { ref, title: target.title, label: port ? label + " · " + readText(port === "before" ? "workbench.materials-reader.before" : "workbench.materials-reader.after") : label };
+      }
       paintHeld();
-    }
-  };
-  // A whole file fixed as it is now; handed to Diff as the version before or after when the person says so (one commit with the port).
-  const pin = async (port?: Port) => {
-    const target = state;
-    if (!target) return;
-    if (saving || !target.whole) return;
-    setSaving(true);
-    const fixed = await captureMaterialPassage(post, { start: 0 }, port, target, () => state === target, say);
-    if (state === target) setSaving(false);
-    if (fixed && state === target) {
-      target.pinned = {
-        ref: fixed.ref,
-        label: port
-          ? readText("workbench.picker.pin-snapshot") + " · " + readText(port === "before" ? "workbench.materials-reader.before" : "workbench.materials-reader.after")
-          : readText("workbench.picker.pin-snapshot"),
-        title: target.title,
-      };
-      target.quote = null;
-      paintHeld();
+    } catch (error) {
+      if (state === target) say(error);
+    } finally {
+      if (state === target) setCapturing(false);
     }
   };
   const act = async (action: string | null, button: HTMLButtonElement) => {
@@ -517,20 +486,20 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
       }
       return;
     }
-    if (action === "drop") { state.quote = state.pinned = null; paintHeld(); return; }
+    if (action === "drop") { state.held = null; paintHeld(); return; }
     if (action === "quote") {
       const range = selected(body, name, state);
       choices?.remove();
       if (range === "split") { say(new Error(readText("workbench.materials-reader.split-selection"))); return; }
-      if (range) await quote(range);
-      else openPassageListbox(name, tools, button, state.windows, (item) => { void quote(item); });
+      if (range) await capture(range);
+      else openPassageListbox(name, tools, button, state.windows, capture);
       return;
     }
     if (action === "pin") {
       if (ports) {
-        menu ??= createPinPopoverMenu(name, button, (port) => { void pin(port); });
+        menu ??= createPinPopoverMenu(name, button, (port) => { void capture(null, port); });
         showPinPopover(menu, button);
-      } else await pin();
+      } else await capture(null);
       return;
     }
     if (action === "add") addMaterialItem(state, take);
@@ -539,7 +508,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
   tools.addEventListener("mousedown", (event) => {
     if ((event.target as Element | null)?.closest?.(sel("quote"))) event.preventDefault();
   });
-  for (const container of [tools, held, body]) {
+  for (const container of [tools, body]) {
     container.addEventListener("click", (event) => {
       const button = (event.target as Element | null)?.closest?.<HTMLButtonElement>(sel());
       if (button) void act(button.getAttribute("data-" + name), button);

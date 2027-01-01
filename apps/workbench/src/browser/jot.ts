@@ -211,6 +211,8 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
   }, { signal });
   to.addEventListener("change", async () => {
     picked = to.value; store(LAST, picked);
+    // The picker returns focus to its trigger as it closes. Continue this note before waiting for the plugin.
+    queueMicrotask(() => { if (form.querySelector("[data-mw-select-trigger]:focus")) text.focus({ preventScroll: true }); });
     try { await turning; const place = chosen(); if (place && !place.on) await turnOn(place); else hint(); }
     catch (error) { if (!signal.aborted) fail("", error); }
   }, { signal });

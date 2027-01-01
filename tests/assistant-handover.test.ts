@@ -122,13 +122,13 @@ test("what the person said and attached still goes along when the Assistant firs
   const held = Promise.withResolvers<void>();
   const b = await bench(t, { assistant: [() => LOOK, () => "先看看。", () => HAND, () => "交出去了。"], maker: [() => "看完了。", () => "好了。"] });
   const id = await b.send("把按钮改一下", { materials: [TEXT("规范", "圆角 4px")] });
-  assert.deepEqual((await b.card(id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "把按钮改一下"], ["你附上的 · 规范", "圆角 4px"]]);
+  assert.deepEqual((await b.card(id)).filter(([label]) => /原话|附加/u.test(label!)), [["你的原话", "把按钮改一下"], ["你附加的内容 · 规范", "圆角 4px"]]);
   const more = await bench(t, { assistant: [async () => { await held.promise; return { name: "delegate-work", input: { subagent: { instruction: "LOOK_AROUND", idempotencyKey: "look" } } }; }, () => HAND, said => { assert.match(said, /left_out[^\]]*草图/u); return "交出去了。"; }], maker: [() => "看完了。", () => "好了。"] });
   const work_id = await more.send("把按钮改一下");
   await until(async () => (await more.read(work_id)).rounds.length === 1, "the round");
   await more.send("照这个来", { work_id, materials: [TEXT("规范", "圆角 8px"), { material_id: "p", kind: "text", title: "草图", explicit: true }] });
   held.resolve();
-  assert.deepEqual((await more.card(work_id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "把按钮改一下\n\n照这个来"], ["你附上的 · 规范", "圆角 8px"]]);
+  assert.deepEqual((await more.card(work_id)).filter(([label]) => /原话|附加/u.test(label!)), [["你的原话", "把按钮改一下\n\n照这个来"], ["你附加的内容 · 规范", "圆角 8px"]]);
   await more.allow(work_id);
   await until(async () => (await more.part(work_id))?.state === "completed", "its end");
 });
@@ -139,7 +139,7 @@ for (const when of ["with the first words", "while the round runs"] as const) te
   const { attachment } = await assistantAttachments(b.home).attach({ file_name: "需求.md", data_base64: Buffer.from("按钮要圆角").toString("base64") } as never), materials = [{ material_id: "d", kind: "file", title: "需求.md", explicit: true, file_attachment: attachment.ref }];
   const work_id = await b.send("照这份改按钮", when === "with the first words" ? { materials } : {});
   if (when === "while the round runs") { await until(() => b.store.rounds(work_id).length === 1, "the round"); await b.send("还有这份", { work_id, materials }); held.resolve(); }
-  assert.deepEqual((await b.card(work_id)).filter(([label]) => /附上/u.test(label!)), [["你附上的 · 需求.md", "按钮要圆角"]]);
+  assert.deepEqual((await b.card(work_id)).filter(([label]) => /附加/u.test(label!)), [["你附加的内容 · 需求.md", "按钮要圆角"]]);
   await b.allow(work_id);
   await until(async () => (await b.part(work_id))?.state === "completed", "its end");
   assert.doesNotMatch(JSON.stringify(b.store.rounds(work_id)), /按钮要圆角/u);
@@ -172,7 +172,7 @@ test("what was taken back, or lent to an earlier round alone, does not go along,
   });
   await t.test("a draft goes with the round it came with", async t => {
     const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [() => "好了。"] });
-    assert.deepEqual((await b.card(await b.send("照这份改按钮", { materials: [TEXT("草稿", "UNSAVED", { draft: true })] }))).filter(([label]) => /附上/u.test(label!)), [["你附上的 · 草稿", "UNSAVED"]]);
+    assert.deepEqual((await b.card(await b.send("照这份改按钮", { materials: [TEXT("草稿", "UNSAVED", { draft: true })] }))).filter(([label]) => /附加/u.test(label!)), [["你附加的内容 · 草稿", "UNSAVED"]]);
   });
   await t.test("while it waits for its turn", async t => {
     const held = Promise.withResolvers<void>(), told: string[] = [];
@@ -720,8 +720,8 @@ test("a call-back that does not say whose words it opens with is the work's all 
   await until(async () => (await there(b, work_id))[2]!.phase === "stopped", "the call-back is stopped");
 });
 
-test("a time that handed work on says it waits for the person while the part asks for their approval, and goes on once they gave it", { timeout: 90_000 }, async t => {
-  const b = await bench(t, { assistant: [() => HAND, () => "交给它了。", () => "都好了。"], maker: [() => ({ name: "write", input: { path: "button.txt", text: "blue" } }), () => "蓝色好了。"] }), line = "nightly", text = "把按钮改成蓝色";
+test("a time that handed work on says it waits for the person while the part asks them something, and goes on once they answered", { timeout: 90_000 }, async t => {
+  const b = await bench(t, { assistant: [() => HAND, () => "交给它了。", () => "都好了。"], maker: [() => ({ name: "ask-user", input: { purpose: "person", why: "哪种蓝？" } }), () => "蓝色好了。"] }), line = "nightly", text = "把按钮改成蓝色";
   const keeper = { actor_id: "web-user", project_id: PROJECT.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: KEEPER }, permissions: ["agent:run"], host_plugin: { plugin_id: KEEPER, install_id: "keeper", declaration: { manifest: { name: "Keeper" } } }, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   const { scheduled } = b.service, card = () => until(() => b.queue.list(PROJECT.project_id, "pending")[0], "the card");
   const yes = async (more: object = {}) => { const { review_id, reference: { version } } = await card(); await b.queue.respond({ review_id, version, actor_id: "web-user", decision: "approve", ...more } as never); };
@@ -732,10 +732,10 @@ test("a time that handed work on says it waits for the person while the part ask
   // Read as whoever shows it reads it: whenever the conversation or its part says that something changed.
   const off = b.store.onChange(() => { void stands().then(state => { if (told.at(-1) !== state) told.push(state); }, () => {}); });
   t.after(off);
-  await card();
   await until(() => told.at(-1) === "waiting", "that it waits for the person");
   assert.equal(await stands(), "waiting");
-  await yes();
+  const part = (await b.read(work_id)).delegated![0]!.work_id, asked = await until(async () => { const last = (await b.read(part)).rounds.at(-1); return last?.awaiting_input[0] && { run_id: last.run_id, ...last.awaiting_input[0] }; }, "its question");
+  await b.service.outcomes.answer(part, { run_id: asked.run_id, pending_id: asked.pending_id, ...(asked.pending_revision ? { pending_revision: asked.pending_revision } : {}), text: "天蓝" } as never, { project_ref: PROJECT });
   await b.ended(work_id, 2);
   assert.equal(await stands(), "succeeded");
 });

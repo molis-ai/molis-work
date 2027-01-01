@@ -18,7 +18,7 @@
     "asana.guide.oauth-link": "View Asana OAuth app",
     "asana.oauth.note": "Enable read access to users, workspaces, and tasks. Reading comments requires stories:read. Posting them requires stories:write. Creating or editing tasks requires tasks:write.",
     "asana.setup.create-asana-personal-access-token": "Create Asana personal access token",
-    "asana.permission.network.reason": "Read Asana account data and perform the external actions you approve",
+    "asana.permission.network.reason": "Read Asana tasks and comments, and create, edit, or comment on tasks with your approval",
     "asana.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "asana.permission.secret.reason": "Use your securely stored Asana connection credentials",
     "asana.task.update": "Asana · Edit a task",

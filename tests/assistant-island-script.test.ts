@@ -167,10 +167,11 @@ test("a suggestion for another conversation waits for its draft when that could 
 
 test("a page that hands something to somebody opens a new conversation that names them, for the person to look over: nothing is sent, and what they had written stays before it", async () => {
   const document = new EventTarget(), done: string[] = [], named: unknown[] = [], notes: string[] = [], tray = { files: [] as Array<{ title: string; text: string }>, materialRevision: 0, delegatedMaterials: new WeakSet() }, targeting: Record<string, unknown> = {}, editorState = { sending: 0 };
+  const session = { signal: new AbortController().signal, works: [], curId: null as string | null, project: { id: "one" } }, draft = { sending: false };
   let unsent: string | null = "", words = "";
-  assistantModule("page-messages", { document, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, readRole: noop, threadReply: { tidyThread: () => null },
-    heading: { startNew: async (kept: boolean) => { done.push("new"); if (!kept) { targeting.nextRemembering = undefined; targeting.nextChar = undefined; } } }, composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
+  assistantModule("page-messages", { document, window: listener, crypto, CustomEvent, TextEncoder }).createPageMessages({
+    session, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, readRole: noop, threadReply: { tidyThread: () => null },
+    heading: { startNew: async (kept: boolean) => { done.push("new"); session.curId = null; if (!kept) { targeting.nextRemembering = undefined; targeting.nextChar = undefined; } } }, composer: { getDraft: () => session.curId ? {} : draft, askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
     materials: { paintMats: noop }, setPanel: (open: boolean) => { if (open) done.push("open"); }, setWords: (text: string) => { words = text; }, input: { value: "", focus: noop },
   });
   const coding = { id: "plugin:coding", title: "Coding" }, about = { source: { surface: "artifacts", title: "Result" }, materials: [{ title: "Brief", text: "Body" }] };
@@ -180,12 +181,21 @@ test("a page that hands something to somebody opens a new conversation that name
   Object.assign(targeting, { nextRemembering: { incognito: true }, nextChar: null });
   await hand({ name: coding });
   assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, null], "what they set for the next conversation holds, also with only a file in it");
+  const carry = () => document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, open: false, materials: [{ title: "Plan", text: "Second" }] } }));
+  carry();
+  assert.deepEqual([targeting.nextRemembering, targeting.nextChar, tray.files.map(file => file.text)], [{ incognito: true }, null, ["Body", "Second"]]);
   unsent = "half a thought";
   await hand({ name: coding, text: "Fix the button", personal: true });
   assert.deepEqual([words, targeting.nextScope], ["half a thought\n@Coding Fix the button", "personal"]);
   assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, undefined], "无痕 goes along anywhere, a role turned off is that space's alone");
   editorState.sending = 1;
+  session.curId = "other"; draft.sending = true;
+  carry();
+  assert.deepEqual([notes.pop(), tray.files.map(file => file.text)], [t.text("workbench.assistant-send.one-at-a-time"), ["Body", "Second"]]);
   assert.equal(await hand({ name: coding, text: "Meanwhile" }), false, "the page that asked is told it was not taken up");
+  draft.sending = false; // Only the other conversation is sending now.
+  carry();
+  assert.equal(tray.files.length, 3);
   editorState.sending = 0;
   assert.equal(words, "half a thought\n@Coding Fix the button", "a message on its way is not joined");
   unsent = null;
@@ -310,9 +320,9 @@ test("S-104 the Assistant returns the prepared service version when saving a pas
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
-  const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const session = { project: { id: "older-project" }, works: [] as typeof assistantWorkFixture[], curId: null as string | null };
   const removed: string[] = [], released: string[] = [];
-  const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
+  const { loadWorks, firstConversation } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
     session, streaming: () => false, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
@@ -323,17 +333,20 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const a = list.loadWorks(); route = "B"; const b = list.loadWorks(); route = "A"; const again = list.loadWorks();
   assert.deepEqual(pending.map(item => item.route), ["A", "B", "A"]);
   const work = assistantWorkFixture;
-  const older = { ...work, work_id: "older-work" };
+  const older = { ...work, work_id: "older-work", scope: { ...work.scope, project_id: session.project.id } };
+  const first = firstConversation(session.project.id);
   pending[2]!.resolve({ items: [work], next_cursor: "older" });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(pending[3]?.route, "A?cursor=older");
   pending[3]!.resolve({ items: [older], next_cursor: null }); await again;
+  assert.equal(await first, false, "the second page has this project's earlier conversation");
   pending[1]!.resolve({ items: [{ work_id: "foreign", draft: "" }] }); await b;
   pending[0]!.resolve({ items: [] }); await a;
   assert.deepEqual(list.read(), [work, older], "old replies cannot clear the latest work or unsent draft");
   list.edit(work.work_id, "new local text", 7);
   const refresh = list.loadWorks();
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
+  assert.equal(await firstConversation(session.project.id), true, "a conversation in a different project does not count");
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
   const pendingList = list.loadWorks();
@@ -486,6 +499,24 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Needs attention");
 });
 
+test("a page suggestion stays with the document the person saw", () => {
+  const document = new EventTarget(), scope = new AbortController(), calls: string[] = [];
+  let id = "first";
+  document.addEventListener("molis:assistant-starters-request", event => document.dispatchEvent(new CustomEvent("molis:assistant-starters", {
+    detail: { request_id: (event as CustomEvent).detail.request_id, object_key: id, items: [{ key: "sum", label: "总结" }] },
+  })));
+  document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
+  const starters = assistantModule("catalog", { document, crypto, CustomEvent, window: { setTimeout }, clearTimeout, queueMicrotask }).createStarters({
+    signal: scope.signal, heading: { paintEmpty: noop }, tray: {}, materials: { pageCtx: () => ({ object: { id } }) }, unavailable: () => calls.push("unavailable"),
+  });
+  const [first] = starters.startersFor();
+  id = "second";
+  starters.useStarter(first);
+  starters.useStarter(starters.startersFor()[0]);
+  assert.deepEqual(calls, ["unavailable", "second"]);
+  scope.abort();
+});
+
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
 
   const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
@@ -496,7 +527,7 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const choices = assistantModule("choosers", { document }).createChoosers({ session, targeting, getWork: () => work, island: listener,
     api: (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })) });
   const menu = assistantModule("catalog", { document }).createCatalog({
-    choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
+    choices, compose: listener, session, tray: {}, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
   });
   const checkRequests = (partition: string) => {
     const asked = pending.splice(0);
@@ -550,15 +581,15 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   shown[0].pick();
   assert.deepEqual(files.map(file => file.method.ref.skill_id), ["second", "first"]);
   files.pop();
-  const active = await menu.mentions("first", signal);
+  const active = await menu.mentions("first", signal), slash = menu.commands()[0];
   firstState = "off";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a disabled skill cannot be attached from a stale menu");
   firstState = "manual";
   install = "replacement";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a different installation cannot stand in for the original");
   const reopened = await menu.mentions("review", signal);
   tray.materialRevision++;
@@ -1108,6 +1139,7 @@ test("91-3: conversation re-render keeps the fold button right after its user su
     get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
   };
   const conv = assistantModule("conversation", globals).createConversation({
+    nightly: { under: () => [] },
     paintJump: noop, reaskQuestion: async () => {}, showError: noop, reviews: { mountWorkReview: noop },
     adoptView: () => true, poll: noop, render: noop, reload: async () => {}, input: new MiniElement("textarea"),
     showWorkError: noop, connection: { reset: noop, connectionCard: noop }, api: async () => ({}), readText: t.text,
@@ -1837,7 +1869,8 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     const place = windows();
     await place.open("closed").type("left behind"); place.close("closed");
     const a = place.open("a"), b = place.open("b");
-    assert.deepEqual(await Promise.all([a.back(), b.back()]), ["left behind", "left behind"]);
+    // In a, the first-task suggestion asks for the same draft as the input that is opening.
+    assert.deepEqual(await Promise.all([a.back(), a.draft.read(), b.back()]), ["left behind", "left behind", "left behind"]);
     await b.type("b went on");
     place.close("a"); place.close("b");
     assert.deepEqual([await place.open("a, loaded again").draft.read(), await place.open("b, loaded again").draft.read()], ["left behind", "b went on"]);
@@ -2147,8 +2180,11 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     { show: (node: StubNode, _err: unknown, fallback?: string) => { node.textContent = fallback ?? ""; } },
   );
 
+  const checks = new Map<number, () => void>();
+  let nextCheck = 0;
   const win = Object.assign(new EventTarget(), {
     molisShellStreams: streams,
+    setTimeout(check: () => void) { checks.set(++nextCheck, check); return nextCheck; },
     open: () => ({ opener: null, closed: false, close: noop, location: { replace: noop } }),
   });
 
@@ -2158,6 +2194,7 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     encodeURIComponent,
     document: { activeElement: null, querySelector: () => null },
     window: win,
+    clearTimeout: (id: number) => checks.delete(id),
     molisWorkRequest,
     molisWorkOpenExternalUrl: async () => {},
     t: { text: tr },
@@ -2227,12 +2264,14 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     card.press("connect");
     await flush();
     assert.equal(card.surface.dataset.stage, "running");
+    assert.equal(checks.size, 1, "a pending login has one scheduled check");
     const beforeFallback = card.unread();
     authStatus = terminal;
     for (const reader of [...readers]) reader.frame({ kind: "platform", topic: "connections", seq: 2 });
     await flush();
     assert.equal(card.surface.dataset.stage, "ask", `${terminal} returns stage to ask`);
     assert.equal(card.unread(), beforeFallback + 1, `${terminal} watch fallback calls area.unread()`);
+    assert.equal(checks.size, 0, `${terminal} stops the scheduled check`);
     assert.equal(card.isSettled(), false, `${terminal} marks area unready`);
   }
 
@@ -2918,4 +2957,243 @@ test("P2-13: roomForCard lends --assistant-card-room for [data-unsettled], track
   assert.equal(panel.style.getPropertyValue("--assistant-card-room"), "", "room cleared after unsettled card resolves");
   assert.deepEqual(followCalls, ["release", "toLatest"]);
   ac.abort();
+});
+
+class GroupElement extends MiniElement {
+  checked = false;
+  tabIndex = 0;
+  ariaBusy = "";
+  classList = {
+    contains: (name: string) => this.className.split(/\s+/).includes(name),
+  };
+  content?: GroupElement;
+  constructor(tag = "div") {
+    super(tag);
+    if (tag.toLowerCase() === "template") this.content = new GroupElement("fragment");
+  }
+  closest(selector: string): GroupElement | null {
+    let cur: GroupElement | null = this;
+    while (cur) {
+      if (cur.matches(selector)) return cur;
+      cur = cur.parentElement as GroupElement | null;
+    }
+    return null;
+  }
+  matches(selector: string): boolean {
+    return selector.split(",").map(part => part.trim()).some(part => {
+      if (part.startsWith(".")) return this.className.split(/\s+/).includes(part.slice(1));
+      if (part.startsWith("[") && part.endsWith("]")) {
+        const inner = part.slice(1, -1), eq = inner.indexOf("=");
+        if (eq < 0) return this.hasAttribute(inner);
+        return this.getAttribute(inner.slice(0, eq)) === inner.slice(eq + 1).replace(/^"|"$/g, "");
+      }
+      return this.tagName.toLowerCase() === part.toLowerCase();
+    });
+  }
+  override querySelectorAll(selector: string): GroupElement[] {
+    const found: GroupElement[] = [];
+    const walk = (root: GroupElement) => {
+      for (const child of root.children as GroupElement[]) {
+        if (child.matches(selector)) found.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return found;
+  }
+}
+
+test("P1-21 assistantSubtaskReviews mounts mountReviewGroup for grouped reviews, submits later answers, and switches cleanly between grouped and single", async () => {
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: {},
+    body: new GroupElement("body"),
+    createElement: (tag: string) => new GroupElement(tag),
+  });
+  const globals = {
+    document: doc, HTMLElement: GroupElement, Element: GroupElement, t, AbortController, CustomEvent,
+    molisWorkAccountTransition: { page: () => noop },
+    molisWorkRequest: { show: noop },
+    window: {},
+  };
+  runInNewContext(pageTextScript("en"), globals);
+  const { assistantSubtaskReviews, subtaskTarget } = assistantModule("../assistant-subtasks", globals);
+  const decisions: unknown[] = [];
+  let singleMounts = 0, singleDestroys = 0, bindDrawnCalls = 0, refreshes = 0;
+  const lifetime = { visible: true, alive: true, signal: new AbortController().signal, own: noop, dispose: noop };
+  const panel = assistantSubtaskReviews({
+    mountPluginClient: () => lifetime,
+    refresh: () => { refreshes++; },
+    api: async (path: string, body: unknown) => { decisions.push(structuredClone([path, body])); },
+    work: {
+      mount: () => { singleMounts++; return { update: noop, destroy: () => { singleDestroys++; } }; },
+      bindDrawn: () => { bindDrawnCalls++; },
+    },
+  });
+
+  const target = subtaskTarget("child-work"), run = { session_id: "s-sub", run_id: "r-sub" }, binding = JSON.stringify(run);
+  const part = { work_id: "child-work", run };
+  const allowBoth = { approve: { available: true }, reject: { available: true }, keep: [] };
+  const groupedReview = {
+    review_id: "rev-group", run_id: "r-sub", version: "v1", summary: "Run two tools", html: "<div></div>",
+    decisions: allowBoth,
+    later: [{ review_id: "rev-later", step_id: "step-2", version: "v2", summary: "Second tool", html: "<div></div>", decisions: allowBoth }],
+  };
+  const root = new GroupElement("div");
+  const [detail] = panel.remember(target, binding, { project_id: "p", reviews: [groupedReview], part: { binding: part, work: { work_id: "child-work" } } });
+  const handle = panel.mount(root, { target, binding }, detail);
+  assert.ok(handle);
+  assert.equal(singleMounts, 0, "grouped subtask review mounts mountReviewGroup instead of single review");
+  assert.ok(root.querySelector(".assistant-review-group"), "review group list rendered inside subtask card");
+  assert.ok(bindDrawnCalls >= 2, "bindDrawn runs on each grouped subtask detail");
+
+  // Click the primary Approve button on the review group and assert later answers are forwarded.
+  const approveButton = root.querySelector(".assistant-card-actions")?.children[0] as GroupElement;
+  assert.ok(approveButton);
+  for (const fn of approveButton.listeners.get("click") ?? []) fn({ isTrusted: true });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(refreshes, 1);
+  assert.deepEqual(decisions, [[
+    "/works/child-work/subtasks/part/reviews/rev-group",
+    {
+      decision: "approve", version: "v1",
+      later: [{ step_id: "step-2", version: "v2", decision: "approve" }],
+      child_run: run, part,
+    },
+  ]]);
+
+  // Updating to a single review (later cleared) switches cleanly to single mount without stale group DOM.
+  panel.remember(target, binding, { project_id: "p", reviews: [{ ...groupedReview, later: [] }], part: { binding: part, work: { work_id: "child-work" } } });
+  handle.update();
+  assert.equal(singleMounts, 1);
+  assert.equal(root.querySelector(".assistant-review-group"), null);
+  // Updating back to grouped destroys the single mount and re-mounts the group.
+  panel.remember(target, binding, { project_id: "p", reviews: [groupedReview], part: { binding: part, work: { work_id: "child-work" } } });
+  handle.update();
+  assert.equal(singleDestroys, 1);
+  assert.ok(root.querySelector(".assistant-review-group"));
+});
+
+test("P2-8② conversation renderReviewGroup routes inTool delegated reviews to the parent work and normal delegated reviews to the child work", async () => {
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    body: new GroupElement("body"),
+    createElement: (tag: string) => new GroupElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const thread = new GroupElement("div"), root = new GroupElement("div");
+  root.append(thread);
+  const work = { ...assistantWorkFixture, work_id: "parent-work" };
+  const allowBoth = { approve: { available: true }, reject: { available: true }, keep: [] };
+  const makeGrouped = (review_id: string, fromWorkId: string) => ({
+    review_id, run_id: "run-child", version: "v1", summary: "Tool batch", html: "<div></div>",
+    delegated_from: { work_id: fromWorkId, title: "Part" },
+    decisions: allowBoth,
+    later: [{ review_id: `${review_id}-2`, step_id: "step-2", version: "v2", summary: "Next", html: "<div></div>", delegated_from: { work_id: fromWorkId, title: "Part" }, decisions: allowBoth }],
+  });
+  const session = {
+    signal: new AbortController().signal, works: [work], curId: work.work_id,
+    view: {
+      work, rounds: [], objects: [], cards: [], reviews: [],
+      delegated: [
+        { work_id: "tool-part", title: "Tool", state: "running", by: { tool: "browser" } },
+        { work_id: "plain-part", title: "Subtask", state: "running" },
+      ],
+      delegated_reviews: [makeGrouped("rev-tool", "tool-part"), makeGrouped("rev-plain", "plain-part")],
+    },
+  };
+  const posted: string[] = [];
+  class FakeResizeObserver { observe() {} unobserve() {} disconnect() {} }
+  const globals = {
+    document: doc, window: { addEventListener: noop, removeEventListener: noop }, HTMLElement: GroupElement, Element: GroupElement,
+    ResizeObserver: FakeResizeObserver, AbortController, CustomEvent, crypto, location: new URL("http://localhost/"), t,
+    get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
+  };
+  const conv = assistantModule("conversation", globals).createConversation({
+    nightly: { under: () => [] },
+    paintJump: noop, reaskQuestion: async () => {}, showError: noop,
+    reviews: { mountWorkReview: noop, bindDrawn: noop },
+    adoptView: () => true, poll: noop, render: noop, refresh: async () => {}, reload: async () => {}, input: new GroupElement("textarea"),
+    showWorkError: noop, connection: { reset: noop, connectionCard: noop },
+    api: async (path: string, method?: string) => { if (method === "POST") posted.push(path); return {}; },
+    readText: t.text, redoWithSkills: noop, when: () => "now", getWork: () => work,
+    host: { route: String, interaction: () => ({ read: () => ({}), destroy: noop }) },
+    receipts: { line: noop, release: noop }, thread,
+    kit: { glyph: () => new GroupElement("svg"), retries: { mark: noop, line: () => "" } },
+    session, reading: () => ({ objects: [], asked: new Map(), reports: new Map(), dismissedAiRead: new Set(), surface: () => "", glyph: () => "", undone: () => 0 }),
+  });
+
+  withPageText("en", [], () => conv.putReviews(thread, work, null, (node: GroupElement) => thread.append(node)));
+  for (const card of thread.children as GroupElement[]) {
+    const approve = card.querySelector(".assistant-card-actions")?.children[0] as GroupElement;
+    assert.ok(approve);
+    for (const fn of approve.listeners.get("click") ?? []) fn({ isTrusted: true });
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(posted, [
+    "/works/parent-work/reviews/rev-tool",
+    "/works/plain-part/reviews/rev-plain",
+  ]);
+});
+
+test("P2-8⑦ team viewer read-only project hides empty-project write rows and suppresses centered home-start", async () => {
+  const body = new GroupElement("body");
+  body.dataset.desktopSurface = "home";
+  body.dataset.projectId = "proj-viewer";
+  body.dataset.projectTitle = "Viewer Space";
+  body.dataset.projectReadOnly = "true";
+  const workspace = new GroupElement("div");
+  workspace.setAttribute("data-workspace", "");
+  const homeSurface = new GroupElement("div");
+  homeSurface.setAttribute("data-work-surface", "home");
+  const startGroup = new GroupElement("section");
+  startGroup.setAttribute("data-home-group", "start");
+  startGroup.setAttribute("data-empty-project", "");
+  homeSurface.append(startGroup);
+  const slot = new GroupElement("div");
+  slot.setAttribute("data-work-line-slot", "");
+  const island = new GroupElement("div");
+  slot.append(island);
+  workspace.append(homeSurface, slot);
+  body.append(workspace);
+
+  const doc = Object.assign(new EventTarget(), {
+    body,
+    createElement: (tag: string) => new GroupElement(tag),
+  });
+  const fakeMatchMedia = () => ({ matches: true, addEventListener: noop, removeEventListener: noop });
+  class FakeMutationObserver { observe() {} disconnect() {} }
+  const globals = {
+    document: doc, window: { addEventListener: noop, removeEventListener: noop, matchMedia: fakeMatchMedia },
+    matchMedia: fakeMatchMedia, MutationObserver: FakeMutationObserver, queueMicrotask,
+    sessionStorage: { getItem: () => null, removeItem: noop },
+    requestAnimationFrame: (fn: () => void) => { fn(); return 1; },
+    HTMLElement: GroupElement, Element: GroupElement, AbortController, t,
+    get [Symbol.for("molis.work.ui-text.v1")]() { return Reflect.get(globalThis, Symbol.for("molis.work.ui-text.v1")); },
+  };
+  const panel = new GroupElement("div");
+  panel.hidden = true;
+  const session = { curId: null, curEvent: null, works: [] };
+  const needsSetup = assistantModule("home-start", globals).createHomeStart({
+    island, panel, session, signal: new AbortController().signal, say: t.text, maximized: () => false,
+  });
+  assert.equal(await needsSetup(), false);
+  assert.equal(body.hasAttribute("data-home-start"), false, "read-only team viewer never enters centered home-start");
+
+  // Also verify renderHome omits .home-start__rows write entries when data-project-read-only="true", and includes them otherwise.
+  const { renderHome } = browserModule("project-home-render", globals);
+  const emptyData = {
+    project: { project_id: "proj-viewer", title: "Viewer Space", personal: false },
+    groups: [], display: { rows: [], owners: {} }, layout: null, pieces: {}, views: [],
+  };
+  const view = {
+    personal: false, starting: false, title: "Viewer Space", settingsHref: (tab: string) => `/settings/${tab}`,
+    arrangeHref: "/onboarding", cells: { editing: false, open: null, drawings: new Map() },
+  };
+  const readOnlyRendered = withPageText("en", [], () => renderHome(emptyData, new Map(), view));
+  assert.doesNotMatch(readOnlyRendered.column, /data-empty-project|home-start__rows|data-home-start=|data-home-control="picker"/u);
+
+  delete body.dataset.projectReadOnly;
+  const writableRendered = withPageText("en", [], () => renderHome(emptyData, new Map(), view));
+  assert.match(writableRendered.column, /home-start__rows/u);
+  assert.match(writableRendered.column, /data-empty-project/u);
 });

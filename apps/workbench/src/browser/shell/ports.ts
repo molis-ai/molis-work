@@ -95,7 +95,7 @@ export interface PlacementHost {
   openItem: OpenItem;
   openPluginRecord(plugin: string, id: string, page?: number): void;
   openItemView?(plugin: string, view?: string): void;
-  closeItem?(plugin: string, id: string): void;
+  closeItem?(plugin: string, id: string, show?: { itemId: string; title: string }): void;
   /** Publishing from the personal space, where this page is it. */
   publishing?(): PersonalPublishing | null | undefined;
 }
@@ -182,11 +182,12 @@ export interface TabHost {
   getProjectId(): string;
   openEntry(plugin: string, origin?: HTMLElement | null): void;
 }
-export interface DeferredHost extends Omit<FrameHost, "openBehind" | "openItem" | "openBeside" | "openPlugin"> {
+export interface DeferredHost extends Omit<FrameHost, "openBehind" | "openItem" | "openBeside" | "closeItem" | "openPlugin"> {
   openView(root: HTMLElement, selection: UiViewSelection): void;
   openBehind(plugin: string, itemId: string, title?: string): void;
   openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string; focus?: boolean; at?: string }): void;
   openBeside(plugin: string, itemId?: string, title?: string): void;
+  closeItem(plugin: string, itemId: string, show?: { itemId: string; title: string }): void;
   openPlugin(plugin: string, view?: string, panel?: string, file?: unknown, directory?: DirectoryPageQuery): void;
   interaction: AssistantHost["interaction"];
   receipts: AssistantHost["receipts"];
@@ -298,6 +299,8 @@ export interface SideHost {
   showObject?: (body: HTMLElement, tab: Tab, shown: boolean) => void;
   disposeObject?: (node: HTMLElement) => void;
   toMain?: (id: string) => void;
+  /** The person's own close: `apply` is the same close on the arrangement it is given, `close` does it, once they agreed where work would stop with it. */
+  closing?: (apply: (state: WorkspaceState) => unknown, close: () => void) => void;
   discussionObjects?: TabHost["discussionObjects"];
 }
 

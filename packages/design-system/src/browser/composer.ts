@@ -249,7 +249,7 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
     }
     // A command may put its chip on the box (Coding A2): drawn at once.
     if (data.composerCommand) {
-      const command = menus.command(target);
+      const command = c.shownCommands?.[Number(data.composerCommand)];
       if (!command) return;
       menus.untype(); c.close(); field.focus(); command.run(); return c.paint();
     }

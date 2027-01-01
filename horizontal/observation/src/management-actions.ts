@@ -70,15 +70,15 @@ export const retentionActions = defineSettingsActions({
   scope: "home",
   read: {
     capability_id: "observation.preferences.read",
-    title: "读取工作记录偏好",
+    title: "Read work record preferences",
     description: "Read retention periods and space alerts, including their sources and revisions.",
     permissions: [],
   },
   write: {
     capability_id: "observation.preferences.write",
     effect: "destructive",
-    title: "修改工作记录偏好",
-    description: "本人按已查看的版本修改清理期限或空间提醒",
+    title: "Update work record preferences",
+    description: "Update the retention period or storage alert using the revision viewed by the person.",
     permissions: [],
   },
 });

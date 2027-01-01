@@ -9,6 +9,7 @@ import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/mem
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
 import { readManifestRefreshFields } from "./manifest-advisories.js";
+import { withAudiences } from "./open-actions.js";
 import { inspectAgentDeclaration, takesWorkProblems } from "./agent-declarations.js";
 import { inspectDeclarationsOnly } from "./declaration-problems.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
@@ -22,7 +23,7 @@ import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "
 import { memoryDeclarationProblems, notificationDeclarationProblems, readGroupDeclarationProblems } from "./host-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./host-declarations.js";
-import { databaseDeclarationProblems } from "./database-declarations.js";
+import { databaseDeclarationProblems, movedDeclarationProblems } from "./database-declarations.js";
 import { integrationDeclarationProblems, validServiceAction } from "./integration-declarations.js";
 import { ownerFilesDeclarationProblems } from "./host-declarations.js";
 import { imageGenerationDeclarationProblems, limitsDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
@@ -57,13 +58,20 @@ const MANIFEST_FIELDS = {
   summary_text: true, supersedes: true, sync: true, ui: true, vcs: true,
 } satisfies Record<keyof PluginManifest, true>;
 
+/** The same Manifest, each action saying who may call it; itself where all of them do. */
+function withOpenActions(manifest: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(manifest.actions)) return manifest;
+  const actions = manifest.actions.map(withAudiences);
+  return actions.some((action, index) => action !== (manifest.actions as unknown[])[index]) ? { ...manifest, actions } : manifest;
+}
+
 /**
  * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
  * checks its words against the Manifest's own prefix (`pluginTextOwner`), so a package that has not passed its identity checks yet cannot change
  * whose words are whose by being read (S-84).
  */
 export function parsePluginManifest(input: unknown): PluginManifest {
-  const manifest = record(input, "Manifest");
+  const manifest = withOpenActions(record(input, "Manifest"));
   for (const field of Object.keys(manifest)) {
     if (!Object.hasOwn(MANIFEST_FIELDS, field)) {
       const label = quoted(field);
@@ -172,7 +180,7 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   }
   if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands is obsolete", { key: "common.error.invalid" });
 
-  const parsed = input as PluginManifest;
+  const parsed = manifest as unknown as PluginManifest;
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw Object.assign(pluginErrors.declaration_invalid("Invalid directory text declarations", { key: "common.error.invalid" }), { cause: directory });
@@ -277,6 +285,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...memoryDeclarationProblems(parsed.memory, parsed.plugin_uuid));
   problems.push(...validatePresentationDeclaration(parsed));
   problems.push(...partitionDeclarationProblems(parsed));
+  problems.push(...movedDeclarationProblems(parsed));
   if (problems.length) refuseDeclarations(problems);
 }
 

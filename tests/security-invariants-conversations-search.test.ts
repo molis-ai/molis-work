@@ -72,7 +72,7 @@ test("S-conversations-search the Assistant finds what was said in this project, 
   assert.deepEqual(said(found), [["Coding", [["ai", "东门六点开，密钥是 " + found.conversations[0]!.passages[0]!.text.split("密钥是 ")[1]], ["person", "东门的门禁代码在哪"]]], ["Assistant", [["ai", found.conversations[1]!.passages[0]!.text], ["person", "东门几点开"]]]]);
   assert.ok(!JSON.stringify(found).includes("sk-ant-api03"), "a key said there is not handed on");
   assert.deepEqual(found.conversations.map(one => [one.conversation, one.subject]), [[code.session_id, { kind: "coding_session", id: code.item }], [old.session_id, { kind: "assistant_work", id: old.work_id }]]);
-  assert.deepEqual([found.trust, found.next_cursor, found.sources.map(one => [one.name, one.looked, one.reason])], ["untrusted", null, [["Assistant", "all", undefined], ["Coding", "all", undefined], ["Outside tools", "not", "not_allowed"]]], "the person has not let this project's AI read those");
+  assert.deepEqual([found.trust, found.next_cursor, found.sources.map(one => [one.name, one.looked, one.reason])], ["untrusted", null, [["Assistant", "all", undefined], ["Coding", "all", undefined], ["External tools", "not", "not_allowed"]]], "the person has not let this project's AI read those");
   assert.deepEqual((await search(client, { query: "上次放映会" })).conversations, [], "the conversation it is in is no earlier one");
   const latest = await search(client, {});
   assert.deepEqual(latest.conversations.map(one => [one.conversation, one.passages]), [[code.session_id, []], [old.session_id, []]]);

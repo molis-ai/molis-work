@@ -22,7 +22,7 @@
     "inbox.error.instructions-required": "请选择文档整理方式，或输入你的要求。",
     "inbox.error.request-changed": "所选材料、标题或写作要求已更改，请重新生成文稿。",
     "inbox.error.rule-required": "请选择一条可用的判断规则。",
-    "inbox.error.rule-changed": "判断期间该规则已被停用或更换，本次结果未采用。",
+    "inbox.error.rule-changed": "判断期间这条规则已被停用或更换，本次结果未采用。",
     "inbox.judgment.capability-bound": "已设置判断规则",
     "inbox.judgment.rule-unbound": "未设置判断规则",
     "inbox.judgment.paused": "已暂停",
@@ -52,7 +52,7 @@
     "inbox.projection.can-reopen-original-object-remains": "如需继续处理，请重新打开这条事项。",
     "inbox.projection.check-source-configuration-authorization-pull-scope-then-sync": "请检查来源设置、账号授权和同步范围，然后重新同步。",
     "inbox.projection.completed": "已处理",
-    "inbox.projection.finish-decision-goals-inbox-does-not-embed-form": "请前往目标页面提交此项决定。",
+    "inbox.projection.finish-decision-goals-inbox-does-not-embed-form": "请前往目标页面提交这项决定。",
     "inbox.projection.handle-item": "可打开原内容查看详情，也可将这条事项标记为已处理或忽略。",
     "inbox.projection.unavailable-item": "原内容暂时无法打开。你仍可将这条事项标记为已处理或忽略。",
     "inbox.projection.handed-over-workflow": "工作流转交",
@@ -122,7 +122,7 @@
     "inbox.ui.update-suggestions-first-20-open-items": "更新前 20 条待处理事项的建议",
     "inbox.help.title": "收件箱",
     "inbox.help.what": "集中查看待处理事项和下一步建议。标记已处理后，事项会移到「已处理」。",
-    "inbox.help.example-1": "查看消息摘要，打开原文核对后标记已处理",
+    "inbox.help.example-1": "查看来自「订阅」或助理的事项，选择处理、忽略或暂时保留",
     "inbox.help.example-2": "切到「已处理」回看处理过的条目与原文来源",
     "inbox.help.scope": "收件箱会给出下一步建议，由你决定是否执行。忽略一条事项不会删除原内容。",
     "inbox.help.advanced-summary": "自动推荐与判断规则",
@@ -247,7 +247,7 @@
     "inbox.ui.inbox-list": "收件箱列表",
     "inbox.ui.original-actions": "展开原消息",
     "inbox.ui.collapse-original": "收起原消息",
-    "inbox.ui.open-in-plugin": "在{plugin}中打开",
+    "inbox.ui.open-in-plugin": "在「{plugin}」中打开",
     "inbox.ui.open-todo": "查看已建待办"
   }
 }

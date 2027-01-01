@@ -31,7 +31,7 @@ export function renderTemplateDialogs(): string {
     </dialog>
     <dialog class="mw-dialog mw-dialog--form pages-template-save" data-pages-template-save aria-labelledby="pages-template-save-title">
       <form class="mw-form" data-template-form>
-        <header class="mw-form__header"><div><h2 id="pages-template-save-title">${uiText("pages.template.save")}</h2><p data-template-lead>${uiText("pages.template.save-lead")}</p></div></header>
+        <header class="mw-form__header"><div><h2 id="pages-template-save-title">${uiText("pages.template.save")}</h2><p data-template-lead role="status">${uiText("pages.template.save-lead")}</p></div></header>
         <div class="mw-form__body">
           <label class="pages-template-name">${uiText("pages.template.name")} <textarea class="mw-input" rows="1" data-fit data-template-name autocomplete="off" required></textarea></label>
           <div class="mw-field__error" data-template-error role="alert" hidden></div>
@@ -216,11 +216,24 @@ export function openSaveTemplate(page: PagesPage): void {
   const store = required<HTMLButtonElement>(dialog, "[data-template-store]"), cancel = required<HTMLButtonElement>(dialog, "[data-template-cancel]"), error = required(dialog, "[data-template-error]");
   const lead = required(dialog, "[data-template-lead]"), named = required(dialog, ".pages-template-name");
   let busy = false, asked: { readonly title: string; readonly request_id: string } | null = null, waiting: { readonly kind: string; readonly id: string } | null = null;
-  const settle = (on: boolean) => { busy = on; name.disabled = cancel.disabled = on; store.disabled = on || (!waiting && !name.value.trim()); };
+  // A second Escape can deliver a non-cancelable dialog close. Disabled fields can also leave focus on the body.
+  const holdOpen = (event: KeyboardEvent) => { if (event.key === "Escape" && dialog.open) event.preventDefault(); };
+  const settle = (on: boolean) => {
+    busy = on;
+    name.disabled = cancel.disabled = on;
+    store.disabled = on || (!waiting && !name.value.trim());
+    if (on) {
+      dialog.setAttribute("closedby", "none");
+      document.addEventListener("keydown", holdOpen, true);
+      lead.textContent = uiText.text("pages.status.saving");
+    } else {
+      dialog.removeAttribute("closedby");
+      lead.textContent = waiting ? uiText.text("pages.template.move-lead") : uiText.text("pages.template.save-lead");
+    }
+  };
   // Only the host can move the template to My Workbench, following a recent press.
   const carry = (object: { readonly kind: string; readonly id: string }) => window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: {
     action: "move", object, to_project_id: PERSONAL_SPACE_PROJECT_ID, note: uiText.text("pages.template.saved-note") } }));
-  lead.textContent = uiText.text("pages.template.save-lead");
   store.textContent = uiText.text("pages.template.save");
   named.hidden = false;
   const initial = fieldText(page.titleInput.value, sel.title).trim() || uiText.text("pages.doc.untitled");
@@ -235,7 +248,7 @@ export function openSaveTemplate(page: PagesPage): void {
   const active = () => dialog.open && form.onsubmit === submit && page.editorEpoch === epoch && !page.lifetime?.signal?.aborted;
   error.hidden = true;
   settle(false);
-  name.oninput = () => settle(false);
+  name.oninput = () => { store.disabled = busy || !name.value.trim(); };
   cancel.onclick = () => dialog.close();
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   const submit = async (event: SubmitEvent) => {
@@ -256,14 +269,16 @@ export function openSaveTemplate(page: PagesPage): void {
       if (personal(page)) { dialog.close(); placed({ verb: "saved", title, object, note: uiText.text("pages.template.saved-note") }); return; }
       if (performance.now() - pressed < PRESS_HOLDS_MS) { dialog.close(); carry(object); return; }
       waiting = object;
-      lead.textContent = uiText.text("pages.template.move-lead");
       store.textContent = uiText.text("pages.template.move");
       named.hidden = true;
     } catch (failure) {
       if (!active()) return;
       error.hidden = false;
       molisWorkRequest.show(error, failure, uiText.text("pages.error.save"));
-    } finally { if (active()) settle(false); }
+    } finally {
+      document.removeEventListener("keydown", holdOpen, true);
+      if (active()) { settle(false); store.focus(); }
+    }
   };
   form.onsubmit = submit;
   dialog.showModal();

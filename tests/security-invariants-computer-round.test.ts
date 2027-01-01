@@ -8,16 +8,16 @@ import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { ComputerSettings, handleComputerHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
-import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ALL_PLUGINS_SUBJECT_KEY, capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { helperTransport } from "./fixtures/surface-transport.js";
 import { desktopState, observeSurface, performSurface, surfaceTarget } from "./fixtures/surface-target.js";
 
 const latch = () => { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; };
-function context() {
+function context(pluginId?: string) {
   let live = true;
   const denial = new Error("original desktop round revoked");
-  const control: HostSurfaceContext = { session_id: "same-session", beforeEffect() { control.assertCurrent(); }, assertCurrent() { if (!live) throw denial; } };
+  const control: HostSurfaceContext = { session_id: "same-session", ...(pluginId ? { plugin_id: pluginId } : {}), beforeEffect() { control.assertCurrent(); }, assertCurrent() { if (!live) throw denial; } };
   return { control, denial, revoke() { live = false; } };
 }
 
@@ -415,6 +415,39 @@ test("S-surface-computer-round a round at something else for a minute gives the 
   await observeSurface(f.surface, "screenshot", next.control);
 });
 
+test("S-surface-computer-round only the time its other steps take counts as being at something else: not the model thinking, nor a step that waits for an answer", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), next = context(), now = Date.now; let ahead = 0;
+  t.mock.method(Date, "now", () => now() + ahead);
+  await f.open(holder); f.surface.onWaitChanged!(() => undefined, next.control);
+  const another = (state: "doing" | "asking" | "thinking", ms: number) => { f.surface.step!(holder.control, state); ahead += ms; return f.surface.waitsFor!(next.control); };
+  f.surface.turned!(holder.control, true);
+  assert.equal(another("doing", 1_000), "turn");
+  assert.equal(another("thinking", 300_000), "turn", "one short step, and then a long thought");
+  f.surface.turned!(holder.control, true);
+  assert.equal(another("asking", 300_000), "turn", "its next one waits for the person");
+  f.surface.turned!(holder.control, true); ahead += 300_000;
+  assert.equal(f.surface.waitsFor!(next.control), "turn", "and so it does while one beside it begins");
+  assert.equal(another("doing", 50_000), "turn");
+  assert.equal(another("thinking", 300_000), "turn");
+  assert.equal(another("doing", 10_000), null, "a minute of other steps, however it was spread");
+  f.surface.turned!(holder.control, false);
+  assert.equal(another("doing", 300_000), "turn", "at the computer again, nothing of it counts");
+});
+
+test("S-surface-computer-round what the person took is waited for as theirs only by the round that goes on once they hand it back", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), next = context(), last = context();
+  const wait = (who: ReturnType<typeof context>) => f.surface.onWaitChanged!(() => undefined, who.control), says = () => [holder, next, last].map(who => f.surface.waitsFor!(who.control));
+  await f.open(holder); wait(next); wait(last);
+  f.desk.takeOver();
+  assert.deepEqual([says(), f.desk.state().control.awaited], [["person", "turn", "turn"], undefined], "nobody goes on: the round that has it is at something else");
+  const over = wait(holder);
+  assert.equal(f.desk.state().control.awaited, true);
+  over();
+  assert.equal(f.desk.state().control.awaited, undefined);
+  await f.surface.release!(holder.control, "completed");
+  assert.deepEqual([says().slice(1), f.desk.state().control.mode, f.desk.state().control.awaited], [["person", "turn"], "taken-over", true], "it is still theirs, and the next in the queue goes on after them");
+});
+
 test("S-surface-computer-round the person lets one that waits go first or do without, and what they hold themselves stays theirs until they hand it back", { timeout: 15_000 }, async t => {
   const f = await fixture(t), holder = context(), early = context(), later = context();
   await f.open(holder);
@@ -423,7 +456,7 @@ test("S-surface-computer-round the person lets one that waits go first or do wit
   f.desk.takeOver();
   const held = f.surface.onWaitChanged!(() => undefined, holder.control);
   f.desk.first(idOf(1));
-  assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["person", "person", "person"]);
+  assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["turn", "turn", "person"], "nobody goes on before they hand it back, and then the one they let go first");
   assert.equal(f.desk.state().control.mode, "taken-over");
   f.desk.handBack();
   assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["turn", "turn", null]);
@@ -435,4 +468,103 @@ test("S-surface-computer-round the person lets one that waits go first or do wit
   // Now, not once the round is through: the person asked for it.
   f.desk.first(idOf(0));
   assert.equal(f.surface.waitsFor!(holder.control), null); held();
+});
+
+test("P2-3② ComputerDesk clears taking on release/panicStop/close and responds to sidePanel revocation", { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+
+  // 1. release() clears a pending `taking` reservation immediately (no 15s TURN_MS stall) and wakes waiters.
+  const a1 = context(), a2 = context();
+  f.surface.turned!(a1.control, false);
+  assert.equal(f.surface.waitsFor!(a2.control), "turn");
+  let notified = 0;
+  const off = f.surface.onWaitChanged!(() => { notified++; }, a2.control);
+  await f.surface.release!(a1.control, "stopped");
+  assert.equal(f.surface.waitsFor!(a2.control), null, "release must clear taking immediately");
+  assert.ok(notified >= 1, "release clearing taking must notify waiting rounds");
+  off();
+  await f.surface.release!(a2.control, "stopped");
+
+  // 2. panicStop() clears `taking` so handing back does not stall the next round behind a stopped reservation.
+  const b1 = context(), b2 = context();
+  f.surface.turned!(b1.control, false);
+  assert.equal(f.surface.waitsFor!(b2.control), "turn");
+  f.desk.panicStop();
+  assert.equal(f.desk.state().control.mode, "taken-over");
+  f.desk.handBack();
+  assert.equal(f.surface.waitsFor!(b2.control), null, "panicStop must clear taking");
+
+  // 3. capability.sidePanel revocation is scoped by subjectKey:
+  //    (a) revoking plugin-a does NOT interrupt an active Assistant or plugin-b lease or taking;
+  //    (b) revoking plugin-a (or ALL_PLUGINS_SUBJECT_KEY) stops plugin-a's active lease and clears plugin-a's pending taking.
+  const emitSidePanelRevoke = (subjectKey: string, grantId: string) => {
+    for (const listener of f.revocations) listener({ capability: capability.sidePanel, subjectKey, scopeKey: "home", grantId });
+  };
+  const pluginASubject = subjectKeyOf({ kind: "plugin", pluginUuid: "plugin-a" });
+  const assistant = context(), pluginB = context("plugin-b"), waiter = context();
+
+  await f.open(assistant);
+  emitSidePanelRevoke(pluginASubject, "side-panel-unrelated-assistant");
+  assert.equal(f.desk.state().control.mode, "assistant", "plugin-a sidePanel revoke must not stop Assistant lease");
+  await performSurface(f.surface, { what: "key", keys: ["Enter"] }, assistant.control);
+  await f.surface.release!(assistant.control, "completed");
+
+  await f.open(pluginB);
+  emitSidePanelRevoke(pluginASubject, "side-panel-unrelated-plugin");
+  assert.equal(f.desk.state().control.mode, "assistant", "plugin-a sidePanel revoke must not stop plugin-b lease");
+  await performSurface(f.surface, { what: "key", keys: ["Enter"] }, pluginB.control);
+  await f.surface.release!(pluginB.control, "completed");
+
+  const assistantTaking = context(), pluginBTaking = context("plugin-b");
+  f.surface.turned!(assistantTaking.control, false);
+  emitSidePanelRevoke(pluginASubject, "side-panel-unrelated-assistant-taking");
+  assert.equal(f.surface.waitsFor!(waiter.control), "turn", "plugin-a sidePanel revoke must not clear Assistant taking");
+  await f.surface.release!(assistantTaking.control, "stopped");
+
+  f.surface.turned!(pluginBTaking.control, false);
+  emitSidePanelRevoke(pluginASubject, "side-panel-unrelated-plugin-taking");
+  assert.equal(f.surface.waitsFor!(waiter.control), "turn", "plugin-a sidePanel revoke must not clear plugin-b taking");
+  await f.surface.release!(pluginBTaking.control, "stopped");
+
+  // Matching plugin-a revocation interrupts plugin-a's active lease via panicStop.
+  const pluginA1 = context("plugin-a");
+  await f.open(pluginA1);
+  assert.equal(f.desk.state().control.mode, "assistant");
+  emitSidePanelRevoke(pluginASubject, "side-panel-plugin-a-lease");
+  assert.equal(f.desk.state().control.mode, "taken-over");
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, pluginA1.control), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
+  await f.surface.release!(pluginA1.control, "stopped");
+  f.desk.handBack();
+  assert.equal(f.desk.state().control.mode, "idle");
+
+  // ALL_PLUGINS_SUBJECT_KEY revocation also stops plugin-a's active lease.
+  const pluginA2 = context("plugin-a");
+  await f.open(pluginA2);
+  emitSidePanelRevoke(ALL_PLUGINS_SUBJECT_KEY, "side-panel-all-plugins-lease");
+  assert.equal(f.desk.state().control.mode, "taken-over");
+  await f.surface.release!(pluginA2.control, "stopped");
+  f.desk.handBack();
+  assert.equal(f.desk.state().control.mode, "idle");
+
+  // Idle sidePanel revocation for plugin-a and ALL_PLUGINS_SUBJECT_KEY clears plugin-a's pending taking without entering taken-over.
+  const pluginATaking1 = context("plugin-a");
+  f.surface.turned!(pluginATaking1.control, false);
+  assert.equal(f.surface.waitsFor!(waiter.control), "turn");
+  emitSidePanelRevoke(pluginASubject, "side-panel-plugin-a-taking");
+  assert.equal(f.desk.state().control.mode, "idle");
+  assert.equal(f.surface.waitsFor!(waiter.control), null, "plugin-a sidePanel revocation must clear plugin-a taking");
+
+  const pluginATaking2 = context("plugin-a");
+  f.surface.turned!(pluginATaking2.control, false);
+  assert.equal(f.surface.waitsFor!(waiter.control), "turn");
+  emitSidePanelRevoke(ALL_PLUGINS_SUBJECT_KEY, "side-panel-all-plugins-taking");
+  assert.equal(f.desk.state().control.mode, "idle");
+  assert.equal(f.surface.waitsFor!(waiter.control), null, "ALL_PLUGINS sidePanel revocation must clear plugin-a taking");
+
+  // 4. close() clears taking as well.
+  const closingTaking = context();
+  f.surface.turned!(closingTaking.control, false);
+  assert.equal(f.surface.waitsFor!(waiter.control), "turn");
+  f.desk.close();
+  assert.equal(f.surface.waitsFor!(waiter.control), null);
 });

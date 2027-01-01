@@ -9,7 +9,7 @@
     "teams.connection.summary": "消息、频道与聊天。",
     "teams.connection.token-label": "Microsoft Graph 访问令牌",
     "teams.guide.cli-link": "查看 Microsoft Graph PowerShell",
-    "teams.guide.mcp-link": "Microsoft Work IQ MCP",
+    "teams.guide.mcp-link": "查看 Microsoft Work IQ MCP",
     "teams.guide.mcp-note": "需要租户管理员启用 Work IQ 预览、Copilot 许可和 Entra 应用权限。",
     "teams.guide.oauth-link": "注册 Microsoft Entra 应用",
     "teams.guide.token-note": "可用 Graph Explorer 获取测试令牌。长期使用建议通过已注册的应用授权。",

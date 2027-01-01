@@ -43,6 +43,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...resultItemsProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
+    ...repositoryProblems(key, raw.operation, action),
     ...changeViewProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...directoryListDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -116,7 +117,7 @@ function isCompleteBody(a: unknown): a is ActionBody {
   if (!ACTION_KINDS.includes(String(a.kind)) || !ACTION_SCOPES.includes(String(a.scope))) return false;
   if ((a.scheduling !== undefined && a.scheduling !== "concurrent") || (a.authorship !== undefined && a.authorship !== "session")) return false;
   if (!isStrings(a.permissions) || !isStrings(a.subject_kinds) || !isStrings(a.audiences) || a.audiences.length === 0) return false;
-  if (a.explicit_plugin_permissions !== undefined && !isStrings(a.explicit_plugin_permissions)) return false;
+  if (a.explicit_plugin_permissions !== undefined && !isStrings(a.explicit_plugin_permissions) || a.tells_of !== undefined && !isStrings(a.tells_of)) return false;
   if (!a.audiences.every(audience => ACTION_AUDIENCES.includes(audience))) return false;
   if (a.owner_only !== undefined && a.owner_only !== true) return false;
   if (a.external !== undefined && a.external !== true) return false;
@@ -311,6 +312,17 @@ function resultItemsProblems(key: string, operation: unknown, a: ActionBody): st
   const items = a.result_items;
   return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && (isOutputPath(items.id) || Array.isArray(items.id) && items.id.length > 1 && items.id.every(isOutputPath)) && (items.title === undefined || isOutputPath(items.title)) && (items.next === undefined || isId(items.next)) && (items.words === undefined || isId(items.words)) ? []
     : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next and words name inputs`];
+}
+
+/** The one repository it sends to (`to_repository`). */
+function repositoryProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  if (a.to_repository === undefined) return [];
+  const to = a.to_repository, { properties, required } = isRecord(a.input_schema) ? a.input_schema as { properties?: unknown; required?: unknown } : {};
+  const field = (name: unknown) => typeof name === "string" && isRecord(properties) && isRecord(properties[name]) && properties[name].type === "string" && Array.isArray(required) && required.includes(name);
+  const names = isRecord(to) ? Object.keys(to).sort().join() : "";
+  return operation !== "query" && isRecord(to) && (names === "folder" && field(to.folder)
+    || names === "host,name,owner" && typeof to.host === "string" && /^[a-z0-9.-]+$/u.test(to.host) && field(to.owner) && field(to.name) && a.effect === "external_send" && a.account !== undefined) ? []
+    : [`Action ${key} to_repository must name text fields that its input requires: the folder it pushes from, or, on a send from a connected account, the owner and name on a host`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

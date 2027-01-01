@@ -14,7 +14,7 @@
     "wechat.guide.token-note": "WeCom の自社開発アプリの CorpID とシークレットを別々の欄に入力してください。個人の WeChat アカウントは使えません。",
     "wechat.setup.open-the-wecom-admin-console": "WeCom 管理画面を開く",
     "wechat.setup.view-wecom-developer-documentation": "WeCom 開発者ドキュメントを見る",
-    "wechat.permission.network.reason": "WeCom のメンバーを検索し、確認を得てアプリメッセージを送信します",
+    "wechat.permission.network.reason": "WeCom のメンバーを検索し、承認後にアプリメッセージを送信します",
     "wechat.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
     "wechat.permission.secret.reason": "安全に保存された WeCom アプリの認証情報を使用します",
     "wechat.member.read": "WeCom のメンバーを検索",

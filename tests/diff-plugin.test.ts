@@ -398,6 +398,13 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
   let lastHtml = "";
   const note = { textContent: "", append() {} };
   const refreshBtn = { disabled: false, matches: () => false };
+  class CopyButton {
+    disabled = false;
+    matches() { return false; }
+    cloneNode() { return new CopyButton(); }
+    replaceWith(next: CopyButton) { copyBtn = next; }
+  }
+  let copyBtn = new CopyButton();
   const list = Object.assign(new EventTarget(), { scrollTop: 0 });
   const sourcesEl = { innerHTML: "", hidden: true };
   const body = {
@@ -420,6 +427,7 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
     querySelector: (selector: string) =>
       selector === "[data-companion-list]" ? list
         : selector === "[data-companion-refresh]" ? refreshBtn
+        : selector === "[data-diff-copy]" ? copyBtn
         : selector === "[data-companion-content]" ? body
           : selector === "[data-companion-status]" ? note
             : selector === "[data-diff-sources]" ? sourcesEl
@@ -433,6 +441,7 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
   const edits = [
     { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v1", before_text: "a\n", after_text: "proposal one\n", decision: "rejected", execution: "not-applied" } },
     { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v2", before_text: "a\n", after_text: "proposal two\n", decision: "approved", execution: "applied" } },
+    { path: "b.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v3", before_text: "b\n", after_text: "B\n", decision: "approved", execution: "applied" } },
   ] as const;
   let fileCount: number = edits.length, changeSetReady = true, snapshotsReady = true, newestSnapshot = false, copied = "";
   const changeSetView = (index: number): DiffView => compareRunChangeSet({
@@ -498,7 +507,7 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
 
     assert.equal(bodyListeners.length, 1);
     assert.equal(bodyListeners[0]?.type, "click");
-    assert.equal(bodyListeners[0]?.signal, lifetimeController.signal, "bindDiffFolds receives lifetime.signal");
+    assert.equal(bodyListeners[0]?.signal, lifetimeController.signal, "the fold controls receive lifetime.signal");
 
     // Before an explicit choice we follow the newest ready source.
     assert.match(lastHtml, /data-group="change-set"/);
@@ -511,7 +520,9 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
     await refresh();
     const text = diffPageText("en");
     assert.ok(lastHtml.includes("proposal one") && lastHtml.includes(text("diff.review.rejected")));
-    const click = (selector: string, dataset = {}) => listeners.get("click")!({ target: { closest: (sel: string) => sel === selector ? { dataset } : null } });
+    const click = (selector: string, dataset = {}) => listeners.get("click")!({
+      target: { closest: (sel: string) => sel !== selector ? null : selector === "[data-diff-copy]" ? copyBtn : { dataset } },
+    });
     const secondFile = () => click('[data-action="code.show-file"]', { changeIndex: "1" });
     const checkSecond = async () => {
       await settle();
@@ -520,6 +531,12 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
       click("[data-diff-copy]");
       assert.ok(copied.includes("+proposal two\n") && !copied.includes("proposal one"));
     };
+    click('[data-action="code.show-file"]', { changeIndex: "2" });
+    assert.equal(copyBtn.disabled, true, "the header must not offer the previous patch during a file switch");
+    assert.ok(note.textContent.includes("b.ts"), "the page identifies the pending file");
+    await settle();
+    assert.equal(copyBtn.disabled, false, "the new file can be copied");
+    assert.equal(note.textContent, "");
     secondFile();
     await checkSecond();
     newestSnapshot = true;
@@ -575,10 +592,10 @@ test("P1-9: Diff keeps a file with its visible source until it becomes unavailab
     let foldQueried = false;
     const unfoldEvent = new Event("click");
     Object.defineProperty(unfoldEvent, "target", {
-      value: { closest: (sel: string) => { if (sel === "[data-diff-unfold]") foldQueried = true; return null; } },
+      value: { closest: () => { foldQueried = true; return null; } },
     });
     body.dispatchEvent(unfoldEvent);
-    assert.equal(foldQueried, false, "aborted lifetime disconnects bindDiffFolds click handler");
+    assert.equal(foldQueried, false, "aborted lifetime disconnects the fold controls");
   } finally {
     lifetimeController.abort();
     visibleController.abort();

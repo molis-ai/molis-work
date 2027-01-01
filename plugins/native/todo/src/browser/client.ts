@@ -1,5 +1,4 @@
 import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderPageHead, renderToggle } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installComplete } from "./complete.js";
 import { installDetail } from "./detail.js";
 import { listen } from "./events.js";
@@ -206,6 +205,7 @@ function mountTodoWorkbench(root: HTMLElement): void {
 
 function installBatch(page: TodoPage): void {
   const { el, state } = page;
+  const actions = el.batchBar.querySelectorAll<HTMLButtonElement>('[data-todo-batch-action]:not([data-todo-batch-action="clear"])');
   page.renderBatch = () => {
     el.batchBar.hidden = state.picked.size === 0;
     page.$("[data-todo-batch-count]").textContent = uiText.text("todo.batch.selected", { count: state.picked.size });
@@ -214,38 +214,6 @@ function installBatch(page: TodoPage): void {
       button.hidden = state.view === "archived" ? action !== "restore" : action === "restore" || (action === "archive" && state.view !== "closed");
     }
     el.bench.setAttribute("data-todo-picking", state.picked.size ? "true" : "false");
-  };
-  let submitting = false;
-  const actions = el.batchBar.querySelectorAll<HTMLButtonElement>('[data-todo-batch-action]:not([data-todo-batch-action="clear"])');
-  page.runBatch = async (change, doneText) => {
-    if (submitting || !state.picked.size) return;
-    // Capture the selection before flushing the detail. A second shift would add a second day.
-    const ids = [...state.picked];
-    submitting = true;
-    for (const button of actions) button.disabled = true;
-    let payload: { changed_count: number; batch_id: string | null };
-    try {
-      try { await page.flush(); } catch { page.closePop(); return; }
-      payload = await page.request("POST", "/batch", { ids, change });
-    } finally {
-      submitting = false;
-      for (const button of actions) button.disabled = false;
-    }
-    if (!page.host.scope.alive) return;
-    for (const id of ids) state.picked.delete(id);
-    page.paintPicks();
-    // The write has finished. A later read must not take away Undo or suggest shifting the dates again.
-    const undo = payload.batch_id ? { batch_id: payload.batch_id } : null;
-    const result = undo ? doneText(payload.changed_count) : uiText.text("todo.note.batch-unchanged");
-    page.showNote(result, { undo });
-    try {
-      await page.load();
-      if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
-    } catch (error) {
-      if (undo && page.host.scope.alive && !isAbort(error) && state.undo === undo) {
-        page.showNote(uiText.text("todo.note.batch-refresh-failed", { result }), { undo });
-      }
-    }
   };
 }
 

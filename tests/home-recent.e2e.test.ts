@@ -1,4 +1,5 @@
 import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { CODING_ON_SHOW } from "./fixtures/coding-composer.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -27,11 +28,22 @@ test("CUI-29: Home recent opens the chosen assistant conversation with its own d
   await openWork(page, work);
   await putInput(page, draft);
   const original = await waitWork(page, work, view => view.work.draft === draft);
+  await page.evaluate(`localStorage.setItem(${JSON.stringify("molis-work-home-seen:" + page.projectId)}, new Date().toISOString())`);
   const other = await seedWork(page, "列出周末的活动");
   assert.notEqual(work, other);
   await openWork(page, other);
   await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
   const entry = `[...document.querySelectorAll('[data-home-recent] button[data-home-control]')].find(b => b.textContent.includes(${JSON.stringify(question)}))`;
+  const more = '[data-home-control="more"]', less = '[data-home-control="less"]', title = "document.querySelector('[data-home-group=since] h2')";
+  const words = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  await page.waitFor(`document.querySelector('${more}')?.checkVisibility()`);
+  assert.equal(await page.evaluate(`!!(${entry})`), false);
+  await page.click(more);
+  assert.equal(await page.evaluate(`${title}.textContent`), words("workbench.home.recent"));
+  assert.ok(await page.evaluate(`document.activeElement.matches('${less}')`));
+  await page.click(less);
+  assert.ok(await page.evaluate(`document.activeElement.matches('${more}') && ${title}.querySelector('small') && !(${entry})`));
+  await page.click(more);
   await page.waitFor(`(${entry})?.checkVisibility()`);
   const control = await page.evaluate<string>(`(${entry}).dataset.homeControl`);
   await page.click(`[data-home-recent] [data-home-control=${JSON.stringify(control)}]`);

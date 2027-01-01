@@ -8,6 +8,7 @@ import { LocalProjectDatabase, partitionPluginScope, PROJECT_DATABASE_BASELINE, 
 import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule, ListenerHost, SignalsModule, SourcesModule, type FeedSql } from "@molis-ai/molis-work-plugin-feed/store";
 import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, openPartitionLibrary } from "@molis-ai/molis-work-storage";
+import { goalEventHistorySql } from "./goal-event-history-fixture.js";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 /**
@@ -81,12 +82,11 @@ const MOVED_INDEXES = ["feed_item_events_project_item_idx", "feed_items_project_
   "signal_events_project_source_idx", "signals_project_source_observed_idx", "source_events_project_source_idx"];
 
 const statementsOf = (db: DatabaseSync) => Object.fromEntries((db.prepare("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL").all() as { name: string; sql: string }[]).map(row => [row.name, row.sql]));
-const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
 test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete current tables and indexes beside its out rules and attention tables", () => {
   const before = new DatabaseSync(":memory:"), declared = new DatabaseSync(":memory:"), baseline = new DatabaseSync(":memory:");
   try {
-    before.exec(fixture("goal-event-history/approved.sql"));
+    before.exec(goalEventHistorySql("approved"));
     declared.exec(FEED_DATABASE.schema);
     baseline.exec(PROJECT_DATABASE_BASELINE.schema);
     const was = statementsOf(before), is = statementsOf(declared);

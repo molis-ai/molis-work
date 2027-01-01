@@ -105,7 +105,7 @@ export function createTalk({ island, panel, workspace, session, signal, starters
       if (row.kind) label.append(el("small", "", row.kind));
       button.append(glyph("sparkles"), label);
       if (row.hint) button.title = row.hint;
-      button.onclick = () => { if (starters.useStarter(row)) input.focus(); };
+      button.onclick = () => starters.useStarter(row);
       return button;
     }));
   };

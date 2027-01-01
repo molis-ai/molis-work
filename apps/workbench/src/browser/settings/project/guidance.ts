@@ -126,7 +126,6 @@ function loadGuidanceDraft(ctx: GuidanceCtx, search: string, cached?: RetainedSe
       const [id, version] = JSON.parse(draft.text), project = decodeURIComponent(ctx.routePrefix.slice("/projects/".length));
       type MemoryPageRow = { memory_id: string; spaces: string[]; version: number; text: string };
       type MemoryPagePayload = { items: MemoryPageRow[]; exhausted?: boolean; cursor?: string };
-      let memory: MemoryPageRow | undefined;
       let cursor: string | undefined;
       const seen = new Set<string>();
       while (canPrefill()) {
@@ -135,20 +134,21 @@ function loadGuidanceDraft(ctx: GuidanceCtx, search: string, cached?: RetainedSe
           ctx.routePrefix + "/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input)),
         );
         if (!canPrefill()) return;
-        memory = data.items.find(
+        const memory = data.items.find(
           (item) => item.memory_id === id && item.spaces.includes(project) && item.version === version,
         );
-        if (memory || data.exhausted || !data.cursor || seen.has(data.cursor)) break;
+        if (memory) {
+          ctx.openEditor("add");
+          ctx.kindInput.value = "convention";
+          ctx.contentInput.value = memory.text.trim();
+          ctx.reasonInput.value = globalThis.t.text("workbench.settings.promoted-project-memory");
+          return;
+        }
+        if (data.exhausted || !data.cursor || seen.has(data.cursor))
+          throw new Error(globalThis.t.text("workbench.settings.this-memory-has-changed-or-is-unavailable-return"));
         seen.add(data.cursor);
         cursor = data.cursor;
       }
-      if (!canPrefill()) return;
-      if (!memory)
-        throw new Error(globalThis.t.text("workbench.settings.this-memory-has-changed-or-is-unavailable-return"));
-      ctx.openEditor("add");
-      ctx.kindInput.value = "convention";
-      ctx.contentInput.value = memory.text.trim();
-      ctx.reasonInput.value = globalThis.t.text("workbench.settings.promoted-project-memory");
     })
     .catch((failure) => {
       if (canPrefill() && ctx.receipt) {

@@ -127,6 +127,8 @@ export interface GitPage {
   resultSelection: ResultSelection;
   reopen: Place | null;
   view: View | null;
+  /** The folder `view` was asked for under. */
+  viewFolder: string | undefined;
   changeRows: ListItem[];
   changesCursor: string | null;
   picks: Readonly<Record<"staged" | "changes", Set<string>>>;
@@ -176,7 +178,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     refreshButton: q("[data-git-refresh]"), action: q("[data-git-index-action]"), reviews: q("[data-git-reviews]"), notice: q("[data-git-notice]"),
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
-    folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
+    folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null, viewFolder: undefined,
     changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committed: null,
     records: [], recordsReady: false, operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
@@ -425,7 +427,14 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
     page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git", object: { kind: "git", id: key, title: parts.join("/") } }));
     page.host.recordSelected?.(key, changeTitle(parts));
   }
-  page.q("[data-git-title]").textContent = "";
+  const title = page.q("[data-git-title]");
+  title.textContent = "";
+  title.removeAttribute("title");
+  const fileTitle = page.q(".git-file-title");
+  if (fileTitle.contains(title) !== (selected.kind === "diff")) {
+    const heading = selected.kind === "diff" ? fileTitle : page.q(".git-path");
+    heading.insertBefore(title, heading.children[0] ?? null);
+  }
   page.q("[data-git-counts]").replaceChildren();
   page.q("[data-git-diff]").replaceChildren();
   page.q("[data-git-reading]").textContent = "";

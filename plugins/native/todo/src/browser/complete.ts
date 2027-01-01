@@ -101,10 +101,15 @@ export function installComplete(page: TodoPage): void {
       // A done todo leaves every view but 已完成 and a search; one opened again leaves 已完成.
       const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed" || row.closest("[data-todo-closed]") !== null);
       if (leaves) await stepOut(id, row);
+      else {
+        // A search keeps the row. Its next click must use the confirmed status even if reloading fails.
+        const index = state.items.findIndex(entry => entry.id === id && entry.revision === item.revision);
+        if (index >= 0) state.items[index] = { ...state.items[index]!, status: payload.item.status };
+      }
       if (!page.host.scope.alive) return;
-      // A later refusal while the row was leaving has to stay in view.
       const result = finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title: payload.item.title });
-      await showAfterChange(page, refused === refusedBefore ? result : "", { ids: [id], undo: undoOf(payload) });
+      // A refused tick on another row must remain visible if this read finishes later.
+      await showAfterChange(page, result, { ids: [id], undo: undoOf(payload), current: () => refused === refusedBefore });
     } finally {
       inFlight.delete(id);
       done.removeAttribute("aria-busy");

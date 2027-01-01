@@ -18,7 +18,10 @@ export const PLUGIN_ENTRIES = [
 export type BundleProblemCode = "compile" | "import_outside_draft" | "import_outside_platform" | "import_private_package" | "platform_import_unresolved";
 /** `file` is where it was found: relative to the project, or `<platform package>/…`; never an absolute path. `imported` is the import refused. */
 export interface BundleProblem { readonly code: BundleProblemCode; readonly text: string; readonly file?: string; readonly line?: number; readonly imported?: string }
-export type BundledEntry = { readonly code: Uint8Array | null; readonly problems: readonly BundleProblem[]; readonly warnings: readonly BundleProblem[] };
+/** `map`: which file and line of the project each line of `code` came from (a source map without the sources), when asked for. */
+export type BundledEntry = { readonly code: Uint8Array | null; readonly map?: Uint8Array; readonly problems: readonly BundleProblem[]; readonly warnings: readonly BundleProblem[];
+  /** The project's own files that something of went into the code, by their path in it. */
+  readonly files?: readonly string[] };
 
 /** The packages every plugin may import. They are this installation's own, never ones a project brings along under the same name. */
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"] as const;
@@ -261,7 +264,7 @@ export function stylesheetProblem(bytes: Uint8Array): "empty" | "encoding" | und
  * meets a bare import. Nothing the project declares is run (C-10), and its `tsconfig.json` is not read: esbuild would follow the ones in
  * every parent directory and whatever `extends` names, so every plugin compiles with this fixed setting.
  */
-export async function bundlePluginEntry(directory: string, source: string, target: "node" | "browser"): Promise<BundledEntry> {
+export async function bundlePluginEntry(directory: string, source: string, target: "node" | "browser", { map = false }: { readonly map?: boolean } = {}): Promise<BundledEntry> {
   const root = await realpath(directory), entry = await realpath(join(root, source)).catch(() => null);
   if (entry === null) return { code: null, warnings: [], problems: [{ code: "compile", text: "Plugin entry is not there: it links to nothing", file: source }] };
   if (!inside(root, entry)) return { code: null, warnings: [], problems: [{ code: "import_outside_draft", text: "Plugin entry resolves outside the project", file: source, imported: source }] };
@@ -305,11 +308,14 @@ export async function bundlePluginEntry(directory: string, source: string, targe
   };
   const { build } = await import("esbuild");
   try {
-    const { outputFiles, warnings } = await build({ entryPoints: [entry], absWorkingDir: root, bundle: true, write: false, format: "esm",
-      platform: target, target: target === "node" ? "node24" : "es2022", logLevel: "silent", tsconfigRaw: "{}", plugins: [containment(root, platforms, target)] });
+    const { outputFiles, warnings, metafile } = await build({ entryPoints: [entry], absWorkingDir: root, bundle: true, write: false, metafile: true, format: "esm",
+      platform: target, target: target === "node" ? "node24" : "es2022", logLevel: "silent", tsconfigRaw: "{}", plugins: [containment(root, platforms, target)],
+      ...(map ? { sourcemap: "external" as const, sourcesContent: false, outfile: join(root, "bundled.mjs") } : {}) });
     const { escaped, kept } = await splitWarnings(warnings);
     if (escaped.length) return { code: null, warnings: kept.map(told), problems: await foldProblems(escaped) };
-    return { code: outputFiles[0]!.contents, problems: [], warnings: kept.map(told) };
+    const [code, traced] = map ? [outputFiles.find(({ path }) => !path.endsWith(".map"))!, outputFiles.find(({ path }) => path.endsWith(".map"))!] : outputFiles;
+    const files = Object.values(metafile.outputs).flatMap(({ inputs }) => Object.entries(inputs).flatMap(([file, { bytesInOutput }]) => bytesInOutput > 0 && !file.startsWith("platform:") ? [file] : []));
+    return { code: code!.contents, ...(traced ? { map: traced.contents } : {}), problems: [], warnings: kept.map(told), files };
   } catch (error) {
     const { errors, warnings } = error as { errors?: Message[]; warnings?: Message[] };
     const { escaped, kept } = await splitWarnings(warnings ?? []);

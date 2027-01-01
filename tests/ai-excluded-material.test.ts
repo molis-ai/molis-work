@@ -158,6 +158,7 @@ const POINTS_ONLY: Readonly<Record<string, string>> = {
   "pages.artifacts.referrers": "a version of any kind, for the documents that point at it",
   "work-brief.rhythms.save": "a time briefs are written at, a setting", "work-brief.rhythms.enabled": "a time briefs are written at, a setting", "work-brief.reads.save": "what briefs are written from, a setting", "work-brief.rhythms.delete": "a time briefs are written at, a setting",
   "work-brief.issues.write": "a time briefs are written at, a setting", "work-brief.issues.stop": "one being written, no brief yet", "work-brief.issues.hand-in": "one being written, no brief yet; the platform fills it in",
+  "workflows.usages": "an action or a plugin that saved workflows use, neither of them an object",
   "coding.round.materials": "the role the round runs as; the Goal it reads is the one that round's conversation is for",
 };
 test("every shipped action open to AI that takes objects by id says of what kind they are", () => {

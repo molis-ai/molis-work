@@ -108,7 +108,7 @@ export interface BoardRegistryContext {
   scopesOf(projectId: string): Promise<Record<string, ConversationScope>>;
   persist(projectId: string, held: Record<string, ConversationScope>): Promise<void>;
   indexOf(session: string): Promise<SessionIndex>;
-  conversation(session: string): Promise<ExactRef<"task-board">>;
+  conversation(saved: SessionIndex): Promise<ExactRef<"task-board">>;
   projectBoard(project: string): Promise<ExactRef<"task-board">>;
 }
 
@@ -154,8 +154,8 @@ export function createBoardRegistryContext(runtime: Runtime, index: SessionIndex
     if (!saved) throw agentErrors.session_unknown("Cannot load the session for its task board", { key: "workbench.agent-host.error.board-unavailable" });
     return saved;
   };
-  const conversation = async (session: string) => {
-    const saved = await indexOf(session);
+  const conversation = (saved: SessionIndex) => {
+    const session = saved.ref.id;
     return open(conversationBoardKey(saved.conversation ?? session), CONVERSATION_KEEP_FINISHED, { kind: "conversation", session, project: saved.owner.project_id });
   };
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
@@ -224,7 +224,7 @@ async function syncProjectCell(
   if (saved.owner.project_id !== projectId) throw agentErrors.history_scope("Project does not own this conversation", { key: "common.error.forbidden" });
   // A part is on the board of the conversation that handed it out, and that one is the project's. One another plugin took is a conversation of that plugin's as well.
   if (isPart(saved)) return;
-  const mine = await ctx.conversation(session), board = ctx.runtime.boards.get(mine);
+  const mine = await ctx.conversation(saved), board = ctx.runtime.boards.get(mine);
   const ref = await ctx.projectBoard(projectId), cell = ctx.runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
   await mirrorFollowedCells(ctx, ref, board);
   const title = (await ctx.scopesOf(projectId))[session]?.title ?? saved.title;
@@ -246,12 +246,12 @@ async function syncProjectCell(
       : tryUiText("workbench.agent-host.board.closed-done") ?? "All work in this conversation finished");
 }
 
+type WorkScope = { session_id?: string; directory: string; paths: string[] };
 async function readProjectConversations(
   ctx: BoardRegistryContext,
   live: (session: string) => boolean,
   projectId: string,
-  probe?: { session_id?: string; directory: string; paths: string[] },
-): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }> {
+): Promise<AgentProjectConversation[]> {
   const held = await ctx.scopesOf(projectId), cells = ctx.runtime.boards.get(await ctx.projectBoard(projectId)).nodes;
   const items: AgentProjectConversation[] = [], parts: Array<{ of: string | undefined; scope: ConversationScope }> = [];
   for (const [session, scope] of Object.entries(held)) {
@@ -259,7 +259,7 @@ async function readProjectConversations(
     if (!saved) continue;
     // A part a conversation handed out is that conversation's work, and so are the files it works on.
     if (isPart(saved)) { parts.push({ of: ctx.conversationOf(saved.handed_from!.board) ?? undefined, scope }); continue; }
-    const mine = await ctx.conversation(session), cell = cells.find(node => node.id === mine.id);
+    const mine = await ctx.conversation(saved), cell = cells.find(node => node.id === mine.id);
     const { nodes } = ctx.runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
     // A session of another tool goes on by itself: only one that asks is the person's.
     const inHand = cell && !ENDED_CELL.includes(cell.state) || nodes.some(node => followedOf(node) && node.state === "blocked");
@@ -272,13 +272,15 @@ async function readProjectConversations(
     const item = items.find(one => one.session_id === of && one.directory === scope.directory);
     if (item) item.paths = [...new Set([...item.paths, ...scope.paths, ...scope.touched])];
   }
-  items.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
-  const overlaps = probe ? items.flatMap(conversation => {
+  return items.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+}
+
+function overlaps(items: AgentProjectConversation[], probe: WorkScope): AgentProjectConversationOverlap[] {
+  return items.flatMap(conversation => {
     if (conversation.session_id === probe.session_id || conversation.state === "idle" || conversation.directory !== probe.directory) return [];
     const paths = overlapping(probe.paths, conversation.paths);
     return paths.length ? [{ conversation, paths }] : [];
-  }) : [];
-  return { items, overlaps };
+  });
 }
 
 async function queueProjectCell(
@@ -291,9 +293,9 @@ async function queueProjectCell(
   const other = await ctx.index.read(input.after).catch(() => undefined);
   if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("Wait target is not another session in this project", { key: "workbench.agent-host.error.wait-other-session" });
   await sync(projectId, input.after, true);
-  const theirs = await ctx.conversation(input.after), target = ctx.runtime.boards.get(projectRef).nodes.find(node => node.id === theirs.id);
+  const theirs = await ctx.conversation(await ctx.indexOf(input.after)), target = ctx.runtime.boards.get(projectRef).nodes.find(node => node.id === theirs.id);
   if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("Wait target has no active work", { key: "workbench.agent-host.error.wait-finished" });
-  const ref = await ctx.conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
+  const ref = await ctx.conversation(await ctx.indexOf(session)), cell = `queue-${randomUUID().slice(0, 12)}`;
   await ctx.runtime.boards.add({ ref, expectedVersion: ctx.runtime.boards.get(ref).version, nodes: [{ id: cell,
     title: tryUiText("workbench.agent-host.board.wait-title", { title: target.title }) ?? `Wait for "${target.title}" to finish first`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
   await ctx.runtime.boards.report({ ref, expectedVersion: ctx.runtime.boards.get(ref).version, nodeId: cell, by: undefined, human: { kind: "human", id: input.person }, override: true,
@@ -321,8 +323,9 @@ async function releaseProjectQueue(
     const session = by.session ?? Object.keys(held).find(one => held[one]!.queue?.wait_id === (by as { wait_id: string }).wait_id);
     const queue = session === undefined ? undefined : held[session]?.queue;
     if (!session || !queue || ("cell" in by ? queue.cell !== by.cell : queue.wait_id !== by.wait_id)) return undefined;
-    if (!await inProject(ctx, projectId, session)) return undefined;
-    const ref = await ctx.conversation(session);
+    const saved = await inProject(ctx, projectId, session);
+    if (!saved) return undefined;
+    const ref = await ctx.conversation(saved);
     let open = false;
     for (let tries = 0; ; tries++) {
       const board = ctx.runtime.boards.get(ref), node = board.nodes.find(one => one.id === queue.cell);
@@ -363,7 +366,15 @@ export function createProjectBoardProjection(
       return [...new Set(nodes.filter(node => !ENDED_CELL.includes(node.state) && !followedOf(node))
         .flatMap(node => [ctx.conversationOf(node.id), node.assignee?.id]).filter(id => typeof id === "string"))];
     },
-    read: (projectId: string, probe?: { session_id?: string; directory: string; paths: string[] }) => readProjectConversations(ctx, live, projectId, probe),
+    async read(projectId: string, probe?: WorkScope) {
+      const items = await readProjectConversations(ctx, live, projectId);
+      return { items, overlaps: probe ? overlaps(items, probe) : [] };
+    },
+    async related(projectId: string, session: string, file?: string) {
+      const items = await readProjectConversations(ctx, live, projectId);
+      const mine = items.find(item => item.session_id === session);
+      return { mine, overlaps: mine ? overlaps(items, file === undefined ? mine : { ...mine, paths: [file] }) : [] };
+    },
     /** Among these plugins' conversations here that are still open, the one a round last started in. */
     async latest(projectId: string, plugins: readonly string[]): Promise<string | undefined> {
       const found: SessionIndex[] = [];

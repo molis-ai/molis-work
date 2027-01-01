@@ -129,7 +129,7 @@
     "form.fill.open-hint": "Open a full-screen fill-in view for collecting responses on this computer",
     "form.fill.submit": "Submit",
     "form.fill.title": "Fill-in page",
-    "form.fixed.done-note": "Questions version {version} saved to Artifacts (responses not included). Later edits won’t affect it.",
+    "form.fixed.done-note": "Questions version {version} saved as a fixed version in Artifacts (responses not included). Later edits won’t affect it.",
     "form.fixed.hint": "Save the questions as a read-only fixed version in Artifacts (responses not included)",
     "form.fixed.label": "Fixed version v{version}",
     "form.fixed.save": "Save fixed version",

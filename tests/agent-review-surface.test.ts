@@ -268,7 +268,7 @@ test("a check's card shows the person's own command, which check it is and when 
   check.request.kind = "command";
   check.request.document = { kind: "command", command: "bash", args: ["-c", "export CLAUDE_PROJECT_DIR=\"$PWD\"\npnpm typecheck"], cwd: ".", timeout_ms: 15000, check: { display_name: "<b>Types</b>", command: "pnpm typecheck", when: "after-changes" } };
   const html = renderAgentReviewSurface({ rows: [check], primitives: p });
-  assert.match(html, /<p class="agent-review-meta" data-agent-review-check>你开着的检查「&lt;b&gt;Types&lt;\/b&gt;」要跑这条命令 · 改完后<\/p>/);
+  assert.match(html, /<p class="agent-review-meta" data-agent-review-check>已启用的检查「&lt;b&gt;Types&lt;\/b&gt;」将运行此命令 · 修改文件后<\/p>/);
   assert.match(html, /<pre class="agent-review-command" translate="no"><span[^>]*>\$<\/span> pnpm typecheck<\/pre>/);
   assert.equal(isDecidable(check), true);
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [row()], primitives: p }), /data-agent-review-check/);

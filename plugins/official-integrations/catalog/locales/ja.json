@@ -14,10 +14,10 @@
     "catalog.error.no-feed": "{service} は購読に対応していません。アカウントの接続確認や連携済みのツールは引き続き利用できます。",
     "catalog.error.network": "ネットワークを確認し、接続が戻ってからもう一度お試しください。",
     "catalog.error.retry": "サービスから内容を取得できませんでした。しばらくしてからもう一度お試しください。",
-    "catalog.error.configuration": "「外部接続」に入力したアドレスを確認してください。",
+    "catalog.error.configuration": "「設定 › 外部接続」に入力したアドレスを確認してください。",
     "catalog.error.rate-limited": "リクエストが制限されています。しばらくしてからもう一度お試しください。",
     "catalog.error.retry-at": "リクエストが制限されています。{at} 以降にもう一度お試しください。",
-    "catalog.error.loom-connection": "このサービスには Rovo が提供する公式の接続をお使いください。",
+    "catalog.error.loom-connection": "このサービスには Atlassian Rovo MCP 経由で接続してください。",
     "catalog.fallback.box-file": "Box ファイル",
     "catalog.fallback.canva-design": "Canva デザイン",
     "catalog.fallback.clickup-task": "ClickUp タスク",
@@ -52,7 +52,7 @@
     "catalog.error.stale-position": "前回の同期位置が無効になりました。「今すぐ取得」を選ぶと、現時点から同期を再開します。前回の同期から再開までの変更は取り込めない場合があります。",
     "catalog.error.account-unknown": "同期するアカウントを確認できませんでした。前回の同期位置は保持しています。しばらくしてからもう一度お試しください。",
     "catalog.error.api-disabled": "サービスの開発者コンソールでこのアプリの API を有効にしてから、もう一度お試しください。",
-    "catalog.error.host-refused": "Molis Work がこの読み取りを停止したため、サービスには送信されていません。「外部接続」でこのアカウントのアドレスと権限を確認してください。",
+    "catalog.error.host-refused": "Molis Work がこの読み取りを停止したため、サービスには送信されていません。「設定 › 外部接続」でこのアカウントのアドレスと権限を確認してください。",
     "catalog.error.too-large": "サービスの応答が一度に読み取れるサイズを超えたため、このバッチは取り込めませんでした。"
   }
 }

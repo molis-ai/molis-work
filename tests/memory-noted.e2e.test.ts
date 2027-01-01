@@ -157,7 +157,7 @@ test("what the night added is said once, under the first answer after it, in Cod
   const run = await at.start("看一下当前目录", "discuss", { original_input: { input_id: randomUUID(), text: "看一下当前目录" } });
   await home.ended(run);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
-  await page.wait(`${line(SLOT)} === "夜里整理时记录了「第一行就写结果，经过放后面。」"`, { timeoutMs: 60_000 });
+  await page.wait(`${line(SLOT)} === "夜间整理时记录了「第一行就写结果，经过放后面。」"`, { timeoutMs: 60_000 });
   await page.click(`${SLOT} ${NIGHT} summary`);
   await page.wait(`document.querySelector(${JSON.stringify(`${SLOT} ${NIGHT} [data-memory-noted="undo"]`)})?.checkVisibility()`, { timeoutMs: 15_000 });
   await shot(take, "coding-noted-night");
@@ -172,7 +172,7 @@ test("what the night added is said once, under the first answer after it, in Cod
   await night("写给别人的，第一行先写最要紧的。");
   const second = await send("再核对一遍", first.work.work_id);
   await answered(second.run_id);
-  await page.wait(`${line(round(second.run_id))} === "夜里整理时记录了「写给别人的，第一行先写最要紧的。」"`, { timeoutMs: 30_000 });
+  await page.wait(`${line(round(second.run_id))} === "夜间整理时记录了「写给别人的，第一行先写最要紧的。」"`, { timeoutMs: 30_000 });
   await page.click(`${round(second.run_id)} ${NIGHT} summary`);
   await page.wait(`document.querySelector(${JSON.stringify(`${round(second.run_id)} [data-memory-noted="undo"]`)})?.checkVisibility()`, { timeoutMs: 15_000 });
   await shot(take, "assistant-noted-night");

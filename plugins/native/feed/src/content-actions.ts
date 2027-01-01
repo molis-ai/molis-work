@@ -1,7 +1,7 @@
 import {
   ActionError, assertWorkEventWindow, bindActionHandler, bindArtifactPreview, bindWorkflowContentHandlers,
   defineArtifactPreviewAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkEventsAction,
-  defineWorkflowContentActions, retainActionAuthority, searchRevisionOf, searchText, withinWorkEventWindow,
+  defineWorkflowContentActions, retainActionAuthority, searchRevisionOf, searchText, tellsOf, withinWorkEventWindow,
   type ActionAudience, type ActionCallContext, type ActionSubject, type ActionSubjectContext,
   type KeptVersionReader, type SearchEntry, type SelfRunning, type WorkEvent, type WorkflowPayload,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -149,7 +149,7 @@ export const feedContentActions = defineWorkflowContentActions({
 });
 export const feedDirectoryListAction = defineDirectoryListAction("feed.directory.list", ["feed:read"]);
 /** The sources fetched by themselves, for the one table of what runs by itself in the project. */
-export const feedRunningAction = defineSelfRunningAction("feed.sources.running", "自动拉取的来源", [FEED_SOURCES_PERMISSION]);
+export const feedRunningAction = tellsOf(defineSelfRunningAction("feed.sources.running", "自动拉取的来源", [FEED_SOURCES_PERMISSION]), "feed:read");
 export const feedSubjectAction = defineSubjectContextAction("feed.subject.read", "feed_item", "Feed item", ["feed:read"]);
 export const feedSourceSubjectAction = defineSubjectContextAction("feed.source.subject.read", "source", "feed source", ["feed:read"]);
 export const feedSearchEntriesAction = defineSearchEntriesAction("feed.search.entries",

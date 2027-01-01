@@ -15,7 +15,7 @@ import {
 import { blobFromBytes, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPathWithin, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import {
-  catalogLabel, listConnectorConnectionViews, resolveApiConnection, withAccount, withConnectorConnections, withConnectorRequest,
+  ApiOAuthError, catalogLabel, listConnectorConnectionViews, resolveApiConnection, withAccount, withConnectorConnections, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
@@ -257,9 +257,20 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
           const beforeDispatch = async () => { await ports.beforeDispatch?.(); signal.throwIfAborted(); assertConnection(); };
           await beforeDispatch();
           const control = { signal, beforeEffect: beforeDispatch, current: () => { signal.throwIfAborted(); assertConnection(); } };
-          let access: Awaited<ReturnType<typeof resolveApiConnection>>;
-          try { access = await resolveApiConnection(home, id, control, service); }
-          catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("Document credentials unavailable", { key: "workbench.artifacts.error.reauthorize" }); }
+          const resolveAccess = async (refresh = false) => {
+            try { return await resolveApiConnection(home, id, control, service, refresh); }
+            catch (error) {
+              signal.throwIfAborted();
+              const known = error instanceof ActionError ? error : undefined, oauth = error instanceof ApiOAuthError ? error : undefined;
+              // Only a sign-in that is gone or refused is mended by signing in again.
+              if (oauth?.refused || known?.text_key === "workbench.connectors.error.reconnect") {
+                throw artifactImportErrors.credentials_unavailable("Document credentials unavailable", { key: "workbench.artifacts.error.reauthorize" });
+              }
+              if (known && !(oauth?.status && oauth.status >= 500)) throw known;
+              throw artifactImportErrors.driver_unavailable("Document service unreachable", { key: "common.error.unavailable" });
+            }
+          };
+          let access = await resolveAccess();
           const read = async () => {
             const result = await withAccount(home, provider.service.declaration, { kind: "document_import", access }, provider.scope, control,
               call => provider.reader.read({ url: document.url }, call));
@@ -277,13 +288,14 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
             assertConnection();
             if (access.connection.auth_method !== "oauth" || !(error instanceof ActionError) || error.details?.credential_refused !== true) throw error;
             await beforeDispatch();
-            access = await resolveApiConnection(home, id, control, service, true);
+            access = await resolveAccess(true);
             return read();
           }
         });
       } catch (error) {
         ports.signal?.throwIfAborted();
-        assertConnection();
+        // A refused renewal also marks the connection, so it no longer reads as connected: say what happened, not that it changed.
+        if (!(error instanceof ActionError && error.code === "artifacts.document.credentials_unavailable")) assertConnection();
         throw error;
       }
     },

@@ -107,14 +107,16 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   stage.append(list, buildPreview(on.back));
   const picked = el("ul", "knowledge-picker-chosen");
   picked.dataset.knowledgePickerChosen = ""; picked.setAttribute("aria-label", uiText.text("workbench.picker.chosen-material"));
-  const status = el("p", "knowledge-picker-status");
+  const messages = el("div", "knowledge-picker-status"), status = el("div"), feedback = el("div");
+  feedback.setAttribute("role", "status"); feedback.dataset.knowledgePickerFeedback = "";
+  messages.append(status, feedback);
   status.setAttribute("role", "status"); status.dataset.knowledgePickerStatus = "";
   const foot = el("footer"), count = el("span", "knowledge-picker-count"), cancel = button(uiText.text("common.control.cancel"), "mw-btn--secondary"), confirm = button(uiText.text("workbench.picker.add"), "mw-btn--primary");
   count.dataset.knowledgePickerCount = ""; confirm.dataset.knowledgePickerConfirm = "";
   cancel.addEventListener("click", () => box.close());
   confirm.addEventListener("click", on.confirm);
   foot.append(count, cancel, confirm);
-  box.append(head, tools, stage, picked, status, foot);
+  box.append(head, tools, stage, picked, messages, foot);
   query.addEventListener("input", on.typed);
   kind.addEventListener("change", on.kind);
   source.addEventListener("change", on.source);
@@ -170,32 +172,44 @@ function chosenItem(item: Picked, drop: () => void): HTMLLIElement {
   return row;
 }
 
-interface PickerPage { rows: Row[]; partial: boolean; next?: number }
+interface SearchNotice { text: string; refresh?: boolean }
+
+export function knowledgeSearchNotice(status: KnowledgeSearchResponse["status"]): SearchNotice | null {
+  if (status === "indexing") return { text: globalThis.t.text("workbench.picker.preparing"), refresh: true };
+  if (status === "partial") return { text: globalThis.t.text("workbench.picker.incomplete"), refresh: true };
+  return null;
+}
+
+interface PickerPage { rows: Row[]; notice: SearchNotice | null; next?: number }
 async function fetchPickerRows(base: string, files: boolean, text: string, offset: number, current: () => boolean): Promise<PickerPage> {
   if (files) {
     const pattern = !text ? "**/*" : GLOB_CHARS.test(text) ? text : `**/*${text}*`;
     const found = await request()<KnowledgeGlobResponse>(base + "/glob?pattern=" + encodeURIComponent(pattern));
     return {
       rows: found.files.map(file => ({ title: file.path, plugin_title: file.workspace_name, note: "", file: file.subject.id })),
-      partial: found.more,
+      notice: found.more ? { text: globalThis.t.text("workbench.picker.only-part-listed-type-file-name-narrow") } : null,
     };
   }
   if (text) {
     const found = await request()<KnowledgeSearchResponse>(base + "/search?q=" + encodeURIComponent(text));
     // Where the words were found says why a piece came up; its brief when there is no such passage.
-    return { rows: found.cards.map(card => rowOf(card, card.hint || card.brief || "")), partial: found.status === "partial" || found.status === "indexing" };
+    return {
+      rows: found.cards.map(card => rowOf(card, card.hint || card.brief || "")),
+      notice: knowledgeSearchNotice(found.status),
+    };
   }
   // The offset counts all cards, including those that are not available for picking.
   while (current()) {
-    const listed = await request()<KnowledgeCardsResponse>(base + "/overview?offset=" + offset);
+    const listed = await request()<KnowledgeCardsResponse>(base + "/overview?view=cards" + (offset ? "&offset=" + offset : ""));
     const rows = listed.cards.filter(card => !card.excluded && card.state !== "missing")
       .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief));
     offset += listed.cards.length;
     const more = offset < listed.total;
-    if (!more || !listed.cards.length) return { rows, partial: more || listed.listing };
-    if (rows.length) return { rows, partial: listed.listing, next: offset };
+    const notice = listed.listing ? knowledgeSearchNotice("indexing") : null;
+    if (!more || !listed.cards.length) return { rows, notice: more ? { text: globalThis.t.text("workbench.picker.first-page") } : notice };
+    if (rows.length) return { rows, notice, next: offset };
   }
-  return { rows: [], partial: true };
+  return { rows: [], notice: null };
 }
 
 let lastPicked: UiTransferVisualSnapshot | null = null;
@@ -242,18 +256,22 @@ export function bindKnowledgePicker(): void {
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: id, outcome, items } }));
   };
   const hidePreview = () => { preview++; viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
+  const feedback = (text: string) => {
+    $("feedback").setAttribute("role", "status");
+    $("feedback").textContent = text;
+  };
   const choose = (item: Picked): boolean => {
     const max = asked?.max, key = keyOf(item.ref);
     const file = item.ref.subject.kind === FILE && item.ref.pin.mode === "current" && !item.ref.range ? item.ref.subject.id : null;
     const previous = file ? fileRefs.get(file) : undefined;
-    if (!chosen.has(key) && !previous && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    if (!chosen.has(key) && !previous && max !== undefined && chosen.size >= max) { feedback(uiText.text("workbench.picker.up-count-count-time", { count: max })); return false; }
     if (file) {
       // Choosing the whole preview settles this file. A pending tick cannot bring it back after removal.
       reading.delete(file);
       if (previous) chosen.delete(previous);
       fileRefs.set(file, key);
     }
-    chosen.set(key, item); paintChosen(); return true;
+    feedback(""); chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
 
@@ -266,7 +284,7 @@ export function bindKnowledgePicker(): void {
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
       renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", file.data)); },
-      take: (item: Picked) => { if (choose(item)) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } } });
+      take: (item: Picked) => { if (choose(item)) feedback(uiText.text("workbench.picker.added-title", { title: item.title })); } });
     reader.close();
     $("preview-title").textContent = row.title;
     body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.assistant-tabs.loading")));
@@ -281,11 +299,17 @@ export function bindKnowledgePicker(): void {
     } catch (error) { if (current()) { body.replaceChildren(); request().show(body, error); } }
   }
 
+  function reloadButton(label: string, offset = 0) {
+    const btn = button(label, "mw-btn--secondary");
+    btn.addEventListener("click", () => void load(offset));
+    $("status").append(" ", btn);
+  }
+
   async function load(offset = 0): Promise<void> {
     clearTimeout(timer);
     const ticket = ++seq, text = $<HTMLInputElement>("query").value.trim(), files = $<HTMLSelectElement>("kind").value === "files";
     const queryKey = `${files ? "files" : "pieces"}:${text}`, sameQuery = queryKey === lastQueryKey;
-    phase = "loading";
+    phase = "loading"; feedback("");
     if (!sameQuery) { rows = []; next = undefined; partial = false; resetSource(); }
     const field = $<HTMLInputElement>("query");
     field.placeholder = files ? uiText.text("workbench.picker.find-file") : uiText.text("workbench.picker.find-title-content");
@@ -296,11 +320,10 @@ export function bindKnowledgePicker(): void {
     try {
       const page = await fetchPickerRows(prefix() + "/api/knowledge", files, text, offset, () => ticket === seq);
       if (ticket !== seq) return;
-      phase = "ready"; lastQueryKey = queryKey; next = page.next; partial = page.partial;
+      phase = "ready"; lastQueryKey = queryKey; next = page.next; partial = !!page.notice;
       rows = offset ? [...rows, ...page.rows] : page.rows;
-      $("status").setAttribute("role", "status");
-      $("status").textContent = !partial ? "" : files ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow")
-        : text ? uiText.text("workbench.picker.partial-search") : uiText.text("workbench.picker.partial-list");
+      $("status").textContent = page.notice?.text ?? "";
+      if (page.notice?.refresh) reloadButton(uiText.text("workbench.side-panel-files.refresh-list"));
       const source = $<HTMLSelectElement>("source"), was = source.value;
       source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
       source.value = [...source.options].some(option => option.value === was) ? was : "";
@@ -308,16 +331,10 @@ export function bindKnowledgePicker(): void {
     } catch (error) {
       if (ticket !== seq) return;
       phase = "error";
-      const statusEl = $("status");
-      statusEl.setAttribute("role", "alert");
-      const retry = () => void load(offset);
-      request().show(statusEl, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry });
-      if (!stepOf(error)) {
-        const btn = button(uiText.text("common.control.retry"), "mw-btn--secondary");
-        btn.addEventListener("click", retry);
-        statusEl.append(" ", btn);
-      }
-      if (!sameQuery) rows = [];
+      const status = $("status");
+      status.setAttribute("role", "alert");
+      request().show(status, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry: () => void load(offset) });
+      if (!stepOf(error)) reloadButton(uiText.text("common.control.retry"), offset);
       draw(rows);
     }
   }
@@ -333,13 +350,13 @@ export function bindKnowledgePicker(): void {
       if (!current()) return;
       const ref: MaterialRef = { subject: { kind: FILE, id: file }, pin: { mode: "current", read_revision: read.read_revision } };
       choose({ ref, title: row.title });
-    } catch (error) { if (current()) { $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
+    } catch (error) { if (current()) { $("feedback").setAttribute("role", "alert"); request().show($("feedback"), error); } }
     finally { if (current()) { reading.delete(file); paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {
     if (!box.checked) {
-      chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? "");
+      feedback(""); chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? "");
       if (row.file) fileRefs.delete(row.file);
       paintChosen(); return;
     }
@@ -368,7 +385,7 @@ export function bindKnowledgePicker(): void {
       box.checked = box.disabled || isChosen(row);
     }
     $("chosen").replaceChildren(...[...chosen].map(([key, item]) => chosenItem(item, () => {
-      chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
+      feedback(""); chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
     const confirm = $<HTMLButtonElement>("confirm");

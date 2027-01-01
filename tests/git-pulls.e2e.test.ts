@@ -17,11 +17,18 @@ async function editor(t: TestContext) {
   return ctx && { ...ctx, frame: { ...ctx.frame, waitFor: (expression: string, timeoutMs = 30_000) => ctx.frame.waitFor(expression, timeoutMs) } };
 }
 
-// 115-9 ①: the list, one pull request opened in its place, and every reason nothing can be read, all on Git's one page.
-test("115-9 pull requests open in their place on Git's page and keep what was read when GitHub cannot be reached", { timeout: 180_000 }, async t => {
+// 115-9 ①: the list, one full-width pull request, and every reason nothing can be read, all on Git's one page.
+test("115-9 pull requests replace the list on Git's page and keep what was read when GitHub cannot be reached", { timeout: 180_000 }, async t => {
   const ctx = await editor(t); if (!ctx) return;
   const { browser, frame, git } = ctx, { world, respond } = fakeGithub();
-  oauthNetwork(t, respond);
+  let oldDiscussion: Response | undefined, returnOldDiscussion = false;
+  oauthNetwork(t, async (url, init) => {
+    if (!init.body.includes("query PullTalk(")) return respond(url, init);
+    if (returnOldDiscussion && oldDiscussion) return oldDiscussion.clone();
+    const response = await respond(url, init);
+    oldDiscussion = response.clone();
+    return response;
+  });
   const pressed = (name: string) => `[data-pull-anchor=${JSON.stringify(name)}]`;
   const said = () => frame.evaluate<string>("document.querySelector('[data-git-pulls]').innerText");
   const refresh = async (until: string) => {
@@ -40,15 +47,22 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
     store.bind({ scopeId: pluginBindingScope({ install_id: builtinPluginUuid("git") }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: connection_id });
   });
   await refresh("document.querySelectorAll('.pr-row').length === 3");
-  const text = pageText("zh", "git"), list = await said(), title = text("git.pulls.your-turn");
+  const text = pageText("zh", "git"), list = await said(), title = text("git.pulls.title");
   assert.ok(list.includes(title), list);
   const rest = `${text("git.pulls.waiting", { count: 2 })} · ${text("git.pulls.merged", { count: 1 })}`;
   assert.ok(list.includes(rest), list);
-  assert.match(list.slice(list.indexOf(title) + title.length, list.indexOf(rest)), /^\s*3[\s\S]*加上外带窗口[\s\S]*1 项检查未通过 · 1 条未处理讨论[\s\S]*待你评审[\s\S]*可以合并/u);
+  assert.match(list.slice(list.indexOf(title) + title.length, list.indexOf(rest)), /^\s*6[\s\S]*加上外带窗口[\s\S]*1 项检查未通过 · 1 条未处理讨论[\s\S]*待你评审[\s\S]*可以合并/u);
 
+  Object.assign(world.pulls[0]!, { labels: { nodes: [{ name: "pickup" }] } });
   await frame.click(pressed("row:18"));
-  await frame.waitFor("document.querySelector('.pr-log')?.textContent.includes('tests/visual/order.spec.ts:31')");
+  await frame.waitFor("document.querySelector('.pr-intro h1')?.innerText.includes('加上外带窗口')");
+  assert.deepEqual(await frame.evaluate("[document.querySelector('.git-chrome').checkVisibility(), document.querySelector('.pr-row'), document.querySelector('.pr-log')]"), [false, null, null]);
+  await frame.click(".pr-status");
+  await frame.waitFor("document.querySelector('.pr-side')?.checkVisibility()");
   assert.match(await said(), /合并前还剩 3 项待处理/u);
+  assert.equal(await frame.evaluate("document.querySelector('.pr-labels')?.innerText"), "pickup");
+  await frame.click(pressed("status:checks"));
+  await frame.waitFor("document.querySelector('.pr-log')?.textContent.includes('tests/visual/order.spec.ts:31')");
   assert.doesNotMatch(await said(), /Node\.js 20 is deprecated/u, "a warning beside a failure is not why it failed");
   // A stranger's words are drawn as text, and what the page would not show is told and shown on asking.
   world.pulls[0]!.comments.push({ id: "c9", body: "<img src=x onerror=\"window.ran=1\"><script>window.ran=1</script> **bold**", url: null, createdAt: "2026-12-23T03:00:00Z", lastEditedAt: null, viewerDidAuthor: false, author: { login: "stranger", __typename: "User" }, authorAssociation: "NONE", editor: null, isMinimized: false });
@@ -63,13 +77,27 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
   await frame.click("[data-pull-do=line]");
   await frame.waitFor("document.querySelector('.pr-hang')?.innerText.includes('店里打烊前半小时')");
   assert.equal(await frame.evaluate("document.querySelector('.pr-hang').previousElementSibling.querySelector('.mw-diff-after').textContent"), "8");
-  assert.equal(await frame.evaluate("document.querySelector('[data-git-browser]').checkVisibility()"), true, "nothing took the list's place");
+  assert.deepEqual(await frame.evaluate("[document.querySelector('[data-pull-do=changes]').getAttribute('aria-pressed'), document.querySelector('.pr-intro')]"), ["true", null]);
+  await frame.click(".pr-hang [data-pull-do=thread]");
+  await frame.waitFor("document.querySelector('[data-pull-do=overview]')?.getAttribute('aria-pressed') === 'true' && document.querySelector('.pr-talk [data-pull-do=line]')");
+  assert.match(await said(), /店里打烊前半小时/u);
+  assert.equal(await frame.evaluate("document.activeElement.matches('.pr-talk [data-pull-do=line]')"), true, "focus returns to the thread's line link");
 
-  // A new commit: what was read of the old one goes.
+  // The new commit arrives before its discussion. An old reply cannot put a thread under the same line of the new change.
+  returnOldDiscussion = true;
   world.pulls[0]!.headRefOid = NEXT;
   world.pulls[0]!.checks = world.pulls[0]!.checks.map(check => ({ ...check, status: "IN_PROGRESS", conclusion: null, completedAt: null }));
   await refresh("document.querySelector('[data-git-pulls]').innerText.includes('检查运行中')");
   assert.doesNotMatch(await said(), /检查未通过|Screenshot comparison/u);
+  await frame.waitFor("document.querySelector('.pr-open [data-pull-do=again]')");
+  assert.ok((await said()).includes(pageText("zh", "git")("git.pulls.talk-failed")));
+  await frame.click("[data-pull-do=changes]");
+  await frame.waitFor("document.querySelector('[data-pull-diff] .mw-diff-after')");
+  assert.equal(await frame.evaluate("document.querySelector('.pr-hang')"), null);
+  returnOldDiscussion = false;
+  await frame.click(".pr-open [data-pull-do=again]");
+  await frame.waitFor("document.querySelector('.pr-hang')?.innerText.includes('店里打烊前半小时')");
+  await frame.click("[data-pull-do=overview]");
 
   world.offline = true;
   await refresh("document.querySelector('.pr-group > .git-note [data-pull-do=list]')?.checkVisibility()");
@@ -106,7 +134,11 @@ async function writingPage(t: TestContext, through: (respond: OAuthNetworkAnswer
     const { connection_id } = store.createToken({ serviceId: "github", displayName: "linwan", token: "fixture-token-not-real" });
     store.bind({ scopeId: pluginBindingScope({ install_id: builtinPluginUuid("git") }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: connection_id });
   });
-  const act = (name: string, value = "") => `[data-pull-do=${JSON.stringify(name)}][data-value=${JSON.stringify(value)}]`, row = (number: number) => `[data-pull-anchor="row:${number}"]`;
+  const act = (name: string, value = "") => `[data-pull-do=${JSON.stringify(name)}][data-value=${JSON.stringify(value)}]`;
+  const choose = async (number: number) => {
+    if (await frame.evaluate("Boolean(document.querySelector('.pr-open'))")) await frame.click(".pr-back");
+    await frame.click(`.pr-row[data-value="${number}"]`);
+  };
   const refresh = async (until: string) => { await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled"); await frame.click("[data-git-refresh]"); await frame.waitFor(until); };
   /** The person's own press on the platform's card, once it stands still, with what they wrote in it. */
   const send = async (words?: string) => {
@@ -182,15 +214,15 @@ async function writingPage(t: TestContext, through: (respond: OAuthNetworkAnswer
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   };
-  return { ...ctx, world, command, sessionId, pushed, act, row, refresh, send, later, settled, type, line };
+  return { ...ctx, world, command, sessionId, pushed, act, choose, refresh, send, later, settled, type, line };
 }
 
 // 115-9 ③: what is written goes out from the platform's card, which stands in the page where it was asked for; nothing takes the list's place.
 test("115-9 a reply, a merge that is cut off, a review and a new pull request go out from the card in their place, each once", { timeout: 240_000 }, async t => {
   const ctx = await writingPage(t); if (!ctx) return;
-  const { frame, git, world, pushed, act, row, refresh, send, settled, type, line } = ctx;
-  await frame.click(row(18));
-  await frame.waitFor("document.querySelector('.pr-log')");
+  const { frame, git, world, pushed, act, choose, refresh, send, settled, type, line } = ctx;
+  await choose(18);
+  await frame.waitFor("document.querySelector('.pr-intro')");
   await frame.click('[data-pull-anchor="item:talk"]');
   await frame.click(act("reply", "t1"));
   await send("打烊前半小时起不能勾了。");
@@ -198,15 +230,15 @@ test("115-9 a reply, a merge that is cut off, a review and a new pull request go
   assert.deepEqual(world.writes.map(({ path, body }) => [path, body]), [["/repos/corner-coffee/shop-site/pulls/18/comments/1001/replies", { body: "打烊前半小时起不能勾了。" }]]);
 
   // The merge reached GitHub and the answer did not come back: the page reads it again, and there it is.
-  await frame.click(row(16));
+  await choose(16);
   await frame.click("[data-pull-do=merge]");
   world.nextWrite = "lost-after";
   await send();
-  await frame.waitFor("document.querySelector('[data-pull-anchor=\"row:16\"]').innerText.includes('已合并')");
+  await frame.waitFor("document.querySelector('.pr-status')?.innerText.includes('已合并')");
   assert.equal(world.writes.length, 2);
 
   // A review asked of the person: a note under its line, and everything as one. Cut off, it is looked for, and never sent a second time.
-  await frame.click(row(21));
+  await choose(21);
   await frame.waitFor(`document.querySelector('${line(4)}')`);
   await settled();
   await frame.click(line(4));
@@ -226,7 +258,8 @@ test("115-9 a reply, a merge that is cut off, a review and a new pull request go
 
   git("switch", "-q", "-c", "feature/loyalty"); pushed("feature/loyalty");
   await refresh("document.querySelector('[data-git-branch]').textContent === 'feature/loyalty'");
-  await frame.evaluate("document.querySelector('[data-git-pr-open]').click()");
+  await frame.click(".pr-back");
+  await frame.click("[data-git-pr-open]");
   await frame.waitFor("!document.querySelector('[data-git-pr-create]').disabled");
   await frame.click("[data-git-pr-create]");
   await send();
@@ -239,11 +272,11 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   const waits = () => hold !== null;
   const ctx = await writingPage(t, respond => async (url, init) => { if (hold && init.method === "POST" && url.endsWith("/pulls/21/reviews")) { const until = hold; hold = null; await until; } return respond(url, init); });
   if (!ctx) return;
-  const { browser, frame, world, command, sessionId, act, row, refresh, send, later, settled, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!;
+  const { browser, frame, world, command, sessionId, act, choose, refresh, send, later, settled, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!;
   const value = (selector: string) => frame.evaluate<string>(`document.querySelector('${selector}')?.value`);
 
   // The page reads again while the summary is being written: nothing is drawn under the person's hands, and all of it once they leave the box.
-  await frame.click(row(21));
+  await choose(21);
   await frame.waitFor(`document.querySelector('${line(4)}')`);
   await settled();
   await frame.click("[data-pull-summary]");
@@ -290,28 +323,29 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
     if (await browser.evaluate(`document.querySelector('${SEND}')?.disabled === false`)) await browser.click(SEND);
     for (const end = Date.now() + 2_000; waits() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
   }
-  await frame.click(row(18));
+  await choose(18);
   await frame.waitFor("document.querySelector('[data-pull-anchor=\"item:files\"]')");
-  await frame.click(row(21));
+  await choose(21);
   await frame.waitFor(`document.querySelector('[data-git-pulls]').innerText.includes(${JSON.stringify(words("git.sends.sending"))})`);
   assert.equal(await frame.evaluate("document.querySelector('[data-pull-do=review]')"), null, "nothing to press while it is on its way");
   release();
   const until = Date.now() + 20_000;
   while (!world.writes.length) { assert.ok(Date.now() < until); await new Promise(resolve => setTimeout(resolve, 100)); }
-  await frame.click(row(18));
+  await choose(18);
   await frame.waitFor("document.querySelector('[data-pull-anchor=\"item:files\"]')");
-  await frame.click(row(21));
+  await choose(21);
   await frame.waitFor("document.querySelector('[data-pull-do=review]')");
   assert.deepEqual([await value("[data-pull-summary]"), await frame.evaluate("document.querySelector('[data-pull-do=review]').disabled"), world.writes.length], ["", true, 1]);
 
   // A push while a comment on one's own line is written on the card: the card stays, and goes on from the push once it is closed.
   const own = world.pulls[0]!, file = "src/components/OrderPanel.tsx";
   await settled();
-  await frame.click(row(18));
-  await frame.waitFor("document.querySelector('.pr-log')");
+  await choose(18);
+  await frame.waitFor("document.querySelector('.pr-intro')");
   await settled();
   await frame.click('[data-pull-anchor="item:files"]');
-  await frame.click(`[data-pull-anchor="file:${file}"]`);
+  const first = `[data-pull-anchor="file:${file}"]`;
+  if (await frame.evaluate(`document.querySelector('${first}').getAttribute('aria-expanded') === 'false'`)) await frame.click(first);
   await frame.waitFor(`document.querySelector('${line(8)}')`);
   await frame.click(line(8));
   await browser.waitFor(`document.querySelector('${CARD} [data-send-field]')`, 30_000);
@@ -343,8 +377,8 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
 
 test("115-9 what is approved is the commit on screen, and notes changed on a card that was put off stay changed", { timeout: 240_000 }, async t => {
   const ctx = await writingPage(t); if (!ctx) return;
-  const { browser, frame, world, act, row, send, later, settled, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!, shown = review.headRefOid;
-  await frame.click(row(21));
+  const { browser, frame, world, act, choose, send, later, settled, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!, shown = review.headRefOid;
+  await choose(21);
   await frame.waitFor(`document.querySelector('${line(4)}')`);
   await settled();
   await frame.click(act("verdict", "approve"));

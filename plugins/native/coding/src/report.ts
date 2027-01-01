@@ -1,9 +1,10 @@
+import { personalSupplement, delegated, roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { isCheckReceipt, capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
-import { checkWords, delegated, ownCheckLines, roundChecks, uncheckedLines } from "./round-checks.js";
+import { roundRequest, type CodingRunView } from "./rounds.js";
+import { checkWords, ownCheckLines, uncheckedLines } from "./round-checks.js";
 import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, bindArtifactPreview, defineArtifactPreviewAction, type KeptVersionReader, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -2,7 +2,7 @@ import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingText } from "./words.js";
 import type { ReaskRef } from "./interaction-data.js";
-import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentStepOutcome, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalSupplement, type AgentImageMaterial, type AgentPickedMaterial, type AgentRunView, type AgentStepOutcome } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text, the
@@ -45,25 +45,6 @@ export interface CodingRound {
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;
-}
-
-/** Use the same completed activity for the report card and the subsequent check. */
-export const completedCommand = (item: { readonly activity_kind?: AgentToolActivity["activity_kind"]; readonly state: string }) =>
-  item.state === "completed" && item.activity_kind === "command";
-
-type CheckActivity = Pick<AgentToolActivity, "name" | "activity_kind" | "call_id" | "target" | "command_end"> & { readonly state: string };
-
-/** A successful receipt can be stale even if it can no longer be identified for a rerun.
- * Never substitute a later unknown or failed command, or fall back to an older successful one. */
-export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
-  for (let index = activity.length - 1; index >= 0; index--) {
-    const row = activity[index]!;
-    if (!completedCommand(row) || row.command_end !== 0) continue;
-    const identified = row.call_id?.trim() && row.target?.trim()
-      && !activity.some((other, at) => at !== index && other.call_id === row.call_id);
-    return { index, receipt: identified ? row : undefined };
-  }
-  return undefined;
 }
 
 /** A person's assessment of the recorded text writes alone. Never an approval to execute them. */
@@ -153,15 +134,6 @@ export const roundTask = (run: RoundRun): string => run.round?.origin_task ?? ro
 
 /** Preserve marked evidence when the next round carries a request or quotes an earlier one. */
 export const roundTaskText = (run: RoundRun): MaterialText => run.round?.model_origin ?? { text: roundTask(run) };
-
-/** Routed attachments and long supplements can arrive on the app channel. Only the Host's
- * original establishes personal authorship there. Never reclassify an ordinary host note. */
-export function personalSupplement(turn: AgentRunView["turns"][number]): string | undefined {
-  const input = turn.steer;
-  if (!input || turn.kind !== "user" && turn.kind !== "notice") return undefined;
-  if (input.original?.source === "person") return input.original.text;
-  return turn.kind === "user" && (input.source === undefined || input.source === "person") ? turn.text : undefined;
-}
 
 /** A model transcript is neither the display task nor text the person can resubmit as their own.
  * Keep the dispatch copy in the local round record. Render views from the independent receipt. */

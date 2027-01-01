@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -25,16 +26,6 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
-function reply(text: string): Response {
-  const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
   throw new Error(`not reached: ${what}`);
@@ -48,7 +39,7 @@ test("RCPT-323: the Assistant takes back a supplement its round has not read, an
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const request = bodies.push(typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array));
     if (request === 1) { asked.resolve(); await held.promise; }
-    return reply("好的。");
+    return reply();
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-correct-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -117,7 +108,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   const modelEndpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
     const body = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
     requests.push(JSON.stringify(JSON.parse(body).messages));
-    return reply("好的。");
+    return reply();
   });
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-written-")));
   await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], modelEndpoint);

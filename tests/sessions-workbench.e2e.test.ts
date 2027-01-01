@@ -19,6 +19,7 @@ import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
+import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ExternalSessionFollowView, ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 
 let sharedSessionsChrome: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
@@ -132,6 +133,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
           const req = input instanceof Request ? input : null;
           const u = new URL(req ? req.url : String(input), location.href);
           const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
+          if (u.origin === origin && u.pathname.endsWith('/api/sessions/suggest')) window.suggestionRequests = (window.suggestionRequests ?? 0) + 1;
           if (u.origin === origin && m === 'GET') {
             if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
             if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
@@ -170,8 +172,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
 
     return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
   }
+  const follow = async () => await (await home.request(`/projects/${alpha.project_id}/api/sessions/follow`, { method: "POST", body: {} })).json() as ExternalSessionFollowView;
   const shared = context;
-  return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
+  return { ...await page(shared), anotherPage: () => page(shared), follow, userHome, alphaDir };
 }
 
 test("a session found by what was said in it, on the page of past conversations, opens at that sentence", { timeout: 120_000 }, async t => {
@@ -421,7 +424,7 @@ test("SRB-19: after failing to locate an older hit, the next hit and a return to
 
 test("SRB-19: two sources remain readable through a timeout, a single-source retry, path search and split view", { timeout: 120_000 }, async t => {
   const calls: string[] = [];
-  const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { run: async entry => {
+  const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { version: async () => "1.0", run: async entry => {
     // Reading Claude Code also asks it which sessions are open; that answer is not what this case is about.
     if (entry === "claude-code") return { exit_code: 0, stderr: "", stdout: "[]" };
     calls.push(entry);
@@ -547,6 +550,8 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     } else {
       await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 50");
       if (entry === "paging") {
+        const { sessions, skipped, unfiled } = await ctx.follow();
+        assert.deepEqual([sessions, skipped, unfiled], [51, 0, 1], "follow counts the entire project, even before the next page opens");
         assert.ok(await evaluate("Boolean(document.querySelector('[data-sessions-page=next]:not(:disabled)'))"));
         await evaluate("document.querySelector('.sessions-head [data-session-organize]').click()");
         await waitFor("document.querySelectorAll('[data-org]').length === 50");
@@ -708,7 +713,52 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await waitFor("document.querySelector('[data-control=resend]')");
 });
 
-test("a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
+test("showing and closing a handoff source already on screen keeps the earlier page on its way", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  // Use a position from the actual transcript. Only the suggested handoff note comes from the fixture.
+  await evaluate(`(() => {
+    const fetchPage = window.fetch.bind(window);
+    let end;
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init), path = new URL(request.url).pathname;
+      if (path.endsWith('/api/sessions/handoff/prepare'))
+        return Response.json({ task: 'Check contrast', items: [{ text: 'Latest change', position: end.position }] });
+      if (!path.endsWith('/api/sessions/history')) return fetchPage(request);
+      const earlier = (await request.clone().json()).from?.before;
+      const reply = await fetchPage(request);
+      if (earlier) await new Promise(resolve => { window.releaseEarlier = resolve; });
+      else end = (await reply.clone().json()).entries.at(-1);
+      return reply;
+    };
+    document.querySelector('[data-session-key]').click();
+  })()`);
+  await waitFor("document.querySelector('[data-detail-load-earlier]')?.checkVisibility() && document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  const source = `document.querySelector('[data-handoff="source:0"]')`;
+  await waitFor(`${source}?.checkVisibility()`);
+  assert.equal(await evaluate("document.querySelector('.mw-transcript').textContent.includes('预算复核')"), false);
+  await evaluate("document.querySelector('[data-detail-load-earlier]').click()");
+  await waitFor("typeof window.releaseEarlier === 'function'");
+  await evaluate(`${source}.click()`);
+  await waitFor("document.querySelector('.sessions-handoff-quote')?.textContent.includes('Updated contrast')");
+  await evaluate(`${source}.click()`);
+  assert.equal(await evaluate("!!document.querySelector('.sessions-handoff-quote')"), false);
+  await evaluate("window.releaseEarlier()");
+  await waitFor("document.querySelector('.mw-transcript')?.textContent.includes('预算复核')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-detail-load-earlier]').length"), 0);
+  assert.equal(await evaluate("document.querySelector('.mw-transcript').textContent.includes('Updated contrast')"), true);
+});
+
+for (const parallel of [false, true]) test(parallel ? "a stalled handoff returns to the original project and keeps only the chosen notes" :
+  "a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { withTools: true });
   if (!ctx) return;
   const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx;
@@ -726,7 +776,32 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   await evaluate("[...document.querySelectorAll('[data-session-key]')].find(row => row.textContent.includes('Fix contrast')).click()");
   await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
   const key = await evaluate<string>("JSON.parse(document.querySelector('[data-sessions-detail]').dataset.assistantContext).object.id");
-  await home.host.sessions!.service.control.send({ session_key: key, message_id: crypto.randomUUID(), text: "slow" }, { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
+  const person = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] } as const;
+  const service = home.host.sessions!.service;
+  await service.control.send({ session_key: key, message_id: crypto.randomUUID(), text: parallel ? "deaf" : "slow" }, person);
+  if (parallel) {
+    while ((await service.control.read({ session_key: key }, person)).working_on === null) await new Promise(resolve => setTimeout(resolve, 25));
+    const chosen = { handoff_id: randomUUID(), session_key: key, project_id: alpha.project_id, task: "Keep the icon", carried: ["Check 320 px", "Keep  contrast"], whole: false };
+    await service.handoffs.begin({ ...chosen, original: "stop", to: { kind: "tool", entry_id: "codex" } }, person);
+    await goto(`/projects/${ctx.beta.project_id}/?openPlugin=sessions&openItem=${encodeURIComponent(key)}`, 390, 844);
+    await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+    await evaluate("document.querySelector('[data-session-handoff]').click()");
+    // The original tool ignores the stop request. Wait for the actual stalled state.
+    await waitFor("document.querySelector('[data-handoff=return-project]')?.checkVisibility()", 55_000);
+    assert.equal(await evaluate("!!document.querySelector('[data-handoff=go-parallel]')"), false);
+    await Promise.all([ctx.harness.event("Page.loadEventFired", (_params, sid) => sid === ctx.sessionId, 30_000), press("return-project")]);
+    await waitFor("document.querySelector('[data-handoff=go-parallel]')?.checkVisibility()");
+    assert.equal(await evaluate("document.body.dataset.projectId"), alpha.project_id);
+    const read = async () => (await service.handoffs.read({ session_key: key }, person)).handoff!;
+    assert.equal((await read()).stage, "stopping", "returning alone hands nothing over");
+    await press("go-parallel");
+    await waitFor(says("Codex 已接收"));
+    const { handoff_id, session_key, project_id, task, carried, whole, original, to, message } = await read();
+    assert.equal(message, "Keep the icon\n\n- Check 320 px\n- Keep  contrast");
+    assert.deepEqual({ handoff_id, session_key, project_id, task, carried, whole, original, to }, { ...chosen, original: "parallel", to: { kind: "tool", entry_id: "codex" } });
+    await service.control.stop({ session_key: key, force: true }, person);
+    return;
+  }
   await evaluate("document.querySelector('[data-session-handoff]').click()");
   // Without a model the person writes the line; until then nothing can be handed over.
   await waitFor("document.querySelector('[data-handoff-task]') && !document.querySelector('.sessions-handoff-waiting')");
@@ -909,7 +984,7 @@ for (const change of ["scope", "query", "retry"] as const) {
     : `QEA-30 QEA-31: a real late Droid search receipt cannot survive ${change} change`;
   test(scenario, { timeout: 120_000 }, async t => {
     let searches = 0;
-    const ctx = await setupSessionsBrowser(t, { ports: { commands: { run: async (entry, argv) => {
+    const ctx = await setupSessionsBrowser(t, { ports: { commands: { version: async () => "1.0", run: async (entry, argv) => {
       if (entry === "droid" && argv.includes("private body phrase")) searches++;
       return { exit_code: 0, stderr: "",
         stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) };
@@ -1166,16 +1241,21 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"]:not([hidden]) [data-sessions-body] .sessions-first'))");
 
   assert.deepEqual(await evaluate(sessionPrograms), ["/assets/platform/sessions.js"]);
-  // Open Read Scope Sheet, inspect 3 groups (10 / 2 / 38), enable claude-code & droid across all directories, save.
+  // Open Read Scope Sheet: every connected tool can be allowed, and each other one says why it cannot be read. Enable claude-code & droid across all directories, save.
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-allow=\"claude-code\"]'))");
-  const groups = await evaluate<{ connected: number; text: string }>(`(() => {
+  const groups = await evaluate<{ connected: number; gaps: number; silent: number; opencode: string; qoder: string; droid: string; grok: string }>(`(() => {
     const panel = document.querySelector('[data-sessions-scope-panel="tools"]');
-    return { connected: panel.querySelectorAll('[data-scope-tool]').length, text: panel.textContent || '' };
+    const row = id => panel.querySelector('[data-scope-tool="' + id + '"]')?.textContent || '';
+    return { connected: panel.querySelectorAll('[data-scope-tool]').length, gaps: panel.querySelectorAll('[data-scope-gap]').length, silent: [...panel.querySelectorAll('[data-scope-gap] > p')].filter(p => !p.textContent.trim()).length,
+      opencode: row('opencode'), qoder: row('qoder'), droid: row('droid'), grok: panel.querySelector('[data-scope-gap="grok-build"]')?.textContent || '' };
   })()`);
-  assert.equal(groups.connected, 10);
-  assert.match(groups.text, /Grok Build/u);
-  assert.match(groups.text, /Amp/u);
+  const connected = EXTERNAL_TOOLS.filter(tool => tool.session_adapter).length;
+  assert.deepEqual([groups.connected, groups.gaps, groups.silent], [connected, EXTERNAL_TOOLS.length - connected, 0]);
+  assert.match(groups.opencode, /测过 2\.7\.0 · 1\.19\.6/u);
+  assert.match(groups.qoder, /没在电脑上测过/u);
+  assert.match(groups.droid, /只能列出/u);
+  assert.match(groups.grok, /grok export/u);
 
   await evaluate(`(() => {
     document.querySelector('input[name="sessions-dir-mode"][value="all"]').click();
@@ -1294,6 +1374,12 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
   const unfiledText = await evaluate<string>("document.querySelector('[data-sessions-body]').textContent || ''");
   assert.match(unfiledText, /请求归属建议时，你配置的模型可能收到工具标识、会话标题和文件夹路径、各项目的名称和关联文件夹，以及每组最近活跃会话中你最先发送的最多 3 条完整消息。系统会先遮盖识别出的敏感值，最终归属由你确认。/u);
+  const requests = await evaluate<number>("window.suggestionRequests");
+  assert.ok(requests > 0);
+  await evaluate("document.querySelector('[data-unfiled-keep]').click()");
+  const kept = `document.querySelector('.sessions-unfiled-suggest')?.textContent === ${JSON.stringify(pageText("zh")("workbench.sessions.unfiled-left-unfiled"))}`;
+  await waitFor(kept);
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-unfiled-keep]'))"), false);
   await evaluate(`(() => {
     const sel = document.querySelector('[data-unfiled-select]');
     sel.value = ${JSON.stringify(beta.project_id)};
@@ -1305,6 +1391,8 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelector('[data-sessions-undo] button')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-undo] button').click()");
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
+  assert.ok(await evaluate(kept));
+  assert.equal(await evaluate("window.suggestionRequests"), requests, "neither keeping nor undoing manual filing asks again");
   assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike", "one line of the message it is named after");
 
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.
@@ -1382,7 +1470,7 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   await waitFor("(document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || '').includes('切回原账号')");
   const actions = await evaluate<string>("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || ''");
   assert.match(actions, /我已在终端切回原账号，重新核对/u);
-  assert.match(actions, /去读取范围改用新账号的连接/u);
+  assert.match(actions, /前往读取范围切换为新账号的连接/u);
   assert.ok(scope.scope_revision >= 0);
 });
 
@@ -1648,7 +1736,7 @@ test("SRB-06: mixed folder scopes stay separate until the person selects one for
 test("115-12: following is turned on once for the project; what is new is counted in the list and on the home, opens where they left off, and is gone once seen", { timeout: 180_000 }, async t => {
   const ctx = await setupSessionsBrowser(t);
   if (!ctx) return;
-  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx, { service } = home.host.sessions!;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir, follow } = ctx, { service } = home.host.sessions!;
   const say = (role: "user" | "assistant", text: string) => appendFile(path.join(userHome, ".claude", "projects", "p1", "sess-alpha.jsonl"),
     `${JSON.stringify({ type: role, uuid: randomUUID(), sessionId: "sess-alpha", cwd: alphaDir, timestamp: new Date().toISOString(), message: { role, content: text } })}\n`);
   const post = async (route: string, body: object) => assert.ok((await home.request(`/projects/${alpha.project_id}/api/sessions/${route}`, { method: "POST", body })).ok, route);
@@ -1669,7 +1757,6 @@ test("115-12: following is turned on once for the project; what is new is counte
   await click(".sessions-offer [data-follow-switch=ai]");
   await click("[data-follow-on]");
   await waitFor("document.querySelector('[data-follow-open]')?.checkVisibility() && !document.querySelector('.sessions-offer')");
-  const follow = async () => await (await home.request(`/projects/${alpha.project_id}/api/sessions/follow`, { method: "POST", body: {} })).json() as ExternalSessionFollowView;
   const { following, project_ai_read } = await follow();
   assert.deepEqual([following, project_ai_read], [true, false], "following is on, and the AI was kept out as they had it");
 
@@ -1697,7 +1784,7 @@ test("115-12: following is turned on once for the project; what is new is counte
   await waitFor("document.querySelector('[data-sessions-detail] .sessions-menu')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-detail] .sessions-menu').open = true");
   await click("[data-session-skip]");
-  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('不跟')");
+  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('未跟进')");
   assert.equal((await follow()).skipped, 1);
   await click("[data-sessions-back]");
   await click("[data-follow-open]");

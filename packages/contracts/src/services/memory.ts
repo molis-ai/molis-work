@@ -929,6 +929,8 @@ export interface MemoryCandidateRecord extends MemoryCandidate {
   formal_expires_at?: string | null;
   /** Kept as one that may have changed by the time it is used. */
   check_first?: true;
+  /** Originated from a plugin caller (including common-scene plugins and `for_plugin` rounds), so accepting onto an `everywhere` card keeps non-plugin-wide kinds in the source project (S-memory-spaces). */
+  from_plugin?: true;
   /**
    * The account of a matter that took several rounds: the round each of `source_refs` was said in, which of them each paragraph rests on, and
    * the one in which the person said how it ended. What keeps it checks these again.

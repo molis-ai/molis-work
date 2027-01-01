@@ -36,7 +36,7 @@ for (const answer of ["stopped", "finished", "refused"]) test(`WFPRV-03: a stop 
   t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("workflows") }));
   const reply = Promise.withResolvers<RunView>(), calls: string[] = [], errors: unknown[] = [];
   const original = view([{ step_id, state: "running" }]);
-  const page = { nav: 1, host: { pluginId: "studio" }, root: { setAttribute() {} }, settled() {}, held: new Map(),
+  const page = { nav: 1, host: { pluginId: "studio" }, root: { setAttribute() {} }, settled() {}, held: new Map(), reviews: new Map(),
     ui: { run: original, flow: { workflow_id: "flow" }, list: [], runs: [] },
     async api(path: string, body?: unknown) {
       if (body) { calls.push(path); return reply.promise; }
@@ -55,5 +55,5 @@ for (const answer of ["stopped", "finished", "refused"]) test(`WFPRV-03: a stop 
   assert.deepEqual(calls, ["/runs/test/stop"]);
   assert.equal(page.ui.stopping, undefined);
   assert.equal(page.ui.run?.run.state, answer === "refused" ? "running" : answer === "finished" ? "done" : "stopped");
-  assert.equal(errors.length, answer === "refused" ? 1 : 0);
+  assert.deepEqual(errors.map(error => (error as Error).message), answer === "refused" ? ["Could not stop", "List unavailable"] : ["List unavailable"]);
 });

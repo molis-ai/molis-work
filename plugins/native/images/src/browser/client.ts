@@ -3,7 +3,7 @@ import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browse
 import { icon, mountPluginStage, renderButton, renderPageHead, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
 import { listFailure, paintList, paintResult, showCompose } from "./history.js";
-import { ensureContext, loadJobs, readJob, readSubmission, rememberJob } from "./jobs.js";
+import { ensureContext, loadJobs, readJob, rememberJob } from "./jobs.js";
 import { loadModels, pickModel, pickSize, syncModel } from "./models.js";
 import { createPage, firstCharacters, jobTitle, promptText, type ImageJob, type ImagesHost, type ImagesPage } from "./page.js";
 
@@ -105,17 +105,9 @@ async function submit(page: ImagesPage): Promise<void> {
   page.syncGenerate();
   page.say("");
   try {
-    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body, undefined, pending.request_id).catch(async error => {
-      // A completed write key is refused by the Host before it reaches Images. Reconcile with a read, never a new submission.
-      if (!prior || !current() || codeOf(error) !== "actions.conflict" || statusOf(error) !== 409) throw error;
-      const job = await readSubmission(page, pending.request_id, current);
-      return job ? { job } : null;
-    });
+    // Asked again with the same `request_id`, Images answers with the job it made. The Host would refuse a key it has already served.
+    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
     if (!current()) return;
-    if (!payload) {
-      unavailable();
-      return;
-    }
     release();
     if (version === s.draftVersion) {
       s.jobId = payload.job.id;
@@ -134,8 +126,11 @@ async function submit(page: ImagesPage): Promise<void> {
     const check = () => {
       if (currentContext === page.projectId()) void loadJobs(page).catch(() => undefined);
     };
-    if (!s.jobId && !el.compose.hidden) page.showFailure(error, stepOf(error) === "check_result" ? uiText.text("images.compose.unconfirmed") : uiText.text("images.error.request"),
-      undefined, { check_result: check });
+    if (!s.jobId && !el.compose.hidden) {
+      // Only this page knows that pressing again asks for the same picture, so its sentence takes the place of the general one.
+      if (stepOf(error) === "check_result") (error as Error).message = uiText.text("images.compose.unconfirmed");
+      page.showFailure(error, undefined, undefined, { check_result: check });
+    }
     check();
   } finally {
     if (current()) {

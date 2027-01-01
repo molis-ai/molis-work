@@ -190,14 +190,14 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   await child.clientReady(25000);
   assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-home]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
   const words = "[t.text('git.commit.label'),t.text('coding.home.search'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
-  assert.deepEqual(await child.evaluate(words), ["暂时无法显示此内容", "找一条对话", "暂时无法显示此内容", "暂时无法显示此内容"]);
+  assert.deepEqual(await child.evaluate(words), ["暂时无法显示此内容", "搜索对话", "暂时无法显示此内容", "暂时无法显示此内容"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
   // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
   await child.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Find a conversation", "This text cannot be shown right now", "This text cannot be shown right now"]);
-  assert.equal(await child.evaluate("document.querySelector('[data-coding-search]').placeholder"), "Find a conversation", "Coding's own page consumes Coding's own words");
+  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Search conversations", "This text cannot be shown right now", "This text cannot be shown right now"]);
+  assert.equal(await child.evaluate("document.querySelector('[data-coding-search]').placeholder"), "Search conversations", "Coding's own page consumes Coding's own words");
 });
 
 test("language save holds editors until reload, recovers on failure and stays blocked during account changes", { timeout: 90_000 }, async t => {

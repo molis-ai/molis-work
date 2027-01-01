@@ -297,7 +297,7 @@ export function connectorPluginSlotHandlers(home: string, directory: PluginSlotD
  * never naming a record. A caller in a project sees that project's records only; one at the Home sees every project's. A plugin keeps no
  * connection of its own, so the platform, which holds the bindings, is the one to say where an account is used.
  */
-export const connectorPluginSlotUsages = defineConnectorUsagesAction("connectors.plugin_slot.usages", "插件连接槽使用的连接", [CONNECTOR_MANAGEMENT_READ], "home");
+export const connectorPluginSlotUsages = defineConnectorUsagesAction("connectors.plugin_slot.usages", "Connections used by plugin connection slots", [CONNECTOR_MANAGEMENT_READ], "home");
 
 /** One use of a connection: an installation slot, or one plugin slot's `per_record` bindings in one project; `scopes` are its binding rows. */
 interface SlotUse { usage_id: string; install_id: string; plugin_id: string; slot_id: string; project_id?: string; scopes: string[] }

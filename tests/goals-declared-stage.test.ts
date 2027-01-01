@@ -168,16 +168,21 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.doesNotMatch(html, /id="molis-work-data"/u);
   const initialIndex = html.indexOf("data-plugin-initial");
   assert.ok(initialIndex >= 0 && initialIndex < html.indexOf("/assets/molis-work-workbench.js"));
-  const goal_id = "OLD";
-  await command.invoke(goalsActions.create, { goal_id, title: "Old goal", idempotency_key: "old" });
-  await command.invoke(goalsActions.archive, { goal_id, archived: true, idempotency_key: "archive" });
-  for (const collection of ["archive", "trash"] as const) {
-    if (collection === "trash") await command.invoke(goalsActions.trash, { goal_id, trashed: true, reason: "test", idempotency_key: "trash" });
+
+  const goal_id = goal.goal_id;
+  await command.invoke(goalsActions.archive, { goal_id, archived: true, reason: "Keep for reference", idempotency_key: randomUUID() });
+  for (const trashed of [true, false]) {
+    await command.invoke(goalsActions.trash, { goal_id, trashed, reason: "Sort past projects", idempotency_key: randomUUID() });
+    const { collection, selected } = await actions.invoke(goalsActions.stage, { collection: trashed ? "trash" : "archive", goal_id });
+    assert.equal(selected?.goal_id, goal_id);
+    assert.deepEqual([collection.goals, collection.archived_goals, collection.trashed_goals].map(list => list.some(item => item.goal.goal_id === goal_id)),
+      [false, !trashed, trashed], "restoring a trashed archive returns it to the archive only");
+    const collectionName = trashed ? "trash" : "archive";
     for (const refresh of [false, true]) {
-      const page = await readGoalsStage(base, refresh ? { route_kind: "refresh", collection } : { collection });
+      const page = await readGoalsStage(base, refresh ? { route_kind: "refresh", collection: collectionName } : { collection: collectionName });
       const list = page.data;
       assert.ok(list);
-      const rows = collection === "archive" ? list.collection.archived_goals : list.collection.trashed_goals;
+      const rows = collectionName === "archive" ? list.collection.archived_goals : list.collection.trashed_goals;
       assert.ok(rows.some(row => row.goal.goal_id === goal_id));
       assert.equal(list.selected, null);
       assert.equal(list.artifact_subject_id, null);

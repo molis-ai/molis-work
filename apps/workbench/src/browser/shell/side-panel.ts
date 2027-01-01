@@ -1,6 +1,7 @@
 import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { sideToolKeys } from "./home-tool-keys.js";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
 import type { RestoreSide, SideShown } from "../side-tools/reviews.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
@@ -409,6 +410,14 @@ function finishCloseSideBlock(c: SideCtx, key: string, tab: Tab) {
   return true;
 }
 
+function closeSideByPerson(c: SideCtx, key: string) {
+  const tab = sideBlockOf(c, key),
+    close = () => void closeSideBlock(c, key);
+  if (tab && c.host.closing) c.host.closing((state) => c.host.ops.closeSide(state, tab.id), close);
+  else close();
+  return true;
+}
+
 function toggleAllSide(c: SideCtx) {
   const held = c.panel.contains(document.activeElement),
     front = c.host.ops.sideFront(c.host.getState())?.itemId;
@@ -443,7 +452,7 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, f
 
 const pressSideTool = (c: SideCtx, key: string, ready: boolean) =>
   sideShows(c, key)
-    ? closeSideBlock(c, key)
+    ? closeSideByPerson(c, key)
     : openSideBlock(c, key, undefined, ready && sideFrameOf(c, key) ? "content" : false, true);
 
 function sideChord(c: SideCtx, keys: string) {
@@ -539,7 +548,7 @@ function bindSideListeners(c: SideCtx) {
     const target = event.target as Element,
       key = target.closest<HTMLElement>("[data-side-block]")?.dataset.sideBlock;
     if (!key) return;
-    if (target.closest("[data-side-close]")) closeSideBlock(c, key);
+    if (target.closest("[data-side-close]")) closeSideByPerson(c, key);
     else if (target.closest("[data-side-to-main]")) host.toMain?.(sideBlockOf(c, key)!.id);
     else {
       const button = target.closest<HTMLElement>("[data-side-switch]");
@@ -550,12 +559,12 @@ function bindSideListeners(c: SideCtx) {
     const key = (event.target as Element).closest<HTMLElement>("[data-side-block]")?.dataset.sideBlock;
     if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !key || (event.target as Element).closest("dialog")) return;
     event.preventDefault();
-    closeSideBlock(c, key);
+    closeSideByPerson(c, key);
   });
   addEventListener("keydown", (event) => {
     if (
       event.repeat ||
-      event.isComposing ||
+      composing(event) ||
       event.defaultPrevented ||
       event.key !== "\\" ||
       event.shiftKey ||
@@ -569,9 +578,8 @@ function bindSideListeners(c: SideCtx) {
   addEventListener(
     "keydown",
     (event) => {
-      if (event.repeat || event.isComposing) return;
-      const keys = `${event.metaKey || event.ctrlKey ? "Mod+" : ""}${event.shiftKey ? "Shift+" : ""}${event.altKey ? "Alt+" : ""}${String(event.code).replace(/^Key/, "")}`;
-      if (sideChord(c, keys)) event.preventDefault();
+      const keys = sideToolKeys(event);
+      if (keys && sideChord(c, keys)) event.preventDefault();
     },
     true,
   );

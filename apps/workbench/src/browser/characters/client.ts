@@ -161,27 +161,6 @@ export function renderRoleDiff(left: CharacterRoleContent, right: CharacterRoleC
 
 type PluginRole = CharacterRoleCatalog["plugin_roles"][number];
 const pluginRoleOf = (catalog: CharacterRoleCatalog, key: string): PluginRole | undefined => catalog.plugin_roles.find(entry => characterRefKey(entry.ref) === key);
-/** A project default's name: a member's, or a plugin's role's while its plugin is installed here. */
-const projectRoleTitle = (catalog: CharacterRoleCatalog, key: string): string | null =>
-  (catalog.members.find(member => "project:" + memberKey(member) === key) ?? pluginRoleOf(catalog, key))?.title ?? null;
-const personalTitle = (catalog: CharacterRoleCatalog): string | null => {
-  const ref = catalog.defaults.personal;
-  return ref ? catalog.originals.find(original => original.ref.character_id === ref.character_id)?.title ?? null : null;
-};
-
-export function ladder(catalog: CharacterRoleCatalog): string {
-  const effective = catalog.effective, project = catalog.defaults.project, mine = personalTitle(catalog);
-  const stopped = effective.kind === "assistant" && effective.source === "assistant" && effective.stopped_project_default;
-  const projectValue = project === null ? null : project.kind === "assistant" ? say("workbench.roles.assistant") : projectRoleTitle(catalog, characterRefKey(project));
-  const layers: MwSourceLayer[] = [
-    { name: say("workbench.roles.layer-project"), value: stopped ? projectValue ? say("workbench.roles.off-named", { name: projectValue }) : say("workbench.roles.not-set") : projectValue ?? say("workbench.roles.not-set"),
-      state: stopped ? "off" : effective.source === "project" ? "on" : project ? "under" : "empty" },
-    { name: say("workbench.roles.layer-mine"), value: mine ?? say("workbench.roles.not-set"), state: effective.source === "personal" ? "on" : mine ? "under" : "empty" },
-    { name: say("workbench.roles.layer-otherwise"), value: say("workbench.roles.assistant"), state: effective.source === "assistant" ? "on" : "under" },
-  ];
-  return `<div class="roles-ladder">${renderSourceLadder({ label: say("workbench.roles.ladder-label"), layers })}</div>`;
-}
-
 /** Why a plugin's role no longer carries new tasks, and what brings it back. */
 function pluginDefaultOff(entry: PluginRole | undefined): string {
   if (!entry || entry.availability.available) return renderAlert({ tone: "warning", title: say("workbench.roles.default-gone-title"), body: say("workbench.roles.default-gone-body") });
@@ -192,10 +171,32 @@ function pluginDefaultOff(entry: PluginRole | undefined): string {
     ...(why === "disabled" ? { actions: [{ size: "sm" as const, label: say("workbench.roles.turn-back-on"), attrs: { "data-roles-act": "plugin-on", "data-roles-arg": characterRefKey(entry.ref) } }] } : {}) });
 }
 
+/** A missing role is distinct from both inheriting and explicitly choosing the Assistant. */
+function projectChoice(catalog: CharacterRoleCatalog) {
+  const project = catalog.defaults.project;
+  if (!project || project.kind === "assistant") return { current: project ? "assistant" : "inherit" };
+  const member = project.kind === "project" ? catalog.members.find(entry => memberKey(entry) === project.member_id) : undefined;
+  const plugin = project.kind === "plugin" ? pluginRoleOf(catalog, characterRefKey(project)) : undefined;
+  return { current: member || plugin ? characterRefKey(project) : null, member, plugin };
+}
+
 function projectDefault(catalog: CharacterRoleCatalog): string {
-  const project = catalog.defaults.project, mine = personalTitle(catalog), effective = catalog.effective;
-  const stopped = effective.kind === "assistant" && effective.source === "assistant" ? effective.stopped_project_default : undefined;
-  const current = project === null ? "inherit" : project.kind === "assistant" ? "assistant" : characterRefKey(project);
+  const { effective, defaults: { personal, project } } = catalog;
+  const { current, member, plugin } = projectChoice(catalog);
+  const original = personal && catalog.originals.find(entry => entry.ref.character_id === personal.character_id);
+  const mine = original?.availability.available ? original.title : null;
+  const stopped = effective.kind === "assistant" && effective.source === "assistant" && effective.stopped_project_default;
+  const title = member?.title ?? plugin?.title;
+  const projectValue = title ? stopped ? say("workbench.roles.off-named", { name: title }) : title
+    : current === null ? say("workbench.roles.unavailable") : project ? say("workbench.roles.assistant") : say("workbench.roles.not-set");
+  const layers: MwSourceLayer[] = [
+    { name: say("workbench.roles.layer-project"), value: projectValue,
+      state: stopped ? "off" : effective.source === "project" ? "on" : project ? "under" : "empty" },
+    { name: say("workbench.roles.layer-mine"), value: mine ?? (original ? say("workbench.roles.off-named", { name: original.title }) : say("workbench.roles.not-set")),
+      state: effective.source === "personal" ? "on" : mine ? "under" : original ? "off" : "empty" },
+    { name: say("workbench.roles.layer-otherwise"), value: say("workbench.roles.assistant"), state: effective.source === "assistant" ? "on" : "under" },
+  ];
+  const ladder = `<div class="roles-ladder">${renderSourceLadder({ label: say("workbench.roles.ladder-label"), layers })}</div>`;
   const options = [
     option("inherit", say("workbench.roles.use-my-default", { name: mine ?? say("workbench.roles.assistant") }), current === "inherit"),
     option("assistant", say("workbench.roles.assistant"), current === "assistant"),
@@ -206,15 +207,15 @@ function projectDefault(catalog: CharacterRoleCatalog): string {
       return option(key, entry.availability.available ? label : say("workbench.roles.off-named", { name: label }), current === key);
     }),
   ];
+  if (current === null) options.unshift(`<option value="" disabled selected>${esc(say("workbench.roles.assistant-instead"))}</option>`);
   const select = `<select class="mw-select" data-slot="select" data-roles-default="project" aria-label="${esc(say("workbench.roles.default-new"))}">${options.join("")}</select>`;
   const back = project ? act("default-inherit", "", { variant: "ghost", label: say("workbench.roles.use-mine-again") }) : "";
-  const member = stopped?.kind === "project" ? catalog.members.find(entry => memberKey(entry) === stopped.member_id) : undefined;
-  const off = member ? renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: member.title }), body: say("workbench.roles.default-off-body"),
+  const off = !stopped ? "" : member ? renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: member.title }), body: say("workbench.roles.default-off-body"),
     actions: [{ size: "sm", label: say("workbench.roles.turn-back-on"), attrs: {
       "data-roles-act": member.availability.available === false && member.availability.reason === "original_disabled" ? "original-on" : "member-on",
       "data-roles-arg": member.availability.available === false && member.availability.reason === "original_disabled" ? member.role.current.original.character_id : memberKey(member),
-    } }] }) : stopped?.kind === "plugin" ? pluginDefaultOff(pluginRoleOf(catalog, characterRefKey(stopped))) : "";
-  return sectionCard("roles-default-title", say("workbench.roles.default-title"), setRow(say("workbench.roles.default-new"), say("workbench.roles.default-new-hint"), select + back) + ladder(catalog) + off);
+    } }] }) : stopped.kind === "plugin" ? pluginDefaultOff(plugin) : "";
+  return sectionCard("roles-default-title", say("workbench.roles.default-title"), setRow(say("workbench.roles.default-new"), say("workbench.roles.default-new-hint"), select + back) + ladder + off);
 }
 
 /** What else a role can do. One choice is its own button; a menu is for two or more. */
@@ -371,9 +372,7 @@ function watchOutsideMenuClick(): void {
 function defaultSelectionOf(catalog: CharacterRoleCatalog | null, layer: "personal" | "project", value: string) {
   const prevValue = layer === "personal"
     ? (catalog?.defaults.personal?.character_id ?? "")
-    : catalog?.defaults.project === null || catalog?.defaults.project === undefined
-      ? "inherit"
-      : catalog.defaults.project.kind === "assistant" ? "assistant" : characterRefKey(catalog.defaults.project);
+    : catalog ? projectChoice(catalog).current : null;
   const selection = layer === "personal"
     ? (value ? { kind: "personal", character_id: value } : null)
     : value === "inherit" ? null : value === "assistant" ? { kind: "assistant" }
@@ -634,7 +633,7 @@ class RolesPage {
     await this.request("POST", "/roles/defaults", { layer, selection });
     await this.load("after-write");
     this.note(say(layer === "personal" ? "workbench.roles.my-default-changed" : value === "inherit" ? "workbench.roles.project-inherits" : "workbench.roles.project-default-changed"),
-      allowUndo && prevValue !== value ? () => this.setDefault(layer, prevValue, false) : undefined);
+      allowUndo && prevValue !== null && prevValue !== value ? () => this.setDefault(layer, prevValue, false) : undefined);
   }
 
   private async memberState(id: string, state: "active" | "disabled" | "removed", allowUndo = true): Promise<void> {

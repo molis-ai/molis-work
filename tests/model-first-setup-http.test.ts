@@ -110,7 +110,7 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.match(deepseek, /data-model-no-thinking checked/, "DeepSeek thinks unless told not to, so its template says it can be told");
     assert.match(deepseek, /aria-pressed="true"[^>]*data-model-template="deepseek"/, "选中的模板亮着");
     assert.equal((deepseek.match(/aria-pressed="true"[^>]*data-model-template=/g) ?? []).length, 1);
-    assert.match(deepseek, /还差 API Key。/);
+    assert.match(deepseek, /仍需填写 API Key。/);
     assert.doesNotMatch(deepseek, /type="password"[^>]*value=/, "密钥框是空的");
     const again = await html("?new=1&template=deepseek");
     assert.notEqual(deepseek.match(/data-model-base-url="([^"]+)"/)?.[1], again.match(/data-model-base-url="([^"]+)"/)?.[1]);
@@ -122,12 +122,12 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.doesNotMatch(openai, /console\.anthropic\.com\/settings\/keys/);
     assert.match(anthropic, /value="anthropic-messages" selected/);
     assert.match(anthropic, /data-model-id value=""/, "没有稳定模型名的模板留一行空的，让缺的东西看得见");
-    assert.match(anthropic, /还差 API Key 和模型 ID。/);
+    assert.match(anthropic, /仍需填写 API Key 和模型 ID。/);
 
     const generic = await html("?new=1&template=openai-compatible");
     assert.doesNotMatch(generic, /data-model-key-page/);
     assert.match(generic, /value="" data-model-base-url="openai-compatible-[0-9a-f]{8}"/, "通用格式不带地址");
-    assert.match(generic, /还差 Base URL、API Key 和模型 ID。/);
+    assert.match(generic, /仍需填写 Base URL、API Key 和模型 ID。/);
 
     const unknown = await html("?new=1&template=nope");
     assert.doesNotMatch(unknown, /aria-pressed="true"[^>]*data-model-template=/, "不认识的模板按空白表单打开，不报错");
@@ -448,7 +448,7 @@ test("模板的名字也是界面文字：中文界面给中文名，英文界�
       assert.equal(han.test(savedName(inEn) ?? ""), false, `${template.template_id}: the name saved in the English UI is English`);
       assert.match(inEn, /Still needed:/, `${template.template_id}: the note is English`);
     }
-    assert.match(await html("?new=1&template=anthropic-compatible"), /Anthropic 兼容 的格式已经选好，还差 Base URL、API Key 和模型 ID。/);
+    assert.match(await html("?new=1&template=anthropic-compatible"), /Anthropic 兼容 的格式已选定，仍需填写 Base URL、API Key 和模型 ID。/);
     assert.match(await html("?new=1&template=anthropic-compatible", "en"), /Anthropic-compatible: the format is chosen\. Still needed: Base URL, API key and model ID\./);
     assert.match(await html("?new=1"), /data-model-name value="新服务商"/);
     assert.match(await html("?new=1", "en"), /data-model-name value="New provider"/);

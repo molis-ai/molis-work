@@ -56,7 +56,7 @@ export const feedRuleActions = {
     { undo: { capability_id: RESTORE, input: { rule: "rule" } } }),
   restore: define<{ rule: FeedOutRuleRecord }>()("restore", "撤销规则改动", "Undo one change of a capture rule. Pass the rule as it was and the revision the change made, or no revision for a deleted rule. Existing items are not processed. Refused if the rule changed since.", object({ rule, revision: id }, ["rule"]), result, "local_write"),
   evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply enabled capture rules to the selected messages and save the results. This may call a paid model or add messages to Inbox.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
-  preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches for the five newest messages from this source and return their judgment inputs with secrets redacted. No model calls, Inbox writes or saved artifacts.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
+  preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches and show the original text of the five most recent items from the current source. No model call, Inbox write or output is created.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
   slots: slotActions.slots,
@@ -181,15 +181,15 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
       return { rule: await write(caller, () => feed.outRules.restore(before, args.revision)) };
     }),
     bindActionHandler(feedRuleActions.evaluate, (args, caller) => feed.evaluateItems(projectId, args.item_ids, retainActionAuthority(caller, feedRuleActions.evaluate, caller.beforeEffect))),
-    bindActionHandler(feedRuleActions.preview, async args => {
+    bindActionHandler(feedRuleActions.preview, args => {
       if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });
       const rule: FeedOutRuleRecord = { project_id: projectId, rule_id: "preview", name: "preview", enabled: true,
         match: { source_id: args.source_id, contains: args.contains?.trim() ?? "" }, judgment: null, revision: "preview", admission: "suggest", created_at: "", updated_at: "" };
-      return { samples: await Promise.all(feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(async item => {
-          const original = await hydrate(feed.getFeedItem(projectId, item.item_id));
-          return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original),
-            input: feedCaptureContent(original) };
-        })) };
+      return { samples: feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(item => {
+        const original = feed.getFeedItem(projectId, item.item_id);
+        return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original),
+          input: [original.title, original.summary, original.body ?? ""].filter(Boolean).join("\n") };
+      }) };
     }),
   ];
 }

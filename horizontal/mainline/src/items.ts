@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf as referenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, actionSubjectKey as subjectKey, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,9 +12,9 @@ import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui"
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
-  type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
+  type MainlineHoldRequest, type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineChange, type MainlineHold, type MainlineItemPlace, type MainlineResult, type MainlineRevertRequest, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { untilCancelled } from "./sources.js";
+import { codeOf, untilCancelled } from "./sources.js";
 import { INTENTS_SCHEMA } from "./intents.js";
 import { putSuggestionsBack, type Suggestion, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
 import { LINKS_SCHEMA, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
@@ -407,13 +407,20 @@ export class MainlineStore {
     return (this.db.prepare("SELECT item_id, added_at FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? ORDER BY added_at, item_id")
       .all(this.actorId, this.projectId, subject.kind, subject.id) as unknown as MainlineHold[]).map(row => ({ ...row }));
   }
-  private holdsChange({ kind, id }: ActionSubject, write: () => MainlineHold[] | void): MainlineChange | undefined {
+  private holdsChange({ kind, id }: ActionSubject, write: (before: readonly MainlineHold[]) => MainlineHold[] | void): MainlineChange | undefined {
     return homeTransaction(this.db, () => {
-      const subject = { kind, id }, before = this.holdsOf(subject), also = write() ?? [], after = this.holdsOf(subject);
+      const subject = { kind, id }, before = this.holdsOf(subject), also = write(before) ?? [], after = this.holdsOf(subject);
       return isDeepStrictEqual(before, after) && !also.length ? undefined : { of: "holds" as const, subject, before: [...before, ...also], after };
     });
   }
-  hold(itemId: string, subject: ActionSubject): MainlineChange | undefined { return this.holdsChange(subject, () => { if (this.put(itemId, subject)) this.moved(); }); }
+  hold(itemId: string, subject: ActionSubject, ifOpen?: WorkItem): MainlineChange | undefined {
+    return this.holdsChange(subject, before => {
+      // Read both sides in the transaction. The status just obtained only applies to that same source.
+      if (ifOpen && (before.length || !loadArrangement(this.scope).arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))
+        || !isDeepStrictEqual(this.item(itemId)?.source, ifOpen.source))) return;
+      if (this.put(itemId, subject)) this.moved();
+    });
+  }
   /** Within a write that is under way. */
   put(itemId: string, subject: ActionSubject): boolean { return insertHoldRow(this, this.scope, itemId, subject); }
   /** The same: false when it was not in there any more. */
@@ -576,10 +583,7 @@ export function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCal
 }
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 
-const referenceOf = actionReferenceOf;
-const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const asTarget = (itemId: string): ActionSubject => ({ kind: WORK_ITEM_KIND, id: itemId });
-const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
 interface ItemSource { kind: string; owner: string; provider_id: string; date?: WorkItemDate; parts: Partial<Record<WorkItemPart, Required<ActionReference>>> }
 
@@ -760,7 +764,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 export async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
   const owners = itemIds.length ? directory.filter(view => view.availability.available && isItemBelongingAction(view)) : [], issues: MainlineIssue[] = [], asked = new Set(itemIds);
   const groups = await Promise.all(owners.map(async view => {
-    const source = actionReferenceOf(view);
+    const source = referenceOf(view);
     try { return (await client.invoke({ ...caller, query_only: true }, source, { item_ids: itemIds }) as WorkItemBelongingResult).items.map(one => ({ source, ...one })); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source, title: view.action.title, code: codeOf(error) }); return []; }
   }));
@@ -905,10 +909,19 @@ function itemTarget(target: ActionSubject): string {
 
 export const holdsList = (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput) =>
   withMainlineStore(ports, caller, store => targetsOf(store, input.subject));
-export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
+export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: MainlineHoldRequest): Promise<HeldResult> {
   const itemId = itemTarget(input.target), subject = (await readable(caller, client, input.subject)).subject;
+  let ifOpen: WorkItem | undefined;
+  if (input.when === "unplaced_and_open") {
+    const item = withMainlineStore(ports, caller, store => store.item(itemId));
+    if (!item || (item.source && (await calledDone(caller, client, ports, [item])).done.has(itemId))) {
+      return withMainlineStore(ports, caller, store => targetsOf(store, subject));
+    }
+    ifOpen = item;
+  }
   await caller.beforeEffect();
-  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject)));
+  if (ifOpen) requireSynchronous(caller.assert_authority_current?.());
+  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject, ifOpen)));
 }
 export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
   const itemId = itemTarget(input.target);

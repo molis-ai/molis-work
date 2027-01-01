@@ -23,7 +23,7 @@
     "intercom.guide.token-note": "访问令牌仅适用于自己的私有应用，公共应用请使用 OAuth。",
     "intercom.oauth.note": "使用自己的 Intercom 应用时，请填写已注册的 HTTPS 回调地址。若提示手动完成授权，请粘贴授权后的完整返回地址。",
     "intercom.setup.open-intercom-developer-hub": "打开 Intercom Developer Hub",
-    "intercom.permission.network.reason": "搜索和读取 Intercom 会话，查看联系人姓名和邮箱，经授权后回复、关闭或重开会话",
+    "intercom.permission.network.reason": "搜索和读取 Intercom 会话，查看联系人姓名和邮箱，经你确认后回复、关闭或重开会话",
     "intercom.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "intercom.permission.secret.reason": "使用已安全保存的 Intercom 连接凭据",
     "intercom.conversation.search": "搜索会话",

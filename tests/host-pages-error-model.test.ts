@@ -148,7 +148,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "操作未能完成，请稍后重试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "暂时无法完成此操作，请稍后重试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
   const driver = await edge.fail(Object.assign(new Error("no such file"), { code: "ENOENT" }));
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });
@@ -365,9 +365,9 @@ test("the 成果 browser's route failures carry a code and the status of their k
   const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.deepEqual([badId.status, badId.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
-  assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "import_changed", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
+  assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "import_changed", "links_unread", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));
-  assert.deepEqual(["reference_invalid", "version_not_found", "file_missing", "continue_unavailable", "workspace_unconfirmed"].map(status), [400, 404, 404, 400, 409]);
+  assert.deepEqual(["reference_invalid", "version_not_found", "file_missing", "continue_unavailable", "workspace_unconfirmed", "links_unread"].map(status), [400, 404, 404, 400, 409, 503]);
   // The plugin-facing client's two codes moved to the Artifacts module with the client (ac-artifacts A2).
   const clientErrors = declared(artifactsModule, "pluginArtifactErrors");
   assert.deepEqual(Object.keys(clientErrors).sort(), ["plugin_denied", "plugin_incompatible"]);

@@ -21,7 +21,8 @@ function splitTop(input: string, sep: string): string[] {
   return parts.filter(Boolean);
 }
 
-type Selectable = Pick<MiniElement, "tagName" | "checked" | "disabled" | "hasAttribute" | "getAttribute"> & {
+type Selectable = Pick<MiniElement, "tagName" | "disabled" | "hasAttribute" | "getAttribute"> & {
+  readonly checked?: boolean;
   readonly parentElement: Selectable | null;
   readonly classList: { contains(name: string): boolean };
 };
@@ -35,6 +36,7 @@ function matchSimple(el: Selectable, simple: string): boolean {
         if (rest[i] === "(") depth++;
         else if (rest[i] === ")") { depth--; if (depth === 0) { end = i; break; } }
       }
+      if (end < 0) return false;
       const inner = rest.slice(5, end);
       if (matchSelector(el, inner)) return false;
       rest = rest.slice(end + 1);
@@ -43,6 +45,7 @@ function matchSimple(el: Selectable, simple: string): boolean {
     else if (rest.startsWith(":checked")) { if (!el.checked) return false; rest = rest.slice(8); }
     else if (rest.startsWith("[")) {
       const end = rest.indexOf("]");
+      if (end < 0) return false;
       const expr = rest.slice(1, end);
       const eq = expr.indexOf("=");
       if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
@@ -104,6 +107,41 @@ export function matchSelector(el: Selectable, selector: string): boolean {
   return false;
 }
 
+export function miniClassList(el: { className: string }) {
+  const list = {
+    add: (...names: string[]) => {
+      const set = new Set(el.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) if (n) set.add(n);
+      el.className = [...set].join(" ");
+    },
+    remove: (...names: string[]) => {
+      const set = new Set(el.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) set.delete(n);
+      el.className = [...set].join(" ");
+    },
+    toggle: (name: string, force?: boolean) => {
+      const has = list.contains(name);
+      const next = force ?? !has;
+      if (next) list.add(name); else list.remove(name);
+      return next;
+    },
+    contains: (name: string) => el.className.split(/\s+/u).includes(name),
+  };
+  return list;
+}
+
+export function miniDataset(el: Pick<MiniElement, "hasAttribute" | "setAttribute" | "removeAttribute" | "attrs">) {
+  return new Proxy<Record<string, string>>({}, {
+    has: (_t, prop) => typeof prop === "string" && el.hasAttribute("data-" + toKebab(prop)),
+    get: (_t, prop) => typeof prop === "string" ? el.attrs.get("data-" + toKebab(prop)) : undefined,
+    set: (_t, prop, val) => { if (typeof prop === "string") el.setAttribute("data-" + toKebab(prop), String(val)); return true; },
+    deleteProperty: (_t, prop) => { if (typeof prop === "string") el.removeAttribute("data-" + toKebab(prop)); return true; },
+    ownKeys: () => [...el.attrs.keys()].filter(k => k.startsWith("data-")).map(k => toCamel(k.slice(5))),
+    getOwnPropertyDescriptor: (_t, prop) => typeof prop === "string" && el.attrs.has("data-" + toKebab(prop))
+      ? { configurable: true, enumerable: true, value: el.attrs.get("data-" + toKebab(prop)) } : undefined,
+  });
+}
+
 export class MiniElement {
   readonly tagName: string;
   parentNode: MiniElement | null = null;
@@ -130,39 +168,12 @@ export class MiniElement {
   readonly style: Record<string, string> = {};
   private _text = "";
   private readonly onMutate?: () => void;
-  readonly classList = {
-    add: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) if (n) set.add(n);
-      this.className = [...set].join(" ");
-    },
-    remove: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) set.delete(n);
-      this.className = [...set].join(" ");
-    },
-    toggle: (name: string, force?: boolean) => {
-      const has = this.classList.contains(name);
-      const next = force ?? !has;
-      if (next) this.classList.add(name); else this.classList.remove(name);
-      return next;
-    },
-    contains: (name: string) => this.className.split(/\s+/u).includes(name),
-  };
-  readonly dataset: Record<string, string>;
+  readonly classList = miniClassList(this);
+  readonly dataset = miniDataset(this);
 
   constructor(tag: string, onMutate?: () => void) {
     this.tagName = tag.toUpperCase();
     this.onMutate = onMutate;
-    this.dataset = new Proxy<Record<string, string>>({}, {
-      has: (_t, prop) => typeof prop === "string" && this.hasAttribute("data-" + toKebab(prop)),
-      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
-      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + toKebab(prop), String(val)); return true; },
-      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + toKebab(prop)); return true; },
-      ownKeys: () => [...this.attrs.keys()].filter(k => k.startsWith("data-")).map(k => toCamel(k.slice(5))),
-      getOwnPropertyDescriptor: (_t, prop) => typeof prop === "string" && this.attrs.has("data-" + toKebab(prop))
-        ? { configurable: true, enumerable: true, value: this.attrs.get("data-" + toKebab(prop)) } : undefined,
-    });
   }
 
   get parentElement(): MiniElement | null { return this.parentNode && this.parentNode.tagName !== "#FRAGMENT" ? this.parentNode : null; }

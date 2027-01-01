@@ -1,6 +1,6 @@
 import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginActionClient, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishCursorPage, type Page, type PageRequest, type InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
+import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import { codingErrors, sessionTitleFor } from "./words.js";
 import { createCodingInputs, type CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import { stateFromStatus, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
@@ -67,12 +67,19 @@ export const CODING_HISTORY_SCHEMA_SQL=`CREATE TABLE IF NOT EXISTS coding_saved_
 export function readCodingSavedHistory(db:PluginDatabaseReader,sessionId:string,localSource:string|null=null):string[] {
  return db.all('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND (? IS NULL OR source_id<>?) ORDER BY source_id',[sessionId,localSource,localSource]).map(row=>String(row.archive_json));
 }
-const ENDED_SESSIONS="FROM coding_sessions WHERE runtime_session_id IS NOT NULL AND state IN ('done','failed','stopped','cancelled')";
-/** The conversations whose work has ended: their history is copied out before they are sent. */
-export const endedCodingSessions=(db:PluginDatabase):string[]=>db.all(`SELECT session_id ${ENDED_SESSIONS}`).map(row=>String(row.session_id));
-/** Refresh immutable derived exports through the trusted execution owner, then recheck the original binding, of every ended conversation or of `only`. */
+/** A fresh branch already has completed rounds, even while its own first round is still to come.
+ * The local flag says only that a snapshot is required. Only the runtime knows the source and the anchor. */
+export function needsCodingHistory(row: Record<string, unknown>): boolean {
+  return row.runtime_session_id != null && (row.state === "idle" ? row.has_inherited_rounds === 1 : ["done", "failed", "stopped", "cancelled"].includes(String(row.state)));
+}
+const historySources = (db: PluginDatabase, only?: string) => db.all(
+  `SELECT session_id,runtime_id,runtime_session_id,state,has_inherited_rounds FROM coding_sessions WHERE runtime_session_id IS NOT NULL${only === undefined ? "" : " AND session_id=?"}`,
+  only === undefined ? [] : [only]).filter(needsCodingHistory);
+
+export const codingHistorySessions = (db: PluginDatabase): string[] => historySources(db).map(row => String(row.session_id));
+/** Refresh derived exports through the execution owner, then recheck the original binding before storing. */
 export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeId:string,runtimeSessionId:string)=>Promise<string>,authorize:()=>void,validate:(json:string)=>{sessionId:string},only?:string):Promise<void> {
- authorize();const rows=db.all(`SELECT session_id,runtime_id,runtime_session_id ${ENDED_SESSIONS}${only===undefined?'':' AND session_id=?'}`,only===undefined?[]:[only]);
+ authorize();const rows=historySources(db,only);
  for(const row of rows){
   authorize();
   const json=await read(String(row.runtime_id),String(row.runtime_session_id));authorize();const source=validate(json).sessionId;
@@ -97,6 +104,7 @@ export const CODING_SCHEMA_SQL = `
       goal_id TEXT,
       runtime_id TEXT NOT NULL,
       runtime_session_id TEXT,
+      has_inherited_rounds INTEGER NOT NULL DEFAULT 0 CHECK (has_inherited_rounds IN (0, 1)),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       -- Who holds the unfinished plan steps, as last read: lets a list across projects show what waits on the person.
@@ -217,6 +225,9 @@ function syncOverviewRow(tx: PluginDatabaseTransaction, sessionId: string): void
   rows.upsert("background_task", codingOverviewRow(session));
 }
 
+const UNSTARTED = `s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`;
+
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
   /**
@@ -331,6 +342,23 @@ export class CodingSessionStore {
     }, { before: beforeEffect }));
   }
 
+  /**
+   * The row of a branch of `from`, under the runtime session it was made with: the same Goal and next-round settings, and a name of its own once it
+   * has a round of its own. Where it came from is the platform's to say (`forked_from`), not kept here.
+   */
+  async branch(beforeEffect: CodingBeforeEffect, projectId: string, from: string, made: { session_id: string; runtime_session_id: string; at: string }): Promise<CodingSessionRecord> {
+    return notifyAfterWrite(this.changed, made.session_id, this.db.transaction(tx => {
+      const source = sessionIn(tx, projectId, from), configuration = configurationIn(tx, from);
+      tx.run(`
+        INSERT INTO coding_sessions
+          (session_id, title, untitled, state, goal_id, runtime_id, runtime_session_id, has_inherited_rounds, created_at, updated_at)
+        VALUES (?, '', 1, 'idle', ?, ?, ?, 1, ?, ?)
+      `, [made.session_id, source.goal_id, source.runtime_id, made.runtime_session_id, made.at, made.at]);
+      if (configuration !== null) writeConfigurationIn(tx, made.session_id, configuration);
+      return sessionIn(tx, projectId, made.session_id);
+    }, { before: beforeEffect }));
+  }
+
   /** Takes back a session just made: only while its row is as it was made and nothing was written, planned or set in it. */
   async discard(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, updatedAt: string, guard: CodingWriteGuard): Promise<void> {
     await notifyAfterWrite(this.changed, sessionId, this.db.transaction(tx => {
@@ -361,15 +389,14 @@ export class CodingSessionStore {
 
   /** The conversations somebody began, newest first: what a list of them shows. */
   begun(projectId: string): CodingSessionRecord[] {
-    const unstarted = this.unstarted();
-    return this.list(projectId).filter(record => !unstarted.has(record.session_id));
+    return this.db.all(`SELECT s.* FROM coding_sessions s WHERE s.archived = 0 AND NOT (${UNSTARTED})
+      ORDER BY s.updated_at DESC, s.session_id`).map(row => mapSession(row, projectId));
   }
 
   /** The ones nobody has begun: no name, no round, no goal. `words`: there is something written in it that was never sent. */
   unstarted(): Map<string, "empty" | "words"> {
     return new Map(this.db.all(`SELECT s.session_id, i.draft FROM coding_sessions s LEFT JOIN coding_inputs i ON i.session_id = s.session_id
-      WHERE s.archived = 0 AND s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`)
+      WHERE s.archived = 0 AND ${UNSTARTED}`)
       .map(row => [String(row.session_id), String(row.draft ?? "").trim() ? "words" : "empty"]));
   }
 
@@ -623,6 +650,8 @@ const STANDING: ReadonlySet<string> = new Set(["running", "paused", "waiting-ans
 export const codingStanding = (state: string) => STANDING.has(state) ? runStateText(state) : undefined;
 /** The standings in which the session waits on the person, not on the model. */
 const WAITING = new Set(["paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
+/** The standings in which a round would go on by itself or once the person answers. One whose write is to be checked has come to its end. */
+const UNDER_WAY: ReadonlySet<string> = new Set(["running", "paused", "waiting-answer", "waiting-approval", "queued"]);
 /** The state ring's value for each standing; a round that ended with steps still held shows as ended. */
 export const CODING_RING: Readonly<Record<string, StateRingState>> = { running: "running", paused: "paused", "waiting-answer": "answer", "waiting-approval": "approval", "reconcile-required": "verify", queued: "queued" };
 
@@ -666,7 +695,10 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
       executor: { kind: "plugin", label: uiText.text("coding.directory.name") }, serves: [subject], scope: "project",
       // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
       commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
-        input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary })),
+        input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary }) as BackgroundTaskCommand).concat(
+        // Steps that are only left over are not under way: the session keeps them for when the person goes on.
+        !beforeRestart && UNDER_WAY.has(session.state) || session.updated_at >= startedAt && (session.commands?.length || subtasks)
+          ? [{ role: "end", action: { capability_id: "coding.sessions.end" }, input: { session_id: session.session_id }, summary: uiText.text("coding.action.sessions-end.title") }] : []),
       decisions: [],
       ...(agentSession && ids?.length ? { held_reviews: { session_id: agentSession, ids } } : {}),
       open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || uiText.text("coding.home-background.open-session"), label: uiText.text("coding.home-background.open-session") } };

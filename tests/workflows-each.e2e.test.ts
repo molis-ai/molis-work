@@ -32,7 +32,7 @@ test("on its page a step is done for each thing: the old ones are asked about, e
     { step_id: "step-read1", type: "ability", title: "查报名", group: "报名表", action: { capability_id: "fixture.desk.answers", provider_id: DESK_PROVIDER }, input: {} },
     { step_id: EACH, type: "each", uses: [{ step: "step-read1", path: "items" }], steps: [{ step_id: "step-judge", type: "judge", uses: [{ step: EACH, path: "item.note" }], test: { operator: "contains", than: "吗" }, paths: [
       { path_id: "path-asks1", when: ["yes"], steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: "写一封回信", uses: [{ step: EACH, path: "item.note" }] }, { step_id: "step-look1", type: "review", uses: [{ step: "step-write", path: "text" }] },
-        { step_id: "step-letter", type: "ability", title: "发信", group: "报名表", action: { capability_id: letter.capability_id, provider_id: DESK_PROVIDER }, input: { title: { text: ["给", { step: EACH, path: "item.name" }, "的回信"] } } }] },
+        { step_id: "step-letter", type: "ability", title: "发信", group: "报名表", action: { capability_id: letter.capability_id, provider_id: DESK_PROVIDER }, input: { title: { text: ["给", { step: EACH, path: "item.name" }, "的回信：", { step: "step-look1", path: "text" }] } } }] },
       { path_id: "path-other", when: ["no"], steps: [{ step_id: "step-page1", type: "ability", title: "新建", group: "Pages", action: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID }, input: { title: { step: EACH, path: "item.name" } } }] }] }] }] });
   const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
   await browser.setViewport(390, 900);
@@ -50,14 +50,31 @@ test("on its page a step is done for each thing: the old ones are asked about, e
   await click(`[data-wf-item="${first}"] [data-wf=fold]`);
   assert.equal(await evaluate(`${row(first)}.querySelector('[data-wf=fold]').ariaExpanded`), "true", "what was written for this one opens");
   // What the person writes for one stays with that one.
-  await evaluate(`(() => { const box = ${row(first)}.querySelector('[data-wf-read]'); box.value = "只给林夏的话"; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  const revise = (text: string) => evaluate(`(() => { const box = ${row(first)}.querySelector('[data-wf-read]'); box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  await revise("只给林夏的话");
   await click('[data-wf-item="2"] .wf-item__row');
   await waitFor(`!${row(first)}.querySelector('[data-wf-read]')`);
+  const unsaved = "!!JSON.parse(document.querySelector('[data-assistant-context]').dataset.assistantContext).unsaved";
+  assert.equal(await evaluate(unsaved), true, "closing the page now would lose a folded edit");
   await click(`[data-wf-item="${first}"] .wf-item__row`);
   await waitFor(`${row(first)}?.querySelector('[data-wf-read]')`);
   assert.equal(await evaluate(`${row(first)}.querySelector('[data-wf-read]').value`), "只给林夏的话");
+  // Refuse the first answer. The same field must become editable again, even without switching rows.
+  await browser.evaluate(`(() => { const send = window.fetch; window.fetch = async (url, init) => {
+    if (!String(url?.url ?? url).endsWith("/answer")) return send(url, init);
+    window.fetch = send; await new Promise(resolve => window.refuseAnswer = resolve);
+    return Response.json({ error: "稍后再试", code: "workflows.invalid" }, { status: 400 });
+  }; })()`);
   await click("[data-wf=read]");
-  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '给林夏的回信'", 20_000);
+  await browser.waitFor("typeof window.refuseAnswer === 'function'");
+  await waitFor(`${row(first)}.querySelector('[data-wf-read]')?.readOnly`);
+  await browser.evaluate("window.refuseAnswer()");
+  await waitFor(`${row(first)}.querySelector('[data-wf-read]')?.readOnly === false`);
+  assert.equal(await evaluate(`${row(first)}.querySelector('[data-wf-read]').value`), "只给林夏的话");
+  await revise("只给林夏的话，照常来");
+  await click("[data-wf=read]");
+  await browser.waitFor("document.querySelector('[data-send-area] [data-send-field=\"0\"]')?.value === '给林夏的回信：只给林夏的话，照常来'", 20_000);
+  assert.equal(await evaluate(unsaved), false, "the edit has reached the send preview");
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
   await waitFor(`${row("2")}?.querySelector('[data-mark=done]')`, 20_000);
   const second = await evaluate<string>(`${row("2")}.querySelector('.wf-item__row').textContent`);

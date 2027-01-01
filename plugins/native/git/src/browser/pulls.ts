@@ -12,13 +12,15 @@ const FRESH_MS = 60_000;
 /** While checks run in the open pull request, how often it is read again. */
 const RUNNING_MS = 30_000;
 
-interface Held extends PullsState { workspace: string; readAt: number; ticket: number; detailTicket: number; timer: ReturnType<typeof setTimeout> | undefined; fixTimer: ReturnType<typeof setTimeout> | undefined;
+interface Held extends PullsState {
+  readonly scroll: { list: number; files: number; overview: number };
+  workspace: string; readAt: number; ticket: number; detailTicket: number; timer: ReturnType<typeof setTimeout> | undefined; fixTimer: ReturnType<typeof setTimeout> | undefined;
   /** The thread the person asked to see at its line, until its file is there to show it. */
   seek: { readonly path: string; readonly anchor: string } | null; connection: AbortController | null;
   /** The element the platform draws its card over, carried from one drawing to the next, and what takes the card away. */
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null }; shipping: FixingPage["state"]["shipping"] }
 const held = new WeakMap<GitPage, Held>();
-const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, shipping: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
+const fresh = (workspace: string): Held => ({ workspace, scroll: { list: 0, files: 0, overview: 0 }, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, shipping: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
   detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, handling: new Map(), trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
@@ -32,6 +34,7 @@ function stateOf(page: GitPage): Held {
   held.set(page, next);
   // The other folder's pull requests go at once: a press on one of them would open that number in this folder's repository.
   const section = box(page);
+  restoreControls(page);
   section.innerHTML = "";
   section.hidden = true;
   page.home.toggleAttribute("data-pull-open", false);
@@ -42,6 +45,15 @@ const current = (page: GitPage, state: Held) => page.lifetime.alive && held.get(
 // --- Drawing ---
 
 const box = (page: GitPage) => page.q("[data-git-pulls]");
+/** The repository refresh keeps its busy state and event binding in the reader. */
+function restoreControls(page: GitPage): void {
+  const create = page.q("[data-git-pr-open]");
+  if (box(page).contains(create)) page.q(".git-where").append(create);
+  if (box(page).contains(page.refreshButton)) {
+    const menu = page.q(".git-more");
+    menu.parentElement!.insertBefore(page.refreshButton, menu);
+  }
+}
 const PLACES = "[data-pull-anchor], [data-pull-do], a[href]";
 /** What an element is found again by once the section is drawn anew. */
 const placeOf = (element: HTMLElement | null) => element && (element.dataset.pullAnchor ?? (element.dataset.pullDo ? `do:${element.dataset.pullDo}:${element.dataset.value}` : element.getAttribute("href")));
@@ -72,8 +84,12 @@ function draw(page: GitPage, at?: string, atOnce = false): void {
   // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
   if (state.connecting) return;
   state.waits = waitsOf(page, state);
-  section.innerHTML = sectionHtml(state);
-  section.hidden = !section.innerHTML;
+  restoreControls(page);
+  const html = sectionHtml(state);
+  section.innerHTML = html;
+  section.querySelector(".pr-refresh")?.append(page.refreshButton);
+  section.querySelector(".pr-group > h2")?.append(page.q("[data-git-pr-open]"));
+  section.hidden = !html;
   hang(section, state);
   carryCard(state, section);
   // The card gone with its place, the review waits as any other does.
@@ -149,8 +165,9 @@ function hang(section: HTMLElement, state: Held): void {
 function reveal(page: GitPage, name: string): void {
   const element = anchored(page, name);
   if (!element) return;
-  const box = element.getBoundingClientRect(), frame = page.home.getBoundingClientRect(), head = 8, room = frame.height - 48 - head;
-  const by = box.height > room || box.top < frame.top + head ? box.top - frame.top - head : box.bottom > frame.bottom - 48 ? box.bottom - frame.bottom + 48 : 0;
+  const box = element.getBoundingClientRect(), frame = page.home.getBoundingClientRect();
+  const head = name === "open" ? 0 : (page.home.querySelector<HTMLElement>(".pr-toolbar")?.offsetHeight ?? 0) + 8, room = frame.height - 16 - head;
+  const by = box.height > room || box.top < frame.top + head ? box.top - frame.top - head : box.bottom > frame.bottom - 16 ? box.bottom - frame.bottom + 16 : 0;
   if (by) page.home.scrollBy({ top: by, behavior: isCraftStill() ? "instant" : "smooth" });
 }
 
@@ -185,6 +202,9 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
 function close(state: Held): void {
   putAway(state);
   clearTimeout(state.fixTimer);
+  clearTimeout(state.timer);
+  state.seek = null;
+  state.scroll.overview = state.scroll.files = 0;
   state.fixes = null; state.starting = null; state.fixTrouble = null;
   state.sends = []; state.checking = state.trouble = state.posted = null; state.behind = false; state.review = NO_REVIEW; state.method = null;
   state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
@@ -205,20 +225,23 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   // Without knowing what is on its way, the page cannot offer to write.
   if (first && !known) { state.detailFailed = true; draw(page); return; }
   if (known) clearPosted(writes(page, state));
-  const talk = request<PullTalk>(page, query("/pulls/discussion")).then(value => { if (here()) { state.talk = value; state.talkFailed = false; } }, error => { if (here() && !isAbort(error)) state.talkFailed = true; });
+  // Read both in parallel, but never attach a discussion to a different commit, whichever reply comes back first.
+  const talk = request<PullTalk>(page, query("/pulls/discussion")).catch(error => isAbort(error) ? undefined : null);
   try {
     const detail = await request<PullDetail>(page, query("/pulls/detail"));
     if (!here()) return;
     // What the person approves, or writes about, is the commit on show: while a card is open or the page holds still, it goes on from a push only afterwards.
     if (state.detail && state.detail.head_sha !== detail.head_sha && (state.card && state.card.stage !== "sent" || heldStill(page))) { state.behind = true; return; }
     if (state.detail && state.detail.head_sha !== detail.head_sha) { state.patches.clear(); state.checks.clear(); for (const path of state.files) void readFile(page, state, path, detail); }
+    if (state.talk && state.talk.head_sha !== detail.head_sha) { state.talk = null; state.talkFailed = false; }
     state.detail = detail; state.detailFailed = false;
     const answer = state.answer;
     if (answer?.state === "ready") state.answer = { ...answer, open: answer.open.map(pull => pull.number === number ? { ...pull, ...summaryOf(detail) } : pull), merged: answer.merged.map(pull => pull.number === number ? { ...pull, ...summaryOf(detail) } : pull) };
-    // What to deal with first is open already.
-    if (first) {
-      if (!detail.mine && detail.review_requested) { const path = detail.files[0]?.path; if (path) openFile(page, state, path); }
-      else if (failing(detail).length) state.items.add("checks");
+    // Start a requested review at the first change. All other visits start with the description.
+    if (first && !detail.mine && detail.review_requested) {
+      state.items.add("files");
+      const path = detail.files[0]?.path;
+      if (path) openFile(page, state, path);
     }
     if (state.items.has("checks")) for (const check of failing(detail)) void readCheck(page, state, check.id, check.kind);
     void readFixes(fixes(page, state));
@@ -228,9 +251,12 @@ async function readDetail(page: GitPage, state: Held, number: number): Promise<v
   }
   draw(page);
   if (first) reveal(page, "open");
-  await talk;
-  if (!here()) return;
-  if (first && !state.items.size && !state.files.size && state.talk?.threads.some(thread => !thread.resolved)) state.items.add("talk");
+  const discussion = await talk;
+  if (!here() || discussion === undefined) return;
+  if (discussion && discussion.head_sha === state.detail?.head_sha) {
+    state.talk = discussion;
+    state.talkFailed = false;
+  } else state.talkFailed = true;
   draw(page);
   const again = () => { if (!here()) return; if (page.lifetime.visible && !inItem(page)) void readDetail(page, state, number); else wait(); };
   // While a file is open over the list it only waits on: what is on show then is not this.
@@ -297,17 +323,29 @@ export function hasPull(page: GitPage): boolean {
 }
 /** Asked for before the list that has it was read, as when this page is opened on it: the folder is not known yet then. */
 const wanted = new WeakMap<GitPage, number>();
-/** Opens one pull request in its place in the list. The list is read anew when it is not in it, as one that was just made is not. */
+// The directory chooses the folder before its read completes. A number alone might also exist in the previous repository.
+const inRequestedFolder = (page: GitPage) => page.folder === undefined ? !page.elsewhere : page.workspace === page.folder;
+/** Opens a pull request from the selected repository, reading its list again for a newly created one. */
 export async function showPull(page: GitPage, number: number): Promise<void> {
   wanted.set(page, number);
+  if (!inRequestedFolder(page)) return;
   if (page.workspace && listed(stateOf(page), number)) openWanted(page); else await readPulls(page, true);
 }
 /** The person went to something else meanwhile. */
-export const leavePull = (page: GitPage): void => { wanted.delete(page); };
+export function leavePull(page: GitPage): void {
+  wanted.delete(page);
+  const state = held.get(page);
+  if (state && current(page, state) && state.open !== null) {
+    close(state);
+    state.detailTicket++;
+    draw(page, undefined, true);
+    page.home.scrollTop = state.scroll.list;
+  }
+}
 const listed = ({ answer }: Held, number: number) => answer?.state === "ready" && [...answer.open, ...answer.merged].some(pull => pull.number === number);
 function openWanted(page: GitPage): void {
   const number = wanted.get(page), state = held.get(page);
-  if (number === undefined || !state?.answer) return;
+  if (number === undefined || !state?.answer || !inRequestedFolder(page)) return;
   wanted.delete(page);
   if (!inItem(page) && state.open !== number && listed(state, number)) act(page, "open", String(number), false);
 }
@@ -322,28 +360,85 @@ const fixes = (page: GitPage, state: Held): FixingPage => ({ page, state, curren
 
 const toggle = (set: Set<string>, value: string) => { if (!set.delete(value)) set.add(value); };
 
+/** A view owns its scroll position. An explicit jump takes precedence over that position. */
+function navigate(page: GitPage, state: Held, files: boolean, anchor?: string): void {
+  const was = state.items.has("files");
+  state.scroll[was ? "files" : "overview"] = page.home.scrollTop;
+  state.items.delete("status");
+  if (files) {
+    state.items.add("files");
+    const first = state.detail?.files[0]?.path;
+    if (!state.files.size && first) openFile(page, state, first);
+  } else {
+    state.items.delete("files");
+    state.seek = null;
+  }
+  draw(page, undefined, true);
+  page.home.scrollTop = state.scroll[files ? "files" : "overview"];
+  if (anchor) {
+    anchored(page, anchor)?.querySelector<HTMLButtonElement>('[data-pull-do="line"]')?.focus({ preventScroll: true });
+    reveal(page, anchor);
+  }
+}
+
 function act(page: GitPage, name: string, value: string, inFile: boolean): void {
   const state = stateOf(page);
   if (writing(writes(page, state), name, value, inFile) || fixing(fixes(page, state), name, value, inFile)) return;
   switch (name) {
     case "open": {
       const number = Number(value), again = state.open === number;
-      leavePull(page);
+      if (!again && !listed(state, number)) return;
+      if (state.open === null) state.scroll.list = page.home.scrollTop;
+      wanted.delete(page);
       close(state);
       state.detailTicket++;
       if (!again) {
         state.open = number;
+        if (box(page).clientWidth < 640) state.items.add("compact");
+        if (page.layout === "split") state.items.add("split");
         page.host.recordSelected?.(folderId(pullId(number), elsewhere(page)), (state.answer?.state === "ready" ? [...state.answer.open, ...state.answer.merged].find(pull => pull.number === number)?.title : undefined) ?? `#${number}`);
         void readDetail(page, state, number);
       }
-      draw(page, `row:${number}`);
+      if (again && state.answer?.state === "ready" && !state.answer.open.some(one => one.number === number && one.standing.turn === "you")) state.rest = true;
+      draw(page, undefined, true);
+      page.home.scrollTop = again ? state.scroll.list : 0;
+      anchored(page, `row:${number}`)?.focus({ preventScroll: true });
       return;
     }
+    case "refresh": page.refreshButton.click(); return;
+    case "changes": navigate(page, state, true); return;
+    case "overview": navigate(page, state, false); return;
+    case "status":
+      if (state.items.has("files")) navigate(page, state, false);
+      toggle(state.items, "status");
+      draw(page);
+      if (state.items.has("status")) reveal(page, "side");
+      return;
+    case "layout":
+      if (value === "split") state.items.add("split"); else state.items.delete("split");
+      draw(page);
+      return;
+    case "comments": state.items.delete("hide-activity"); toggle(state.items, "comments"); draw(page, "activity"); return;
+    case "fold": toggle(state.items, value); draw(page); return;
+    case "activity": case "thread":
+      state.items.delete("hide-activity");
+      navigate(page, state, false, name === "thread" ? `discussion:${value}` : "activity");
+      return;
+    case "locate":
+      if (state.detail?.files.some(file => file.path === value)) {
+        openFile(page, state, value);
+        draw(page);
+        reveal(page, `file:${value}`);
+      }
+      return;
     case "rest": state.rest = !state.rest; draw(page, "rest"); return;
     case "item":
+      if (value === "talk") { act(page, "activity", "", false); return; }
+      state.items.delete("status");
       toggle(state.items, value);
       if (value === "checks" && state.items.has("checks") && state.detail) for (const check of failing(state.detail)) void readCheck(page, state, check.id, check.kind);
-      draw(page, `item:${value}`);
+      draw(page);
+      if (state.items.has(value)) reveal(page, `panel:${value}`);
       return;
     case "file": if (!state.files.delete(value)) openFile(page, state, value); draw(page, `file:${value}`); return;
     case "file-again": void readFile(page, state, value); draw(page, `file:${value}`); return;
@@ -352,6 +447,7 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
     case "line": case "moved-open": {
       const path = name === "line" ? state.talk?.threads.find(one => one.id === value)?.path : lineOf(value)?.path;
       if (!path) return;
+      state.scroll.overview = page.home.scrollTop;
       state.items.add("files");
       state.seek = { path, anchor: `${name === "line" ? "thread" : "moved"}:${value}` };
       openFile(page, state, path);
@@ -359,7 +455,7 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
       anchored(page, `file:${path}`)?.focus({ preventScroll: true });
       return;
     }
-    case "again": if (state.open !== null) { void readDetail(page, state, state.open); draw(page); } return;
+    case "again": if (state.open !== null) { state.detailFailed = false; if (!state.talk) state.talkFailed = false; void readDetail(page, state, state.open); draw(page); } return;
     case "list": void readPulls(page, true); return;
     case "connect": void connect(page, state); return;
   }
@@ -368,6 +464,15 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
 export function installPulls(page: GitPage): void {
   const section = box(page), { lifetime } = page;
   bindDiffFolds(section, { signal: lifetime.signal });
+  // Like the local comparison, measure the pane when the workbench resizes this plugin frame.
+  lifetime.listen(window, "resize", () => {
+    const state = held.get(page);
+    if (!state || state.open === null || !current(page, state) || !section.clientWidth) return;
+    const compact = section.clientWidth < 640;
+    if (compact === state.items.has("compact")) return;
+    if (compact) state.items.add("compact"); else state.items.delete("compact");
+    if (state.items.has("files")) draw(page);
+  });
   lifetime.listen(section, "pointerdown", event => { const press = event as PointerEvent; if (press.button === 0 && !press.ctrlKey) pressed.add(page); });
   for (const over of ["pointerup", "pointercancel", "pointerleave", "contextmenu"]) lifetime.listen(page.host.root, over, () => { pressed.delete(page); drawOwed(page); });
   lifetime.listen(section, "focusout", () => { drawOwed(page); });
@@ -375,7 +480,11 @@ export function installPulls(page: GitPage): void {
     const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-pull-do]");
     // Pressed after the page moved to another folder and before that one's are drawn: it names a pull request of the folder before.
     if (button && held.get(page)?.workspace !== page.workspace) return;
-    if (button) { act(page, button.dataset.pullDo!, button.dataset.value ?? "", button.closest(".pr-hang") !== null); return; }
+    if (button) {
+      button.closest("details")?.removeAttribute("open");
+      act(page, button.dataset.pullDo!, button.dataset.value ?? "", button.closest(".pr-hang") !== null);
+      return;
+    }
     const number = target.closest<HTMLElement>("[data-pull-diff] [data-line-side]"), state = held.get(page);
     if (number && state && current(page, state)) { pressLine(writes(page, state), { path: number.closest<HTMLElement>("[data-pull-diff]")!.dataset.pullDiff!, line: Number(number.dataset.line), side: number.dataset.lineSide as LinePlace["side"] }); return; }
     const link = target.closest<HTMLAnchorElement>("a[href]");

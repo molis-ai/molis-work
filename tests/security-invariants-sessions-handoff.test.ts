@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } from "@molis-ai/molis-work-contracts/services/sessions";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
 import { CODING, codingPart, handsToCoding } from "./fixtures/coding-part.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -90,6 +91,8 @@ test("another tool goes on in a session of its own, told the person's words, wha
   assert.equal(await starts(), 1);
   assert.equal(JSON.parse(await readFile(path.join(user, "thread.json"), "utf8")).items[0].content[0].text, done.message, "sent as shown");
   assert.equal((await s.service.control.read({ session_key: done.target!.id }, PERSON)).controllable, true, "the new session can be followed from here");
+  await s.service.discoveryRun({}, PERSON); await s.service.waitForDiscoveryIdle();
+  assert.equal((await s.service.list({ view: "all" }, PERSON)).sessions.find(row => row.session_key === done.target!.id)!.title?.trim(), "Fit it at 320 px too.", "read again, it keeps the title of its task");
   await allow(false);
   for (let i = 0; i < 100 && await stat(file).then(() => true, () => false); i++) await new Promise(resolve => setTimeout(resolve, 20));
   await assert.rejects(stat(path.dirname(file)), { code: "ENOENT" }, "and the copy goes with the read scope it came from");
@@ -183,7 +186,7 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
       { handedSession: async (work_id, { material_id, handed_over }) => { asked.push([work_id, material_id, handed_over!.plugin_id]); return SAID; } });
     const id = await b.send("接着做", {}, brought(TAKER));
     const card = await b.card(id);
-    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    assert.ok(card.some(([label, value]) => label === "你附加的内容" && value === "登录页的会话"), JSON.stringify(card));
     assert.doesNotMatch(JSON.stringify(card), new RegExp(SAID, "u"));
     // The person can read it from the card before they answer, as it would go: from its owner, and no card holds it.
     const { review_id } = (await b.read(id)).reviews[0]!, { document } = b.queue.get(review_id)!, at = document.kind === "tool-operation" && document.fields.find(field => field.reads)?.reads;
@@ -213,7 +216,7 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     await b.ended(id, 1);
     await b.say("8px，交给它吧", id);
     const card = await b.card(id);
-    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    assert.ok(card.some(([label, value]) => label === "你附加的内容" && value === "登录页的会话"), JSON.stringify(card));
     await b.allow(id);
     await b.ended(id, 3);
     await b.say("再做一件别的", id);
@@ -423,4 +426,61 @@ test("S-sessions-control-person: retrying a parallel handoff without a conversat
   await allow(true);
   await s.service.waitForDiscoveryIdle();
   assert.equal((await latest())?.stage, "failed", "refused tool retry must keep handoff stage failed");
+});
+
+test("S-sessions-redaction (P1-12): >64 KiB JSON with non-prefixed api_key/password is redacted before truncation across prepare, brief, tool file, and hands.read", async t => {
+  const apiFixture = "example_handoff_api_9911", passFixture = "example_handoff_pass_7733";
+  const largeJson = JSON.stringify({
+    api_key: { id: "k1", value: apiFixture },
+    password: ["hint", passFixture],
+    padding: "p".repeat(70_000),
+  });
+  assert.ok(Buffer.byteLength(largeJson, "utf8") > 65_536, "fixture payload exceeds 64 KiB truncation boundary");
+  // Sanity-check that naive post-truncation redaction on a 64 KiB slice misses nested non-prefixed secrets once JSON breaks.
+  const naive = redactSecrets(largeJson.slice(0, 65_536));
+  assert.ok(naive.includes(apiFixture) && naive.includes(passFixture), "post-truncation redactSecrets misses nested secrets when JSON is broken");
+
+  const preparedTexts: string[] = [];
+  const { s, id, user, begin } = await setup(t, {
+    prepare: async (entries, _signal, before) => {
+      await before();
+      preparedTexts.push(...entries.map(one => one.text));
+      return { task: "Check config", items: [] };
+    },
+  });
+  const msgId = randomUUID(), file = path.join(user, ".claude/projects/p", `${id}.jsonl`);
+  const record = (type: string, uuid: string, content: string, minute: number) =>
+    JSON.stringify({ type, uuid, sessionId: id, cwd: s.folder, timestamp: `2026-12-21T06:0${minute}:00Z`, message: { role: type, content } });
+  await appendFile(file, `${record("user", msgId, "Dump the config", 4)}\n${record("assistant", randomUUID(), largeJson, 5)}\n`);
+
+  // 1. Personal direct historyRead keeps the person's own unredacted view.
+  const personal = await s.service.historyRead({ session_key: s.key }, PERSON);
+  assert.ok(personal.entries.some(e => e.text.includes(apiFixture) && e.text.includes(passFixture)), "person still sees their own raw session");
+
+  // 2. handoffs.prepare passes pre-truncation redacted entries to the model.
+  await s.service.handoffs.prepare({ session_key: s.key }, PERSON);
+  assert.ok(preparedTexts.some(text => text.includes("[REDACTED]")), "prepared entries are redacted");
+  for (const text of preparedTexts) {
+    assert.ok(!text.includes(apiFixture) && !text.includes(passFixture), "prepare must never receive non-prefixed secrets from >64 KiB JSON");
+  }
+
+  // 3. handoffs.brief (for Assistant / plugin) redacts before 64 KiB truncation.
+  const ready = await begin({ to: { kind: "assistant" }, whole: true });
+  const brief = await s.service.handoffs.brief({ handoff_id: ready.handoff_id, request_id: ready.request_id!, to: { kind: "assistant" } }, PERSON);
+  assert.ok(brief.conversation && brief.conversation.includes("[REDACTED]"));
+  assert.ok(!brief.conversation.includes(apiFixture) && !brief.conversation.includes(passFixture), "brief conversation must not leak >64 KiB JSON secrets");
+  await s.service.handoffs.settle({ handoff_id: ready.handoff_id, request_id: ready.request_id!, work_id: "w-redact" }, PERSON);
+
+  // 4. handoffs.begin to another tool (whole: true file) redacts before 64 KiB truncation.
+  const toolTaken = await begin({ to: { kind: "tool", entry_id: "codex" }, whole: true });
+  assert.equal(toolTaken.stage, "taken");
+  const handoffFile = toolTaken.message!.split("\n").at(-1)!;
+  const fileText = await readFile(handoffFile, "utf8");
+  assert.ok(fileText.includes("[REDACTED]"));
+  assert.ok(!fileText.includes(apiFixture) && !fileText.includes(passFixture), "handoff file must not leak >64 KiB JSON secrets");
+
+  // 5. hands.read redacts before 64 KiB truncation.
+  const handRead = await s.service.hands.read(s.key, msgId, [], PERSON);
+  assert.ok(handRead.text && handRead.text.includes("[REDACTED]"));
+  assert.ok(!handRead.text.includes(apiFixture) && !handRead.text.includes(passFixture), "hands.read must not leak >64 KiB JSON secrets");
 });

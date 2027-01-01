@@ -1,6 +1,6 @@
 import type { RecurrenceRule, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { escapeHtml as esc, icon, renderAlert, renderButton, renderInput, renderMenu, renderMenuItem, renderStateRing, renderSwitch, recurrenceText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/project-line";
+import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/work-line";
 import { nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import type { IssueLine, IssuesView, RhythmView, RunLine } from "../issue-actions.js";
 import { READ_NAME } from "../model.js";
@@ -128,7 +128,7 @@ function firstTimeHere(view: IssuesView, draft: RhythmDraft, { menu, pattern, bu
 function rhythms(view: IssuesView, state: IssuesState): string {
   const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0], first = draft && firstTime(draft.repeat);
   const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(!one.enabled ? uiText.text("work-brief.issues.off") : ended(one) ? uiText.text("work-brief.issues.ended") : kindName(one.kind))}</span>${icon("chevron-down")}</button>`;
-  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "", plugins: RhythmView["for"] = []) => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view, state, plugins)}${joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
+  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "", plugins: RhythmView["for"] = []) => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view, state, plugins)}${plugins.length ? "" : joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
   const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div class="wi-fold__in">${body}</div></div>`;
   return `<div class="wi-line">${view.rhythms.map(chip).join("")}<button type="button" class="wi-chip wi-chip--add" data-wb-act="add" data-wb-focus="add:" aria-expanded="${fold === "+"}">${icon("plus")}<span>${esc(uiText.text("work-brief.issues.add"))}</span></button>${spacer}
     <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text(!view.rhythms.length ? "work-brief.issues.no-times" : view.rhythms.some(ended) ? "work-brief.issues.no-next" : "work-brief.issues.all-off"))}</span></div>
@@ -183,15 +183,19 @@ function coverage({ issue, written_at }: IssueLine, workId: string | null): stri
   return `<p class="wi-coverage">${esc(words)}${workId ? ` ${link(uiText.text("work-brief.issues.how"), "conversation", workId)}` : ""}</p>`;
 }
 const dayOf = (line: Pick<IssueLine, "written_at">) => day(line.written_at, "weekday-month-day");
-function issue(line: IssueLine, version: BriefVersion, back: string, sameDay: boolean, workId: string | null, typed: ReadonlyMap<string, string>): string {
+function issue(line: IssueLine, version: BriefVersion, back: string, sameDay: boolean, workId: string | null, typed: ReadonlyMap<string, string>, hasRhythm: boolean): string {
   const { issue: facts } = line, when = sameDay ? `${dayOf(line)} ${day(line.written_at, "time")}` : dayOf(line), numbers = new Map<string, number>();
   const body = facts.quiet && !version.claims.length ? `<p class="wi-big">${esc(uiText.text("work-brief.issues.nothing-since", { from: day(facts.from, "month-day-time") }))}</p>`
-    : facts.raw ? `<div class="wi-raw">${esc(version.claims[0]?.text ?? "")}</div><p class="wi-coverage">${esc(uiText.text("work-brief.issues.raw-note"))} ${link(uiText.text("work-brief.issues.again"), "write", facts.rhythm_id)}</p>`
+    : facts.raw ? `<div class="wi-raw">${esc(version.claims[0]?.text ?? "")}</div><p class="wi-coverage">${esc(uiText.text("work-brief.issues.raw-note"))}${hasRhythm ? ` ${link(uiText.text("work-brief.issues.again"), "write", facts.rhythm_id)}` : ""}</p>`
     : version.claims.map(claim => claimRow(claim, numbers, line.brief_id, typed.get(claim.claim_id))).join("");
   return `<article class="wi-issue" data-wb-key="${esc(line.brief_id)}"${facts.length === "page" ? " data-page" : ""}>${heading(when, facts.kind, back, facts.raw ? uiText.text("work-brief.issues.no-sources") : "")}${body}${gapRows(facts.gaps)}${steps(version.next)}${coverage(line, workId)}</article>`;
 }
-const notWritten = (run: RunLine, back: string, busy: boolean) => `<article class="wi-issue" data-wb-key="${esc(run.run_id)}">${heading(day(run.due_at, "weekday-month-day"), run.kind, back)}<p class="wi-big">${esc(uiText.text("work-brief.issues.not-written"))}</p><p class="wi-why">${esc(run.problem ? said.text(run.problem.text) : "")}</p>
-  <div class="wi-row">${run.problem?.model ? act(uiText.text("work-brief.issues.choose-model"), "model", { value: run.rhythm_id, variant: "primary", disabled: busy }) : `${act(uiText.text("work-brief.issues.again"), "write", { value: run.rhythm_id, variant: "primary", disabled: busy })}${run.work_id ? act(uiText.text("work-brief.issues.conversation"), "conversation", { value: run.work_id, variant: "ghost" }) : ""}`}</div></article>`;
+function notWritten(run: RunLine, back: string, busy: boolean, hasRhythm: boolean): string {
+  const actions = run.problem?.model
+    ? (hasRhythm ? act(uiText.text("work-brief.issues.choose-model"), "model", { value: run.rhythm_id, variant: "primary", disabled: busy }) : "")
+    : `${hasRhythm ? act(uiText.text("work-brief.issues.again"), "write", { value: run.rhythm_id, variant: "primary", disabled: busy }) : ""}${run.work_id ? act(uiText.text("work-brief.issues.conversation"), "conversation", { value: run.work_id, variant: "ghost" }) : ""}`;
+  return `<article class="wi-issue" data-wb-key="${esc(run.run_id)}">${heading(day(run.due_at, "weekday-month-day"), run.kind, back)}<p class="wi-big">${esc(uiText.text("work-brief.issues.not-written"))}</p><p class="wi-why">${esc(run.problem ? said.text(run.problem.text) : "")}</p>${actions ? `\n  <div class="wi-row">${actions}</div>` : ""}</article>`;
+}
 
 // ---- Everything that came -------------------------------------------------------------------------------------------------------
 
@@ -245,8 +249,9 @@ export function renderIssues(state: IssuesState, loading: string): string {
   const head = !front || !any.length ? "" : any.length > 1 ? `<span class="wi-at">${act(uiText.text("work-brief.issues.write-now"), "menu", { value: "write", icon: "edit", disabled: full, attrs: { "aria-haspopup": "menu", "aria-expanded": String(menu) } })}${menu ? `<div class="wi-menu wi-menu--end">${renderMenu({ items: any.map(one => renderMenuItem({ label: writeName(one), disabled: taken(one), attrs: { "data-wb-act": "write", "data-wb-value": one.rhythm_id } })).join("") })}</div>` : ""}</span>`
     : act(uiText.text("work-brief.issues.write-now"), "write", { value: any[0]!.rhythm_id, icon: "edit", disabled: full });
   const back = front && front !== newest ? newest!.id! : "", shown = state.brief?.brief?.brief_id === front?.id ? state.brief?.version : undefined;
+  const hasRhythm = (id: string) => view.rhythms.some(one => one.rhythm_id === id);
   const lead = !front ? writing.length ? firstWriting(writing[0]!) : `<article class="wi-issue" data-wb-key="wait"><p class="wi-big">${esc(next ? uiText.text("work-brief.issues.first-comes", { at: comes(next) }) : uiText.text(on.length ? "work-brief.issues.no-next" : view.rhythms.length ? "work-brief.issues.all-off" : "work-brief.issues.no-times"))}</p>${any.length ? `<div class="wi-row">${act(uiText.text("work-brief.issues.write-first"), "write", { value: any[0]!.rhythm_id, disabled: busy })}</div>` : ""}</article>`
-    : front.is === "failed" ? notWritten(front.run, back, busy) : front.is === "issue" ? shown ? issue(front.line, shown, back, entries.filter(one => localDay(one.at) === localDay(front.at)).length > 1, state.brief!.work_id ?? null, state.typed) : loading : "";
+    : front.is === "failed" ? notWritten(front.run, back, busy, hasRhythm(front.run.rhythm_id)) : front.is === "issue" ? shown ? issue(front.line, shown, back, entries.filter(one => localDay(one.at) === localDay(front.at)).length > 1, state.brief!.work_id ?? null, state.typed, hasRhythm(front.line.issue.rhythm_id)) : loading : "";
   // One was written to see what it is like, and nothing is on: asked once, below it.
   const [only] = view.rhythms, ask = only && !on.length && view.rhythms.length === 1 && view.issues.items.length === 1 && !writing.length ? `<div class="wi-ask"><span>${esc(uiText.text("work-brief.issues.keep-going", { when: whenText(only.timing) }))}</span>${act(uiText.text("work-brief.issues.on"), "switch-on", { value: only.rhythm_id, variant: "primary", disabled: busy })}</div>` : "";
   return frame(`${rhythms(view, state)}${strip(state, front ? writing : writing.slice(1), entries)}${lead}${ask}${earlier(entries, state.turning || (front?.id ?? undefined), state)}${mainBrief()}`, head);

@@ -105,7 +105,7 @@ test("115-9 a conversation in Coding says which pull request its folder is on, a
   assert.match(await talk.evaluate<string>("document.querySelector('[data-coding-pull]').innerText"), /#18\s*1 项检查未通过\s*1 条未处理讨论/u);
   await talk.click("[data-coding-pull]");
   const git = await pluginFrameBrowser(t, driver, GIT);
-  await git.waitFor("document.querySelector('[data-pull-anchor=\"row:18\"]')?.getAttribute('aria-expanded') === 'true'", 60_000);
+  await git.waitFor("document.querySelector('.pr-open .pr-intro h1')?.innerText.includes('#18')", 60_000);
   assert.equal(await page.evaluate(`document.querySelector('iframe[data-plugin-frame="${coding}"]').checkVisibility()`), true, "the conversation is still there, beside it");
   // What is settled in Git beside it is not still said to be open here.
   Object.assign(s.mine, { checks: s.mine.checks.map(check => ({ ...check, conclusion: "SUCCESS" })), threads: s.mine.threads.map(thread => ({ ...thread, isResolved: true })), reviewDecision: "CHANGES_REQUESTED" });

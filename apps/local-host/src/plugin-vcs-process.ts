@@ -6,6 +6,7 @@ import { devNull } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
 import type { PluginReviewCommitAs, PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsIdentity, PluginVcsProgram, PluginVcsSigningKeys, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
@@ -102,6 +103,8 @@ export interface VcsReviewBinding {
   readonly commit_as?: PluginReviewCommitAs;
   /** Approved by the person's press, no card read: only staging, committing and taking a commit back (`assertPressAllows`). */
   readonly local_press?: true;
+  /** The one repository the review pushes to. */
+  readonly pushes_to?: { readonly remote: string; readonly repository: string };
   readonly workspace_id: string;
   /** Paths the approved review names, beside the document's own files: the only ones `--index-info`, `publishIndex` and `writeReviewedFiles` touch. */
   readonly paths: readonly string[];
@@ -658,11 +661,14 @@ export async function gitPinnedRemote(
   call: VcsCall,
   place: VcsPlace,
   remote: string,
+  /** The one repository the review was asked and answered for: a remote that goes elsewhere by now is not pushed to. */
+  only?: { readonly remote: string; readonly repository: string },
 ): Promise<{ alias: string; configuration: Array<readonly [string, string]> }> {
   if (!(await gitRemotes(core, call, place)).includes(remote)) throw vcsErrors.remote_refused("Pinned push remote is not configured", { key: "workbench.plugin-vcs.error.remote-missing" });
   const urls = await probeGit(core, call, place, ["remote", "get-url", "--push", "--all", "--", remote]);
   const targets = urls.exit_code === 0 ? urls.stdout.split("\n").filter(Boolean) : [];
   if (!targets.length) throw vcsErrors.remote_refused("Remote has no usable push URL", { key: "workbench.plugin-vcs.error.remote-address" });
+  if (only && (remote !== only.remote || targets.length !== 1 || repositoryKey(targets[0]!) !== only.repository)) throw vcsErrors.remote_refused("The remote goes to another repository than the reviewed one", { key: "workbench.plugin-reviews.error.preview-changed" });
   const alias = `molis-reviewed-${randomUUID()}`;
   const configuration: Array<readonly [string, string]> = [];
   targets.forEach((url, index) => {

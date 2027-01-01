@@ -13,6 +13,7 @@ import { ChromeHarness, type ChromePage } from "@molis-ai/molis-work-test-kit/br
 import type { DrawnTurn } from "./fixtures/reading-page-client.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UNAVAILABLE_WORDS, withBoardText } from "./fixtures/board-text.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { renderMolisWorkWorkbenchStylesheet } from "../apps/workbench/dist/page-assets.js";
 
 // 134-3, CUI-26 to CUI-29 in a real browser: the shared parts with the same turns at both ends, on a page built the way either end builds it.
@@ -96,6 +97,24 @@ for (const end of ENDS) test(`CUI-26 ${end}: a doubtful step is checked by keybo
   }
   assert.equal(await page.evaluate("document.querySelector('.mw-unsettled').getBoundingClientRect().top"), top);
   assert.equal(await page.evaluate("document.querySelectorAll('.mw-made__item[data-attention]').length"), 0, "never also a failure");
+});
+
+test("the pages a round looked at: a press opens the page while the round goes on, and before and after once it is over, folded onto what has come since", { timeout: 60_000, skip }, async () => {
+  const page = await open("coding", []), one = (id: string, at: string) => ({ picture_id: id, view: { width: 1280, page: at } });
+  await page.evaluate(`reading.words(${JSON.stringify({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] })})`);
+  const pictures = (taken: object[], live = false) => page.evaluate(`reading.pictures(${JSON.stringify(taken)}, ${live})`);
+  const stands = () => page.evaluate("[...document.querySelectorAll('[data-taken-views] button')].map(button => button.dataset.viewsClose === undefined ? button.dataset.picture : 'fold')");
+  const first = [one("a1", "a"), one("a2", "a")], loaded = "[...document.querySelectorAll('[data-taken-views] figure')].every(one => one.querySelector('img'))";
+  await pictures(first, true); await page.wait(loaded);
+  await page.click("[data-picture=a2]");
+  assert.deepEqual([await page.evaluate("reading.watched"), await stands()], [["2"], ["a2"]], "it opens the page, and nothing in the conversation");
+  await pictures(first); await page.wait(loaded);
+  await page.click("[data-picture=a2]");
+  assert.deepEqual(await stands(), ["fold", "a1", "a2"]);
+  await pictures([...first, one("b1", "b"), one("a3", "a")]); await page.wait(loaded);
+  assert.deepEqual([await stands(), await page.evaluate("document.activeElement.hasAttribute('data-views-close')")], [["fold", "a1", "a3"], true], "drawn again under the keyboard, it keeps it");
+  await key(page, "Escape", "Escape", 27); await page.wait(loaded);
+  assert.deepEqual([await stands(), await page.evaluate("document.activeElement.dataset.picture")], [["a3", "b1"], "a3"], "what came meanwhile is there");
 });
 
 test("CUI-28 what changed opens under its row, stays through a repaint, and a read that failed is asked again by pressing again", { timeout: 60_000, skip }, async () => {

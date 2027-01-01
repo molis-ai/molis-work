@@ -1,13 +1,12 @@
 import { isAbort, isCraftStill, motionDuration, reflow, svgIcon, waitForMotion, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import type { InboxActionEntry } from "../actions.js";
+import type { InboxActionEntry, InboxStatusChange, InboxUndoStatusInput } from "../actions.js";
 import { focusFallback, inView, isActive, keyOf, restoreInboxRowOrder, titleOf, type InboxPage } from "./page.js";
 
 const uiText = globalThis.t;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
-/** One change the person made, with what it was before and the revision it left, so it can be taken back. */
-interface Change { key: string; title: string; from: AttentionStatus; to: AttentionStatus; revision: number }
+interface Change { key: string; title: string; revision: number; to: AttentionStatus; undo?: InboxUndoStatusInput; advanced?: AbortSignal }
 
 const NOTE: Record<string, [one: string, many: string]> = {
   done: ["inbox.note.done", "inbox.note.done-count"],
@@ -30,7 +29,7 @@ const paintMark = (row: HTMLElement, mark: HTMLElement, status: AttentionStatus)
 };
 
 const changeFor = (row: HTMLElement, to: AttentionStatus, seen = row): Change => ({
-  key: keyOf(row), title: titleOf(row), from: row.dataset.inboxStatus as AttentionStatus, to, revision: Number(seen.dataset.inboxRevision),
+  key: keyOf(row), title: titleOf(row), to, revision: Number(seen.dataset.inboxRevision),
 });
 
 interface Outcome {
@@ -38,7 +37,6 @@ interface Outcome {
   readonly applied: Change[];
   readonly saved: InboxActionEntry[];
   readonly errors: unknown[];
-  advancedTo?: { key: string; epoch: number };
 }
 const outcome = (): Outcome => ({ keys: [], applied: [], saved: [], errors: [] });
 
@@ -80,6 +78,8 @@ const nextWaiting = (page: InboxPage, key: string) => {
  * keyboard goes to the row that took the place of the one it was on (to its mark, if it was on a mark).
  */
 async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promise<void> {
+  if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
+  if (!page.host.scope.alive) return;
   const going = rows.filter(row => row.isConnected && !row.hidden);
   const shown = page.shownRows();
   const active = document.activeElement;
@@ -88,8 +88,6 @@ async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promi
   const at = holder ? shown.indexOf(holder) : -1;
   const following = holder ? [...shown.slice(at + 1), ...shown.slice(0, at).reverse()].find(row => !going.includes(row)) : undefined;
   const list = page.q("[data-inbox-rows]")!;
-  if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
-  if (!page.host.scope.alive) return;
   reflow(list, () => {
     page.applyView();
     page.paintPicks();
@@ -122,51 +120,36 @@ async function finish(page: InboxPage, inFlight: Set<string>, result: Outcome, u
   const words = note && applied.length === 1
     ? toastText(message(done), () => message(uiText.text(note[1], { count: 1 })))
     : message(done);
-  const { advancedTo } = result;
-  const undo = !undoing && applied.length ? () => { void takeBackChanges(page, inFlight, applied, advancedTo); } : undefined;
-  if (words) page.host.showToast(words, { ...(count || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
+  const undo = !undoing && applied.some(change => change.undo) ? () => { void takeBackChanges(page, inFlight, applied); } : undefined;
+  if (words) page.host.showToast(words, { ...(count || changed || refreshFailed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
   return applied;
 }
 
 /** Undo only the revision that the person handled. Returning to an open entry must not replace a later selection. */
-async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[], advancedTo?: Outcome["advancedTo"]): Promise<void> {
-  const { host, state } = page;
+async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[]): Promise<void> {
+  const { host } = page;
   const result = outcome();
   for (const change of changes) {
     if (!host.scope.alive) return;
+    if (!change.undo) continue;
     if (inFlight.has(change.key) || !stillShowing(page.rowOf(change.key), change)) {
       result.keys.push(change.key);
       continue;
     }
     inFlight.add(change.key);
-    const back = { ...change, from: change.to, to: change.from };
-    let reopened: InboxActionEntry | undefined;
     try {
-      // A handled entry can only return through open. The source must still be the one the person saw.
-      if (back.to === "in_progress" && !isActive(back.from)) {
-        reopened = await page.write(change.key, "open", change.revision);
-        if (!host.scope.alive) return;
-        const row = page.rowOf(change.key);
-        if (reopened.revision !== change.revision || reopened.status !== "open"
-          || !(stillShowing(row, change) || stillShowing(row, { ...change, to: "open" }))) {
-          result.keys.push(change.key);
-          continue;
-        }
-      }
-      const entry = await page.write(change.key, back.to, change.revision);
+      const { entry } = await host.invokeAction<{ entry: InboxActionEntry }>({ capability_id: "inbox.entry.status.undo" }, change.undo);
       if (!host.scope.alive) return;
-      settle(page, result, back, entry, true);
+      settle(page, result, { ...change, to: change.undo.status }, entry, true);
     } catch (error) {
       if (isAbort(error)) return;
-      if (reopened && host.scope.alive) settle(page, result, { ...back, to: "open" }, reopened, true);
       result.errors.push(error);
     } finally { inFlight.delete(change.key); }
   }
   if (!host.scope.alive) return;
   page.applyView(); page.paintPicks();
   const restored = await finish(page, inFlight, result, true);
-  if (!result.errors.length && restored.length === 1 && advancedTo?.key === state.selected && advancedTo.epoch === page.selectionEpoch)
-    page.open(restored[0]!.key, true);
+  for (const change of restored) if (change.advanced && !change.advanced.aborted) page.open(change.key, true);
 }
 
 /**
@@ -179,6 +162,15 @@ export function installHandle(page: InboxPage): void {
   const { host, state } = page;
   const inFlight = new Set<string>();
 
+  // The list can lag another window. Only the write knows the status it replaced and whether it changed at all.
+  const write = async (change: Change) => {
+    const { key, to, revision } = change;
+    const { entry, before, after } = await molisWorkRequest<InboxStatusChange>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
+      { scope: host.scope, method: "POST", body: { status: to, ...(revision > 0 ? { seen_revision: revision } : {}) } });
+    if (before && after) change.undo = { entry_key: key, status: before, after };
+    return entry;
+  };
+
   page.toggleRow = async (key) => {
     const row = page.rowOf(key), mark = row?.querySelector<HTMLElement>("[data-inbox-done]");
     if (!host.scope.alive || !row || !mark || inFlight.has(key)) return;
@@ -190,8 +182,8 @@ export function installHandle(page: InboxPage): void {
     mark.setAttribute("aria-busy", "true");
     try {
       let entry: InboxActionEntry;
-      try { entry = await page.write(key, to, change.revision); }
-      catch (error) { if (host.scope.alive) paintMark(row, mark, change.from); reportFailure(page, error); return; }
+      try { entry = await write(change); }
+      catch (error) { if (host.scope.alive) paintMark(row, mark, row.dataset.inboxStatus as AttentionStatus); reportFailure(page, error); return; }
       if (!host.scope.alive) return;
       if (!settle(page, result, change, entry)) paintMark(row, mark, row.dataset.inboxStatus as AttentionStatus);
       else {
@@ -209,27 +201,26 @@ export function installHandle(page: InboxPage): void {
   page.handleDetail = async (button) => {
     const key = button.dataset.inboxEntryKey ?? "", to = button.dataset.inboxAction as AttentionStatus;
     if (!host.scope.alive || !key || !to || inFlight.has(key)) return;
+    const { selection } = page;
     const row = page.rowOf(key), status = button.closest<HTMLElement>("[data-inbox-detail]")?.querySelector<HTMLElement>("[data-inbox-action-status]");
     if (!row) return;
-    const change = changeFor(row, to, button), result = outcome(), at = page.selectionEpoch;
+    const change = changeFor(row, to, button), result = outcome();
     inFlight.add(key);
     try {
       if (status) status.hidden = true;
       let entry: InboxActionEntry;
-      try { entry = await window.molisBusy!(button, () => page.write(key, to, change.revision)); }
+      try { entry = await window.molisBusy!(button, () => write(change)); }
       catch (error) {
         if (host.scope.alive && !isAbort(error) && status?.isConnected) { status.hidden = false; molisWorkRequest.show(status, error); }
         return;
       }
       if (!host.scope.alive) return;
       if (settle(page, result, change, entry)) {
-        const advance = to !== "open" && state.selected === key && at === page.selectionEpoch;
+        const advance = to !== "open" && state.selected === key && !selection.aborted;
         const next = advance ? nextWaiting(page, key) : "";
         page.applyView(); page.paintPicks();
-        if (next) {
-          page.open(next, true);
-          result.advancedTo = { key: next, epoch: page.selectionEpoch };
-        } else if (advance) page.collapse(true);
+        if (advance && !next) page.collapse(true);
+        if (next && page.open(next, true)) change.advanced = page.selection;
       }
       await finish(page, inFlight, result);
     } finally { inFlight.delete(key); }
@@ -250,7 +241,7 @@ export function installHandle(page: InboxPage): void {
         for (const change of changes) {
           if (!host.scope.alive) { aborted = true; return; }
           try {
-            const entry = await page.write(change.key, to, change.revision);
+            const entry = await write(change);
             if (!host.scope.alive) { aborted = true; return; }
             settle(page, result, change, entry);
           } catch (error) {

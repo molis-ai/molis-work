@@ -4,7 +4,9 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { matchRuleGrant } from "../horizontal/agent-host/dist/review-helpers.js";
 import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -284,6 +286,23 @@ test("the side panel comes when an AI starts on the page, and not again when tha
   assert.equal(after(away, { mode: "person", work_id: null }, at), 2, "that round is over, and another one starts");
 });
 
+test("on a page of this computer the site panel says whether each step is asked about in this project, whatever the switch for all of them says", async () => {
+  const text = pageTextForPacks("en", [shippedPagePack("workbench", "en")]), asked: string[] = [];
+  const says = async (unasked: boolean, tier: string) => {
+    const { bindSites } = browserModule("side-tools/browser/chrome", { document: { querySelector: () => null }, window: {}, URL, URLSearchParams, t: { text }, molisWorkRequest: async (path: string) => {
+      asked.push(path);
+      return path === "/api/browser/local-pages" ? { unasked } : path.startsWith("/api/settings/authorizations/command-tier?") ? { tier } : path === "/api/browser/ai" ? { enabled: true } : { sites: [] };
+    } });
+    const box = { hidden: false, innerHTML: "", addEventListener() {} };
+    await bindSites("p 1", box, () => ({ origin: "http://localhost:4310" }), (error: unknown) => assert.fail(String(error))).renderSites();
+    return [/data-browser-here>[^<]* · ([^<]*)</u.exec(box.innerHTML)?.[1], /data-browser-local checked/u.test(box.innerHTML)];
+  };
+  assert.deepEqual(await says(true, "workspace-auto"), [text("workbench.side-panel-browser.local-pages-state"), true]);
+  assert.deepEqual(await says(true, "cautious"), [text("workbench.side-panel-browser.local-pages-cautious"), true]);
+  assert.deepEqual(await says(false, "cautious"), [text("workbench.side-panel-browser.asks-before-every-action"), false]);
+  assert.ok(asked.includes("/api/settings/authorizations/command-tier?project=p+1"));
+});
+
 test("P1-9 browser side panel entry refuses untrusted review clicks and accepts trusted clicks", async () => {
   const site = "https://example.org";
   const packs = [shippedPagePack("workbench", "en")], text = pageTextForPacks("en", packs);
@@ -309,13 +328,13 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
     activeElement: null as unknown,
     querySelector: (selector: string) => selector === "[data-computer]" ? null : front.find(selector) ?? (front.find(selector) === null ? null : root.querySelector(selector)),
   });
-  const writes: Array<{ path: string; body: unknown }> = [];
+  const writes: Array<{ path: string; body: unknown }> = [], said: string[] = [];
   let decided = false;
   runInNewContext(SIDE_CONTROLS_SCRIPT, {
-    document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
+    document, window: { molisAnnounce(words: string) { said.push(words); } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
     ...front.realm, ResizeObserver: class { observe() {} },
     t: { text }, say: createTextReader({ locale: "en", packs }),
-    async molisWorkRequest(path: string, init?: { body?: unknown }) {
+    molisWorkRequest: Object.assign(async (path: string, init?: { body?: unknown }) => {
       if (init?.body) {
         writes.push({ path, body: structuredClone(init.body) });
         if (path === "/api/browser/sites") return { sites: [{ scope: site, decision: "allow" }] };
@@ -328,7 +347,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
         } },
         decisions: { approve: { available: true }, reject: { available: true } },
       }] };
-    },
+    }, { text: (_error: unknown, fallback: string) => fallback, show() {} }),
   });
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: "browser", open: true } }));
   front.listed();
@@ -355,4 +374,91 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
   await setImmediate();
   assert.deepEqual(writes, [{ path: "/projects/p/api/agent/reviews/decide", body: { review_id: "r", version: "1", decision: "approve", lifespan: "once" } }],
     "trusted click must dispatch the browser review decision");
+
+  said.length = 0;
+  clickHandler!({ isTrusted: true, target: makeBtn("handback") });
+  assert.deepEqual(said, [text("workbench.side-panel-browser.not-connected")], "nothing went out while the connection is made again, and it does not say that the page was given back");
+});
+
+test("P2-3①: revoking operate:local-page invalidates an already-matched local_page policy assertCurrent closure", async () => {
+  const permissions = testPermissionService();
+  const permission = {
+    scope: { kind: "partition" as const, partitionId: "proj-1" },
+    subject: { kind: "assistant" as const },
+    capability: capability.exec("local-page"),
+    effect: "exec" as const,
+    local_page: true as const,
+  };
+  // Default efficient workspace + unasked local pages: matches via tier_default (no stored grant) and holds until revoked.
+  const matchedDefault = await matchRuleGrant(permissions, permission, false, () => new Date());
+  assert.ok(matchedDefault, "local_page should match under default efficient workspace when unasked");
+  matchedDefault.assertCurrent();
+  const queue = new AgentReviewQueue({ permissions });
+  const req = {
+    review_id: "r-local", project_id: "proj-1", plugin_id: "assistant",
+    run: { session_id: "s-1", run_id: "run-1" }, requested_at: new Date().toISOString(),
+    kind: "tool-operation" as const,
+    reference: { owner: { kind: "agent-review" as const, project_id: "proj-1", plugin_id: "assistant", install_id: "i" }, id: "r-local", version: "1" },
+    document: { kind: "tool-operation" as const, tool: "surface-act", summary_text: ["http://127.0.0.1:3000"], fields: [] },
+  };
+  const held = queue.holdForRun(matchedDefault.source, req, permission, async () => undefined);
+  held.assertCurrent();
+
+  const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  permissions.patchToggleSync(person, {
+    scope: { kind: "home" },
+    subjectKey: subjectKeyOf({ kind: "assistant" }),
+    capability: capability.operateLocalPage,
+    enabled: false,
+  });
+  assert.throws(
+    () => matchedDefault.assertCurrent(),
+    { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
+    "assertCurrent must re-check operate:local-page to close revocation TOCTOU",
+  );
+  assert.throws(
+    () => held.assertCurrent(),
+    { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
+    "holdForRun.assertCurrent must also re-check operate:local-page",
+  );
+  // Decision 138: disabling operate:local-page asks on the next step without aborting an already-running round,
+  // whereas switching the project tier to cautious still invalidates assertRoundCurrent.
+  held.assertRoundCurrent();
+  await permissions.setProjectTrustTier({ ...person, project_id: "proj-1" }, "proj-1", "cautious");
+  assert.throws(
+    () => held.assertRoundCurrent(),
+    { code: "agent.review_not_permitted" },
+    "turning project cautious must still invalidate holdForRun.assertRoundCurrent",
+  );
+  await permissions.setProjectTrustTier({ ...person, project_id: "proj-1" }, "proj-1", "workspace-auto");
+  queue.close();
+
+  // Also test the stored workspaceAuto grant branch (when decision.grantId is present).
+  permissions.patchToggleSync(person, {
+    scope: { kind: "home" },
+    subjectKey: subjectKeyOf({ kind: "assistant" }),
+    capability: capability.operateLocalPage,
+    enabled: true,
+  });
+  await permissions.recordGrant(person, {
+    scope: { kind: "partition", partitionId: "proj-1" },
+    subjectKey: "space:proj-1",
+    capability: capability.workspaceAuto,
+    origin: "explicit_grant",
+    source: "ui_toggle",
+  });
+  const matchedGrant = await matchRuleGrant(permissions, permission, false, () => new Date());
+  assert.ok(matchedGrant, "local_page should match with explicit workspaceAuto grant");
+  matchedGrant.assertCurrent();
+  permissions.patchToggleSync(person, {
+    scope: { kind: "home" },
+    subjectKey: subjectKeyOf({ kind: "assistant" }),
+    capability: capability.operateLocalPage,
+    enabled: false,
+  });
+  assert.throws(
+    () => matchedGrant.assertCurrent(),
+    { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
+    "stored-grant assertCurrent must also re-check operate:local-page",
+  );
 });

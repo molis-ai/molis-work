@@ -116,7 +116,7 @@ test("RAC-2918: a Web factory without openCatalog reuses its actual Host owner f
   // This exercises the already selected Home's real Catalog owner, without an installation login wrapper.
   const create = createLocalWebCoreFactory({
     withCatalog: withMolisWorkProjectCatalog, desktopRenderer: desktopWorkbenchRendererPorts,
-    cliAvailability: async () => ({}), nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
+    nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: () => "unused.js",
   });
   const server = singleHomeWebServer({ homeDirectory: home, controlToken: token }, create);

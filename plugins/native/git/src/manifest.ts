@@ -227,6 +227,7 @@ export const gitManifest: PluginManifest = {
         slot: "navigator",
         embeddable: true,
         title: "Git",
+        title_text: { key: "git.directory.name" },
         contribution_id: GIT_UI_CONTRIBUTION_ID,
         icon: "git-branch",
         order: 29,

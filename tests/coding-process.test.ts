@@ -176,7 +176,7 @@ test("a look held back says who has the page or the computer, and that the round
   const look = step("l", "surface-observe", "", "started"), held = (surface: "browser" | "desktop", why: "person" | "pause" | "turn") => line(round([look], { surface_wait: { surface, for: why } }));
   const plain = line(round([look])), all = (["browser", "desktop"] as const).flatMap(surface => (["person", "pause", "turn"] as const).map(why => held(surface, why)));
   assert.equal(new Set([plain, ...all]).size, 7);
-  assert.match(held("browser", "person"), /^浏览器在你手里，交还后/);
+  assert.match(held("browser", "person"), /^侧栏浏览器已由你接管，交还控制权后/);
   assert.equal(line(round([step("t", "run-command", "pnpm test", "started")], { surface_wait: { surface: "browser", for: "person" } })), "正在运行 pnpm test", "another step says what it does");
 });
 

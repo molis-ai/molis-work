@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate as flush } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
+import type { AcceptanceDecideRequest, AcceptanceReadRequest } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { ACCEPTANCE_SCHEMA_SQL, openAcceptance } from "@molis-ai/molis-work-module-acceptance";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
-import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 
 const pack = shippedPagePack("workbench", "en");
 const words = pageTextForPacks("en", [pack]);
@@ -41,6 +45,9 @@ class ShellDocument extends MiniElement {
 class ShellElement extends MiniElement {
   readonly nodeType = 1;
   readonly content?: ShellElement;
+  selectionStart = 0;
+  selectionEnd = 0;
+  setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
   elements: Record<string, unknown> = {};
   onload?: () => void;
   constructor(tag: string, readonly ownerDocument: ShellDocument) {
@@ -172,12 +179,78 @@ function makeRealm(
   return Object.assign(realm, { globalThis: realm, window: realm });
 }
 
+test("returning one item keeps the note through accepting another and seeing a new delivery", async t => {
+  const db = openSqliteConnection(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p1')");
+  db.exec(ACCEPTANCE_SCHEMA_SQL);
+  const service = openAcceptance(db, "p1"), person = { project_id: "p1", actor_id: "me", person: true, session: null };
+  const subject = { provider_id: "events", subject: { kind: "task", id: "venue" } };
+  const ports = { artifactReadable: async () => false, checkRun: async () => "none" as const, stopped: () => false };
+  service.set(person, { subject, requirements: [
+    { id: "map", statement: "Mark the entrances", requires_person: true },
+    { id: "hours", statement: "Include the opening hours", requires_person: true },
+  ] });
+  await service.deliver(person, { subject, version: "map-1" }, ports);
+  const document = new ShellDocument(), sent: AcceptanceDecideRequest[] = [];
+  document.body.innerHTML = "<section data-acceptance-column></section>";
+  const column = document.querySelector("[data-acceptance-column]")!;
+  const reads: (string | null)[] = [];
+  const realm = makeRealm(document, async (url, init) => {
+    if (url === "/api/acceptance/read") {
+      const result = service.read(person, init!.body as AcceptanceReadRequest);
+      reads.push(result.views[0]!.version);
+      return result;
+    }
+    assert.equal(url, "/api/acceptance/decide");
+    const decision = init!.body as AcceptanceDecideRequest;
+    sent.push(structuredClone(decision));
+    return service.decide(person, decision);
+  }, { queueMicrotask });
+  const script = pageTextScriptForPacks("en", [pack]);
+  const { installAcceptance } = runInNewContext(script + "\n" + browserBundle("browser/work-acceptance"), realm);
+  const review = installAcceptance((path: string) => path, realm.molisWorkRequest, () => {});
+  const card = review.overview(document.createElement("div"), () => [subject]);
+  document.dispatchEvent(new CustomEvent("molis:acceptance-review-requested", { detail: { subject } }));
+  await flush();
+  column.querySelector("[data-acceptance-return]")!.click();
+  const note = "Keep the north gate\nAdd the west gate";
+  column.querySelector("textarea")!.value = note;
+  column.querySelector("[data-acceptance-accept]")!.click();
+  await flush();
+  assert.deepEqual(sent.shift(), { subject, version: "map-1", accepts: [{ id: "hours", version: 1 }], returns: [] });
+  assert.equal(service.read(person, { subjects: [subject] }).views[0]!.requirements.find(item => item.id === "hours")?.person, "accepted");
+  assert.equal(column.querySelector("textarea")?.value, note);
+  await service.deliver(person, { subject, version: "map-2", touches: ["map"] }, ports);
+  card.update();
+  await flush();
+  assert.deepEqual(reads, ["map-1", "map-2"]);
+  assert.ok(column.querySelector(".work-reqs-version")!.textContent.includes("map-1"));
+  column.querySelector("[data-acceptance-note-send]")!.click();
+  await flush();
+  assert.deepEqual(sent, [{ subject, version: "map-1", accepts: [], returns: [{ id: "map", version: 1, note }] }]);
+  const read = () => service.read(person, { subjects: [subject] }).views[0]!.requirements[0]!;
+  assert.equal(read().person, "pending");
+  assert.ok(column.querySelector("[role=alert]")?.textContent);
+  assert.ok(column.querySelector(".work-reqs-version")!.textContent.includes("map-2"));
+  assert.equal(column.querySelector("textarea")!.value, note);
+  column.querySelector("[data-acceptance-note-send]")!.click();
+  await flush();
+  assert.deepEqual(sent.map(item => item.version), ["map-1", "map-2"]);
+  assert.equal(read().decision?.note, note);
+});
+
 test("package-install maps plugin.upgrade_required to live keys and preserves callId via molisWorkRequest.show", async () => {
   const document = new ShellDocument();
   const surface = document.createElement("div");
   document.body.append(surface);
   let failure: Error;
-  const realm = makeRealm(document, async () => { throw failure; });
+  let trial = false;
+  const realm = makeRealm(document, async (_url, init) => {
+    if (trial && (init?.body as { operation: string }).operation === "trial")
+      return { name: "Expenses", target: { installation_generation: "one" } };
+    throw failure;
+  });
   const mod = browserModule("plugin-frame/package-install", realm) as {
     pagePackageInstall: (
       port: { postMessage(msg: Record<string, unknown>): void },
@@ -246,6 +319,21 @@ test("package-install maps plugin.upgrade_required to live keys and preserves ca
     assert.ok(result.textContent.includes(readText(key)));
     assert.equal(diagnostic(result), callId);
   }
+
+  const keep = "5f0c7a52-1f6b-4b0e-9a55-3f6d0f6a7c11", said = () => [surface.querySelector('.install-sheet__result[data-tone="bad"] > h3')!.textContent, surface.querySelector('.install-sheet__result[data-tone="bad"] > p')!.textContent];
+  trial = true;
+  failure = Object.assign(new Error("raw keep detail"), { code: "plugin.execution_failed" });
+  send({ type: "package-install-open", id: 4, target: { keep } });
+  await flush();
+  surface.querySelector('[data-framed-control="keep"]')!.click();
+  await flush();
+  const notKept = readText("workbench.package-install-card.not-kept");
+  assert.deepEqual(said(), [notKept, readText("workbench.package-install-card.still-on-trial")], "nothing was being installed, and what they try is as it was");
+  trial = false;
+  failure = Object.assign(new Error("raw read detail"), { code: "actions.unavailable" });
+  send({ type: "package-install-open", id: 5, target: { keep } });
+  await flush();
+  assert.deepEqual(said(), [notKept, readText("common.error.unavailable")]);
 });
 
 test("pane-clones surfaces non-abort artifact fragment failure with callId and retry", async () => {

@@ -4,7 +4,7 @@ import { isDirectPerson, type DirectPersonCaller } from "@molis-ai/molis-work-co
 import type { PluginDueClient, PluginExecutionControl, PluginNotificationClient, PluginUnattendedClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { nextRecurrenceTimes, objectSchema as object, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, activeUiLocale, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { addsNothing, agreedKeys, agreementOf, beyond, usesOf, versionOf, type AbilityNow, type AutoNote, type AutoRecord } from "./auto.js";
 import { objectSourcesOf } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
@@ -166,7 +166,7 @@ function addedToAgreement(record: AutoRecord, workflow: Workflow, ability: Abili
 async function agreedNowFor(reach: ActionReach, workflow: Workflow) {
   const reads = workflow.steps.some(step => flatSteps([step]).some(one => one.type === "ai" && one.role)) ? (await reach.discover()).find(view => view.capability_id === characterRoleActions.content.capability_id) : undefined;
   const ability = await abilityNow(reach, workflow.steps), keys = agreedKeys(workflow.steps, workflow.start, ability), version = versionOf(keys);
-  const uses = usesOf(workflow.steps, ability, { writes: instructions => instructions || uiText.text("workflows.step.ai"), reads: () => uiText.text("workflows.step.review"), ...(reads ? { role: actionReferenceOf(reads) } : {}) });
+  const uses = usesOf(workflow.steps, ability, { writes: instructions => instructions || uiText.text("workflows.step.ai"), reads: () => uiText.text("workflows.step.review"), list: items => activeUiLocale() ? format.list.text(items) : new Intl.ListFormat(activeUiIntlLocale()).format(items), ...(reads ? { role: actionReferenceOf(reads) } : {}) });
   return { ability, keys, version, uses };
 }
 

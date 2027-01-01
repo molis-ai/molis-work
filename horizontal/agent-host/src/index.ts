@@ -26,9 +26,9 @@ export type { KeepUp, PartKeeper } from "./dispatch/kept.js";
 export { followFolders } from "./dispatch/folders.js";
 export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
-export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
-export { callerTells, helpersAtWork } from "./dispatch/news.js";
-export { cameAlone, cameOf, followUps, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
+export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchSends, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
+export { callerTells, helpersAtWork, roundDoneKey } from "./dispatch/news.js";
+export { cameAlone, cameOf, followUps, partSteps, personsOwn, theirOwn, workHanded, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
 export { catalogueRoles, nameableRoles, namesRole, outsideRole, toolOfRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
@@ -98,7 +98,8 @@ export { promptBody, promptReadResult } from "./material-instructions.js";
 export { hostSupplement, supplementMaterial, type RelayedWords } from "./material-instructions.js";
 export { JUDGMENT_ANSWER, JUDGMENT_UNSURE, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion } from "./inference.js";
 export { CONVERSATION_ASIDE, PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
-export { cardPage, mayHandWork, reviewText } from "./review-decisions.js";
+export { actionWords } from "./adapters/prologue-gateway-review.js";
+export { cardPage, mayHandWork, nobodyAsked, repositoryFrom, repositoryOfAnswer, reviewText, sendPermission } from "./review-decisions.js";
 export { isSkillSource, pickedTextMaterial, readPickedMaterials, saysArchived, saysNothing, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
@@ -115,7 +116,7 @@ export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
-export type { AsideMaterial } from "./capability-registration.js";
+export type { AsideMaterial, AsideMeans } from "./capability-registration.js";
 export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";
@@ -287,7 +288,7 @@ export interface AgentStartAuthority {
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
-    /** Even a writable directory needs the person's decision on each proposed change, and on each run of the check they set to follow it. */
+    /** Even a writable directory needs the person's decision on each proposed change, and on each run of a check of theirs: what works there was not started in their own words. */
     review_each_change?: true;
   };
   /** The Host's own worktrees of the default directory, verified now: the only other places a round may work in. */

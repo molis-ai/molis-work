@@ -13,11 +13,7 @@ export function webEffectControl(
   accountCurrent?: () => void,
 ) {
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(
-    request,
-    response,
-    new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" }),
-  );
+  const disconnected = requestAbortSignal(request, response, "Request disconnected");
   const check = (afterResponse: boolean) => {
     sessionCurrent();
     requireSynchronous(accountCurrent?.());
@@ -26,7 +22,7 @@ export function webEffectControl(
     }
     // Node destroys a successfully finished response too. Only a task dispatched
     // from its finish event may outlive that response, never the original lease.
-    if (disconnected.signal.aborted || request.aborted || (afterResponse ? !response.writableFinished : response.destroyed)) {
+    if (disconnected.signal.aborted || request.aborted || (afterResponse ? !response.writableFinished : response.destroyed && !response.writableEnded)) {
       throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
     }
   };

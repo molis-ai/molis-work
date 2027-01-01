@@ -312,7 +312,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
 function action<Operation extends keyof typeof pluginArtifactContracts>(operation: Operation, title: string, title_text: TextRef) {
   const read = operation !== "record", contract = pluginArtifactContracts[operation];
   return createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(operation, read ? "query" : "local_write", {
-    title, title_text, description: "使用当前安装实例的类型合同和生产者身份访问成果",
+    title, title_text, description: "Access artifacts using the current installation's type contract and producer identity.",
     audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
     input_schema: contract.input, output_schema: contract.output, ...(operation === "read" || operation === "own" ? { input_subject: { id: "version_uuid" } } : {}),
   });

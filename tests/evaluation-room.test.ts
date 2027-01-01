@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync, fork } from "node:child_process";
 import { createServer } from "node:http";
 import https from "node:https";
@@ -16,9 +16,16 @@ import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/a
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
+import { conversationLeftOpen } from "../apps/local-host/dist/evaluation/room.js";
+import { MAINLINE_PROVIDER_ID, mainlineItemActions, type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { AssistantService } from "@molis-ai/molis-work-service-assistant";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
+import { lendHomeBrowser } from "@molis-ai/molis-work-service-browser";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { requestAsWorkTitle } from "./fixtures/work-title.js";
 import { computerProxy, listen } from "./fixtures/proxied-site.js";
 
 // 63-2a: a question is done in a Home of its own, with the person's model given in memory and the capabilities it names answered from what it
@@ -63,7 +70,7 @@ test("S-evaluation-isolation 8: the Assistant does a question in a room of its o
 });
 
 test("S-evaluation-isolation 8: a question done in a process of its own leaves no Home behind and can be stopped", { timeout: 180_000 }, async t => {
-  const ours = (name: string) => name.startsWith("molis-eval-room-") || name.startsWith("molis-eval-user-");
+  const ours = (name: string) => ["molis-eval-room-", "molis-eval-user-", "molis-eval-temp-"].some(prefix => name.startsWith(prefix));
   const given = await model(t), before = new Set(readdirSync(tmpdir()).filter(ours));
   const bench = evaluationBench(async () => given);
   assert.deepEqual(await bench.resolveModel(), { provider_id: "setup-fixture", model_id: "fixture", provider_name: "Fixture" });
@@ -78,15 +85,14 @@ test("S-evaluation-isolation 8: a question done in a process of its own leaves n
 });
 
 test("63-2a: a question's process deletes its own folders when the process that started it is gone", { timeout: 60_000 }, async () => {
-  const room = mkdtempSync(join(tmpdir(), "molis-eval-room-")), own = mkdtempSync(join(tmpdir(), "molis-eval-user-"));
+  const [room, own, temporary] = ["molis-eval-room-", "molis-eval-user-", "molis-eval-temp-"].map(prefix => mkdtempSync(join(tmpdir(), prefix))) as [string, string, string];
   const entry = join(dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host"))), "evaluation", "bench-process.js");
-  const child = fork(entry, [], { execArgv: [], cwd: own, stdio: ["ignore", "ignore", "ignore", "ipc"], env: { PATH: process.env.PATH ?? "", TMPDIR: tmpdir(), HOME: own, MOLIS_WORK_HOME: room } });
+  const child = fork(entry, [], { execArgv: [], cwd: own, stdio: ["ignore", "ignore", "ignore", "ipc"], env: { PATH: process.env.PATH ?? "", TMPDIR: temporary, HOME: own, MOLIS_WORK_HOME: room } });
   await new Promise(resolve => child.once("spawn", resolve));
   const gone = new Promise(resolve => child.once("exit", resolve));
   child.disconnect();
   await gone;
-  assert.equal(existsSync(room), false);
-  assert.equal(existsSync(own), false);
+  assert.deepEqual([room, own, temporary].filter(path => existsSync(path)), []);
 });
 
 test("63-2a: two recorded providers may answer an action of the same name, each with what it gave back", { timeout: 120_000 }, async t => {
@@ -336,9 +342,27 @@ test("63-2a: RoomHost matches platform recorded answers strictly by provider_id 
   );
 });
 
+test("114-3b: a question is lent a copy of the browser the person's Home fetched, and is told nothing of that Home; the computer's own is used where it is", async t => {
+  const [home, folder] = ["lender-", "borrower-"].map(prefix => mkdtempSync(join(tmpdir(), prefix))) as [string, string];
+  t.after(() => { for (const path of [home, folder]) rmSync(path, { recursive: true, force: true }); });
+  const program = join(home, "browser", "programs", "1", "App", "chrome");
+  mkdirSync(dirname(program), { recursive: true });
+  writeFileSync(program, "a browser", { mode: 0o755 });
+  symlinkSync("App/chrome", join(home, "browser", "programs", "1", "current"));
+  const lent = (await lendHomeBrowser(home, folder, { path: program, name: "Chrome for Testing" }))!;
+  assert.equal(lent.path, join(folder, "browser-programs", "1", "App", "chrome"));
+  assert.equal(readFileSync(lent.path, "utf8"), "a browser");
+  assert.equal(statSync(lent.path).mode & 0o111, 0o111);
+  assert.equal(readlinkSync(join(folder, "browser-programs", "1", "current")), "App/chrome");
+  const own = { path: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", name: "Google Chrome" };
+  assert.deepEqual(await lendHomeBrowser(home, folder, own), own);
+  assert.equal(await lendHomeBrowser(home, folder, null), null);
+});
+
 test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with embedded credentials while preserving credential-free network settings", () => {
-  const env = benchEnvironment("/tmp/eval-own", {
+  const env = benchEnvironment("/tmp/eval-own", "/tmp/eval-temp", {
     PATH: "/usr/bin:/bin",
+    TMPDIR: "/tmp/person",
     HTTPS_PROXY: "http://alice:hunter2@proxy.corp:8080",
     https_proxy: "http://alice:hunter2@proxy.corp:8080",
     HTTP_PROXY: "http://proxy.corp:8080",
@@ -356,6 +380,7 @@ test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with 
   assert.equal(env.OPENAI_API_KEY, undefined);
   assert.equal(env.HOME, "/tmp/eval-own");
   assert.equal(env.USERPROFILE, "/tmp/eval-own");
+  assert.deepEqual([env.TMPDIR, env.TEMP, env.TMP], ["/tmp/eval-temp", "/tmp/eval-temp", "/tmp/eval-temp"]);
 });
 
 test("P2-6: evaluation bench child process routes model fetch() through inherited credential-free HTTPS_PROXY", { timeout: 120_000 }, async t => {
@@ -436,4 +461,83 @@ test("P2-6: evaluation bench child process routes model fetch() through inherite
   assert.match(done.answer.reply, /通过代理完成了回答/u);
   assert.ok(through.includes(`${PROXY_HOST}:443`), `expected CONNECT ${PROXY_HOST}:443 through proxy, got: ${JSON.stringify(through)}`);
   assert.ok(seenHosts.some(host => host === PROXY_HOST || host === `${PROXY_HOST}:443`), `expected TLS request for ${PROXY_HOST}, got: ${JSON.stringify(seenHosts)}`);
+});
+
+test("122-4 the room waits for the actual placement even when the reply beats the list of items", { timeout: 120_000 }, async t => {
+  const name = "办志愿者答谢会", text = "起草答谢会邀请函", given = await model(t);
+  const question: EvaluationSampleView = { ...sample, initial_intent: text, task: { turns: [text],
+    setup: ["清点器材", name].map(title => ({ provider_id: MAINLINE_PROVIDER_ID, capability_id: mainlineItemActions.create.capability_id, input: { name: title } })) },
+    expectations: [{ expectation_id: "placement", stage: "execution", description: "Use the existing item", source: "deterministic", rule: { check: "conversation_in_item", in_item: name } },
+      { expectation_id: "ended", stage: "execution", description: "The work is finished", source: "deterministic", rule: { check: "conversation_left_open", left_open: false } }] };
+  for (const mode of ["late", "none", "unreadable", "write failed", "read back failed", "empty read back failed"] as const) await t.test(mode, async sub => {
+    const room = isolatedEvalHome(), release = Promise.withResolvers<void>();
+    sub.after(() => { release.resolve(); room.remove(); });
+    const server = createServer(async (request, response) => {
+      let raw = "";
+      request.setEncoding("utf8");
+      for await (const chunk of request) raw += chunk;
+      const title = requestAsWorkTitle(raw, mode === "none" || mode === "empty read back failed" ? undefined : name);
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(await cogniaModelResponse(title ? JSON.stringify({ ...JSON.parse(title), goes_on: false }) : "欢迎参加答谢会！").text());
+    });
+    await listen(server);
+    sub.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const invoke = ActionService.prototype.invoke, read = AssistantService.prototype.read;
+    let waiting = false, replyFirst = false, placed = false, failedReadBack = false;
+    sub.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<typeof invoke>) {
+      const [caller, action] = args;
+      if (mode === "write failed" && action.capability_id === mainlineItemActions.holdsBind.capability_id) throw new Error("cannot write placement");
+      if (action.capability_id === mainlineItemActions.holdsList.capability_id && (mode === "empty read back failed" || mode === "read back failed" && placed)) {
+        failedReadBack = true;
+        throw new Error("cannot read placement");
+      }
+      const answer = await invoke.apply(this, args);
+      if (action.capability_id === mainlineItemActions.read.capability_id && caller.for_model) {
+        if (mode === "unreadable") throw new Error("item list unavailable");
+        if (mode === "late") { waiting = true; await release.promise; waiting = false; }
+      }
+      if (action.capability_id === mainlineItemActions.holdsBind.capability_id) placed = true;
+      return answer;
+    });
+    sub.mock.method(AssistantService.prototype, "read", async function (this: AssistantService, ...args: Parameters<typeof read>) {
+      const view = await read.apply(this, args);
+      if (waiting && view.work.state === "completed") {
+        replyFirst = true;
+        setImmediate(release.resolve);
+      }
+      return view;
+    });
+    const { answer } = await answerInRoom(room.home, question, { ...given, provider: { ...given.provider, base_url: base } });
+    assert.equal(answer.ended, "finished");
+    assert.equal(replyFirst, mode === "late");
+    assert.deepEqual(answer.in_items, mode === "late" ? [name] : mode === "none" ? [] : undefined);
+    assert.equal(failedReadBack, mode === "read back failed" || mode === "empty read back failed");
+    const joined = mode === "late" || mode === "read back failed";
+    assert.equal(placed, joined);
+    // On the line a conversation in an item has no independent status, even if its final links cannot be read.
+    assert.equal(answer.left_open, joined ? undefined : false, "only the stand-alone conversation is shown as ended");
+  });
+});
+
+test("122-4 the naming decision alone cannot establish what the conversation became on the line", () => {
+  const source = { provider_id: "system.assistant.rules", capability_id: "assistant.events" };
+  const issue = { source, title: "Assistant events", code: "actions.execution_failed" };
+  const ended: WorkLineEvent = { id: "event", event_id: "w", subject: { kind: "assistant_work", id: "w" }, source,
+    origin: { surface: "assistant", title: "Assistant", icon: "list" }, title: "Booking", summary: "", content: "", facts: [], category: "personal",
+    placement: "occurred", occurred_at: "2026-12-24T02:00:00.000Z", needs_attention: false, open: null, wing: "done", rank: 0, waiting: false, tasks: { waiting: 0, running: 0, refs: [] } };
+  for (const said of [true, false]) {
+    assert.equal(conversationLeftOpen({ events: [], issues: [issue] }, "w", said), undefined);
+    assert.equal(conversationLeftOpen({ events: [], issues: [] }, "w", said), undefined);
+    assert.equal(conversationLeftOpen({ events: [ended], issues: [] }, "w", said), undefined, "ended but without an independent status");
+    for (const state of ["running", "answer", "unavailable"] as const) {
+      const active: WorkLineEvent = { ...ended, placement: "active", wing: "now", state };
+      assert.equal(conversationLeftOpen({ events: [active], issues: [] }, "w", said), state === "unavailable" ? undefined : said);
+    }
+    const other = { ...issue, source: { provider_id: "other", capability_id: "other.events" } };
+    assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: !said }], issues: [other] }, "w", said), !said, "the actual line wins despite an unrelated failure");
+    assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: said, subject: { kind: "note", id: "w" } }], issues: [] }, "w", said), undefined);
+  }
+  assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: false }], issues: [] }, "w", undefined), undefined, "a default false does not prove a decision");
+  assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: true }], issues: [] }, "w", undefined), true);
 });

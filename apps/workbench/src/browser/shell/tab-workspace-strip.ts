@@ -559,7 +559,7 @@ function handlePaneStripClick(
   const close = target.closest<HTMLElement>("[data-tab-close]");
   if (close) {
     event.preventDefault();
-    void workspace.places.closeTabAndFocus(paneId, close.dataset.tabClose);
+    workspace.places.closeByPerson(paneId, close.dataset.tabClose, focusActiveTab);
     return true;
   }
   if (target.closest<HTMLElement>("[data-tab-home]")) return openHome(paneId), true;
@@ -641,7 +641,7 @@ function handlePaneStripKey(
   if (event.key === "Delete") {
     event.preventDefault();
     if (!tab.dataset.tabId) return;
-    void workspace.places.closeTabAndFocus(paneId, tab.dataset.tabId);
+    workspace.places.closeByPerson(paneId, tab.dataset.tabId, actions.focusActiveTab);
     return;
   }
   const target =

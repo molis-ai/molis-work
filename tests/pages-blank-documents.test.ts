@@ -522,7 +522,11 @@ test("discarding an untouched document requires confirmation and uses the creato
   let approved = false;
   const page = await mounted(t, [], () => approved);
   try {
+    const send = globalThis.fetch;
+    globalThis.fetch = async (url, init) => new URL(String(url)).pathname.endsWith("/pages/folders")
+      ? new Response(null, { status: 503 }) : send(url, init);
     await page.fire(click("[data-pages-new]"));
+    assert.equal(page.context()?.object?.id, "N1", "the document opens even if the directory is unavailable");
     await page.fire(click("[data-stage-discard-new]"));
     assert.ok(page.store.has("N1") && page.justCreated());
     assert.equal(page.discards().length, 0);
@@ -532,6 +536,27 @@ test("discarding an untouched document requires confirmation and uses the creato
     assert.ok(!page.store.has("N1"));
     assert.equal(page.editorOpen(), false);
     assert.ok(!page.calls.some(call => call.path.endsWith("/delete")));
+  } finally { page.restore(); }
+});
+
+test("a refresh that saw the new document pinned or removed wins over a late creation receipt", async t => {
+  const page = await mounted(t, []), send = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const reply = await send(url, init);
+      if (init?.method === "POST" && String(url).endsWith("/pages")) {
+        const { document: { id } } = await reply.clone().json() as { document: Doc };
+        if (id === "N1") page.store.delete(id);
+        else page.store.get(id)!.fixed_ordinal = 1;
+        await page.refresh({ subjects: [{ kind: "pages_document", id }] });
+      }
+      return reply;
+    };
+    await page.fire(click("[data-pages-new]"));
+    assert.equal(page.editorOpen(), false, "the removed document does not reopen");
+    await page.fire(click("[data-pages-new]"));
+    assert.equal(page.context()?.object?.id, "N2");
+    assert.equal(page.justCreated(), false, "a saved version cannot be discarded as new");
   } finally { page.restore(); }
 });
 

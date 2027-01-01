@@ -414,7 +414,7 @@ export class AssistantOffers {
       store: storeFor(decision?.assertCurrent),
       authority: async () => {
         await validate?.();
-        const round = card.run_id ? this.ports.store.rounds(work.work_id).find(({ run_id }) => run_id === card.run_id) : undefined;
+        const round = card.run_id ? this.ports.store.round(work.work_id, card.run_id) : undefined;
         const authority = await this.ports.authority(work, round);
         await validate?.();
         if (!authority.actions) throw assistantErrors.unsupported("Assistant action client missing", { key: "common.error.invalid" });

@@ -1,6 +1,6 @@
 import { ActionError, bindActionHandler, searchText, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionDirectory, PluginDefinition, PluginDueClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions, type AssistantScheduledAnswer } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { actionErrorKind, bindSearchEntriesHandler, canonicalJsonText, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,7 +24,7 @@ const RECENT = 20;
 type Creation = { id: string; actor: string; set_by: string | null };
 const NOTHING_SAID: AssistantScheduledAnswer = { works: [], arranged: [] };
 
-export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; modelReady(): boolean }): ActionHandlerBinding[] {
+export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; readonly ui: Pick<PluginUiClient, "invalidate">; modelReady(): boolean }): ActionHandlerBinding[] {
   const { projectId } = runtime;
   // What came of a run, as the platform's one table says it.
   const HOW: Partial<Record<ScheduleRunView["state"], NonNullable<SelfRunning["last"]>["state"]>> = { running: "running", waiting: "waiting", succeeded: "done", gone: "done", failed: "failed", missed: "failed" };
@@ -68,12 +68,12 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     return runtime.assistant(assistantScheduledActions.arrange, { line, text: task.instructions, hand_to }, authority);
   }
   /**
-   * An Agent's call asks the person at once whether work may go to the plugin just chosen; the page does by itself (`schedule.tasks.let`), as nothing is to be kept
+   * An Agent's call asks the person at once whether work may go to the plugin just chosen, and out from there; nothing is asked that they answered before; the page does by itself (`schedule.tasks.let`), as nothing is to be kept
    * waiting there. Asked last, like a follow-up (S-agent-handover): the task and its plugin are written by then, and stand whatever comes of the card, a stop
    * included. Until they let it, its times only look.
    */
   async function askToLet(chosen: { lets?: boolean }, id: string, caller: ActionExecutionContext): Promise<{ lets?: boolean }> {
-    if (chosen.lets !== false || caller.audience !== "agent") return chosen;
+    if (chosen.lets === undefined || caller.audience !== "agent") return chosen;
     return runtime.assistant(assistantScheduledActions.let, { line: id, title: mustTask(runtime.db, id).title }, authorityOf(caller)).catch(() => { caller.signal?.throwIfAborted(); return chosen; });
   }
   const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });
@@ -191,20 +191,32 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       if (input.reviewed_at && (input.reviewed_at !== before.updated_at || !sameHand(input.reviewed_hand, before.hand_to)))
         throw scheduleErrors.invalid("The reviewed task changed", { key: "schedule.setup.changed" });
       const words = input.instructions === undefined ? before.instructions : input.instructions.trim();
+      const changesHand = input.hand_to !== undefined ? Boolean(input.hand_to || before.hand_to) : Boolean(before.hand_to && before.instructions !== words);
       // Chosen before the task is written: a refusal leaves both as they were. Whoever may not choose leaves nobody chosen for the new words.
       const chosen = await arrange({ ...current, instructions: words, title: input.title?.trim() ?? before.title }, before, input.hand_to, caller).catch(async (error: unknown) => {
         if (input.hand_to !== undefined || !(error instanceof ActionError) || error.code !== "actions.forbidden") throw error;
         await runtime.assistant(assistantScheduledActions.arrange, { line: input.task_id, text: words, hand_to: null }, authorityOf(caller));
         return {};
       });
-      const change_id = await runtime.write(caller, (tx, touched) => {
-        const kept = mustTask(tx, input.task_id);
-        checkReviewed(kept, input.reviewed);
-        const saved = saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
-          ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: !kept.needs_review } : {}) }, nowIso());
-        touched(kept.task_id);
-        return keepChange(tx, { task_id: kept.task_id, before: kept, after: saved, hand_to: before.hand_to }, nowIso());
-      });
+      let change_id: string;
+      try {
+        change_id = await runtime.write(caller, (tx, touched) => {
+          const kept = mustTask(tx, input.task_id);
+          checkReviewed(kept, input.reviewed);
+          const saved = saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+            ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: !kept.needs_review } : {}) }, nowIso());
+          touched(kept.task_id);
+          return keepChange(tx, { task_id: kept.task_id, before: kept, after: saved, hand_to: before.hand_to }, nowIso());
+        });
+      } catch (error) {
+        if (changesHand) {
+          const gone = error instanceof ActionError && error.code === "schedule.not_found";
+          const authority = authorityOf(caller);
+          await authority.beforeEffect().then(() => runtime.assistant(assistantScheduledActions.arrange,
+            { line: input.task_id, text: before.instructions, hand_to: gone ? null : before.hand_to }, authority)).catch(() => undefined);
+        }
+        throw error;
+      }
       const lets = before.needs_review ? chosen : await askToLet(chosen, input.task_id, caller);
       return { ...await one(input.task_id, caller), ...lets, change_id };
     }),
@@ -263,6 +275,9 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
         revertChange(tx, input.change_id, nowIso(), person);
         touched(task_id);
       });
+      // Which task it was is in no answer: an edit taken back, a deletion, or the making of it.
+      try { services.ui.invalidate({ topics: [], subjects: [{ kind: "schedule_task", id: task_id }], ...(before && after ? {} : { objects: before ? "made" : "gone" }) }); }
+      catch { /* No notice for a caller whose access ended: what was taken back stays so. */ }
       if (!before && now?.hand_to) await arrange({ ...now, task_id }, now, null, caller).catch(() => undefined);
       return { reverted: true as const };
     }),
@@ -309,7 +324,7 @@ export function createSchedulePlugin(): PluginDefinition {
           return {};
         },
         actions: [
-          ...createScheduleHandlers(runtime, { due: services.due, ...(services.actions.directory ? { directory: services.actions.directory } : {}), modelReady: () => services.model?.availability().available === true }),
+          ...createScheduleHandlers(runtime, { due: services.due, ui: services.ui, ...(services.actions.directory ? { directory: services.actions.directory } : {}), modelReady: () => services.model?.availability().available === true }),
           scheduleDirectoryHandler(runtime),
           scheduleSentenceHandler({ now: () => runtime.clock(), takers: async caller => (await runtime.assistant(assistantScheduledActions.takers, {}, authorityOf(caller))).takers, availability: () => modelAvailabilityOf(services.model, "Schedule needs a configured text model"), ...(services.model ? { complete: (prompt, options) => services.model!.complete(prompt, options) } : {}) }),
         ],

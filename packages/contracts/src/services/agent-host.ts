@@ -137,10 +137,11 @@ export type {
   AgentTurnChanges,
   AgentSessionView,
   AgentSessionStatus,
+  AgentConversationPart,
   AgentSessionList,
   AgentSessionListed,
 } from "./agent-host-run-view.js";
-export { AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
+export { agentConversationRounds, AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, personalSupplement, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunForOthers, agentRunPatch, applyAgentRunFrame, deepFreeze, freezeAgentRunView, PLUGIN_RUN_PICTURE_PATH } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, AGENT_REVIEW_LATER_SCHEMA, AGENT_REVIEW_REMEMBER, type AgentReviewLaterAnswer, type AgentReviewLaterStep, type AgentReviewRemember, readReviewWords, refusedAsUnreadable } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";
@@ -152,6 +153,7 @@ export type {
   AgentToolOperationReviewDocument,
   AgentToolReviewField,
   AgentReviewWords,
+  AgentSend,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
   AgentStepContinuationReviewDocument,
@@ -212,6 +214,7 @@ export { agentOfferActions, type AgentActionOffer, type AgentOfferCard, type Age
 export { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, MOLIS_HOOKS_FILE, brokenGuards, checkName, isCheckReceipt, standingCheckRuns, type AgentCheck, type AgentCheckFolder, type AgentCheckInput, type AgentCheckLast,
   type AgentCheckMoment, type AgentCheckOrigin, type AgentCheckPace, type AgentCheckProblem, type AgentCheckProblemCode, type AgentCheckReason, type AgentCheckRow, type AgentCheckRun, type AgentCheckScript, type AgentCheckState, type AgentCheckSteps,
   type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentHeldCheck, type AgentRoundAsks, type AgentRoundChecks } from "./agent-host-checks.js";
+export { commandEnd, delegated, didNotPass, editedPaths, lastSuccessfulCheck, leftRunning, namesItsObject, newestRun, roundChecks, trailOf, unsettledKey, unsettledWork, type CommandCheck, type CommandEnd, type OwnCheck, type RoundChecks, type TrailActivity, type TrailStep, type WorkRound, type WriteRun } from "./agent-round-trail.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export { carriedMemories, memoryStorePlace } from "./agent-host-memory.js";
 export type { AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentMemoryDirectory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,

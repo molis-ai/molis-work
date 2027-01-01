@@ -14,11 +14,11 @@ const nextWeekday = (date: string, day: number, after = false) => plus(date, ((d
 const parseClock = parseClockTime;
 
 function writePopDate(page: TodoPage, name: string, date: string, time: string): void {
-  const set = (field: string, value: string, key = field) => { const node = page.field(field); if (node.value !== value) { node.value = value; page.queueSave(key); } };
+  const set = (field: string, value: string) => { const node = page.field(field); if (node.value !== value) { node.value = value; page.queueSave(field); } };
   if (name === "due") { set("due_date", date); set("due_time", date ? time : ""); }
   else if (name === "planned") set("planned_date", date);
-  else if (name === "follow") set("waiting.follow_up_on", date, "waiting");
-  else if (name === "since") { if (date) set("waiting.since", date, "waiting"); }
+  else if (name === "follow") set("waiting.follow_up_on", date);
+  else if (name === "since") { if (date) set("waiting.since", date); }
   else set("remind_at", date ? `${date}T${time || "09:00"}` : "");
   page.paintDraft();
 }
@@ -255,22 +255,20 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
   };
 }
 
-/**
- * The address goes along only when it was changed here: with another name and no word about the address, the old one was not theirs.
- */
-const addressPatch = (field: HTMLInputElement, saved: string) => field.value.trim() !== saved ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
-
 // A textarea exposes CRLF as LF. A date or address edit must not rename the person or rewrite the wait.
 function waitingText(page: TodoPage, name: "who" | "what"): string {
   const saved = page.state.selected?.waiting?.[name] ?? "", value = page.field("waiting." + name).value;
   return value === saved.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? saved : value.trim();
 }
 
+// Only editing the address makes it part of the change. A new name cannot inherit the previous person's address.
+const addressPatch = (address: string) => ({ contact: address ? { channel: "email", address } : null });
+
 function patchFromEditor(page: TodoPage): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const name of page.state.dirtyKeys) {
-    if (name === "waiting") patch.waiting = { who: waitingText(page, "who"), what: waitingText(page, "what"), follow_up_on: page.field("waiting.follow_up_on").value || null,
-      ...addressPatch(page.field("waiting.address") as HTMLInputElement, page.state.selected?.waiting?.contact?.address ?? ""), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
+    if (name.startsWith("waiting.")) patch.waiting ??= { who: waitingText(page, "who"), what: waitingText(page, "what"), follow_up_on: page.field("waiting.follow_up_on").value || null,
+      ...(page.state.dirtyKeys.has("waiting.address") ? addressPatch(page.field("waiting.address").value.trim()) : {}), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
     else if (name === "important") patch.important = (page.field("important") as HTMLInputElement).checked;
     else if (name === "remind_at") patch.remind_at = fromLocalInput(page.field("remind_at").value);
     else if (name === "title" || name === "notes") patch[name] = page.field(name).value;
@@ -298,7 +296,7 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
     if (!target || !state.dirtyKeys.size) return;
     if (state.dirtyKeys.has("title") && !showsText(title.value)) { titleError(true); throw new Error(uiText.text("todo.error.title-empty")); }
     titleError(false);
-    if (state.dirtyKeys.has("waiting")) {
+    if (state.dirtyKeys.has("waiting.address")) {
       const address = page.field("waiting.address") as HTMLInputElement;
       const invalid = !address.validity.valid || (!!address.value.trim() && !isMailAddress(address.value.trim()));
       address.setAttribute("aria-invalid", String(invalid));
@@ -333,7 +331,7 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
         next[name] = item[name];
       }
       const address = page.field("waiting.address") as HTMLInputElement;
-      if (!state.dirtyKeys.has("waiting") && address.validity.valid) address.value = item.waiting?.contact?.address ?? "";
+      if (!state.dirtyKeys.has("waiting.address") && address.validity.valid) address.value = item.waiting?.contact?.address ?? "";
       if (!state.dirtyKeys.has("title") && !state.dirtyKeys.has("notes")) next.revision = item.revision;
       state.read = next; el.heading.textContent = item.title;
       paintOtherEdits(page); page.paintDraft(); page.detailHint("");
@@ -379,7 +377,15 @@ export function installDetail(page: TodoPage): void {
     page.$("[data-todo-toast] [data-todo-undo]").hidden = !options.undo;
     if (options.failure) { if (!toast.hidden) molisWorkRequest.toast(words, options.failure.error, text, { ms: 8000, steps: options.failure.steps }); return; }
     words.textContent = text;
-    if (text) toastTimer = window.setTimeout(() => { toastTimer = 0; toast.hidden = true; }, options.undo ? 12000 : 4000);
+    if (options.refresh) {
+      for (const node of [el.noteText, words]) {
+        const refresh = document.createElement("button");
+        refresh.type = "button"; refresh.className = "mw-btn mw-btn--link"; refresh.dataset.todoReadBack = "";
+        refresh.textContent = uiText.text("common.directory-list.refresh");
+        node.append(refresh);
+      }
+    }
+    if (text && !options.refresh) toastTimer = window.setTimeout(() => { toastTimer = 0; toast.hidden = true; }, options.undo ? 12000 : 4000);
   };
   const fillEditor = (item: TodoItem) => {
     const switching = !state.selected || state.selected.id !== item.id, wasHidden = el.workspace.hidden;
@@ -481,7 +487,7 @@ export function installDetail(page: TodoPage): void {
   page.flush = () => flushDetail(page, title, notes, titleError, readItem);
   page.queueSave = (name) => {
     state.dirtyKeys = new Set(state.dirtyKeys).add(name); page.paintSave(); clearTimeout(state.saveTimer);
-    state.saveTimer = window.setTimeout(() => { state.saveTimer = 0; void page.flush().catch(() => undefined); }, ["title", "notes", "waiting"].includes(name) ? 600 : 50);
+    state.saveTimer = window.setTimeout(() => { state.saveTimer = 0; void page.flush().catch(() => undefined); }, name === "title" || name === "notes" || name.startsWith("waiting.") ? 600 : 50);
   };
   page.paintOtherEdits = () => paintOtherEdits(page);
   page.closeDetail = async () => {

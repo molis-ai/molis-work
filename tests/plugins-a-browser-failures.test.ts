@@ -553,17 +553,22 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mount(host);
   await flush();
 
-  // The page opens on the briefs written at set times; the main brief is one step from there.
-  assert.equal(showCalls.length, 1, "a read failure renders through molisWorkRequest.show");
-  assert.equal(showCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
-  assert.equal(typeof showCalls[0]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
-  assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[0]!.target), "the read failure is on the page before retry");
+  // A failed read of the current page offers an inline retry.
+  const failedRead = (index: number) => {
+    assert.equal(showCalls.length, index + 1, "a read failure renders through molisWorkRequest.show");
+    assert.equal(showCalls[index]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
+    assert.equal(typeof showCalls[index]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
+    assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[index]!.target), "the read failure is on the page before retry");
+  };
+  failedRead(0);
   showCalls[0]!.steps!.retry!();
   await flush();
   assert.deepEqual([lists, reads], [2, 0]);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the page");
   const openMain = async () => {
-    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
+    const button = root.querySelector('[data-wb-act="main"]');
+    assert.ok(button && !button.disabled);
+    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: button, preventDefault() {} });
     await flush();
   };
   // A brief that cannot be read is not opened: the page stays where it was and says why.
@@ -573,6 +578,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(toastCalls.length, 1);
   assert.equal(toastCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
   assert.equal(root.querySelector('[data-wb-act="refresh"]'), null, "the brief view is not opened");
+  assert.equal(root.querySelector("[data-wb-failure]"), null, "a failed switch must not replace the current page");
 
   // Asked again, it opens.
   mode = "ok-read";
@@ -601,19 +607,28 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
   assert.equal(showCalls.length, 2);
+  assert.equal((showCalls[1]!.error as Error).message, "Failed to fetch");
   assert.equal(showCalls[1]!.error, unreachable);
-  assert.equal(unreachable.message, "Failed to fetch");
   assert.equal(unreachable.recovery, "retry");
-  mode = "ok-read";
+  mode = "fail-read";
   showCalls[1]!.steps!.retry!();
   await flush();
-  assert.deepEqual([reads, refreshes], [4, 1], "retry reads again without resubmitting the refresh");
+  failedRead(2);
+  mode = "ok-read";
+  showCalls[2]!.steps!.retry!();
+  await flush();
+  assert.deepEqual([reads, refreshes], [5, 1], "both retries read without repeating the write");
   assert.equal(root.querySelector("[data-wb-failure]"), null);
+  assert.ok(root.querySelector('[data-wb-act="refresh"]'), "the main brief is available again");
   scope.dispose();
 });
 
 test("dataset: listFailed uses molisWorkRequest.show with retry and both listFailed and showFailure ignore AbortError", async () => {
-  const { doc, context, showCalls } = createBaseVm("en", "dataset");
+  const { doc, context, showCalls } = createBaseVm("en", "dataset", {
+    // The sheet is mounted but hidden while the list loads. No grid measurements or mutations in this test.
+    MutationObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  });
   const listError = Object.assign(new Error("Tables temporarily unavailable"), {
     code: "actions.unavailable", status: 503, callId: "ds-call-11112222", recovery: "retry",
   });
@@ -911,7 +926,7 @@ test("coding: composer-mount includes recovery: stepOf(error) when submit fails 
       allRuns: [],
       lastRun: { ref: { run_id: "run-1" }, phase: "running", frozen: { instructions: { trusted: true, files: [] } } },
       state: { sessions: [], models: [], workspaces: [] },
-      materialSelections: new Map(),
+      materialSelections: new Map(), brought: new Map(),
       characterSelections: new Map(),
       mcpSourceSelections: new Map(),
       methodSelections: new Map(),
@@ -961,13 +976,14 @@ for (const [now, pictures, chosen, went] of [["running", 0, {}, true], ["complet
   const mod = runInContext(bundleModule("plugins/native/coding/src/browser/main/composer-mount.ts"), context) as { mountCodingComposer: (page: unknown, id: string) => void };
   const run = (run_id: string, phase: string) => ({ ref: { run_id }, phase, frozen: { role_id: "builder", provider_id: "p", model_id: "m" } }), root = doc.createElement("div"), box = { refresh() {}, hold() {}, setRunning() {} };
   const s = { current: "a", sessionOnShow: true, composerDrawn: "", intent: pick.intent ?? "execute", writes: true, allRuns: [], lastRun: run("before", "completed"), state: { sessions: [], models: [], workspaces: [] }, follow: { resume() {} }, generation: 1,
-    materialSelections: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
+    materialSelections: new Map(), brought: new Map(), characterSelections: new Map(pick.character ? [["a", {}]] : []), characterTitles: new Map(), mcpSourceSelections: new Map(), methodSelections: new Map(pick.skill ? [["a", [{}]]] : []), configurations: new Map(), statuses: new Map(),
     // The page reads the conversation again and finds what goes on there.
     loading: true, get reading() { s.lastRun = run("after", now); return Promise.resolve("read"); } };
   const page = { root, input: doc.createElement("textarea"), readText: (key: string) => key, q: () => root, host: { openItem() {} }, lifetime: makeScope(), s,
     refs: { composerModels: { value: () => pick.model ?? "[\"p\",\"m\"]", effort: () => pick.effort ? { reasoning_effort: pick.effort } : {}, current: () => null, sighted: () => "", summary: () => "", controls() {} }, draft: { flush: async () => {}, adapter: () => ({}), owns: () => false, sending() {}, took: async () => {} },
       inputReceipts: { open: async () => { throw Object.assign(new Error("busy"), { code: "agent.session_busy" }); }, inDoubt: () => false, settled: () => "not-sent",
-        steer: async (...given: unknown[]) => { steered.push(given.slice(0, 5)); (given[5] as () => void)(); return "sent"; } },
+        // The page runs in a realm of its own: what it hands over is compared by value.
+        steer: async (...given: unknown[]) => { steered.push(JSON.parse(JSON.stringify(given.slice(0, 5))) as unknown[]); (given[5] as () => void)(); return "sent"; } },
       commandsUi: { run: async () => {} }, mentions: async () => [], controls() {}, composer: box, nextRound() {} } };
   mod.mountCodingComposer(page, "a");
   Object.assign(page.refs, { images: { take: () => Array.from({ length: pictures }, () => ({})), waiting: () => "", notice: () => null } });

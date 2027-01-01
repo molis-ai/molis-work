@@ -1,6 +1,6 @@
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { afterPress, composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IssuesView, RhythmView, RunLine } from "../issue-actions.js";
@@ -76,7 +76,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     if (!calm()) [...body.querySelectorAll<HTMLElement>(".wi-issue > *")].forEach((line, index) => line.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: index * 45, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
   };
 
-  /** Says that one came. An issue takes the place of an earlier one; one that was not written is never passed over. */
+  /** Says that one came. An issue takes the place of an earlier one; one that was not written keeps its own. */
   function offer(id: string, all: readonly Entry[]): void {
     const issue = (one: string) => all.find(entry => entry.id === one)?.is === "issue";
     if (!state.ready || issue(id) && issue(state.ready)) state.ready = id;
@@ -119,7 +119,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (came && !turns && newest !== opened) offer(newest, all);
       if (told) for (const id of lost) if (!told.has(id) && id !== newest && id !== opened && all.some(one => one.id === id)) offer(id, all);
       told = new Set(lost);
-      passed(id => !all.some(one => one.id === id));
+      // What one that was not written was to tell is told by the next of its rhythm. It is found among the earlier ones.
+      const overtaken = (one: Entry) => one.is === "failed" && all.some(next => next.is === "issue" && next.line.issue.rhythm_id === one.run.rhythm_id && next.line.issue.to > one.run.due_at);
+      passed(id => !all.some(one => one.id === id && !overtaken(one)));
       // The text is read before the page moves: should that fail, it stays where it is, and the one to turn to is still to come.
       if (came) state.shown ??= known ?? null;
       if (!turns && newest !== opened) known = newest;
@@ -189,9 +191,14 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   /** One kind of the person's own content, for every issue from now on. What is being written has read it already, so that one goes. */
   async function readFrom(permission: PrivateRead, on: boolean): Promise<void> {
     const from = held(), mid = !on && state.view?.runs.some(run => run.state === "writing"), name = readName(permission);
-    await put((view, now) => ({ ...view, reads: view.reads.map(one => one.permission === permission ? { ...one, on: now } : one) }), on, "work-brief.reads.save", { permission, on });
+    const { reads } = await put<{ reads: IssuesView["reads"] }>((view, now) => ({ ...view, reads: view.reads.map(one => one.permission === permission ? { ...one, on: now } : one) }), on, "work-brief.reads.save", { permission, on });
     await load();
     lead(`read:${permission}`, from);
+    const effective = state.view?.reads.find(one => one.permission === permission)?.on ?? reads.find(one => one.permission === permission)?.on;
+    if (on && !effective) {
+      host.showToast(uiText.text("work-brief.error.read-not-held"), { tone: "warning" });
+      return;
+    }
     toast(uiText.text(on ? "work-brief.issues.toast-read-on" : mid ? "work-brief.issues.toast-read-off-writing" : "work-brief.issues.toast-read-off", { name }), () => page.call("work-brief.reads.save", { permission, on: !on }));
   }
   async function write(id: string): Promise<void> {
@@ -327,10 +334,10 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
         const option = state.brief?.version?.next.find(one => one.option_id === value), brief = state.brief?.brief;
         if (!option || !brief) return;
         if (option.subject && host.surfaceFor(option.subject.kind)) { openBeside(option.subject.kind, option.subject.id, option.text); return; }
-        document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: WORK_BRIEF_PLUGIN_ID, title: uiText.text("work-brief.page.title") }, object: { kind: BRIEF_KIND, id: brief.brief_id, title: brief.title }, text: `${option.text}\n${option.why}` } }));
+        document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: WORK_BRIEF_PLUGIN_ID, title: uiText.text("work-brief.page.title") }, object: { kind: BRIEF_KIND, id: brief.brief_id, title: brief.title }, materials: [{ title: option.text, text: `${option.text}\n${option.why}` }] } }));
         return;
       }
-      case "model": { const outcome = await host.returns.go({ kind: "model" }, {}, { signal: scope.signal }).catch(error => { if (isAbort(error)) return null; throw error; }); if (outcome?.status === "ready") await write(value); return; }
+      case "model": { const outcome = await host.returns.go({ kind: "model" }, {}, { signal: scope.signal }).catch(error => { if (isAbort(error)) return null; throw error; }); if (outcome?.status === "ready" && rhythmOf(value)) await write(value); return; }
       case "projects": document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings` } })); return;
       case "main": await openMain(); return;
       default:
@@ -360,11 +367,13 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       await load();
     });
   });
+  const ime = createImeGuard();
+  ime.bind(body, scope.signal);
   scope.listen(body, "keydown", raw => {
     const event = raw as KeyboardEvent, at = word(event);
     under = "";
     // The key that ends a composition is the input method's: WebKit reports it after the composition is over.
-    if (composing(event)) return;
+    if (ime.isActive(event)) return;
     if (at && (event.key === "Enter" || event.key === "Escape")) {
       event.preventDefault(); event.stopPropagation();
       if (event.key === "Escape" && claim) at.textContent = claim.was;
@@ -419,9 +428,15 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     state, load, act, editing,
     render: loading => renderIssues(state, loading),
     drawn() {
-      // A menu at the end of a line would run out of a narrow page.
-      const menu = body.querySelector<HTMLElement>(".wi-menu:not(.wi-menu--end)"), out = menu ? menu.getBoundingClientRect().right - body.getBoundingClientRect().right + 4 : 0;
-      if (menu && out > 0) menu.style.translate = `${-Math.ceil(out)}px`;
+      // Keep any open menu (inline or header end-aligned) inside the visible pane on narrow screens.
+      const menu = body.querySelector<HTMLElement>(".wi-menu");
+      if (menu) {
+        menu.style.translate = "";
+        const box = menu.getBoundingClientRect(), pane = body.getBoundingClientRect();
+        const overRight = box.right - (pane.right - 4), overLeft = pane.left + 4 - box.left;
+        const dx = overRight > 0 ? -Math.ceil(overRight) : overLeft > 0 ? Math.ceil(overLeft) : 0;
+        if (dx) menu.style.translate = `${dx}px`;
+      }
       const box = body.querySelector<HTMLElement>("[data-wi-pattern]");
       if (editor && editor.box !== box) { editor.life.abort(); editor = null; }
       if (!box || editor) return;

@@ -1,7 +1,7 @@
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { bar, btn, chip, costNote, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
 import { folderInput, folderName, selectedLabel, sessionCountIssue, sessionNotice, sessionsNote, sourceLabel, type AskHost } from "./ask.js";
-import { directory, hasMaterials, included, sourceIcons } from "./selection.js";
+import { directory, included, invalidateSourceForEdit, sourceIcons } from "./selection.js";
 import { failureText, type Source, type SourceFile, type SourceKind } from "./state.js";
 
 const EXTENSIONS = {
@@ -28,32 +28,38 @@ const filed = (source: Source) => source.metadata && source.kind !== "chat" ? so
 const listed = ({ selection, page }: AskHost) => selection.journey!.sources.filter(source => source.selected && (source.kind !== "sessions" || selection.existing()) || page.unticked.has(source.kind));
 
 /** What was brought, by what it is. A folder is told apart by kind of file; anything else is one line of its own. */
-export function groupsOf(host: AskHost): Group[] {
-  const all = listed(host), files = all.flatMap(source => filed(source).map(file => ({ source, file }))), kept = new Set(all.flatMap(source => included(source).map(file => source.kind + "\0" + file.path)));
-  const kinds = (["document", "table", "slides", "image", "code", "secret"] as const).flatMap(kind => {
-    const mine = files.filter(({ file }) => kindOf(file.path) === kind);
-    const n = mine.filter(({ source, file }) => source.selected && kept.has(source.kind + "\0" + file.path)).length;
-    return mine.length ? [{ key: "kind:" + kind, icon: icons[kind], label: selectedLabel(kindWords(kind, mine.length), n, mine.length), on: n > 0 }] : [];
-  });
-  return [...kinds, ...all.filter(source => !filed(source).length).map(source => ({ key: "source:" + source.kind, icon: sourceIcons[source.kind], on: source.selected && hasMaterials(source),
-    label: source.kind === "mail" ? say("workbench.arrange.kind.mail", { n: source.days === 7 ? 7 : 30 }) : source.kind === "sessions" ? sessionsNote(host.selection) : sourceLabel(host, source) }))];
+function materials(host: AskHost) {
+  const all = listed(host), kept = new Set(all.filter(source => source.selected).flatMap(included));
+  const files = all.flatMap(filed).map(file => ({ file, kind: kindOf(file.path) }));
+  const groups: Group[] = [];
+  for (const kind of ["document", "table", "slides", "image", "code", "secret"] as const) {
+    const mine = files.filter(item => item.kind === kind);
+    if (!mine.length) continue;
+    const n = mine.filter(({ file }) => kept.has(file)).length, name = kindWords(kind, mine.length);
+    groups.push({ key: "kind:" + kind, icon: icons[kind], label: n ? selectedLabel(name, n, mine.length) : name, on: n > 0 });
+  }
+  for (const source of all) if (!filed(source).length) {
+    const label = source.kind === "mail" ? say("workbench.arrange.kind.mail", { n: source.days === 7 ? 7 : 30 })
+      : source.kind === "sessions" ? sessionsNote(host.selection) : sourceLabel(host, source);
+    groups.push({ key: "source:" + source.kind, icon: sourceIcons[source.kind], label, on: source.selected && (!source.metadata || source.metadata.files.some(file => kept.has(file))) });
+  }
+  return { all, groups, kept };
 }
+
+export const groupsOf = (host: AskHost) => materials(host).groups;
 
 /** Ticks or unticks a whole group; the person's own picks of single files in it give way to it. */
 export function toggleGroup(host: AskHost, key: string) {
-  const group = groupsOf(host).find(one => one.key === key), [scope, id] = key.split(":") as [string, string];
+  const { all, groups } = materials(host), group = groups.find(one => one.key === key), [scope, id] = key.split(":") as [string, string];
   if (!group) return;
   if (scope === "source") {
     const source = host.selection.source(id)!;
-    if (source.kind === "chat" && source.metadata) {
-      setPaths(source, source.metadata.files.map(file => file.path), !group.on);
-      return;
-    }
+    if (source.metadata) return setPaths(source, source.metadata.files.map(file => file.path), !group.on);
     source.selected = !group.on;
     if (group.on) host.page.unticked.add(source.kind); else host.page.unticked.delete(source.kind);
     return;
   }
-  for (const source of listed(host)) {
+  for (const source of all) {
     const paths = filed(source).filter(file => kindOf(file.path) === id).map(file => file.path);
     if (paths.length) setPaths(source, paths, !group.on);
   }
@@ -63,7 +69,7 @@ export function setPaths(source: Source, paths: readonly string[], on: boolean) 
   const excluded = new Set(source.excluded);
   for (const path of paths) if (on) excluded.delete(path); else excluded.add(path);
   source.excluded = [...excluded];
-  delete source.references; delete source.files;
+  invalidateSourceForEdit(source);
 }
 
 /** The files that look like passwords, held before anything reads them: left alone unless the person says their names may be used. */
@@ -83,7 +89,7 @@ const heldView = (host: AskHost): Step => {
 const folderFailure = ({ page, selection, planAhead }: AskHost): Step => {
   const { state, name, kind } = page.folder!, closed = state === "closed", ahead = planAhead();
   return { id: "materials", view: "folder-" + state, back: true,
-    left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), say(closed ? "workbench.arrange.folder.closed-sub" : ahead ? "workbench.arrange.talk.folder-sub" : "workbench.arrange.folder.empty-sub", { name }), (ahead ? folderInput() : "") + errorLine(page.error ? failureText(page.error) : "")),
+    left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), closed ? say("workbench.arrange.folder.closed-sub") : ahead ? say("workbench.arrange.talk.folder-sub") : "", (ahead ? folderInput() : "") + errorLine(page.error ? failureText(page.error) : "")),
     // A scene goes on without the folder. Otherwise only the way to a new project can end in an empty one.
     actions: !closed && !ahead && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
       : secondary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
@@ -94,8 +100,8 @@ export function materialsView(host: AskHost, before: string): Step {
   const { page, selection } = host;
   if (page.folder) return folderFailure(host);
   if (heldOf(host).length) return heldView(host);
-  const groups = groupsOf(host), all = listed(host), selected = groups.some(group => group.on);
-  const issue = sessionCountIssue(host);
+  const { all, groups, kept } = materials(host);
+  const selected = groups.some(group => group.on), issue = sessionCountIssue(host);
   const folders = all.filter(source => directory(source) || source.kind === "directory"), name = folders.length === 1 && all.length === 1 ? folderName(selection, folders[0]!) : "";
   const secrets = all.reduce((sum, source) => sum + (source.metadata?.skipped_reasons?.secret ?? 0), 0), skipped = all.reduce((sum, source) => sum + (source.metadata?.skipped ?? 0), 0) - secrets;
   const range = folders.find(directory), days = range?.days ?? 30;
@@ -104,7 +110,7 @@ export function materialsView(host: AskHost, before: string): Step {
   if (secrets) rows.push(`<li class="is-off">${glyph("shield")}<span>${esc(say("workbench.arrange.materials.secret", { n: secrets }))}</span><small>${esc(say("workbench.arrange.materials.left"))}</small></li>`);
   return { id: "materials", view: "materials", back: true, deco: true,
     left: before + spoken(esc(heading), say("workbench.arrange.materials.sub"), picks(heading, groups.map(group => pick({ label: group.label, icon: group.icon, on: group.on, attrs: { "data-group": group.key } })))
-      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all)
+      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all, kept)
       + (issue ? sessionNotice(issue) : selected ? costNote() : `<p class="ob-quiet" role="status">${esc(say("workbench.arrange.materials.choose"))}</p>`) + errorLine(page.error ? failureText(page.error) : "")),
     right: `<section class="ob-folder"><h2>${glyph(folders.length ? "folder" : groups[0]?.icon ?? "file")}<span>${esc(name || say("workbench.arrange.materials.places", { n: all.length }))}</span><small>${
       range ? token(days === 0 ? say("workbench.context-onboarding.any-time") : say("workbench.context-onboarding.last-n-n", { n: days }), { "data-folder-days": true, title: say("workbench.arrange.press-to-change") }) : ""}</small></h2><ul>${rows.join("")}</ul>${
@@ -113,12 +119,11 @@ export function materialsView(host: AskHost, before: string): Step {
 }
 
 /** One by one, for whoever wants it: closed until asked for, and only as many rows as were asked for. */
-function fileList({ page }: AskHost, all: readonly Source[]): string {
+function fileList({ page }: AskHost, all: readonly Source[], kept: ReadonlySet<SourceFile>): string {
   const files = all.flatMap(source => source.metadata ? source.metadata.files.map(file => ({ source, file })) : []);
   if (files.length < 2) return "";
-  const kept = new Set(all.flatMap(source => included(source).map(file => source.kind + "\0" + file.path)));
   const row = ({ source, file }: { source: Source; file: SourceFile }, at: number) => `<li class="mw-file-row" data-slot="file-row"><label class="mw-file-row__label"><input class="mw-check" type="checkbox" id="ob-file-${at}"${
-    kept.has(source.kind + "\0" + file.path) && source.selected ? " checked" : ""} data-file="${source.kind satisfies SourceKind}" data-path="${esc(file.path)}"><span class="mw-file-row__name">${esc(file.path)}</span></label><span class="mw-file-row__size">${esc(size(file.size))}</span></li>`;
+    kept.has(file) ? " checked" : ""} data-file="${source.kind satisfies SourceKind}" data-path="${esc(file.path)}"><span class="mw-file-row__name">${esc(file.path)}</span></label><span class="mw-file-row__size">${esc(size(file.size))}</span></li>`;
   const more = files.length - page.shown;
   return `<details class="mw-collapsible ob-files" data-slot="collapsible" id="ob-files"${page.listing ? " open" : ""}><summary>${esc(say("workbench.arrange.materials.one-by-one"))}</summary><div class="mw-collapsible__body"><ul class="mw-file-list">${
     page.listing ? files.slice(0, page.shown).map(row).join("") : ""}</ul>${page.listing && more > 0 ? btn({ label: say("workbench.arrange.materials.more", { n: more }), size: "sm", attrs: { "data-action": "more-files" } }) : ""}</div></details>`;

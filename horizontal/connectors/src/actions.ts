@@ -1,4 +1,4 @@
-import { ACCOUNT_READ_AUDIENCES, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACCOUNT_READ_AUDIENCES, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput, bindActionHandler, defineErrorCodes, requireSynchronous, readsWithout } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_CONNECTIONS_OBSERVE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -323,6 +323,10 @@ export function connectorRecordHandlers(home: string, permissions?: Pick<Unified
       const service = connection.service_id;
       const registry = await connectorHost().integrations.running(home);
       if (!supportsConnectorRecords(connection, registry)) throw recordActionErrors.unsupported("No record reader for this connection", { key: "workbench.connectors.error.records-unsupported" });
+      // What is in an account is for its service to say.
+      if (readsWithout(caller, { permissions: [], tells_of: registry.connectionService(service)?.declaration.tells_of })) {
+        throw new ActionError("actions.forbidden", "The caller goes without what this account's records tell of", { text_key: "common.error.forbidden" });
+      }
       const provider = accountProviderGuard(registry, connection, true);
       const current = async () => {
         await beforeEffect(); signal.throwIfAborted(); provider();
@@ -428,7 +432,7 @@ export async function readConnectorAccount(home: string, connectionId: string, c
 export function connectorAccountActionProvider(home: string, remember: ConnectorMcpDirectory["remember"], projectMcp: ProjectMcpManagementPort = noProjectMcp, inspect?: ConnectorActionInspector, clientFor?: (caller: ActionCallContext) => ActionClient, pluginSlots?: PluginSlotDirectory,
   permissions?: Pick<UnifiedPermissionService, "check">): ActionProviderRegistration {
   return {
-    provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
+    provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "Service connections", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
     definitions: [connectorUsagesAction, projectMcpUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
     handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), connectorPluginSlotSwitchHandler(home, pluginSlots),
       bindActionHandler(connectorAccountActions.list, (input, caller) => listActionAccounts(home, caller, input, permissions)),

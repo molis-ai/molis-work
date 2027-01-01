@@ -3,6 +3,7 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkTarget } from "../changes.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../schemas.js";
+import { fileTools, readerFacts, readerHead, readerTitle } from "./pull-reader.js";
 import { diffLabels } from "./diff.js";
 import { fixNote, fixPart, notePart, shipPlace, type FixState } from "./pull-fix-view.js";
 import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewOut, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
@@ -10,7 +11,7 @@ import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, re
 const uiText = globalThis.t;
 const format = globalThis.format;
 
-/** What the page has read of pull requests, and what of it is open. One pull request is open at a time, in its place in the list. */
+/** What the page has read of pull requests, and what of it is open. The reader owns the page while a pull request is open. */
 export interface PullsState extends WritesState, FixState {
   answer: PullsAnswer | null;
   /** The last read did not come back; what was read before it stays on show. */
@@ -68,22 +69,17 @@ function standing(pull: PullSummary): { ring: StateRingState; progress?: number;
   }
 }
 
-function row(state: PullsState, pull: PullSummary, left: number | null): string {
-  const open = state.open === pull.number, { ring: mark, progress, words } = standing(pull), by = pull.mine ? "" : ` · ${esc(pull.author ?? uiText.text("git.pulls.author-gone"))}`;
-  const said = open && left ? uiText("git.pulls.left", { count: left }) : words;
-  const line = `<button type="button" class="pr-row" data-pull-do="open" data-value="${pull.number}" data-pull-anchor="row:${pull.number}" aria-expanded="${open}"${pull.standing.turn === "done" && !open ? " data-dimmed" : ""}>${ring(mark, progress)}<span class="pr-name"><strong>${esc(pull.title)}</strong><small>#${pull.number}${by}${
-    open ? ` · <span translate="no">${esc(pull.head)} → ${esc(pull.base)}</span>` : ""}</small></span><span class="pr-say">${said}</span>${icon("chevron-down")}</button>`;
-  return open ? `<article class="pr-open" data-pull-anchor="open"><header>${line}${outside(pull.url, `<span class="mw-sr-only">${uiText("git.pulls.on-github")}</span>`, "mw-btn mw-btn--ghost mw-btn--icon-only", "external")}</header><div class="pr-body-in">${body(state)}</div></article>` : line;
+function row(pull: PullSummary): string {
+  const { ring: mark, progress, words } = standing(pull);
+  return `<button type="button" class="pr-row" data-pull-do="open" data-value="${pull.number}" data-pull-anchor="row:${pull.number}" data-state="${pull.standing.state}"${pull.standing.turn === "done" ? " data-dimmed" : ""}>${ring(mark, progress)}<small>#${pull.number}</small><span class="pr-name"><strong>${esc(pull.title)}</strong>${pull.mine ? "" : `<small>${esc(pull.author ?? uiText.text("git.pulls.author-gone"))}</small>`}</span><span class="pr-say">${words}</span>${icon("chevron-right")}</button>`;
 }
 
 // --- The open pull request ---
 
-/** One thing in it: its title is always there, and opens what belongs to it in place. */
-const item = (state: PullsState, id: string, mark: string, title: string, sub: string, inside: () => string, quiet = false) => {
-  const open = state.items.has(id);
-  return `<section class="pr-item"${quiet ? " data-quiet" : ""}><button type="button" class="pr-line" data-pull-do="item" data-value="${id}" data-pull-anchor="item:${id}" aria-expanded="${open}">${mark}<strong>${title}</strong><small>${sub}</small>${icon("chevron-down")}</button>${open ? `<div class="pr-in">${inside()}</div>` : ""}</section>`;
-};
-const fact = (mark: string, title: string, sub = "", wrap = false) => `<section class="pr-item"><div class="pr-line"${wrap ? " data-wrap" : ""}>${mark}<strong>${title}</strong><small>${sub}</small></div></section>`;
+/** Summaries stay narrow. Logs and forms have the full width of the reading column. */
+const item = (state: PullsState, id: string, mark: string, title: string, sub: string) =>
+  `<button type="button" class="pr-line" data-pull-do="item" data-value="${id}" data-pull-anchor="status:${id}" ${id === "talk" ? "" : `aria-expanded="${state.items.has(id)}"`}>${mark}<strong>${title}</strong>${sub ? `<small>${sub}</small>` : ""}${icon("chevron-down")}</button>`;
+const fact = (mark: string, title: string, sub = "") => `<section class="pr-item"><div class="pr-line">${mark}<strong>${title}</strong><small>${sub}</small></div></section>`;
 
 /** The pull request may be on another branch, or even a same-named branch in a different repository. */
 function conflictHelp(state: PullsState, pull: PullDetail): string {
@@ -99,7 +95,7 @@ export const failing = (pull: PullDetail) => pull.check_rows.filter(check => che
 const openThreads = (state: PullsState) => state.talk?.threads.filter(thread => !thread.resolved) ?? [];
 
 /** Threads nobody closed: as many as the discussion shows, or as GitHub counted with the pull request while the discussion is not read. */
-const threadsLeft = (state: PullsState, pull: PullDetail) => state.talk ? openThreads(state).length : pull.open_threads;
+const threadsLeft = (state: PullsState, pull: PullDetail) => state.talk && !state.talkFailed ? openThreads(state).length : pull.open_threads;
 /** Where reading the discussion stands, in words. */
 const talkSay = (state: PullsState, read: () => string) => state.talkFailed ? uiText("git.pulls.talk-failed") : state.talk ? read() : uiText("git.pulls.reading-talk");
 /** Who has not agreed. GitHub merges without an answer it does not require: such a one is told, and is not one of what is left. */
@@ -117,14 +113,14 @@ const strayFixes = (state: PullsState, pull: PullDetail) => !pull.mine || pull.s
 function left(state: PullsState, pull: PullDetail): string[] {
   const failed = failing(pull), checks = pull.checks, threads = threadsLeft(state, pull), rows: string[] = [];
   // GitHub counts every check and lists the first hundred.
-  const failures = Math.max(failed.length, checks?.failed ?? 0), unlisted = failures - failed.length;
-  if (failures) rows.push(item(state, "checks", ring("failed"), uiText("git.pulls.state.failed", { count: failures }), format.list(failed.map(check => check.name)), () => fixNote(state, pull) + failed.map(check => failedCheck(state, pull, check)).join("") + (unlisted ? `<p class="pr-hint">${uiText("git.pulls.more-checks", { count: unlisted })} ${outside(`${pull.url}/checks`, uiText("git.pulls.on-github"), "")}</p>` : "")));
-  if (checks?.running) rows.push(item(state, "running", ring("running", (checks.total - checks.running) / checks.total), uiText("git.pulls.checks-running"), `${checks.total - checks.running}/${checks.total} · <span translate="no">${esc(pull.head_sha.slice(0, 7))}</span>`,
-    () => checkList(pull.check_rows.filter(check => check.state === "running"))));
-  if (threads) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads }), talkSay(state, () => format.list([...new Set(openThreads(state).map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))])), () => talk(state)));
+  const failures = Math.max(failed.length, checks?.failed ?? 0);
+  if (failures) rows.push(item(state, "checks", ring("failed"), uiText("git.pulls.state.failed", { count: failures }), format.list(failed.map(check => check.name))));
+  if (checks?.running) rows.push(item(state, "running", ring("running", (checks.total - checks.running) / checks.total), uiText("git.pulls.checks-running"), `${checks.total - checks.running}/${checks.total} · <span translate="no">${esc(pull.head_sha.slice(0, 7))}</span>`));
+  if (threads) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads }), talkSay(state, () => format.list([...new Set(openThreads(state).map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))]))));
   const stray = strayFixes(state, pull);
-  if (stray.length) rows.push(item(state, "fixes", ring("answer"), uiText("git.fix.stray", { count: stray.length }), format.list([...new Set(stray.flatMap(fix => fix.left.map(baseName)))]), () => stray.map(fix => fixPart(state, pull, fix.kind, fix.target).below).join("")));
-  if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), pull.base ? uiText("git.pulls.state.conflict", { base: pull.base }) : uiText("git.change.conflict"), conflictHelp(state, pull), true));
+  if (stray.length) rows.push(item(state, "fixes", ring("answer"), uiText("git.fix.stray", { count: stray.length }), format.list([...new Set(stray.flatMap(fix => fix.left.map(baseName)))])));
+  if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), pull.base ? uiText("git.pulls.state.conflict", { base: pull.base }) : uiText("git.change.conflict"), conflictHelp(state, pull)));
+  if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), uiText("git.pulls.state.conflict", { base: pull.base }), uiText("git.pulls.conflict-help", { base: pull.base })));
   else if (pull.merge_state === "behind") rows.push(fact(ring("answer"), uiText("git.pulls.state.behind", { base: pull.base }), uiText("git.pulls.behind-help", { base: pull.base })));
   rows.push(...unsettled(pull, true));
   // GitHub holds it back and nothing above says why: a rule of the repository, such as a merge queue or a number of approvals.
@@ -132,39 +128,58 @@ function left(state: PullsState, pull: PullDetail): string[] {
   return rows;
 }
 
+function details(state: PullsState, pull: PullDetail, settled: PullDetail["check_rows"]): string {
+  const failed = failing(pull), unlisted = (pull.checks?.failed ?? 0) - failed.length;
+  const panel = (key: string, title: string, draw: () => string) => state.items.has(key)
+    ? `<section class="pr-expanded" data-pull-anchor="panel:${key}"><h3>${title}${action("item", uiText("common.control.close"), { value: key })}</h3>${draw()}</section>` : "";
+  return [
+    failed.length || unlisted > 0 ? panel("checks", uiText("git.pulls.checks"), () => fixNote(state, pull) + failed.map(check => failedCheck(state, pull, check)).join("") + (unlisted > 0 ? `<p class="pr-hint">${uiText("git.pulls.more-checks", { count: unlisted })} ${outside(`${pull.url}/checks`, uiText("git.pulls.on-github"), "")}</p>` : "")) : "",
+    pull.checks?.running ? panel("running", uiText("git.pulls.checks-running"), () => checkList(pull.check_rows.filter(check => check.state === "running"))) : "",
+    settled.length ? panel("passed", uiText("git.pulls.checks"), () => checkList(settled) + deployments(pull)) : "",
+    panel("about", uiText("git.pulls.commits"), () => commits(pull)),
+    strayFixes(state, pull).length ? panel("fixes", uiText("git.pulls.pending"), () => strayFixes(state, pull).map(fix => fixPart(state, pull, fix.kind, fix.target).below).join("")) : "",
+  ].join("");
+}
+
 function body(state: PullsState): string {
   const pull = state.detail;
   if (!pull) return state.detailFailed ? note(uiText("git.pulls.detail-failed"), retry("again")) : `<p class="pr-ok" role="status">${uiText("git.pulls.reading-one")}</p>`;
-  const cached = state.detailFailed && !state.failed ? stale(pull.read_at, "again") : "";
-  const over = pull.standing.turn === "done", asked = !over && !pull.mine && pull.review_requested, rows = over || asked ? [] : left(state, pull), threads = threadsLeft(state, pull);
+  const over = pull.standing.turn === "done", asked = !over && !pull.mine && pull.review_requested, rows = left(state, pull);
+  const rules = pull.rules.length ? note(uiText("git.pulls.rules", { files: format.list.text(pull.rules), base: pull.base })) : "";
+  const cached = state.detailFailed && !state.failed ? stale(pull.read_at, "again")
+    : state.talkFailed ? note(uiText("git.pulls.talk-failed"), retry("again")) : "";
+  const writing = state.review.notes.length || state.review.jot || state.review.summary || state.review.verdict !== "comment" || reviewOut(state);
+  const review = asked || (!over && !pull.mine && writing) ? reviewPart(state, pull.head_sha) : "";
+  if (state.items.has("files")) return `${cached}<p class="pr-diff-id" translate="no">#${pull.number} · ${esc(pull.title)}</p>${rules}${fileTools(state, pull)}<div class="pr-files">${fileList(state, pull)}</div>${review}`;
   const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length;
-  const discussion = state.talk ? state.talk.threads.length + state.talk.comments.length + state.talk.reviews.filter(shownReview).length : 0;
-  const files = () => fileList(state, pull), filesSay = `${uiText("git.pulls.files", { count: pull.files_total })} · +${pull.additions} −${pull.deletions}`;
   const unsigned = pull.commits.filter(commit => commit.signature !== "verified").length;
   const signatures = !pull.commits.length ? "" : unsigned ? uiText("git.pulls.unsigned", { count: unsigned })
     : uiText("git.pulls.signed", { count: pull.commits.length });
-  const about = (words: boolean) => item(state, "about", icon("text"), uiText(words ? "git.pulls.about" : "git.pulls.commits"), signatures, () => (words ? description(state, pull) : "") + commits(pull), true);
-  const rules = pull.rules.length ? note(uiText("git.pulls.rules", { files: format.list.text(pull.rules), base: pull.base })) : "";
-  const quiet = [
+  const count = pull.mine && !over ? rows.length : 0;
+  const rail = [
+    `<h3>${count ? uiText("git.pulls.left", { count }) : uiText("git.pulls.status")}</h3>`, ...rows,
     pull.checks_unreadable ? fact(ring("waiting"), uiText("git.pulls.checks-unreadable"), uiText("git.pulls.checks-unreadable-help")) : "",
-    settled.length && !pull.checks?.running ? item(state, "passed", ring("done"), passed ? uiText("git.pulls.passed", { count: passed }) : uiText("git.pulls.all-skipped", { count: settled.length }), pull.deployments[0] ? esc(uiText.text(pull.deployments[0].state === "success" && pull.deployments[0].sha === pull.head_sha ? "git.pulls.live" : "git.pulls.deploying", { environment: pull.deployments[0].environment })) : "", () => checkList(settled) + deployments(pull), true) : "",
-    asked || over ? "" : unsettled(pull, false).join(""),
-    threads && !asked && !over ? "" : item(state, "talk", icon("message"), uiText("git.pulls.talk"), talkSay(state, () => uiText("git.pulls.said", { count: discussion })), () => talk(state), true),
-    asked ? "" : item(state, "files", icon("git-compare"), uiText("git.pulls.changes"), filesSay, files, true), about(!asked),
+    settled.length && !pull.checks?.running ? item(state, "passed", ring("done"), passed ? uiText("git.pulls.passed", { count: passed }) : uiText("git.pulls.all-skipped", { count: settled.length }), pull.deployments[0] ? esc(uiText.text(pull.deployments[0].state === "success" && pull.deployments[0].sha === pull.head_sha ? "git.pulls.live" : "git.pulls.deploying", { environment: pull.deployments[0].environment })) : "") : "",
+    ...unsettled(pull, false),
+    `<section><h3>${uiText("git.pulls.commits")}</h3>${item(state, "about", icon("history"), uiText("git.pulls.count-commits", { count: pull.commits_total }), signatures)}</section>`,
+    readerFacts(pull),
   ].join("");
-  if (asked) return `${cached}${description(state, pull)}${rules}<p class="pr-ok">${filesSay}</p><div class="pr-in pr-flat">${files()}</div>${reviewPart(state, pull.head_sha)}${quiet}`;
-  // Anyone can start a line note on another person's open pull request. Keep its review reachable even without an invitation.
-  const writing = state.review.notes.length || state.review.jot || state.review.summary || state.review.verdict !== "comment" || reviewOut(state);
-  const review = !over && !pull.mine && writing ? reviewPart(state, pull.head_sha) : "";
-  // Said only of what was read: not while the discussion is still out, and nothing of checks that could not be read or that there are none of.
   const passedAll = !pull.checks_unreadable && !!pull.checks?.passed && !pull.checks.failed && !pull.checks.running;
   const complete = !state.failed && !state.detailFailed && !state.talkFailed && state.talk?.head_sha === pull.head_sha && !state.talk.cut;
   const ready = !over && !rows.length && complete ? uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base }) : "";
-  return `${cached}${rules}${rows.join("")}${over || !pull.mine ? "" : mergePart(state, pull, ready)}${quiet}${review}`;
+  const fold = (key: string, label: string) => `<button type="button" class="pr-fold" data-pull-do="fold" data-value="${key}" aria-expanded="${!state.items.has(key)}">${icon("chevron-down")}${label}</button>`;
+  return `${cached}<div class="pr-grid">
+    <aside class="pr-side" data-pull-anchor="side"${state.items.has("status") ? " data-shown" : ""}>${rail}</aside>
+    <div class="pr-read">${readerTitle(state, pull)}${rules}
+      ${fold("hide-description", uiText("git.pulls.description"))}${state.items.has("hide-description") ? "" : description(state, pull)}
+      ${details(state, pull, settled)}
+      ${over || !pull.mine ? "" : mergePart(state, pull, ready)}${asked ? "" : review}
+      <div class="pr-activity" data-pull-anchor="activity">${fold("hide-activity", uiText("git.pulls.activity"))}
+        <button type="button" class="mw-toggle" data-pull-do="comments" aria-pressed="${state.items.has("comments")}">${uiText("git.pulls.only-talk")}</button>
+      </div>${state.items.has("hide-activity") ? "" : talk(state)}
+    </div>
+  </div>`;
 }
-
-/** How many rows `left` draws for the open pull request, for its title. */
-export const leftCount = (state: PullsState): number | null => state.detail?.mine && state.detail.standing.turn !== "done" ? left(state, state.detail).length : null;
 
 // --- Checks ---
 
@@ -238,8 +253,8 @@ export function threadHtml(state: PullsState, thread: PullThread, inFile = false
   if (!first) return "";
   const fix = state.detail && !thread.resolved ? fixPart(state, state.detail, "thread", thread.id, inFile) : { act: "", below: "" };
   const told = (message: PullMessage) => state.detail && !thread.resolved ? notePart(state, state.detail, message, inFile) : "";
-  const place = inFile ? "" : `<button type="button" class="pr-at" data-pull-do="line" data-value="${esc(thread.id)}" title="${esc(thread.path)}" translate="no">${esc(baseName(thread.path))}${thread.line ? ":" + thread.line : ""}</button>${thread.outdated ? `<small>${uiText("git.pulls.outdated")}</small>` : ""}`;
-  return `<article class="pr-talk"${thread.resolved ? " data-done" : ""}>${heading(first, place)}${inFile ? "" : excerpt(thread)}${words(state, first)}${told(first)}${replies.map(reply => `<div class="pr-re">${face(reply)}<div><strong>${nameOf(reply)}</strong>${words(state, reply)}${told(reply)}</div></div>`).join("")}${
+  const place = inFile ? action("thread", uiText("git.pulls.return"), { value: thread.id, glyph: "chevron-left" }) : `<button type="button" class="pr-at" data-pull-do="line" data-value="${esc(thread.id)}" title="${esc(thread.path)}" translate="no">${esc(baseName(thread.path))}${thread.line ? ":" + thread.line : ""}</button>${thread.outdated ? `<small>${uiText("git.pulls.outdated")}</small>` : ""}`;
+  return `<article class="pr-talk" data-pull-anchor="discussion:${esc(thread.id)}"${thread.resolved ? " data-done" : ""}>${heading(first, place)}${inFile ? "" : excerpt(thread)}${words(state, first)}${told(first)}${replies.map(reply => `<div class="pr-re">${face(reply)}<div><strong>${nameOf(reply)}</strong>${words(state, reply)}${told(reply)}</div></div>`).join("")}${
     thread.comments_total > thread.comments.length ? `<p class="pr-hint">${uiText("git.pulls.more-replies", { count: thread.comments_total - thread.comments.length })}</p>` : ""}${thread.resolved ? `<p class="pr-hint">${uiText("git.pulls.resolved")}</p>` : ""}${threadActs(state, thread, inFile, fix.act)}${fix.below}</article>`;
 }
 
@@ -251,17 +266,17 @@ const shownReview = (review: PullTalk["reviews"][number]) => Boolean(review.body
 
 function talk(state: PullsState): string {
   const said = state.talk;
-  const warning = state.talkFailed ? note(uiText("git.pulls.talk-failed"), retry("again")) : "";
-  if (!said && warning) return warning;
+  if (state.talkFailed && !said) return "";
   if (!said) return `<p class="pr-hint" role="status">${uiText("git.pulls.reading-talk")}</p>`;
   const open = said.threads.filter(thread => !thread.resolved), done = said.threads.filter(thread => thread.resolved);
   const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: (state.detail ? notePart(state, state.detail, message) : "") + commentActs(state, message, fix.act) + fix.below }; }), ...said.reviews.filter(shownReview).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
     .sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at));
-  const comment = `${lineSends(state)}${state.detail?.state === "open" ? commentPart(state) : ""}`;
+  const comment = `${lineSends(state)}${state.detail?.state === "open" ? commentPart(state, state.detail.viewer) : ""}`;
+  const events = state.items.has("comments") || !state.detail ? "" : `<div class="pr-events">${state.detail.merged_at ? `<p>${icon("git-branch")}${uiText("git.pulls.state.merged")} ${time(state.detail.merged_at)}</p>` : ""}${commits(state.detail)}</div>`;
   const handled = said.comments.filter(comment => comment.handled);
-  if (!open.length && !done.length && !rest.length && !handled.length) return (warning || `<p class="pr-hint">${uiText(said.more ? "git.pulls.talk-more" : "git.pulls.nobody-said")}</p>`) + comment;
-  return `${warning}<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${state.detail && (open.length || rest.length) ? fixNote(state, state.detail) : ""}${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${
-    done.map(thread => threadHtml(state, thread)).join("")}${handled.map(comment => `<article class="pr-talk" data-done>${heading(comment)}${words(state, comment)}<p class="pr-hint">${uiText("git.pulls.handled-here")}</p>${commentActs(state, comment)}</article>`).join("")}${said.more ? `<p class="pr-hint">${uiText("git.pulls.talk-more")}</p>` : ""}${comment}`;
+  if (!open.length && !done.length && !rest.length && !handled.length) return state.talkFailed ? comment + events : `${comment}<p class="pr-hint">${uiText(said.more ? "git.pulls.talk-more" : "git.pulls.nobody-said")}</p>${events}`;
+  return `${comment}<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${state.detail && (open.length || rest.length) ? fixNote(state, state.detail) : ""}${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${
+    done.map(thread => threadHtml(state, thread)).join("")}${handled.map(comment => `<article class="pr-talk" data-done>${heading(comment)}${words(state, comment)}<p class="pr-hint">${uiText("git.pulls.handled-here")}</p>${commentActs(state, comment)}</article>`).join("")}${said.more ? `<p class="pr-hint">${uiText("git.pulls.talk-more")}</p>` : ""}${events}`;
 }
 
 // --- The change ---
@@ -288,7 +303,7 @@ function change(state: PullsState, pull: PullDetail, path: string): string {
     const side = (name: string) => ({ workspace_id: "", workspace_name: "", path: name, source_plugin_id: "", content_version: 1 });
     const view = compareHunks("pull", { before: side(read.previous_path ?? path), after: side(path) }, read.patch, { created: read.change === "added", removed: read.change === "removed" });
     // Every file of a pull request is shown as its changed parts, so it is not said again over each one.
-    return renderDiff({ view: { ...view, partial: false, metadata_changes: read.previous_path !== null ? [uiText.text("git.diff.reader.msg.renamed", { from: read.previous_path, to: path })] : [] }, labels: diffLabels, sides: false, line_feedback: pull.state === "open",
+    return renderDiff({ view: { ...view, mode: state.items.has("split") && !state.items.has("compact") ? "split" : "unified", partial: false, metadata_changes: read.previous_path !== null ? [uiText.text("git.diff.reader.msg.renamed", { from: read.previous_path, to: path })] : [] }, labels: diffLabels, sides: false, line_feedback: pull.state === "open",
       primitives: { escape: esc, text: uiText.text, icon: name => icon(name as PluginIconName) } });
   } catch { return note(uiText("git.pulls.file-failed"), again); }
 }
@@ -319,14 +334,18 @@ export function sectionHtml(state: PullsState): string {
   if (!answer) return "";
   if (answer.state === "none") return "";
   if (answer.state !== "ready") return `<h2>${uiText("git.pulls.title")}</h2>${blocked(answer)}`;
-  // The open one keeps its place while it is read again, whoever's move it has become.
-  const all = [...answer.open, ...answer.merged], yours = all.filter(pull => pull.standing.turn === "you" || pull.number === state.open), others = all.filter(pull => !yours.includes(pull));
+  const all = [...answer.open, ...answer.merged], opened = all.find(pull => pull.number === state.open);
+  const cached = state.failed ? stale(answer.read_at, "list") : "";
+  if (opened) {
+    const pull = state.detail ?? opened, link = outside(pull.url, uiText("git.pulls.on-github"), "mw-btn mw-btn--ghost", "external");
+    return `${cached}<article class="pr-open" data-pull-anchor="open">${readerHead(state, pull, standing(pull).words, link)}${body(state)}</article>`;
+  }
+  const yours = all.filter(pull => pull.standing.turn === "you"), others = all.filter(pull => pull.standing.turn !== "you");
   if (!all.length) return `<h2>${uiText("git.pulls.title")}</h2><p class="pr-hint">${uiText("git.pulls.empty")}</p>`;
-  const waiting = others.filter(pull => pull.standing.turn === "wait").length, merged = others.length - waiting, count = leftCount(state), unlisted = answer.open_total - answer.open.length;
+  const waiting = others.filter(pull => pull.standing.turn === "wait").length, merged = others.length - waiting, unlisted = answer.open_total - answer.open.length;
   const rest = [waiting ? uiText("git.pulls.waiting", { count: waiting }) : "", merged ? uiText("git.pulls.merged", { count: merged }) : ""].filter(Boolean).join(" · ");
-  const draw = (pull: PullSummary) => row(state, pull, count);
-  return `<h2>${uiText("git.pulls.your-turn")}<span>${all.filter(pull => pull.standing.turn === "you").length}</span></h2>${
-    state.failed ? stale(answer.read_at, "list") : ""}${yours.map(draw).join("")}${
-    others.length ? `<button type="button" class="pr-rest" data-pull-do="rest" data-pull-anchor="rest" aria-expanded="${state.rest}"><span>${rest}</span>${icon("chevron-down")}</button>${state.rest ? others.map(draw).join("") : ""}` : ""}${
+  return `<h2>${uiText("git.pulls.title")}<span>${all.length}</span></h2>${
+    cached}${yours.map(row).join("")}${others.length <= 2 && !unlisted ? others.map(row).join("") :
+    others.length ? `<button type="button" class="pr-rest" data-pull-do="rest" data-pull-anchor="rest" aria-expanded="${state.rest}"><span>${rest}</span>${icon("chevron-down")}</button>${state.rest ? others.map(row).join("") : ""}` : ""}${
     unlisted > 0 ? `<p class="pr-hint">${uiText("git.pulls.unlisted", { count: unlisted })}</p>` : ""}`;
 }

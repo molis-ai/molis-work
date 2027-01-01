@@ -542,7 +542,7 @@ export async function serveHomeSnapshot(
     sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Maintenance requires local control authority", { text_key: "common.error.forbidden" }));
     return;
   }
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Maintenance connection closed", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Maintenance connection closed");
   try {
     const body = await readBody();
     if (

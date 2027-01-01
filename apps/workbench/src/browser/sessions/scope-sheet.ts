@@ -2,6 +2,7 @@ import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/
 import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
+import type { ExternalToolGap } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { currentProjectId, nextRovingTab, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./detail-view.js";
 import { sessionMark } from "./mark.js";
@@ -15,6 +16,10 @@ export interface ScopeSheetController {
   onSaved(listener: (scope: SessionScopeWithMeta) => void, signal?: AbortSignal, permitChanged?: () => void): void;
   notify(scope: SessionScopeWithMeta): void;
 }
+
+/** What is certain of a tool: the versions read on a computer, or that none was. */
+const triedText = (meta: SessionToolMeta) => [meta.does === "list" ? uiText.text("workbench.sessions.tool-list-only") : "",
+  meta.tried ? uiText.text("workbench.sessions.tool-tried", { versions: meta.tried }) : uiText.text("workbench.sessions.tool-not-tried")].filter(Boolean).join(" · ");
 
 function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSource | undefined, first = false): string {
   const id = escapeHtml(meta.id);
@@ -38,7 +43,7 @@ function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSour
     : "";
   if (first) return `<div class="sessions-first-tool"><label>${sessionMark(meta)}<strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)}</small>
     <input type="checkbox" class="mw-check" data-first-allow="${id}"${noConn ? " disabled" : ""}></label>${side}</div>`;
-  return `<div class="sessions-tool-row" data-scope-tool="${id}"><label class="sessions-tool-main"><input class="mw-check" type="checkbox" data-scope-allow="${id}"${checked ? " checked" : ""}${noConn || lost ? " disabled" : ""}><span class="sessions-tool-copy"><strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)} · ${uiText(isCloud ? "workbench.sessions.surface-cloud" : "workbench.sessions.surface-local")}</small>${warning}</span></label><div class="sessions-tool-side">${side}</div></div>`;
+  return `<div class="sessions-tool-row" data-scope-tool="${id}"><label class="sessions-tool-main"><input class="mw-check" type="checkbox" data-scope-allow="${id}"${checked ? " checked" : ""}${noConn || lost ? " disabled" : ""}><span class="sessions-tool-copy"><strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(triedText(meta))}</small>${warning}</span></label><div class="sessions-tool-side">${side}</div></div>`;
 }
 
 function selectedToolSources(scope: SessionScopeWithMeta): Map<string, ExternalSessionScopeSource> {
@@ -59,16 +64,35 @@ export function firstTools(scope: SessionScopeWithMeta): string {
   return rows(primary) + (more.length ? `<details class="sessions-more-tools"><summary>${uiText("workbench.sessions.more-tools", { count: more.length })}</summary>${rows(more)}</details>` : "");
 }
 
+const GAP_WORDS: Record<ExternalToolGap, string> = {
+  private_store: "workbench.sessions.gap-private-store", interactive_only: "workbench.sessions.gap-interactive-only", not_offered: "workbench.sessions.gap-not-offered",
+  needs_account: "workbench.sessions.gap-needs-account", unverified: "workbench.sessions.gap-unverified",
+};
+
+/** A tool that cannot be read: why, and what the person can do meanwhile. */
+function renderGapRow(meta: SessionToolMeta): string {
+  const command = meta.export_command, why = command ? uiText("workbench.sessions.gap-export-only") : meta.gap ? uiText(GAP_WORDS[meta.gap]) : "";
+  const way = command
+    ? `<p class="sessions-tool-export"><code>${escapeHtml(command)}</code><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-scope-copy="${escapeHtml(command)}">${icon("copy")}<span>${uiText("workbench.sessions.copy-command")}</span></button></p>`
+    : `<p>${uiText("workbench.sessions.gap-way", { tool: meta.display_name })}</p>`;
+  return `<details class="sessions-gap-row" data-scope-gap="${escapeHtml(meta.id)}"><summary><strong>${escapeHtml(meta.display_name)}</strong></summary><p>${why}</p>${way}</details>`;
+}
+
 function renderToolsPanel(scope: SessionScopeWithMeta, dirMode: ExternalSessionDirectoryScope["mode"] | null): string {
   const byId = selectedToolSources(scope);
-  const connected = scope.tool_meta.filter((m) => m.group === "connected");
-  const exportOnly = scope.tool_meta.filter((m) => m.group === "export_only");
-  const unsupported = scope.tool_meta.filter((m) => m.group === "unsupported");
-  const exportRows = exportOnly.map((m) => `<div class="sessions-tool-row"><div class="sessions-tool-copy"><strong>${escapeHtml(m.display_name)}</strong><small>${uiText("workbench.sessions.export-only-note")}</small>${m.export_command ? `<code>${escapeHtml(m.export_command)}</code>` : ""}</div>${m.export_command ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-scope-copy="${escapeHtml(m.export_command)}">${icon("copy")}<span>${uiText("workbench.sessions.copy-command")}</span></button>` : ""}</div>`).join("");
-  const unsupRows = unsupported.map((m) => `<div class="sessions-tool-row"><div class="sessions-tool-copy"><strong>${escapeHtml(m.display_name)}</strong><small>${escapeHtml(m.vendor)}</small></div>${renderBadge({ label: uiText.text(m.unsupported_kind === "not_open" ? "workbench.sessions.gap-not-open" : "workbench.sessions.gap-pending") })}</div>`).join("");
+  const rows = (tools: readonly SessionToolMeta[]) => tools.map(meta => renderConnectedRow(meta, byId.get(meta.id))).join("");
+  const connected = scope.tool_meta.filter(({ group }) => group === "connected"), rest = scope.tool_meta.filter(({ group }) => group !== "connected");
+  const work = connected.filter(({ does }) => does === "work"), read = connected.filter(({ does }) => does !== "work");
+  // One the person lets be read stays in sight, wherever its program went.
+  const gone = read.filter(({ id, here }) => !here && !byId.get(id)?.allowed), near = read.filter(tool => !gone.includes(tool));
+  const terminal = rest.filter(({ surface }) => surface === "cli"), elsewhere = rest.filter(({ surface }) => surface !== "cli");
+  const group = (title: string, body: string) => `<section class="sessions-scope-group"><h3>${title}</h3><div class="mw-permits">${body}</div></section>`;
+  const fold = (title: string, body: string) => (body ? `<details class="sessions-tools-fold"><summary>${title}</summary>${body}</details>` : "");
   const mixed = dirMode === null
     ? `<p data-mixed-folders class="sessions-scope-hint">${uiText("workbench.sessions.dir-mixed", { tools: listArg(scope.sources.filter(s => s.allowed && s.directories.mode === "all").map(s => s.display_name)) })}</p>` : "";
-  return `<section class="sessions-scope-group"><h3>${uiText("workbench.sessions.dir-scope-heading")}</h3>${mixed}<div class="mw-permits"><label class="sessions-tool-row"><span class="sessions-tool-main"><input type="radio" name="sessions-dir-mode" value="linked_projects"${dirMode === "linked_projects" ? " checked" : ""}><span class="sessions-tool-copy"><strong>${uiText("workbench.sessions.dir-linked-only")}</strong><small>${uiText("workbench.sessions.dir-linked-hint")}</small></span></span></label><label class="sessions-tool-row"><span class="sessions-tool-main"><input type="radio" name="sessions-dir-mode" value="all"${dirMode === "all" ? " checked" : ""}><span class="sessions-tool-copy"><strong>${uiText("workbench.sessions.dir-all")}</strong><small>${uiText("workbench.sessions.dir-all-hint")}</small></span></span></label></div><p class="sessions-scope-hint">${uiText("workbench.sessions.worktree-scope-note")}</p></section><section class="sessions-scope-group"><h3>${uiText("workbench.sessions.group-connected", { count: connected.length })}</h3><div class="mw-permits">${connected.map((m) => renderConnectedRow(m, byId.get(m.id as never))).join("")}</div></section><section class="sessions-scope-group"><h3>${uiText("workbench.sessions.group-export-only", { count: exportOnly.length })}</h3><div class="mw-permits">${exportRows}</div></section><section class="sessions-scope-group"><h3>${uiText("workbench.sessions.group-unsupported", { count: unsupported.length })}</h3><details><summary class="sessions-scope-hint">${uiText("workbench.sessions.show-unsupported")}</summary><div class="mw-permits">${unsupRows}</div></details></section>`;
+  return `<section class="sessions-scope-group"><h3>${uiText("workbench.sessions.dir-scope-heading")}</h3>${mixed}<div class="mw-permits"><label class="sessions-tool-row"><span class="sessions-tool-main"><input type="radio" name="sessions-dir-mode" value="linked_projects"${dirMode === "linked_projects" ? " checked" : ""}><span class="sessions-tool-copy"><strong>${uiText("workbench.sessions.dir-linked-only")}</strong><small>${uiText("workbench.sessions.dir-linked-hint")}</small></span></span></label><label class="sessions-tool-row"><span class="sessions-tool-main"><input type="radio" name="sessions-dir-mode" value="all"${dirMode === "all" ? " checked" : ""}><span class="sessions-tool-copy"><strong>${uiText("workbench.sessions.dir-all")}</strong><small>${uiText("workbench.sessions.dir-all-hint")}</small></span></span></label></div><p class="sessions-scope-hint">${uiText("workbench.sessions.worktree-scope-note")}</p></section>${group(uiText("workbench.sessions.group-work"), rows(work))}${
+    group(uiText("workbench.sessions.group-read"), rows(near) + fold(uiText("workbench.sessions.tools-gone", { count: gone.length }), rows(gone)))}${
+    group(uiText("workbench.sessions.group-gap"), terminal.map(renderGapRow).join("") + fold(uiText("workbench.sessions.gaps-elsewhere", { count: elsewhere.length }), elsewhere.map(renderGapRow).join("")))}`;
 }
 
 function permitDescription({ counts, allowed }: ExternalSessionProjectAiRead): string {

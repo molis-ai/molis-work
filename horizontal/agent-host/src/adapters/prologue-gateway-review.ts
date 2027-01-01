@@ -189,6 +189,14 @@ export function gatewayReview(input: string, view: ActionView, tool: string = GA
   return actionToolReview(view, tool, gatewayInput(view, parsed), accountSelection);
 }
 
+/** An action as people know it: whose it is, and what it is called. */
+export function actionWords({ action, provider }: Pick<ActionView, "action" | "provider">): AgentReviewWords {
+  const owner = provider.kind === "system" ? WORKBENCH_TEXT_OWNER : providerTextOwner(provider);
+  // A name with arguments of its own is composed only where every owner's words are at hand: the plain title stands for it here.
+  const named = provider.title_args ? undefined : provider.title_text;
+  return [named && "key" in named && named.owner === owner?.owner ? { ...named, fallback: provider.title } : provider.title, " · ", ownWord(action.title_text, action.title, owner) ?? action.title];
+}
+
 /** Both the round's fixed tools and its searchable gateway present the view held for the original proposal. */
 export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountSelection?: ServiceSelection) {
   const effect = view.action.effect;
@@ -207,10 +215,8 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown, 
       return [{ label_text: [ownWord(label_text, label, owner) ?? label], value }];
     }) };
   const ordinary = featured.size ? Object.fromEntries(Object.entries(proposal).filter(([key]) => !featured.has(key))) : sent;
-  // A name with arguments of its own is composed only where every owner's words are at hand: the plain title stands for it here.
-  const named = provider.title_args ? undefined : provider.title_text;
-  const action_text = [named && "key" in named && named.owner === owner?.owner ? { ...named, fallback: provider.title } : provider.title, " · ", ownWord(view.action.title_text, view.action.title, owner) ?? view.action.title];
-  const summary_text = accountSelection?.label ? [...action_text, " · ", accountSelection.label] : action_text;
+  const action_text = actionWords(view);
+  const summary_text = accountSelection?.label ? [...[action_text].flat(), " · ", accountSelection.label] : action_text;
   return { kind: "tool-operation", tool, summary_text, action_text, ...(pluginReview ? { plugin_review: pluginReview } : {}), fields: [
     reviewField("effect", { value_text: [reviewText(effect === "read" ? "workbench.assistant-review.value.scoped-query"
       : isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),

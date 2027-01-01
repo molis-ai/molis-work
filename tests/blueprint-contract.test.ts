@@ -97,6 +97,7 @@ test("SPC-C03: structural objects are closed to installation identity, credentia
   rejectAt({ ...blueprint, purpose: {} }, "$.purpose.first_result");
   rejectAt({ ...blueprint, steps: Array(1) }, "$.steps[0]");
   rejectAt({ ...blueprint, example_task: null }, "$.example_task");
+  rejectAt({ ...blueprint, example_task: { ...blueprint.example_task, prefill: "false" } }, "$.example_task.prefill");
 });
 
 test("SPC-C03: each proposal checks its own fields and reuses role and bounded JSON validation", () => {
@@ -258,8 +259,6 @@ test("118-3 a scene may say where it goes and ask one thing; what it asks is che
   const ask = { prompt: key("ask.prompt"), options: [key("ask.ai"), key("ask.energy")], title: key("ask.title"), first_task: key("ask.first") };
   const asking = { ...blueprint, place: "personal", ask } as Blueprint;
   assert.deepEqual(inspectBlueprint(asking, packageOptions), []);
-  assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, first_task_on_skip: "blank" } }, packageOptions), []);
-  rejectAt({ ...asking, ask: { ...ask, first_task_on_skip: "make a choice" } }, "$.ask.first_task_on_skip");
   assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, options: [] } }, packageOptions), [], "without options it is written");
   rejectAt({ ...asking, place: "project" }, "$.place", /personal/);
   rejectAt({ ...asking, ask: { ...ask, required: true } }, "$.ask.required");

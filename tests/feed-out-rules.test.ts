@@ -19,9 +19,8 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import {
-  createFeedRuleHandlers, feedRuleActions,
+  createFeedRuleHandlers, feedRuleActions, FEED_CAPTURE_USE_ID, INBOX_ADMIT_OPTION_ID, type FeedRuleJudgmentSelection,
 } from "@molis-ai/molis-work-plugin-feed";
-import { FEED_CAPTURE_USE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { undoInput } from "./fixtures/declared-undo.js";
@@ -373,6 +372,13 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
 });
 
 
+const selection: FeedRuleJudgmentSelection = {
+  validate: async reference => reference,
+  catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
+  preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+  slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => { throw new Error("unused"); },
+};
+
 test("Feed rule preview matches recent source messages without writes or backfill", async () => {
   const data = await harness();
   try {
@@ -382,25 +388,42 @@ test("Feed rule preview matches recent source messages without writes or backfil
       source: data.source, externalId: `preview-${index}`, title: index === 6 ? "LAUNCH now" : `Message ${index}`,
       summary: index === 5 ? "launch in summary" : "summary",
       body: index === 4 ? `launch in body ${privateSample}\n  original ending` : "body", tags: index === 3 ? ["launch"] : [],
+      ...(index === 2 && {
+        attachments: [{ attachment_id: "file-id", name: "退款申请.pdf", media_type: "application/pdf", byte_length: 972 }],
+        material: { material_id: "receipt", title: "Order", canonical_url: null, source_name: "Shop", published_at: null,
+          preview: "Order", content_hash: "hash", content_ref: "receipt-ref", content_available: true,
+          content_type: "text/plain", character_count: 8, captured_at: null, provenance: {} },
+      }),
       occurredAt: `2026-09-${String(index + 10).padStart(2, "0")}T00:00:00.000Z`, attention: false,
     });
     data.feed.ingestItem({ source: another, externalId: "foreign", title: "launch from another source", summary: "foreign", occurredAt: "2026-09-30T00:00:00.000Z", attention: false });
-    const service = new ActionService();
+    const service = new ActionService(), tried: string[] = [], read: string[] = [];
     service.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: "preview-project" },
-      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item) });
-    const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read"] })));
+      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => {
+        read.push(item.item_id);
+        return { ...item, materials: item.materials.map(material => ({ ...material, content: "Order 82" })) };
+      }, { ...selection, preview: async (_, input) => { tried.push(input); return { status: "ok", suggested_behavior_ids: [] }; } }) });
+    const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "model:invoke"] })));
     const writesBefore = data.store.db.prepare("SELECT total_changes() AS n").get();
     const before = data.feed.snapshot(DEMO_PROJECT_ID);
     const request = { method: "POST" as const, pathname: `${FEED_API}/out-rules/preview`, query: new URLSearchParams(), body: { source_id: data.source.source_id, contains: "launch" } };
     const response = await routes.handle(request);
     assert.equal(response?.status, 200);
-    const samples = (response?.body as { samples: { title: string; matched: boolean; input: string }[] }).samples;
+    const samples = (response?.body as { samples: { item_id: string; title: string; matched: boolean; input: string }[] }).samples;
     assert.deepEqual(samples.map(item => [item.title, item.matched]), [["LAUNCH now", true], ["Message 5", true], ["Message 4", true], ["Message 3", true], ["Message 2", false]]);
     assert.equal(samples[0]?.input, "LAUNCH now\nsummary\nbody");
     assert.equal(samples[2]!.input.includes(privateSample), false);
     assert.ok(samples[2]!.input.endsWith("\n  original ending"));
     const original = data.feed.snapshot(DEMO_PROJECT_ID).feed_items.find(item => item.title === "Message 4");
     assert.ok(original && data.feed.getFeedItem(DEMO_PROJECT_ID, original.item_id).body?.includes(privateSample), "only the judgment input is redacted");
+    assert.equal(tried.length, 0);
+    const trial = await routes.handle({ ...request, pathname: request.pathname + "-judgment", body: { item_id: samples[4]!.item_id, judgment: { capability_id: "fixture.judgment", provider_id: "fixture" } } });
+    assert.equal(trial?.status, 200);
+    assert.deepEqual(read, [samples[4]!.item_id], "only the message sent for judgment needs material text");
+    assert.equal(tried.length, 1);
+    const input = tried[0]!;
+    assert.ok(input.includes("Order 82") && input.includes("退款申请.pdf"));
+    assert.ok(!input.includes("file-id") && !input.includes("receipt-ref"));
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
     await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), { code: "feed.invalid_transition", text_key: "feed.error.rule-project-source" });
@@ -445,9 +468,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
     const ready = new Promise<void>(resolve => { entered = resolve; });
     service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
-        catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
-        preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
-        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => { throw new Error("unused"); },
+        ...selection,
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
@@ -472,9 +493,7 @@ test("Feed rule save checks what it writes after the wait: no field it did not g
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
-        catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
-        preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
-        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => { throw new Error("unused"); },
+        ...selection,
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));

@@ -348,7 +348,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const userResponse = withGoalLocale("zh", () => renderGoalHistory(page));
     const zh = (key: string) => withGoalLocale("zh", () => t.text(key));
     const acknowledgement = withGoalLocale("zh", () => t.text("goals.event-acknowledgement-body.who-read-what-title-cursor-cursor", {
-      who: "Claude Code 会话 ack-sess", what: "你的笔记", cursor: note.observed_event_cursor, title: reference.title,
+      who: "Claude Code 会话 ack-sess", what: "你的备注", cursor: note.observed_event_cursor, title: reference.title,
     }));
     assert.ok(userResponse.includes(acknowledgement), userResponse);
     for (const part of ["处理方式：留待后续步骤处理", SAID, zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), `data-locate-event="${note.event_id}"`, zh("goals.event-acknowledgement-body.locate-record-answers")]) {
@@ -363,7 +363,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     assert.ok(second);
     assert.equal(second.acknowledged_actor_kind, "runtime");
     const runtimeResponse = withGoalLocale("zh", () => renderGoalHistory(second));
-    assert.ok(runtimeResponse.includes("已读这条笔记「"), runtimeResponse);
+    assert.ok(runtimeResponse.includes("已读这条备注「"), runtimeResponse);
     assert.ok(!runtimeResponse.includes("你的"), "the person did not write it");
 
     // English: every phrase the card adds has an English form; only the person's and the session's own words stay as written.

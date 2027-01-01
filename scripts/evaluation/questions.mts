@@ -1,6 +1,6 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationRunView,
+  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, EVALUATION_SETS_APART, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { EVALUATION_BANK, EVALUATION_BANK_NEEDS } from "@molis-ai/molis-work-service-evaluation";
@@ -21,7 +21,7 @@ export function parseQuestionsScope(value: string): EvaluationRoundScope | undef
 
 export type QuestionsMemory = "on" | keyof typeof ARMS;
 const inScope = (scope: EvaluationRoundScope) => EVALUATION_BANK.filter(sample => sample.task && !sample.awaits
-  && (scope.kind === "all" || scope.kind === "set" && sample.set_id === scope.set_id || scope.kind === "samples" && scope.sample_ids.includes(sample.sample_id)));
+  && (scope.kind === "all" && !(sample.set_id && EVALUATION_SETS_APART.has(sample.set_id)) || scope.kind === "set" && sample.set_id === scope.set_id || scope.kind === "samples" && scope.sample_ids.includes(sample.sample_id)));
 const shippedOf = (sample_id: string) => EVALUATION_BANK.find(sample => Object.values(ARMS).some(arm => sample_id === `${arm.name}${sample.sample_id}`));
 
 /** A model that judges apart from the one that answers (`--judge-model`): its own provider in the scratch Home, with its own key. */
@@ -36,6 +36,9 @@ interface QuestionRun extends Pick<EvaluationRunView, "run_id" | "sample_id" | "
   readonly looked_at: Readonly<Record<string, EvaluationRunView["effective_verdict"]>>;
   /** What the Assistant did, by name and in order: whether it opened its memories itself shows here. */
   readonly did?: readonly string[];
+  /** For a question that has a plugin made: what became of it, and what each step after that gave back. A plugin that counts wrong shows only there. */
+  readonly made?: EvaluationAnswer["made"];
+  readonly steps?: EvaluationAnswer["steps"];
   /** The memories the question cannot do without, and whether the model was handed each. A question that says nothing of memories has none of this. */
   readonly needs?: readonly { readonly text: string; readonly given: boolean }[];
 }
@@ -56,12 +59,13 @@ const talliesOf = (questions: readonly EvaluationRoundQuestion[]) => EVALUATION_
   return own.length ? [{ purpose, total: own.length, passed: count("passed"), failed: count("failed"), unknown: count("unknown") }] : [];
 });
 
-const hasSomethingToKeep = (sample_id: string): boolean => EVALUATION_BANK.find(sample => sample.sample_id === sample_id)?.expectations
-  .some(one => one.source === "evaluator" && one.rule.about === "kept" && one.rule.points?.some(point => point.point_id === "whole")) ?? false;
+/** What a question looks for in what was kept; undefined when it goes by the answer alone, as the public benchmark does. */
+const keptPoints = (sample_id: string) => EVALUATION_BANK.find(sample => sample.sample_id === (shippedOf(sample_id)?.sample_id ?? sample_id))?.expectations
+  .flatMap(one => one.source === "evaluator" && one.rule.about === "kept" ? [one.rule.points ?? []] : [])[0];
 function looksOf(runs: readonly QuestionRun[]) {
-  const with_before = runs.filter(run => EVALUATION_BANK.find(sample => sample.sample_id === (shippedOf(run.sample_id)?.sample_id ?? run.sample_id))?.task?.before), questions = [...new Set(with_before.map(run => run.sample_id))];
+  const with_before = runs.filter(run => keptPoints(run.sample_id)), questions = [...new Set(with_before.map(run => run.sample_id))];
   return EVALUATION_SAMPLE_PURPOSES.flatMap(purpose => ([["answer", true], ["answer", false], ["kept", true], ["kept", false]] as const).flatMap(([look, to_keep]) => {
-    const own = questions.filter(id => hasSomethingToKeep(shippedOf(id)?.sample_id ?? id) === to_keep).map(id => with_before.filter(run => run.sample_id === id && run.purpose === purpose)).filter(all => all.length);
+    const own = questions.filter(id => keptPoints(id)!.some(point => point.point_id === "whole") === to_keep).map(id => with_before.filter(run => run.sample_id === id && run.purpose === purpose)).filter(all => all.length);
     const right = own.filter(all => all.every(run => run.looked_at[look] === "passed")).length, wrong = own.filter(all => all.some(run => run.looked_at[look] === "failed")).length;
     return own.length ? [{ purpose, look, to_keep, total: own.length, passed: right, failed: wrong, unknown: own.length - right - wrong,
       times: { total: own.flat().length, passed: own.flat().filter(run => run.looked_at[look] === "passed").length, failed: own.flat().filter(run => run.looked_at[look] === "failed").length } }] : [];
@@ -72,7 +76,7 @@ function questionRun({ run_id, sample_id, sample_version, sample_purpose, usage,
   const needs = EVALUATION_BANK_NEEDS.get(sample_id);
   return { run_id, sample_id, sample_version, purpose: sample_purpose, verdict: effective_verdict, usage, points: expectation_results.flatMap(result => result.judge?.points ?? []),
     looked_at: Object.fromEntries(expectation_results.map(result => [result.expectation_id, result.effective_verdict])),
-    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), memories: answer.memories, ...(answer.kept ? { kept: answer.kept, earlier: answer.earlier } : {}), recall_failed: answer.recall_failed, took_ms: answer.took_ms } : {}),
+    ...(answer ? { reply: answer.reply, ended: answer.ended, did: answer.steps.map(step => step.action), ...(answer.made ? { made: answer.made, steps: answer.steps } : {}), memories: answer.memories, ...(answer.kept ? { kept: answer.kept, earlier: answer.earlier } : {}), recall_failed: answer.recall_failed, took_ms: answer.took_ms } : {}),
     ...(needs && answer?.memories ? { needs: needs.map(text => ({ text, given: answer.memories!.some(memory => memory.text === text) })) } : {}) };
 }
 
@@ -123,10 +127,11 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
 }
 
 /** What one run took and, where it matters, whether it was handed what it needs: a wrong answer that never got it is another fault than one that did. */
-function renderRun({ verdict, usage, took_ms, memories = [], kept, earlier, looked_at, recall_failed, needs }: QuestionRun): string {
+function renderRun({ verdict, usage, took_ms, memories = [], kept, earlier, looked_at, recall_failed, needs, made }: QuestionRun): string {
   const missing = needs?.filter(need => !need.given).length, given = `${memories.length} ${memories.length === 1 ? "memory" : "memories"} given`;
   return `      ${verdict}: ${usage.model_requests} model ${usage.model_requests === 1 ? "request" : "requests"}, ${usage.input_tokens} + ${usage.output_tokens} tokens in + out, ${took_ms === undefined ? "no time on record" : `${(took_ms / 1_000).toFixed(1)} s`}`
     + (kept ? `; answer ${looked_at.answer ?? "not looked at"}, ${kept.length} kept of the earlier conversations: ${looked_at.kept ?? "not looked at"}${earlier?.length ? `; learned from ${earlier.filter(one => one.learned).length} of ${earlier.length} messages` : ""}${earlier?.some(one => one.ended === "asked") ? ", and it asked something back on the way" : ""}` : "")
+    + (made ? `; plugin ${made.ended}, ${made.installed ? "installed" : "not installed"}, ${(made.took_ms / 60_000).toFixed(1)} min and ${made.usage.model_requests} model requests to make, checked ${made.checks.length}x` : "")
     + (recall_failed ? "; looking for memories failed" : "") + (needs ? `; ${given}, ${!needs.length ? "none needed" : missing ? "not the one it needs" : "with the one it needs"}` : memories.length ? `; ${given}` : "");
 }
 

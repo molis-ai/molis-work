@@ -374,6 +374,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false;
+  let lineStarted: number | undefined;
   let tasksState: ReturnType<MattersLine["read"]>["state"] = "loading";
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {}, behind: ReadonlySet<string> = new Set();
   const itemScope = () => Boolean(activeItemId && !lineIsWhole());
@@ -526,7 +527,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     } else { if (paged && paged === focused) host.toNow(true); paged = ""; }
   };
   const restoreScopeLine = () => {
-    knownAt = null; tasksState = "loading"; askingSeen.forget(); looseSeen.forget(); tasks.clear(); draw({ events: [], issues: [] }); shown = ""; checking("");
+    lineStarted = undefined; knownAt = null; tasksState = "loading"; askingSeen.forget(); looseSeen.forget(); tasks.clear(); draw({ events: [], issues: [] }); shown = ""; checking("");
     const last = readCachedLine(cacheKey());
     if (last) { draw(last.line); knownAt = last.at; checking(last.at); }
   };
@@ -542,6 +543,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     const before = read ? adopt(read) : events, wasChecking = line.hasAttribute("data-checking");
     let enteredChecking = false;
     if (read) {
+      if (!sources) lineStarted = started;
       checking(null, false); knownAt = new Date().toISOString();
       try { sessionStorage.setItem(cacheKey(), JSON.stringify({ at: knownAt, line: { events: read.events, issues: read.issues } })); } catch { /* tab convenience */ }
     } else if (read === null) { checking(knownAt ?? "", false); tasks.offline(knownAt ? format.date(knownAt, "time") : ""); enteredChecking = !wasChecking; }
@@ -593,7 +595,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   restoreScopeLine(); paintKey();
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
-    read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), state: tasksState }),
+    read: () => ({ ...(lineStarted === undefined ? {} : { started: lineStarted }), events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), state: tasksState }),
     stopped: () => waitingEvents().filter(event => !event.tasks.waiting).map(event => event.subject),
     quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
     // Matters are looked at as a whole: the line goes back to what it was read for when their page is out of view.

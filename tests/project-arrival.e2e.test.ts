@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { ProjectService } from "@molis-ai/molis-work-module-projects";
 import { addProjectPlugin, createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
@@ -130,7 +131,8 @@ async function openChooser(t: TestContext, line = keptLine()) {
     if (path === "/") await waitFor("document.querySelector('#row-personal .credit-letter')");
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
-  return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };
+  const write = async (text: string) => { await evaluate(`${input}.focus()`); await command("Input.insertText", { text }, sessionId); };
+  return { ...browser, projectId: projectId!, others, press, view, briefs, open, write, settled, homeDirectory, remember, openInHost };
 }
 
 /** The space the input speaks to; and the name in focus, which is only what the person is looking at. */
@@ -140,6 +142,7 @@ const rowIds = "[...document.querySelectorAll('.credits .credit')].map(row => ro
 const lineText = "document.querySelector('#chooser-line').textContent";
 const emptyProjectLines = [zh("workbench.project-line.begin"), zh("workbench.project-line.not-kept")];
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+const tag = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent ?? null";
 const find = "[data-global-search-open]";
 
 test("the list opens on the project last opened, says where it stands, and Enter goes in", { timeout: 90_000 }, async t => {
@@ -658,6 +661,31 @@ test("a live project shows its running indicator beside the name when nothing is
   }
 });
 
+test("a matter without a source opens in its project without switching the current matter", { timeout: 60_000 }, async t => {
+  const chooser = await openChooser(t);
+  if (!chooser) return;
+  const { others, web, open, press, click, waitFor, navigate, evaluate } = chooser, project = others[2]!;
+  const api = `/projects/${project}/api/mainline`;
+  const add = async (name: string) => (await web.post<{ item: { item_id: string } }>(api + "/items/create", { name })).item.item_id;
+  const hall = await add("准备会场"), photo = await add("联系摄影师");
+  await web.post(api + "/switch", { item_id: hall });
+  chooser.remember();
+  await chooser.view(1440);
+  await open();
+  await press("End");
+  await waitFor(`${lineText}.includes("联系摄影师")`);
+  const index = await evaluate<number>(`[...document.querySelectorAll('#chooser-line .mt-row')].findIndex(row => row.textContent === "联系摄影师")`);
+  await navigate(() => click(`#chooser-line [data-mt-key="${index}"] .mt-row`));
+  await waitFor(`(() => {
+    const row = document.querySelector('[data-mt-open="${photo}"][aria-expanded=true]');
+    if (!row?.checkVisibility()) return false;
+    const box = row.getBoundingClientRect(), list = row.closest(".mt-scroll").getBoundingClientRect();
+    return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+  })()`);
+  assert.equal(await evaluate("location.pathname + location.hash"), `/projects/${project}/`);
+  assert.equal((await web.post<{ mainline: { current: string } }>(api + "/items/view", {})).mainline.current, hall);
+});
+
 test("reading the open projects again fails quietly over what was kept; a line that never came says so, and retry reads it", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
@@ -718,12 +746,10 @@ test("in English the list lays out cleanly too: longer words, the same room", { 
 test("UIC-14: the input keeps speaking to one space whatever is looked at, and its words go along when the person turns it to another", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, press, view, open, settled, command, sessionId, others } = chooser;
+  const { evaluate, waitFor, press, view, open, write, settled, others } = chooser;
   await view(1440);
   await open("/");
   await settled();
-  const tag = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent ?? null";
-  const write = async (text: string) => { await evaluate(`${input}.focus()`); await command("Input.insertText", { text }, sessionId); };
   assert.match(await evaluate<string>(`${input}.placeholder`), /目录交互验证/, "the first words it offers are about the project last opened");
   assert.equal(await evaluate(tag), null, "nothing is written, so nothing needs saying");
   await press("End");
@@ -806,36 +832,33 @@ test("sixty projects scroll in their own place, the keys keep the one in focus i
 test("a project list that could not be read still opens on the personal space, and the line says so until it is read", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, navigate, click, view, command, sessionId, origin } = chooser;
+  const { evaluate, waitFor, navigate, click, view, command, sessionId, origin, server } = chooser;
   for (const width of [1440, 390]) {
     await view(width, 900);
-    // Leave the old page before interrupting one catalog read. The Host serves both the
-    // failed chooser and its retry at the real address, in the same page session.
     await navigate(() => command("Page.navigate", { url: origin + "/health" }, sessionId));
-    t.mock.method(MolisWorkProjectCatalog.prototype, "listProjects", () => {
-      throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
-    }, { times: 1 });
-    await chooser.open("/");
+    // The page's own read (`catalog.listPartitions()`) fails once, from its request on: the browser's request for an icon reads the same list.
+    server.prependListener("request", function failTheRead(request) {
+      if (request.url !== "/") return;
+      server.off("request", failTheRead);
+      t.mock.method(ProjectService.prototype, "partitions", () => {
+        throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
+      }, { times: 1 });
+    });
+    await chooser.open();
     assert.deepEqual(await evaluate(rowIds), ["personal"], "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，我的工作台仍可正常使用。/);
     assert.equal(await evaluate("!!document.querySelector('#chooser-line [data-act=reload-list]')"), true, "with a way to try again");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
     if (width === 1440) {
-      await evaluate(`${input}.focus()`);
-      const words = "把周五的行程记在个人空间";
-      const receiver = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent";
-      await command("Input.insertText", { text: words }, sessionId);
-      await waitFor(`${receiver} === '我的工作台'`);
+      const words = "记一下周五的私人行程";
+      await chooser.write(words);
+      await waitFor(`(${tag}) === '我的工作台'`);
       await click("#chooser-line [data-act=reload-list]");
-      await waitFor("!document.querySelector('#chooser-line [data-act=reload-list]')");
-      assert.deepEqual(await evaluate(rowIds), ["personal", chooser.projectId, ...chooser.others]);
-      assert.equal(await evaluate(shown), chooser.projectId);
-      assert.equal(await evaluate(selected), "personal");
-      assert.equal(await evaluate(receiver), "我的工作台");
-      assert.equal(await evaluate(`${input}.value`), words);
+      await waitFor(`${shown} === '${chooser.projectId}'`);
+      assert.deepEqual(await evaluate(`[${selected}, ${tag}, ${input}.value]`), ["personal", "我的工作台", words]);
       await aimAt(chooser, chooser.others[0]!);
-      await waitFor(`${receiver} === 'Coding 开发沙盒' && ${input}.value === ${JSON.stringify(words)}`);
-      await chooser.open("/");
+      await waitFor(`(${tag}) === 'Coding 开发沙盒' && ${input}.value === ${JSON.stringify(words)}`);
+      await chooser.open();
       assert.deepEqual([await evaluate(selected), await evaluate(shown)], [chooser.projectId, chooser.projectId]);
     }
   }

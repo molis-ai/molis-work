@@ -89,6 +89,7 @@ export interface Removal {
 }
 
 export interface DatasetState {
+  preview: import("./panels.js").Preview | null;
   /** The directory: each table counted, not carried (its columns and rows are read when it opens). */
   records: Summary[];
   /** The table open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
@@ -161,6 +162,7 @@ export interface DatasetPage {
   renderTable(record: Dataset): void;
   showView(): void;
   renderTotals(): void;
+  showPanel(panel: import("./panels.js").Panel, reset?: boolean): void;
   renderVersions(versions: readonly Version[], append: boolean): void;
   loadVersions(id: string, signal?: AbortSignal, more?: boolean): Promise<void>;
   // Installed by the list part.

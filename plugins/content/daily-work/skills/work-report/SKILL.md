@@ -1,7 +1,7 @@
 ---
 name: work-report
 summary: "Write a daily, weekly or other periodic report from what actually changed, with sources, open matters and at most three next steps."
-description: "Turn what really changed over a period into a short report the reader can act on: results, decisions, what is still open or waiting, and next steps. Covers daily, weekly, monthly, stage and rolling reviews of one project or of the personal space. Use it when the person or a schedule asks what happened, what changed or how work went over a period."
+description: "Turn what really changed over a period into a short report the reader can act on: results, decisions, what is still open or waiting, and next steps. Covers daily, weekly, monthly, stage and rolling reviews of one project or of Personal Space. Use it when the person or a schedule asks what happened, what changed or how work went over a period."
 when_to_use: "A daily or weekly report, a brief, a recap of the last hours or days, a stage review, or a comparison with an earlier period."
 when_not_to_use: "The status of one known item, meeting minutes, a plan for new work, or choosing what to work on now."
 applies_to: assistant
@@ -26,12 +26,13 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 
 ## Organize the evidence
 
-- Follow the person's stated focus and order. Otherwise group changes by topic or time. Open with verified outcomes and decisions. Distinguish work that is ready to use, partly finished or awaiting acceptance. Activity counts alone cannot establish progress or importance.
-- Preserve priorities the person has set. Only rank changes or single one out as most important if the person asks you to.
-- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these. When a previous report is provided, distinguish new progress from what simply carries over.
+- Follow the person's stated focus and order. Otherwise group changes by topic or time. Rank them only when asked.
+- Lead with outcomes: what can now be used, what was decided, what is different. Tell finished, partly finished and prepared but not yet accepted apart. Numbers of messages, edits or calls are background, not results.
+- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these. Where the request puts the report before this one beside it, its reader knows what still stands: what only carries on is no news then.
 - Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
-- Offer lessons and practical suggestions when the evidence supports them. For example, explain a recurring cause of rework and suggest a way to prevent it. Distinguish observed facts, interpretations and suggestions. Suggest changing a Skill only when repeated evidence supports it.
+- Draw lessons and offer practical suggestions when the evidence supports them. In longer reviews, look for repeated results or causes of rework. Suggest changing a Skill only when repeated results support it.
+- Keep what the sources show apart from why you think it happened.
 - What a person or another tool says it did is what they say: name them ("Claude Code says it reproduced the error"). Report it as done only when another source shows the result.
 
 ## Write
@@ -56,4 +57,4 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 - The period and scope are stated, and every figure belongs to them.
 - Each important statement can be traced to a source that was read this time.
 - Every unread source is visible where its content is missing.
-- The opening explains what changed in the requested scope. Any lessons or suggestions have a clear basis and remain distinct from decisions.
+- The opening tells the reader what changed. Advice is clearly separate from decisions.

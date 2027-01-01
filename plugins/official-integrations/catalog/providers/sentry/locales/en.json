@@ -12,7 +12,7 @@
     "sentry.connection.inbound": "Sync issues from the connected Sentry organization",
     "sentry.connection.summary": "Issues and stack traces.",
     "sentry.connection.token-label": "Sentry auth token",
-    "sentry.guide.cli-link": "Sentry CLI",
+    "sentry.guide.cli-link": "View Sentry CLI",
     "sentry.guide.mcp-link": "View the official Sentry MCP",
     "sentry.guide.oauth-link": "View Sentry OAuth app",
     "sentry.setup.create-sentry-auth-token": "Create Sentry auth token",
@@ -20,7 +20,7 @@
     "sentry.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "sentry.permission.secret.reason": "Use your securely stored Sentry connection credentials",
     "sentry.issue.status": "Sentry · Change issue status",
-    "sentry.issue.status.help": "Resolve, ignore or reopen a Sentry issue.",
+    "sentry.issue.status.help": "Resolve, ignore, or reopen a Sentry issue.",
     "sentry.does.things": "issues and stack traces",
     "sentry.does.writes": "changing issue status",
     "sentry.does.watches": "issues in the connected organization"

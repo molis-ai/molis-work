@@ -20,7 +20,7 @@
     "box.guide.token-note": "Create an app in the Box Developer Console and get a developer token. Replace the token when it expires.",
     "box.oauth.note": "Configure read access in the Box app dashboard. Uploading or renaming files also requires write access.",
     "box.setup.open-box-developer-console": "Open Box Developer Console",
-    "box.permission.network.reason": "Search and download Box files and, with permission, upload and rename them",
+    "box.permission.network.reason": "Search and download Box files, and upload or rename them with your approval",
     "box.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "box.permission.secret.reason": "Use your securely stored Box connection credentials",
     "box.file.read": "Read a Box file",
@@ -29,6 +29,6 @@
     "box.file.upload.description": "Upload the selected file to the specified Box folder using the supplied name.",
     "box.does.things": "files",
     "box.does.writes": "uploading or renaming",
-    "box.does.watches": "changed files"
+    "box.does.watches": "new or modified files"
   }
 }

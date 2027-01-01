@@ -20,7 +20,7 @@
     "huggingface.permission.network.reason": "Verify your Hugging Face account, list models, search models and datasets, and read READMEs",
     "huggingface.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "huggingface.permission.secret.reason": "Use your securely stored Hugging Face connection credentials",
-    "huggingface.does.things": "models, datasets and READMEs",
+    "huggingface.does.things": "models, datasets, and READMEs",
     "huggingface.does.watches": "your model list"
   }
 }

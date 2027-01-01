@@ -120,24 +120,24 @@ test("work records require confirmation before applying an automatic cleanup per
     const { matching_records } = await home.web.post<ObservationCleanupPreview>("/api/observation/cleanup/preview", { time_range: "before_30d" });
     return [retention.mode, matching_records];
   };
-  assert.deepEqual(await stored(), ["90", 1]);
 
   const { page } = await recordsPage(t, home, "wide");
   await page.click('[data-wr-tab="clean"]');
-  const apply = '[data-wr-act="applyPeriod"]:enabled';
+  const apply = '[data-wr-act="applyPeriod"]';
   const visible = `document.querySelector('${apply}')`;
   const noDialog = () => page.evaluate("!document.querySelector('[data-page-dialog=confirm][open]')");
   const selected = "document.querySelector('[data-wr-period]:enabled')";
   const choose = async (period: string) => {
     await page.click("[data-wr-panel] [data-mw-select-trigger]");
     await page.click(`[data-wr-panel] [data-mw-select-option][data-value="${period}"]`);
-    if (period !== "keep" && period !== "manual") await page.wait(`${visible} && ${selected}?.value === '${period}'`);
+    if (period !== "keep" && period !== "manual") await page.wait(`${visible}?.matches(':enabled') && ${selected}?.value === '${period}'`);
   };
   const warnings = () => page.evaluate("document.querySelectorAll('.mw-items .mw-status--attention').length");
   const saved = async (period: string, remaining: number) => {
     await page.wait(`!${visible} && ${selected}?.value === '${period}'`);
     assert.deepEqual(await stored(), [period, remaining]);
   };
+  await saved("90", 1);
   await choose("30");
   assert.deepEqual(await stored(), ["90", 1], "the initial selection cannot change the policy or remove records");
   assert.equal(await page.evaluate(`(() => {
@@ -147,14 +147,17 @@ test("work records require confirmation before applying an automatic cleanup per
   })()`), true);
   assert.equal(await warnings(), 2);
   assert.equal(await noDialog(), true);
-  assert.equal(await page.evaluate(`${visible}.closest('[role=status]').textContent.includes(t.text('workbench.settings-work-records.period-confirm-body'))`), true);
+  assert.equal(await page.evaluate(`(() => {
+    const button = ${visible}, warning = button.closest('[role=status]');
+    return warning.querySelector('strong').textContent === t.text('workbench.settings-work-records.period-warning', { days: { kind: "number", number: 30, style: "decimal" } })
+      && warning.querySelector('p').textContent === t.text('workbench.settings-work-records.period-scope')
+      && button.textContent.trim() === t.text('workbench.settings-work-records.period-apply');
+  })()`), true);
   await page.click('[data-wr-act="cancelPeriod"]');
-  assert.equal(await page.evaluate(selected + ".value"), "90");
   await saved("90", 1);
   await choose("30");
   await page.click('[data-wr-tab="space"]');
   await page.click('[data-wr-tab="clean"]');
-  assert.equal(await page.evaluate(selected + ".value"), "90");
   await saved("90", 1);
   await choose("30");
   await page.click(apply);
@@ -163,8 +166,11 @@ test("work records require confirmation before applying an automatic cleanup per
   await choose("manual");
   await saved("manual", 0);
   await choose("365");
+  assert.equal(await warnings(), 0);
+  assert.equal(await page.evaluate("document.activeElement.dataset.wrAct"), "cancelPeriod");
   for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await saved("manual", 0);
+  assert.equal(await page.evaluate("document.activeElement.matches('[data-wr-panel] [data-mw-select-trigger]')"), true);
   await choose("keep");
   await saved("keep", 0);
   await choose("90");

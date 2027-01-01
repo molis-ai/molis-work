@@ -838,4 +838,21 @@ test("earlierStepReader enforces historical isolation boundaries, filters withdr
     await assert.rejects(reader("r1", "r2"), /No range is available for this id/);
     await assert.rejects(reader("c-read", "r2"), /No range is available for this id/);
   }
+
+  // P2-4②: missing currentAttempt fails closed (never defaults floor = 0), and lifeOf errors never pass as live.
+  attempts = [{ run_id: "r1", frozen: { ...baseFrozen }, told: [{ name: "live-doc", ref: liveRef }] }];
+  await assert.rejects(reader("r1", "r2"), /No range is available for this id/, "missing currentAttempt must fail closed");
+  await assert.rejects(reader("c-read", "r2"), /No range is available for this id/, "missing currentAttempt must refuse step reads");
+
+  attempts = [
+    { run_id: "r1", frozen: { ...baseFrozen }, told: [{ name: "live-doc", ref: liveRef }] },
+    { run_id: "r2", frozen: { ...baseFrozen } },
+  ];
+  const failingLifeReader = earlierStepReader({
+    runtime: { ...runtime, resources: { inspect: (ref: Parameters<typeof runtime.resources.inspect>[0]) => runtime.resources.inspect(ref), lifeOf: async () => { throw new Error("storage offline"); } } },
+    index: { read: async () => ({ ref: { kind: "session", id: "s1", revision: 1 }, attempts }) },
+    state: {},
+  } as never, session, client, feedbackFor());
+  const openedWithFailedLife = JSON.parse((await failingLifeReader("r1", "r2")).text) as { given: Array<{ name: string }> };
+  assert.deepEqual(openedWithFailedLife.given, [], "lifeOf errors must fail closed and omit given resources");
 });

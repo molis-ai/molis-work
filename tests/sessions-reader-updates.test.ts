@@ -198,6 +198,7 @@ async function openHandoff({ project = "alpha", locale = "zh", handoff }: { proj
     const send = await app.next("/projects/alpha/api/assistant/send");
     assert.equal(send.body.request_id, saved.request_id);
     assert.equal(send.body.text, saved.task);
+    assert.deepEqual(send.body.session_handoff, { handoff_id: saved.handoff_id, title: app.words("workbench.sessions.handoff.material", { tool: row.tool.display_name }) });
     assert.deepEqual(send.body.hand_to, [{ id: "plugin:writer", title: "Writer" }]);
     return send;
   };
@@ -223,17 +224,13 @@ async function openHandoff({ project = "alpha", locale = "zh", handoff }: { proj
 
 for (const original of [saved, { ...saved, whole: true, carried: [] }]) {
   test("SRB-18: a reopened request keeps exactly the selected material when switching to parallel, whole = " + original.whole, async () => {
-    const { press, actions, next, calls } = await openHandoff({ handoff: original });
-    assert.ok(actions().querySelector('[data-handoff="go-parallel"]'));
+    const { press, body, next, calls, sent } = await openHandoff({ handoff: original });
+    assert.ok(body().includes(text("workbench.sessions.handoff.count", { count: original.whole ? 1 : 2 })));
     press("go-parallel", true);
-    const cancel = await next("handoff/cancel");
-    assert.deepEqual(cancel.body, { handoff_id: original.handoff_id });
-    cancel.resolve({});
-    const begin = await next("handoff/begin");
-    assert.equal(begin.body.original, "parallel");
-    for (const field of ["project_id", "session_key", "task", "to", "whole", "carried"] as const) {
-      assert.deepEqual(begin.body[field], original[field], field);
-    }
+    const retry = await next("handoff/retry");
+    assert.deepEqual(retry.body, { handoff_id: original.handoff_id, parallel_in: original.project_id });
+    retry.resolve({ ...original, original: "parallel", stage: "ready" });
+    await sent();
     assert.deepEqual(calls, []);
   });
 }
@@ -255,14 +252,15 @@ for (const action of ["go-parallel", "retry"]) for (const again of [false, true]
     const retry = action === "retry";
     const { root, press, next, calls } = await openHandoff({ handoff: retry ? { ...saved, stage: "failed" } : saved });
     press(action);
-    const pending = await next(retry ? "handoff/retry" : "handoff/cancel");
+    const pending = await next("handoff/retry");
+    assert.deepEqual(pending.body, retry ? { handoff_id: saved.handoff_id } : { handoff_id: saved.handoff_id, parallel_in: saved.project_id });
     root.querySelector("[data-sessions-back]")!.click();
     const key = again ? row.session_key : "different";
     root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: key } });
     (await next("history")).resolve({ ...history(0, 2), session: { ...row, session_key: key } });
     (await next("handoff")).resolve({ tools: [], handoff: null });
     (await next("control")).resolve({ ...view("idle", 1), session_key: key });
-    await reply(pending, retry ? { ...saved, stage: "ready" } : {});
+    await reply(pending, { ...saved, original: retry ? saved.original : "parallel", stage: "ready" });
     assert.deepEqual(calls, []);
   });
 }
@@ -271,12 +269,18 @@ test("SRB-18: changing a reopened failed handoff preserves the original selectio
   const { press, items, next, actions } = await openHandoff({ handoff: { ...saved, stage: "failed" } });
   assert.ok(actions().querySelector('[data-handoff="again"]'));
   press("again");
-  await reply(await next("handoff/cancel"), {});
-  assert.ok(items().textContent.includes(saved.carried[1]!));
+  const cancel = await next("handoff/cancel");
+  assert.deepEqual(cancel.body, { handoff_id: saved.handoff_id });
+  await reply(cancel, {});
+  for (const note of saved.carried) assert.ok(items().textContent.includes(note));
+  assert.ok(!items().querySelectorAll("[data-handoff]").some(button => button.dataset.handoff!.startsWith("source:")));
   press("item:0");
   press("begin:parallel");
   const { body } = await next("handoff/begin");
-  assert.deepEqual([body.whole, body.carried, body.task, body.to], [false, saved.carried.slice(1), saved.task, saved.to]);
+  assert.ok(typeof body.handoff_id === "string" && body.handoff_id && body.handoff_id !== saved.handoff_id);
+  assert.equal(body.original, "parallel");
+  for (const field of ["project_id", "session_key", "task", "to", "whole"] as const) assert.deepEqual(body[field], saved[field], field);
+  assert.deepEqual(body.carried, saved.carried.slice(1));
 });
 
 test("SRB-18: an unavailable receiver leaves the saved handoff intact", async () => {
@@ -291,22 +295,20 @@ test("SRB-18: an unavailable receiver leaves the saved handoff intact", async ()
 });
 
 test("SRB-18: a refused parallel request leaves the original choices available for a manual retry", async () => {
-  const { panel, items, actions, press, next, calls } = await openHandoff({ handoff: saved });
+  const { body, press, next, calls, sent } = await openHandoff({ handoff: saved });
   press("go-parallel");
-  (await next("handoff/cancel")).resolve({});
-  (await next("handoff/begin")).reject(Object.assign(new Error("refused"), { status: 409 }));
+  const first = await next("handoff/retry");
+  first.reject(Object.assign(new Error("refused"), { status: 409 }));
   (await next("control")).resolve(view("stuck", 4));
-  await reply(await next("handoff"), { tools: [], handoff: null });
+  await reply(await next("handoff"), { tools: [], handoff: saved });
   assert.deepEqual(calls, []);
-  assert.ok(panel.textContent.includes(saved.task));
-  for (const note of saved.carried) assert.ok(items().textContent.includes(note));
-  assert.ok(!items().querySelectorAll("[data-handoff]").some(button => button.dataset.handoff!.startsWith("source:")));
-  assert.ok(actions().querySelector('[data-handoff="begin:parallel"]'));
-  press("begin:parallel");
-  const retry = await next("handoff/begin");
-  assert.deepEqual(retry.body.to, saved.to);
-  assert.equal(retry.body.whole, false);
-  assert.deepEqual(retry.body.carried, saved.carried);
+  assert.ok(body().includes(saved.task));
+  press("go-parallel");
+  const retry = await next("handoff/retry");
+  assert.deepEqual(retry.body, first.body);
+  retry.resolve({ ...saved, original: "parallel", stage: "ready" });
+  await sent();
+  assert.deepEqual(calls, []);
 });
 
 for (const outcome of ["existing", "closed", "left"]) {

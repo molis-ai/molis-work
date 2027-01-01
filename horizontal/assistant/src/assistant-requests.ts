@@ -5,8 +5,8 @@ import { assistantErrors } from "./assistant-errors.js";
 import { storedCharacter } from "./assistant-service-shared.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { createHash } from "node:crypto";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionReferenceOfGrant, ALL_AGENTS_SUBJECT_KEY, capability, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ActionView, EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReferenceOfGrant, ALL_AGENTS_SUBJECT_KEY, capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionReferenceOf, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { RoundAnswers } from "./assistant-round-actions.js";
 import { actionKey } from "./change-undos.js";
@@ -170,6 +170,9 @@ export class AssistantPermissionTransitions {
     if (this.#permissionTransitions.has(workId)) throw assistantErrors.state("Work lifecycle transition in progress", { key: "workbench.assistant.error.transition" });
   }
 
+  /** Something is being sent into it right now. */
+  takesInput(workId: string): boolean { return this.#permissionInputs.has(workId); }
+
   isArchiving(workId: string): boolean {
     return [...this.#permissionTransitions.get(workId) ?? []].some(entry => entry.kind === "archive");
   }
@@ -229,32 +232,15 @@ type Answered = ReadonlyMap<string, string>;
  * a table of its own; `onRevoked` (C-09) ends what was approved before.
  */
 export class AssistantActionPolicies {
-  readonly #revocations = new Map<string, number>();
   readonly #epochs = new Map<string, number>();
-  #subscribedTo: LocalPermissionService | undefined;
-  #unsubscribe: (() => void) | undefined;
 
   constructor(private readonly resolvePermissions: () => LocalPermissionService) {}
 
   private service(): LocalPermissionService {
-    const current = this.resolvePermissions();
-    if (this.#subscribedTo !== current) {
-      this.#unsubscribe?.();
-      this.#subscribedTo = current;
-      this.#unsubscribe = current.onRevoked(({ scopeKey, subjectKey, capability: name }) => {
-        if (scopeKey !== "home" || !name.startsWith(ACTION_PREFIX) || subjectKey !== ASSISTANT_SUBJECT && subjectKey !== ALL_AGENTS_SUBJECT_KEY) return;
-        const seen = `${subjectKey}\0${name}`;
-        this.#revocations.set(seen, (this.#revocations.get(seen) ?? 0) + 1);
-      });
-    }
-    return current;
+    return this.resolvePermissions();
   }
 
-  close(): void {
-    this.#unsubscribe?.();
-    this.#unsubscribe = undefined;
-    this.#subscribedTo = undefined;
-  }
+  close(): void {}
 
   private grants(service: LocalPermissionService): { disabled: Answered; confirmation: Answered } {
     const answered = (subjectKey: string, effect: "deny" | "ask") => new Map(service.listGrantsSync({ scopeKey: "home", subjectKey, capabilityPrefix: ACTION_PREFIX, effect })
@@ -292,7 +278,23 @@ export class AssistantActionPolicies {
 
   /** For one round of the Assistant in a project. */
   forRound(projectId: string | null): RoundAnswers {
-    return { asksEachTime: view => this.grants(this.service()).confirmation.has(actionKey(actionReferenceOf(view))), runsUnasked: view => this.runsUnasked(view, { kind: "assistant" }, projectId) };
+    return {
+      asksEachTime: view => this.service().check({
+        scope: view.action.scope === "home" || !projectId ? HOME_SCOPE : { kind: "partition", partitionId: projectId },
+        subject: permissionSubjectOf({ kind: "assistant" }),
+        caller: { principal: { kind: "assistant" }, project_id: projectId },
+        capability: capability.action(view.capability_id),
+        provider_id: view.provider.provider_id,
+        // Probe only explicit `ask` grants (`action:*` and `default:local_write`), preserving unset external/destructive permanent-remember behavior.
+        effect: view.action.effect === "local_write" ? "local_write" : "read",
+        by_agent: { undoable: true },
+      }).verdict === "prompt",
+      runsUnasked: view => this.runsUnasked(view, { kind: "assistant" }, projectId),
+      hold: (view, includeConfirmation = false) => this.hold("", actionKey(actionReferenceOf(view)), includeConfirmation, {
+        projectId: view.action.scope === "home" ? null : projectId,
+        effect: view.action.effect,
+      }),
+    };
   }
 
   private write(service: LocalPermissionService, key: string, answers: { enabled?: boolean | undefined; confirm?: boolean | undefined }): void {
@@ -302,11 +304,6 @@ export class AssistantActionPolicies {
       ops.push({ kind: "answer", input: { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability: name, answer: answers.enabled ? null : "deny" } });
     }
     if (answers.confirm !== undefined && answers.confirm !== confirmation.has(key)) {
-      // To be asked each time from now on ends what an AI was let do for good before: said later, it goes for every AI and every project.
-      if (answers.confirm) for (const { capability: kept, scope, subjectKey } of service.listGrantsSync({ capabilityPrefix: name.slice(0, -1), effect: "allow" })) {
-        const reference = actionReferenceOfGrant(kept);
-        if (reference && actionKey(reference) === key) ops.push({ kind: "answer", input: { scope, subjectKey, capability: kept, answer: null } });
-      }
       ops.push({ kind: "answer", input: { scope: HOME_SCOPE, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: name, answer: answers.confirm ? "ask" : null } });
     }
     if (!ops.length) return;
@@ -334,14 +331,30 @@ export class AssistantActionPolicies {
   setConfirmAlways(key: string, on: boolean): void { this.write(this.service(), key, { confirm: on }); }
 
   /** An approval given before the person refused the action, or asked to be asked, does not come back when they change their mind again (C-09). */
-  hold(_actorId: string, key: string, includeConfirmation = false): () => void {
-    this.service();
-    const name = permissionOf(key), seen = () => [ASSISTANT_SUBJECT, ...(includeConfirmation ? [ALL_AGENTS_SUBJECT_KEY] : [])]
-      .map(subject => this.#revocations.get(`${subject}\0${name}`) ?? 0).join();
-    const before = seen();
+  hold(_actorId: string, key: string, includeConfirmation = false, options?: { readonly projectId?: string | null; readonly effect?: EffectClass }): () => void {
+    const service = this.service(), epoch = service.revocationEpoch();
+    const name = permissionOf(key), reference = actionReferenceOfGrant(name);
+    const scopes = [permissionScopeKey(HOME_SCOPE), ...(options?.projectId ? [permissionScopeKey({ kind: "partition", partitionId: options.projectId })] : [])];
+    const subjects = [ASSISTANT_SUBJECT, ALL_AGENTS_SUBJECT_KEY];
+    const actions: Array<string | { readonly prefix: string }> = reference ? [{ prefix: name.slice(0, -1) }, capability.action(reference.capability_id)] : [name];
+    const kind = options?.effect === "local_write" || options?.effect === "external_send" || options?.effect === "destructive" ? capability.byDefault(options.effect) : undefined;
+    const revoked = () => scopes.some(scope =>
+      subjects.some(subject => actions.some(cap => service.revokedSince(epoch, scope, subject, cap)))
+      || (kind !== undefined && service.revokedSince(epoch, scope, ALL_AGENTS_SUBJECT_KEY, kind)));
+    const deniedOrAsked = (current: LocalPermissionService): boolean => {
+      if (reference && options?.effect) {
+        const scope = options.projectId ? { kind: "partition", partitionId: options.projectId } as const : HOME_SCOPE;
+        const subject = permissionSubjectOf({ kind: "assistant" }), caller = { principal: { kind: "assistant" as const }, project_id: options.projectId ?? null };
+        const check = (effect: EffectClass) => current.check({ scope, subject, caller, capability: capability.action(reference.capability_id), provider_id: reference.provider_id, effect, by_agent: { undoable: true } }).verdict;
+        const probe = check(includeConfirmation && options.effect === "local_write" ? "local_write" : "read");
+        return probe === "deny" || (includeConfirmation && probe === "prompt") || (kind !== undefined && check(options.effect) === "deny");
+      }
+      const { disabled, confirmation } = this.grants(current);
+      return disabled.has(key) || includeConfirmation && confirmation.has(key);
+    };
     return () => {
-      const { disabled, confirmation } = this.grants(this.service());
-      if (seen() !== before || disabled.has(key) || includeConfirmation && confirmation.has(key)) {
+      const current = this.service();
+      if (current !== service || revoked() || deniedOrAsked(current)) {
         throw assistantErrors.action_revoked("Approval predates a permission change", { key: "workbench.assistant.error.approval-outdated" });
       }
     };

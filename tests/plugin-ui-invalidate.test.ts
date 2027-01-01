@@ -5,7 +5,7 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPluginActionRoute, ObjectChanges } from "@molis-ai/molis-work-plugin-sdk";
 import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
 import { watchSelfRefresh, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -124,7 +124,12 @@ test("122-3 a viewless plugin still says which of its objects changed, though no
   client.invalidate({ subjects });
   client.invalidate({ topics: ["self"] });
   client.invalidate();
-  assert.deepEqual(told, [{ topics: [], subjects, objects: "gone" }, { topics: [], subjects }]);
+  assert.deepEqual(told.splice(0), [{ topics: [], subjects, objects: "gone" }, { topics: [], subjects }]);
+  // Noted where one write makes, changes and deletes several: each is told once, as what became of it.
+  const changes = new ObjectChanges(), note = (id: string) => ({ kind: "note", id });
+  changes.made("note", "new"); changes.changed("note", "new"); changes.changed("note", "old"); changes.made("note", "brief"); changes.gone("note", "brief");
+  changes.tell(client); changes.tell(client);
+  assert.deepEqual(told, [{ topics: [], subjects: [note("new")], objects: "made" }, { topics: [], subjects: [note("old")] }, { topics: [], subjects: [note("brief")], objects: "gone" }]);
 });
 
 test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision until it is stopped, and the new activation counts", { timeout: 60_000 }, async t => {

@@ -1,4 +1,5 @@
 import { unavailableReason } from "../skill-cards.js";
+import { skillStateText } from "../skill-client.js";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog, KitPack } from "@molis-ai/molis-work-contracts/services/kit";
@@ -122,7 +123,6 @@ export const bothWord = (scope?: SkillScope) => {
   return names.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: listArg(names) }) : readText("workbench.common.assistant");
 };
 
-const SKILL_STATE: Record<string, string> = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" };
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
   : unavailableReason(entry.availability.reason);
 
@@ -142,7 +142,7 @@ export function entryMark(entry: KitEntry): string {
   if (entry.kind === "tool") return entry.tool.writes ? badge(readText("workbench.kit.writes"), "warning") : badge(readText("workbench.characters.execution-read-only"));
   if (entry.kind === "mcp" && entry.ref.part === "server") return serverMark(entry);
   if (!entry.availability.available) return mark(reasonWord(entry), "hold", "unavailable");
-  if (entry.kind === "skill") return entry.skill.state === "off" ? mark(readText("workbench.skill-picks.state-off"), "quiet", "idle") : mark(readText(SKILL_STATE[entry.skill.state]!), "idle", "ready");
+  if (entry.kind === "skill") return entry.skill.state === "off" ? mark(readText("workbench.skill-picks.state-off"), "quiet", "idle") : mark(readText(skillStateText[entry.skill.state]), "idle", "ready");
   if (entry.kind === "prompt") {
     if (entry.version?.change?.kind === "default_updated") return mark(readText("workbench.settings-prompts.default-updated"), "attention", "ready");
     return entry.prompt.edited ? mark(readText("workbench.settings-agent-diagnostics.version"), "idle", "ready") : mark(readText("workbench.settings-prompts.default"), "quiet", "idle");

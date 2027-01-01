@@ -45,6 +45,8 @@ export interface IssueModelBehavior {
   rateLimited?: { times: number; retryAfterSeconds: number };
   /** The Assistant's calls answered in this order, each a tool call or words (`text`); a function reads the request first. Past the end: `replyText`. */
   script?: Array<ScriptedStep | ((body: { messages: unknown[] }) => ScriptedStep)>;
+  /** The open work item a new conversation is said to belong to when it is named, by its name. */
+  belongs?: string;
   /** Assistant calls are held until this settles: a round stays running meanwhile. */
   held?: Promise<void>;
 }
@@ -61,7 +63,7 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     // A new work's automatic title (decision 91 ④) is the request itself here, so a test finds each work by what was asked.
-    const raw = Buffer.concat(chunks).toString("utf8"), review = requestAsWorkTitle(raw) ?? asideReply(raw);
+    const raw = Buffer.concat(chunks).toString("utf8"), review = requestAsWorkTitle(raw, behavior.belongs) ?? asideReply(raw);
     // The ending review (D1②) and knowledge's background cards are answered aside, so neither spends a scripted turn or counts as a request.
     if (review) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(undefined, review)); return; }
     const body = JSON.parse(raw);

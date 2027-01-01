@@ -5,6 +5,7 @@ import vm from "node:vm";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MiniElement } from "./mini-element.js";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
+import { MiniElement } from "./mini-element.js";
 import { pageClientScript } from "./page-client-script.js";
 import { pageRequest } from "./page-request.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./page-text-packs.js";

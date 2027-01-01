@@ -4,13 +4,13 @@
   "locale": "ja",
   "messages": {
     "loom.connection.auth-help": "Loom ワークスペースを Atlassian サイトに連携してから、Rovo MCP で接続してください。",
-    "loom.connection.inbound": "Rovo MCP で録画とコメントを取得",
+    "loom.connection.inbound": "MCP での録画とコメントの取得",
     "loom.connection.summary": "Atlassian Rovo MCP 経由で連携サイトの録画を読み取ります。",
     "loom.connection.purpose": "Atlassian Rovo を通じて、許可した Loom の録画とコメントにアクセスします。",
     "loom.guide.mcp-link": "Atlassian Rovo MCP を見る",
     "loom.guide.mcp-note": "Loom ワークスペースを Atlassian サイトに連携し、Rovo MCP で接続してください。",
     "loom.setup.view-loom-api-guide": "Loom API ガイドを見る",
     "loom.permission.network.reason": "Atlassian Rovo MCP を通じて、許可された Loom の録画とコメントにアクセスします",
-    "loom.permission.secret.reason": "安全に保存された Loom の接続資格情報を使用します"
+    "loom.permission.secret.reason": "安全に保存された Loom の接続認証情報を使用します"
   }
 }

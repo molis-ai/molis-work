@@ -35,7 +35,21 @@ export type AgentExecutionReminderFacts =
   | { readonly kind: "living-document"; readonly path: string; readonly bytes: number; readonly appends: number }
   /** Modules are directories in the round's folder that hold a package manifest (`.` is the folder itself). */
   | { readonly kind: "scope"; readonly step_modules: readonly string[]; readonly new_modules: readonly string[] }
-  | { readonly kind: "macro"; readonly changes: readonly AgentStructureChange[] };
+  | { readonly kind: "macro"; readonly changes: readonly AgentStructureChange[] }
+  /** About to end, and the records still show this of what it changed (`unsettledWork`): each is said once in a piece of work. */
+  | { readonly kind: "unsettled"; readonly items: readonly AgentUnsettledItem[] };
+
+/** How a command or a check that did not succeed ended. */
+type UnsettledEnd = number | "timed-out" | "signal";
+
+/** One thing the records show of what was changed since the person last wrote. A fact, never a verdict: no receipt says whether a command was a check. */
+export type AgentUnsettledItem =
+  /** A check the person keeps for the folder: its newest run did not pass or came to nothing, or a file it looks at changed after it passed. */
+  | { readonly what: "check"; readonly check_id: string; readonly name: string; readonly state: "failed" | "not-run" | "stale"; readonly end?: UnsettledEnd }
+  /** Files changed, and since then no command ran and no check of the person's looked at them. */
+  | { readonly what: "unchecked"; readonly files: number }
+  /** The newest run of this command line did not succeed. `changed_since`: files changed after it. `failed_before`: it had not succeeded before the first change either. */
+  | { readonly what: "command"; readonly command: string; readonly end: UnsettledEnd; readonly changed_since?: true; readonly failed_before?: true };
 
 /**
  * One change to the project's structure a turn made, read from a manifest it wrote, each manifest parsed by its own format only: a

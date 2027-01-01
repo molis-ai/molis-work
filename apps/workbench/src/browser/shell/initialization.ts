@@ -6,7 +6,7 @@ import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mount as mountContext } from "../contextual/entry.js";
-import { forgetFirstTask, readFirstTask } from "../first-task.js";
+import { readFirstTask } from "../first-task.js";
 import { materialsReader } from "../materials/reader.js";
 import { mountMaterialsStage } from "../materials/reader.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -38,7 +38,7 @@ import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
 import { bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
-import { subscribeShellEvents } from "../shell-event-stream.js";
+import { changedElsewhere, subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
 import type { DeferredHost, Records, Route, ShellUi } from "./ports.js";
 import { createSettingsDirectory } from "./settings-directory.js";
@@ -276,6 +276,7 @@ function mountHomeAndDeferred(
       headers: () => molisWorkControlHeaders(),
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
+      closeItem: (...args) => tw?.closeItem!(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
@@ -359,6 +360,13 @@ export function mountMainlineWidgets(
                     run();
                 },
               }),
+            heardElsewhere: (run) =>
+              void subscribeShellEvents({
+                frame(frame) {
+                  const changed = changedElsewhere(frame, page.project.project_id);
+                  if (changed !== undefined) run(changed);
+                },
+              }),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",
@@ -389,6 +397,8 @@ function mountAssistantAndSurfaces(
   const positionRead: NonNullable<Host["positionRead"]> = (path, body, signal) =>
     molisWorkRequest(route(path), { body, signal });
   refs.assistantIsland = createAssistant({
+    firstTask: readFirstTask(project.project_id),
+    homeReady: refs.projectHome?.ready,
     translate: readText,
     showToast,
     route,
@@ -415,9 +425,6 @@ function mountAssistantAndSurfaces(
     project: { id: project.project_id, title: project.display_name },
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
-  // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
-  const firstTask = readFirstTask(project.project_id);
-  if (firstTask) void refs.assistantIsland?.offer(firstTask).then((settled) => { if (settled) forgetFirstTask(); });
   mountContext(
     {
       translate: readText,
@@ -451,7 +458,7 @@ function mountAssistantAndSurfaces(
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title!),
     openPluginRecord: (plugin, id) => tw?.openPluginRecord(plugin, id),
     openItemView: (plugin, view) => tw?.setItemView!(plugin, view!),
-    closeItem: (plugin, id) => tw?.closeItem!(plugin, id),
+    closeItem: (...args) => tw?.closeItem!(...args),
     projectTitle: project.display_name,
   });
   globalThis.molisPlacement = placement;

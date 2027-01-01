@@ -39,7 +39,7 @@ import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./as
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
 import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
-import { AssistantWorkReads, listWorkViews, readRoundChanges, readWorkView, type WorkSnapshotOptions } from "./assistant-work-reads.js";
+import { AssistantWorkReads, listWorkViews, readRoundChanges, readRoundFiles, readWorkView, type WorkSnapshotOptions } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantSubtaskReports, AssistantWorkSubtasks, subtaskInputSessions, type PartTakeBack } from "./assistant-work-subtasks.js";
 import { AssistantSubtasks } from "./assistant-subtasks.js";
 
@@ -117,7 +117,7 @@ abstract class AssistantRuntimeOperations {
   /** The person checks what became of one round's steps: the receipts answer for each, and what they say is kept with the step. Nothing is replayed. */
   async checkSteps(workId: string, runId: string, control: AgentActionReviewControl): Promise<AssistantRecovery> {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter(RUNTIME), { recovery } = adapter;
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    if (!work.session_id || !this.store.round(work.work_id, runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     if (!recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     const ref = { session_id: work.session_id, run_id: runId }, steps = await inAssistantWorkEffect(adapter, control, () => recovery.checkSteps(ref));
     if (steps.some(step => step.outcome !== "unknown")) {
@@ -131,7 +131,8 @@ abstract class AssistantRuntimeOperations {
   /** A picture one of the Assistant's own rounds took of a page, for the person. No action answers with it (S-round-pictures). */
   async roundPicture(workId: string, runId: string, pictureId: string): Promise<{ media_type: string; data: string }> {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter(RUNTIME);
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === runId && round.executor !== "plugin")) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    const round = work.session_id && this.store.round(work.work_id, runId);
+    if (!work.session_id || !round || round.executor === "plugin") throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     if (!adapter.readPicture) throw assistantErrors.unsupported("This runtime keeps no pictures", { key: "common.error.invalid" });
     const { media_type, bytes } = await adapter.readPicture({ session_id: work.session_id, run_id: runId }, pictureId);
     this.store.get(this.actorId, workId);
@@ -147,13 +148,20 @@ abstract class AssistantRuntimeOperations {
     return readRoundChanges(actions, made);
   }
 
+  /** The same for the files one of the Assistant's own rounds wrote in its folder. */
+  async fileChanges(workId: string, runId: string): Promise<AssistantChanges> {
+    const work = this.store.get(this.actorId, workId), round = this.store.round(work.work_id, runId);
+    if (!work.session_id || !round?.folder || round.executor === "plugin") throw assistantErrors.not_found("No changes to read for this result", { key: "common.error.not-found" });
+    return readRoundFiles(await this.ports.host(), work, runId);
+  }
+
   /**
    * The person ends an interrupted round, with the sub-tasks that were cut off with it, so the work can go on. Never re-runs any of it. A write
    * nobody can vouch for stays unknown, with its card.
    */
   async closeInterrupted(workId: string, input: { run_id: string; version: number }, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    if (!work.session_id || !this.store.round(work.work_id, input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const { run_id, version } = input;
     if (!Number.isSafeInteger(version)) throw assistantErrors.invalid("Invalid interrupted turn version", { key: "common.error.invalid" });
     const adapter = (await this.ports.host()).adapter(RUNTIME), { recovery } = adapter;
@@ -334,7 +342,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     } else if (control?.kind === "withdraw") {
       const access = assistantEndControl(this.store, work, caller);
       const beforeEffect = async () => access.beforeEffect();
-      await withdrawInput(work, this.store.rounds(work.work_id), control, {
+      await withdrawInput(work, this.store, control, {
         beforeEffect, assertCurrent: access.assertCurrent,
         executor: () => this.dispatcher.executorOf(work, { control: {
           beforeEffect, assert_authority_current: access.assertCurrent,
@@ -410,7 +418,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     const children = this.store.delegatedBy(this.actorId, original, "any");
     const release = this.store.permissionTransitions.holdWorkPermissions([workId, ...children.map(item => item.work_id)], true, archived ? "archive" : "restore");
     let work: StoredWork;
-    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller, transfer); }
+    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.continuations, this.starting, original, [original, ...children], archived, caller, transfer); }
     finally { release(); }
     const hasSession = work.session_id || work.executor.kind === "plugin" && work.executor.session_id;
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");
@@ -483,7 +491,7 @@ function wireAssistantCollaborators(
       } catch (error) { local.release(); throw error; }
     },
     setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
-    host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), due: ports.due ?? NO_DUE,
+    host: () => ports.host(), state: (host, work) => service.reads.stateBeside(host, work), due: ports.due ?? NO_DUE,
     send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
       service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
   const delegations: AssistantDelegations = new AssistantDelegations({ store, actorId, authority: work => ports.authority(work),
@@ -592,8 +600,11 @@ function wireAssistantCollaborators(
   // One an earlier Host left under way did not go on, and is not made up for.
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
-    changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, lately: async (project, since) => await ports.proactive?.lately(project, since) ?? { changed: [], by_hand: [] }, settleUse: () => usage.today(),
-    reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); } });
+    changes: async (project, since) => await ports.proactive?.changes(project, since) ?? null, byHand: async (project, since) => await ports.proactive?.byHand(project, since) ?? [],
+    settleUse: () => usage.today(),
+    reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); },
+    erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },
+    apart: run => { void hostStarted(run).catch(error => { if (!background.signal.aborted) hostLog.warn("assistant", "earlier_look_kept", error); }); } });
   // Switched off, whoever changed it: what is under way ends at once.
   store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),

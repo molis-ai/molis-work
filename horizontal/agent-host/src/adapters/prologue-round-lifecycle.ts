@@ -14,7 +14,7 @@ import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { executionReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput } from "./prologue-inputs.js";
-import { type PrologueHostStop, sameRef } from "./prologue-node-kit.js";
+import { type PersonAskListener, type PrologueHostStop, sameRef } from "./prologue-node-kit.js";
 import { workPaths } from "./prologue-conversation-board.js";
 import { withInteractionRepairLimit } from "./prologue-questions.js";
 import { roundGateway } from "./prologue-round-gateway.js";
@@ -193,6 +193,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
+  state.laterSteps.drop(started.run.ref.id);
   void deps.folderChecks?.roundEnded(started.run.ref.id).catch(() => undefined);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   // While the Host closes nothing more is settled: it is as it starts again.
@@ -269,7 +270,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   const settle = (type: TerminalRunState) => {
     if (settled) return;
     settled = true;
-    queueMicrotask(() => { unsubscribe?.(); });
+    queueMicrotask(() => { unsubscribe?.(); offAnswers?.(); deps.state.personAsks.delete(hostAsks); });
     if (at.actionReviews.releaseRun(started.run.ref.id) && deps.state.actionReviews.get(at.session.ref.id) === at.actionReviews) {
       deps.state.actionReviews.delete(at.session.ref.id);
     }
@@ -284,6 +285,9 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   const observeSupplement = appliedSupplements(deps.index, input.session_id, input.selectPrompt,
     () => stopForHost("supplement-unavailable", "An instruction or method the supplement named is unavailable"),
     [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
+  const offAnswers = deps.approvals?.subscribeAnswered((run, pendingId) => { if (run.run_id === started.run.ref.id) at.surface.steps?.answered(pendingId); });
+  const hostAsks: PersonAskListener = (run, reviewId, asking) => { if (run.run_id === started.run.ref.id) at.surface.steps?.hostAsks(reviewId, asking); };
+  deps.state.personAsks.add(hostAsks);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
     if (event.type === "model-switched" && at.compactionConnection.pending) {
       at.compactionConnection.current = at.compactionConnection.pending;
@@ -291,6 +295,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     }
     observeSupplement(event);
     if (event.type === "steer-applied" || event.type === "steer-withdrawn") at.surface.words?.over(event.steerId);
+    at.surface.steps?.observe(event);
     at.reminders?.observe(event);
     deps.state.laterSteps.observe(started.run.ref.id, event);
     deps.folderChecks?.observe(input.session_id, started.run.ref.id, event);

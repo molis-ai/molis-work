@@ -215,7 +215,7 @@ export interface ContextGatewayOwner {
  * No catalog opens during describe or validation.
  */
 export async function serveRuntimeContext(request: IncomingMessage, response: ServerResponse, rawBody: Record<string, unknown>, owner: ContextGatewayOwner): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "The Runtime context connection was closed", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "The Runtime context connection was closed");
   const instance = owner.host.instanceId;
   let cache: ContextCacheUpdate = { kind: "none" };
   let identity: ReturnType<typeof authenticateMcpClientProof> | undefined;

@@ -71,6 +71,8 @@ export interface SessionIndex {
   checks_ended?: number;
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
   network_off?: true;
+  /** The sub-tasks the person stopped while no round was at work here, each by the attempt they stopped (`AgentSubagentsCapability.stoppedByPerson`). */
+  stopped_subtasks?: { subagent: string; key: string; run: string }[];
   /** What compacting this session between its rounds came to (prologue-compact-session.ts). */
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
   /** What the person said of the writes in this conversation's tree nobody knew the outcome of, by effect. */
@@ -79,10 +81,12 @@ export interface SessionIndex {
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** The Host started this round only to tell the person something: nobody asked for it, and the session did not go on in it. */ telling?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** The Host started this round because a wait was over, not the person; one they queued is theirs. */ by_itself?: true; /** The Host started this round only to tell the person something: nobody asked for it, and the session did not go on in it. */ telling?: true; /** What was still open of the conversation as this round began (`AgentRoundOrigin`). */ goes_on_from?: import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentRoundOrigin; /** When somebody gave up something the conversation waited for, with this its latest round (`cancel-wait`): that it ends so is their doing. */ given_up?: string; /** A wait that was over and this round's to take up, given up with the round as it was stopped, and the questions of its helpers that were open then: nothing goes on for those, and once the round has let go of it the step waits anew for what is still out (`waitAnew`). */ let_go?: { wait_id: string; asked: string[] }; /** The round was given the side panel (`roundPanel`). */ side_panel?: true; /** The pick of a role its start was made with at hand (`picked`). */ saw_pick?: string; task: string; subagent_errors?: Record<string, string>; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
+    /** This round is a sub-task's and the person themselves stopped it. */
+    stopped_by_person?: true;
     /** Only this parent attempt owns these exact new-child generation facts. */
     child_openings?: ChildOpeningFact[];
     /** Per-subagent attempt ceilings and retry origins recorded under the parent attempt (BL-051). */
@@ -448,7 +452,7 @@ export function childGeneration(facts: unknown, parentRun: string, session: Exac
  * The session whose start record a round of this one has: its own, or for a round carried over when the conversation branched off,
  * the conversation it came from (and so on up), only while they have the same owner.
  */
-async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
+export async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
   const seen = new Set<string>();
   let at: SessionIndex | undefined = saved;
   while (at && !at.attempts.some(attempt => attempt.run_id === runId)) {

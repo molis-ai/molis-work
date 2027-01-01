@@ -1,6 +1,6 @@
 import { type BackgroundTask, type ExactRef, type HeldWait, type Runtime, type SubagentHandle, type WaitCondition } from "@prologue/sdk";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -8,7 +8,8 @@ import { agentErrors } from "../errors.js";
 import { ACTION_QUERY_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import { JOB, type Node } from "./prologue-board-nodes.js";
-import { backIn, boardNode, boardRef, codeOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
+import type { SessionIndex } from "./prologue-session-index.js";
+import { backIn, boardNode, boardRef, codeOf, helpersOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
 
 /** The Host's wait that ends a followed job's step: the latest one the step was followed by. */
 const jobWait = (runtime: Runtime, graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);
@@ -131,10 +132,10 @@ export interface WaitSessions {
   lastStarted: AgentCollaborationPort["lastStarted"];
   /** The round that handed out the part a step of this session's board stands for, or last called it back. */
   handedBy(sessionId: string, node: string): Promise<string | undefined>;
-  /** Check again inside the session write queue: another round may have taken up the wait by then. */
-  givenUp(sessionId: string, at: string, check: () => void): Promise<void>;
-  /** The part whose step this wait stands on, if it is one that was handed to its session, ends with it. Answers whether it was. */
-  endParts(sessionId: string, actor_id: string | undefined, note: string, on: WaitCancellation): Promise<boolean>;
+  /** Something the session waits for is being given up, now; `let_go`: by the round that was to take it up, which is stopped. What it answers takes that back, where it could not be. */
+  givenUp(sessionId: string, at: string, check: () => void, let_go?: SessionIndex["attempts"][number]["let_go"]): Promise<() => Promise<void>>;
+  /** The part whose step this wait stands on, if it is one that was handed to its session, ends with it. `before`: told right before it does. Answers whether it was. */
+  endParts(sessionId: string, actor_id: string | undefined, note: string, on: WaitCancellation, before: () => Promise<void>): Promise<boolean>;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -346,12 +347,15 @@ async function readSessionWaitView({ runtime, sessions, starts, together }: Wait
   };
 }
 
+type Stopping = NonNullable<Parameters<AgentCollaborationPort["control"]>[4]>;
+
 async function controlPrologueWait(
   ctx: WaitsViewContext,
   project: string,
-  control: AgentCollaborationControl,
+  control: Parameters<AgentCollaborationPort["control"]>[1],
   actorId?: string,
   start?: () => Promise<unknown>,
+  stopping?: Stopping,
 ): Promise<AgentCollaborationSessionView> {
   const { runtime, sessions, starts, together, pressed } = ctx;
   const wait = runtime.waits.get(control.wait_id);
@@ -370,53 +374,91 @@ async function controlPrologueWait(
     });
     return readSessionWaitView(ctx, session);
   }
-  if (control.kind === "cancel-wait") {
-    // The wait may still be readable after another round took it up. A rejected press must neither
-    // mark that round as given up nor end work that now occupies the same step.
-    const original = boardNode(runtime, wait.scope.board, wait.scope.node);
-    const holder = original?.assignee, running = original?.state === "running";
-    const check = (cancelledHere = false) => {
-      const step = boardNode(runtime, wait.scope.board, wait.scope.node), next = continuationViewOf(runtime, starts, wait);
-      if (next?.starting || next?.state === "claimed" || starts.underWay(wait.session.id) === wait.ref.id)
-        throw agentErrors.collaboration_conflict("The next round is being started", { key: "workbench.prologue.error.wait-starting" });
-      if (!step || step.generation !== wait.scope.generation || !next || next.session_id !== wait.session.id
-        || step.assignee?.kind !== holder?.kind || step.assignee?.id !== holder?.id || (holder?.kind === "session" && holder.id !== wait.session.id)
-        || !(next.state === "armed" && wait.state === "waiting" || next.state === "eligible" || stillHeld(runtime, wait, next)
-          || cancelledHere && next.state === "cancelled" && (step.state === "ready" || running && step.state === "running")))
-        throw agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });
-    };
-    check();
-    // Written first: whoever hears that the wait is gone finds why.
-    await sessions.givenUp(wait.session.id, iso(at), check);
-    check();
-    // Ending a delegated step may itself cancel its armed wait. Only that settlement may precede its final report.
-    const note = control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait";
-    if (await sessions.endParts(wait.session.id, actorId, note, { ...wait.scope, wait_id: wait.ref.id, check })) return readSessionWaitView(ctx, wait.session.id);
-    check();
-  }
-  const continuation = continuationViewOf(runtime, starts, wait);
-  if (wait.state !== "waiting") {
-    if (control.kind === "cancel-wait" && continuation?.state === "eligible") {
-      const step = boardNode(runtime, wait.scope.board, wait.scope.node)!;
-      await runtime.boards.handOver({ ref: boardRef(wait.scope.board), nodeId: step.id, from: step.assignee, to: step.assignee,
-        scope: wait.scope, note: control.note ?? tryUiText("workbench.agent-host.wait.cancelled-continuation") ?? "User cancelled the follow-up wait", atMs: at, human: { kind: "human", id: actorId ?? "user" } });
-      return readSessionWaitView(ctx, wait.session.id);
-    }
-    // Over with some of what the round handed out, and waiting for the rest: the round started now takes it up.
-    if (together.gathering(wait)) return readSessionWaitView(ctx, wait.session.id);
-    if (!continuation || !stillHeld(runtime, wait, continuation)) throw agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });
-    // The step the wait held for the person goes back to ready, whether they give the wait up or go on now: their decision, on its record. Held still, the
-    // wait would keep them from saying anything more, and no round could take the step up or end it.
-    const held = boardNode(runtime, wait.scope.board, wait.scope.node), ref = boardRef(wait.scope.board);
-    const said = control.kind === "cancel-wait" ? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait" : tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting";
-    if (held?.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: held.id, by: undefined,
-      human: { kind: "human", id: actorId ?? "user" }, override: true, note: control.note ?? said, atMs: at, to: "ready" });
-    else if (held?.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: held.id, to: "ready" });
-    return readSessionWaitView(ctx, wait.session.id);
-  }
-  if (control.kind === "cancel-wait") await runtime.waits.cancel(wait.ref.id, control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait");
+  if (control.kind === "cancel-wait") await giveUp(ctx, wait, at, actorId, control.note, stopping, control.by_round);
+  // Over with some of what the round handed out, and waiting for the rest: the round started now takes it up.
+  else if (wait.state !== "waiting") { if (!together.gathering(wait)) await giveStepBack(ctx, wait, at, actorId, control.note ?? tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"); }
   else await runtime.waits.continueEarly(wait.ref.id, control.note || (tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"));
   return readSessionWaitView(ctx, wait.session.id);
+}
+
+const alreadyEnded = () => agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });
+
+/**
+ * The step a wait holds for the person goes back to ready, whether they give the wait up or go on now: their decision, on its record. Held still, the
+ * wait would keep them from saying anything more, and no round could take the step up or end it.
+ */
+async function giveStepBack({ runtime, starts }: WaitsViewContext, wait: StepWait, at: number, actorId: string | undefined, note: string): Promise<void> {
+  const continuation = continuationViewOf(runtime, starts, wait);
+  if (!continuation || !stillHeld(runtime, wait, continuation)) throw alreadyEnded();
+  const held = boardNode(runtime, wait.scope.board, wait.scope.node), ref = boardRef(wait.scope.board);
+  if (held?.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: held.id, by: undefined,
+    human: { kind: "human", id: actorId ?? "user" }, override: true, note, atMs: at, to: "ready" });
+  else if (held?.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: held.id, to: "ready" });
+}
+
+/** What the helpers sent off from this wait's step ask now. */
+const openQuestions = (runtime: Runtime, { scope, session }: StepWait) => helpersOf(runtime, scope.board, session.id).filter(child => child.authority!.parentNode === scope.node)
+  .flatMap(child => runtime.effects.pendings.openOf(child.session.id).map(({ ref }) => ref.id));
+
+/** The round that has this wait's end to take up at its next model call, or took it up. */
+const takenBy = (runtime: Runtime, wait: StepWait): string | undefined => {
+  const next = boardNode(runtime, wait.scope.board, wait.scope.node)?.continuation;
+  return next?.wait.ref.id !== wait.ref.id ? undefined : next.state === "started" ? next.run?.id : next.claim?.mode === "deliver" ? next.claim.run.id : undefined;
+};
+
+/**
+ * The person gives the wait up. `stopping`: with this round, which may be the one that has it to take up. `by_round`: a round of the conversation does it as
+ * they asked. It is at work and says what comes of that: nothing counts as given up, and a part ends with that round and brings back what it answers.
+ */
+async function giveUp(ctx: WaitsViewContext, wait: StepWait, at: number, actorId: string | undefined, note: string | undefined, stopping: Stopping | undefined, by_round?: true): Promise<void> {
+  const { runtime, sessions, starts, together } = ctx, session = wait.session.id, said = note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait";
+  // The wait can still be readable after another round took it up. Check inside the write queue and on board retries.
+  const original = boardNode(runtime, wait.scope.board, wait.scope.node), holder = original?.assignee, running = original?.state === "running";
+  const next = (cancelledHere = false) => {
+    const now = continuationViewOf(runtime, starts, wait);
+    const taken = stopping && takenBy(runtime, wait) === stopping.run_id;
+    if (now?.starting || !by_round && !taken && (now?.state === "claimed" || starts.underWay(session) === wait.ref.id))
+      throw agentErrors.collaboration_conflict("The next round is being started", { key: "workbench.prologue.error.wait-starting" });
+    if (by_round) return now;
+    const step = boardNode(runtime, wait.scope.board, wait.scope.node);
+    if (!step || step.generation !== wait.scope.generation || !now || now.session_id !== session
+      || step.assignee?.kind !== holder?.kind || step.assignee?.id !== holder?.id || (holder?.kind === "session" && holder.id !== session)
+      || !(taken || now.state === "armed" && wait.state === "waiting" || now.state === "eligible" || stillHeld(runtime, wait, now)
+        || cancelledHere && now.state === "cancelled" && (step.state === "ready" || running && step.state === "running"))) throw alreadyEnded();
+    return now;
+  };
+  // Written before anything ends: whoever hears that the wait is gone finds why. One that cannot be given up leaves nothing said of it.
+  let takeBack: (() => Promise<void>) | undefined;
+  const write = async (let_go?: Parameters<WaitSessions["givenUp"]>[3]) => {
+    if (by_round) return;
+    takeBack = await sessions.givenUp(session, iso(at), next, let_go);
+  };
+  next();
+  try {
+    // A part that waited there has nothing left to go on from: its step ends, and the wait with it, so whoever handed it out hears of it.
+    if (!by_round && await sessions.endParts(session, actorId, said, { ...wait.scope, wait_id: wait.ref.id, check: next }, write)) return;
+    if (wait.state === "waiting") { await write(); next(); await runtime.waits.cancel(wait.ref.id, said); return; }
+    const continuation = next();
+    if (continuation?.state === "eligible") {
+      await write(); next();
+      const step = boardNode(runtime, wait.scope.board, wait.scope.node)!;
+      await runtime.boards.handOver({ ref: boardRef(wait.scope.board), nodeId: step.id, from: step.assignee, to: step.assignee,
+        scope: wait.scope, note: note ?? tryUiText("workbench.agent-host.wait.cancelled-continuation") ?? "User cancelled the follow-up wait", atMs: at, human: { kind: "human", id: actorId ?? "user" } });
+      return;
+    }
+    if (together.gathering(wait)) { await write(); return; }
+    if (stopping && takenBy(runtime, wait) === stopping.run_id) {
+      // It took it up just now: nothing is left to give up.
+      if (continuation!.state === "started") { await stopping.stop(); return; }
+      // It stays that round's until it lets go of it, and nothing goes on from it then (`waitAnew`): taken from under it now, its step would take the helpers at work along, and a round that could not be stopped would have none.
+      await write({ wait_id: wait.ref.id, asked: openQuestions(runtime, wait) });
+      await stopping.stop();
+      return;
+    }
+    if (!continuation || !stillHeld(runtime, wait, continuation)) throw alreadyEnded();
+    await write();
+    await giveStepBack(ctx, wait, at, actorId, said);
+  } catch (error) { await takeBack?.(); throw error; }
 }
 
 /**
@@ -473,7 +515,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions, st
   const collaboration: Omit<AgentCollaborationPort, "revise" | "serveStarts" | "ownerRuns"> = {
     read,
     lastStarted: (sessionId, upTo) => sessions.lastStarted(sessionId, upTo),
-    control: (project, control, actorId, start) => controlPrologueWait(ctx, project, control, actorId, start),
+    control: (project, control, actorId, start, stopping) => controlPrologueWait(ctx, project, control, actorId, start, stopping),
   };
   return {
     collaboration,

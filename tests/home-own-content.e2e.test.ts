@@ -106,6 +106,7 @@ test("what a person made on the home outlives a save that fails, a page that is 
     globalThis.fetch = async (address, init) => { const body = typeof init?.body === "string" && String(address).includes("surface-home") ? JSON.parse(init.body) : {};
       if (body.draw) { await new Promise(resolve => globalThis.answers.push(resolve)); return new Response(JSON.stringify({ name: "倒数", html: "<p>还有三天</p>", css: "", js: "" }), { headers: { "content-type": "application/json" } }); }
       if (globalThis.lost && body.layout?.change === "save") throw new TypeError("offline");
+      if (globalThis.holdSave && body.layout?.change === "save") await new Promise(resolve => globalThis.holdSave.push(resolve));
       return send(address, init); }; })()`);
   const home = `document.querySelector('[data-work-surface="home"]')`, away = (gone: boolean) => b.evaluate(`${home}.hidden = ${gone}`);
   const field = (selector: string, text: string) => b.evaluate(`(() => { const field = document.querySelector('${selector}'); field.focus(); field.value = ${JSON.stringify(text)}; field.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
@@ -126,9 +127,16 @@ test("what a person made on the home outlives a save that fails, a page that is 
   assert.ok(retried.some(block => block.id === mine));
   assert.ok(retried.some(block => block.id === "note" && block.kind === "text" && block.body === "别处改的"));
 
-  // Half a sentence, with the cursor still in it, when the page is left.
-  await field(`[data-home-cell-body="${mine}"]`, "写到一半");
-  await away(true); await away(false);
+  // Leave mid-sentence and return while the previous change is still saving.
+  const note = `[data-home-cell-body="${mine}"]`;
+  await field(note, "写");
+  await b.evaluate(`globalThis.holdSave = []; document.querySelector('${note}').dispatchEvent(new Event("change", { bubbles: true }))`);
+  await b.waitFor("globalThis.holdSave.length === 1");
+  await field(note, "写到一半");
+  await away(true); await b.waitFor(`!document.querySelector('${note}')`);
+  await b.evaluate("globalThis.holdSave.shift()()");
+  await b.waitFor("globalThis.holdSave.length === 1");
+  await away(false); await b.evaluate("globalThis.holdSave.shift()(); globalThis.holdSave = null");
   await b.waitFor(`document.querySelector('[data-home-cell-body="${mine}"]')?.value === "写到一半"`, 15_000);
   const text = (await saved()).blocks.find(block => block.id === mine)!;
   assert.equal(text.kind === "text" && text.body, "写到一半");

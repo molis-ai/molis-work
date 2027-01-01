@@ -1,12 +1,11 @@
 import { icon, renderButton, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExternalSessionFollowView } from "@molis-ai/molis-work-contracts/services/sessions";
 import { toastFailure } from "../browser-utils.js";
+import { platformChangeReader, subscribeShellEvents } from "../shell-event-stream.js";
 import { lookedAt } from "./changes.js";
 import { sessionsApi, type SessionScopeWithMeta } from "./detail-view.js";
 
 const uiText = globalThis.t;
-/** The sessions are looked at once a minute; the page asks a little more often, so what is new shows soon after. */
-const LOOK_EVERY_MS = 30_000;
 
 interface Options {
   /** Where the line stands, under the page's title. */
@@ -17,8 +16,8 @@ interface Options {
   scope(): SessionScopeWithMeta | null;
   /** The person changed something the list shows. */
   changed(): Promise<void>;
-  /** Time to see whether anything is new. */
-  look(): Promise<void>;
+  /** Time to see whether anything is new; returning false skips the follow-up status read. */
+  look(): Promise<boolean | void>;
   showUnfiled(): void;
   readonly signal?: AbortSignal;
 }
@@ -103,10 +102,17 @@ export function createSessionFollow({ el, projectId, shown, scope, changed, look
     // Before it is turned on, this is only what turning on will do.
     else if (input.dataset.followSwitch === "ai") { if (view?.since) void change(() => allow(input.checked)); else offerAi = input.checked; }
   }, { signal });
-  const timer = window.setInterval(() => {
-    if (document.visibilityState !== "visible" || !el.isConnected || el.closest("[data-surface-pool]") || !view?.following || busy) return;
-    void look().then(refresh);
-  }, LOOK_EVERY_MS);
-  signal?.addEventListener("abort", () => window.clearInterval(timer));
+  // Each time the Host has looked at the sessions or something of them changed, and not in between. A page nobody sees then reads them once it is before the person again.
+  let missed = false;
+  const checked = () => {
+    missed = document.hidden || !el.isConnected || !!el.closest("[data-surface-pool]");
+    if (missed || !view || busy) return;
+    void look().then(ok => { if (ok !== false) return refresh(); });
+  };
+  const caughtUp = () => { if (missed) checked(); };
+  const stream = subscribeShellEvents(platformChangeReader("sessions-checked", checked, frame => frame.kind === "platform" && frame.topic === "sessions" && frame.partition_id === projectId, projectId));
+  document.addEventListener("visibilitychange", caughtUp, { signal });
+  document.addEventListener("molis-work:place-changed", caughtUp, { signal });
+  signal?.addEventListener("abort", () => stream.close(), { once: true });
   return { refresh, paint, following: () => view?.following === true };
 }

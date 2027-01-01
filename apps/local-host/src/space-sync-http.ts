@@ -20,7 +20,7 @@ const PROJECT_CATALOG_NAMESPACE = syncNamespace(projectCatalogSyncSelection);
 export type SyncReadService = Pick<
   LocalPersonalSync,
   "pluginWords" | "indicatorStatus" | "settingsStatus" | "listConflicts" | "inspectConflict" | "quotaBreakdown" | "history"
->;
+> & Partial<Pick<LocalPersonalSync, "collectionTitle">>;
 
 export interface SyncReadSource {
   readonly local: boolean;
@@ -53,11 +53,11 @@ async function readSyncStatus(
 ): Promise<Record<string, unknown>> {
   if (options.view === "indicator") {
     const status = service.indicatorStatus();
-    return { available: true, ...status, ...presentSyncProblems(status.error, service.pluginWords) };
+    return { available: true, ...status, ...presentSyncProblems(status.error, service.pluginWords, service.collectionTitle) };
   }
   return {
     available: true,
-    ...presentSyncStatus(await service.settingsStatus(), service.pluginWords),
+    ...presentSyncStatus(await service.settingsStatus(), service.pluginWords, service.collectionTitle),
     copyAvailable: !options.local && !options.team,
     ...(options.includeDeviceLabel ? { device_label: hostname(), space_kind: options.team ? "team" : "personal" } : {}),
   };
@@ -344,7 +344,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       }
     }else{sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;}
     service.invalidateSettings();
-    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status(), service.pluginWords),copyAvailable:!input.local&&!team,device_label:hostname(),space_kind:team?"team":"personal"});
+    sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status(), service.pluginWords, service.collectionTitle),copyAvailable:!input.local&&!team,device_label:hostname(),space_kind:team?"team":"personal"});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
       if (team && error && typeof error === 'object' && 'code' in error && error.code === TEAM_POLICY_DENIED) {

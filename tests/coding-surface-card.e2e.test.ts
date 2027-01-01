@@ -82,11 +82,12 @@ test("the person gives the page back, or turns the network on and has the page c
     assert.equal((await home.ended(run)).phase, "completed");
     assert.equal(taken, false);
     await page.wait(`!document.querySelector('${card("hand-back")}')`, { timeoutMs: 15_000 });
+    await page.wait("document.activeElement?.localName === 'iframe'", { timeoutMs: 15_000 });
 
     // Offline, the round reads how to check a page and finds no browser. Its reply says so; the way on stands under it.
     assert.equal((await home.call(project, "/api/agent/network?session=" + run.session_id, { conversation_open: false })).status, 200);
     script = [() => ({ name: "read-round-text", input: { id: "methods", offset: 0 } }), request => {
-      const handle = /\\*"handle\\*":\\*"(s\d+)\\*",\\*"name\\*":\\*"(?:Check the changed page|检查改过的页面)/u.exec(heard(request))?.[1] ?? /\\*"(s\d+)\\*":\\*"(?:Check the changed page|检查改过的页面)/u.exec(heard(request))?.[1];
+      const handle = /\\*"handle\\*":\\*"(s\d+)\\*",\\*"name\\*":\\*"(?:Check the changed page|检查修改后的页面)/u.exec(heard(request))?.[1] ?? /\\*"(s\d+)\\*":\\*"(?:Check the changed page|检查修改后的页面)/u.exec(heard(request))?.[1];
       assert.ok(handle, "the Skill for checking a page is offered");
       return { name: "read-capability", input: { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [handle] } } };
     }];
@@ -98,7 +99,8 @@ test("the person gives the page back, or turns the network on and has the page c
     await page.wait(stands("not-checked"), { timeoutMs: 30_000 });
     await shot("offline");
     await page.viewport(390, 844);
-    await page.wait(`(({ left, right }) => left >= 0 && right <= innerWidth)(document.querySelector('${card("not-checked")}').getBoundingClientRect())`, { timeoutMs: 15_000 });
+    // The card is taken away while its place moves, and drawn again where it comes to stand.
+    await page.wait(`(box => !!box && box.left >= 0 && box.right <= innerWidth)(document.querySelector('${card("not-checked")}')?.getBoundingClientRect())`, { timeoutMs: 15_000 });
     await shot("offline-narrow");
     await page.viewport(1440, 900);
     const before = home.requests.length, says = `document.querySelector('${card("not-checked")} > p')?.textContent`, named = /Coding.*(?:所有项目|every project)/u;

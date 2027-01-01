@@ -313,9 +313,8 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
   const fresh = recent.events.filter(event => after(event.occurred_at, view.since));
   const since = Boolean(view.since && fresh.length), pool = since ? fresh : recent.events;
   const defaultRows = since ? BLOCK_ROWS.since : BLOCK_ROWS.recent;
-  const opening = count ?? defaultRows;
-  const collapsed = pool.slice(0, opening);
-  const rows = view.showAll ? recent.events : collapsed, more = recent.events.length - rows.length;
+  const opening = Math.min(pool.length, count ?? defaultRows), more = recent.events.length - opening;
+  const rows = view.showAll ? recent.events : pool.slice(0, opening);
   const onlySince = since && (!view.showAll || fresh.length === recent.events.length);
   const list = rows.map(event => {
     const key = "recent:" + event.id;
@@ -325,7 +324,7 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
     const summary = event.summary && event.summary !== event.title ? `<small>${e(event.summary)}</small>` : "";
     return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}${summary}</div></div>`;
   }).join("");
-  const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > collapsed.length ? { key: "less", label: home("workbench.home.show-less") } : null;
+  const fold = !more ? null : view.showAll ? { key: "less", label: home("workbench.home.show-less") } : { key: "more", label: home("workbench.home.since-more", more) };
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map((_, index) => `<p class="mw-first-page__quiet" data-home-recent-issue="${index}">${e(home("workbench.home-event-actions.source-unavailable"))}</p>`).join("");
   const body = renderFirstPageSection({ title: name ?? home(onlySince ? "workbench.home.since" : "workbench.home.recent"), note: onlySince ? homeAt("workbench.home.since-after", view.since!) : undefined,
@@ -438,14 +437,17 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
  * carries a button, and none of them is the page's lead: that is the input, which stands in the middle of an empty project
  * (browser/assistant/home-start.ts) and is not said again here.
  */
-function startSection(view: HomePageView): string {
+function startSection(view: HomePageView, empty: boolean): string {
   if (view.starting) return "";
+  if (typeof document !== "undefined" && document.body?.dataset.projectReadOnly === "true") {
+    return `<section class="home-start" data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}</section>`;
+  }
   const words = (title: string, why: string) => `<b>${e(home(title))}</b><span>${e(home(why))}</span>`;
   const bring = `<a class="home-start__row" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}${words("workbench.home.start.bring", "workbench.home.start.bring-why")}</a>`;
   const more = view.arrangeHref
     ? `<a class="home-start__row" href="${e(view.arrangeHref)}" data-home-start="scene">${icon("grid")}${words("workbench.arrange.home", "workbench.arrange.home-why")}</a>`
     : `<button type="button" class="home-start__row" data-home-control="picker">${icon("plus")}${words("workbench.home.start.plugins", "workbench.home.start.plugins-why")}</button>`;
-  return `<section class="home-start" data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}<div class="home-start__rows">${bring}${more}</div></section>`;
+  return `<section class="home-start" data-home-group="start"${empty && !view.personal ? " data-empty-project" : ""}>${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}<div class="home-start__rows">${bring}${more}</div></section>`;
 }
 
 function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: HomePageView, controls: Map<string, HomeControl>, numbers: ReadonlyMap<string, number>, written: boolean): string {
@@ -563,7 +565,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     ? overPage(over) + drawn
       + (proposal ? "" : addPanel({ offers: view.add?.offers ?? null, views: data.views ?? [], picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
         hidden: blocks.filter(block => block.hidden && block.kind !== "kept").map(block => ({ id: block.id, title: content(block).title })) }))
-    : filled || isOwn ? drawn + (filled ? "" : startSection(view)) : head + startSection(view);
+    : filled || isOwn ? drawn + (filled ? "" : startSection(view, false)) : head + startSection(view, true);
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.
   const customizable = view.cells.editing || filled || isOwn || Boolean(view.layout);
   // Where the page's facts were read from is said once there are facts: a project's empty start has none to account for. The personal space

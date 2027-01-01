@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { cliText } from "./cli-protocol.js";
 import { type ActionAvailability, type ActionDefinition, ActionError, type ActionHandlerBinding, type ActionReference, bindActionHandler, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_RETAINED_KINDS, PLUGIN_RETAINED_REASONS, type ClosedPluginPermission, type PluginInstalledView, type PluginUninstallResult, type ProjectPluginInstalledView, type RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -299,6 +300,8 @@ export async function runLocalPluginInstall(input: LocalPluginInstallInput): Pro
   const home = input.home ?? resolveConfiguredHome();
   const address = residentHostAddress(home);
   const connection = await connectResidentAccount(home, address);
+  // What the install sheet says of every package from elsewhere, before it goes in; stdout keeps the one JSON answer.
+  process.stderr.write(`${cliText("workbench.plugins.install.not-fully-separated")}\n`);
   const homeId = actionGatewayHomeId(connection.homeDirectory);
   const answer = await postToResidentHost({ origin: residentHostOrigin(address), homeDirectory: connection.homeDirectory,
     controlToken: connection.controlToken, homeId, path: ACTION_GATEWAY_PATH,
@@ -318,7 +321,7 @@ const ref = (action: { capability_id: string }): ActionReference => ({ capabilit
  */
 export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
   host: HostPersonEntry, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Plugin install request disconnected", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Plugin install request disconnected");
   try {
     const fields = ["operation", "home_id", "project_id", "bundle"];
     if (Object.keys(body).some(key => !fields.includes(key))

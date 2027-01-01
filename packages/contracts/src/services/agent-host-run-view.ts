@@ -235,6 +235,12 @@ const REPEAT_KEYS = {
   "repeated-text": "common.agent.note.repeated-text",
 } as const satisfies Record<NonNullable<AgentTurnView["repeat"]>["kind"], string>;
 
+const UNSETTLED_CHECK_KEYS = {
+  failed: "common.agent.note.unsettled-check-failed",
+  "not-run": "common.agent.note.unsettled-check-not-run",
+  stale: "common.agent.note.unsettled-check-stale",
+} as const;
+
 /**
  * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
  * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
@@ -252,6 +258,8 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
   if (turn.notice === "execution-reminder" && turn.reminder) {
     const { reminder } = turn;
     if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
+    if (reminder.kind === "unsettled") return [read("common.agent.note.unsettled"), ...reminder.items.map(item => item.what === "unchecked" ? read("common.agent.note.unsettled-unchecked")
+      : item.what === "command" ? read("common.agent.note.unsettled-command", { command: item.command }) : read(UNSETTLED_CHECK_KEYS[item.state], { name: item.name }))].join("\n");
     if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
     const [first = "", ...more] = reminder.new_modules;
     return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });
@@ -724,25 +732,53 @@ export interface AgentSessionView {
   queued_inputs?: import("./agent-inputs.js").AgentQueuedInput[];
 }
 
+/** Routed attachments and long supplements can arrive on the app channel. Only the Host's
+ * original establishes personal authorship there. Never reclassify an ordinary host note. */
+export function personalSupplement(turn: AgentRunView["turns"][number]): string | undefined {
+  const input = turn.steer;
+  if (!input || turn.kind !== "user" && turn.kind !== "notice") return undefined;
+  if (input.original?.source === "person") return input.original.text;
+  return turn.kind === "user" && (input.source === undefined || input.source === "person") ? turn.text : undefined;
+}
+
 /**
  * A conversation's rounds as one run of messages, oldest first. What the person told it is theirs, once, also when later rounds go on from those
  * words. What a round was handed otherwise is said by nobody in it (`notice`), also where nothing says whose words they are: only the record of
  * the person's own (`original_input`) makes words theirs. A round it went on with by itself opens with neither.
  */
-export function agentRoundMessages(rounds: readonly AgentRunView[]): Array<AgentTurnView & { run: AgentRunRef }> {
+export function agentRoundMessages(rounds: readonly (AgentRunView | AgentSavedHistoryRun)[]): Array<AgentTurnView & { run: AgentRunRef }> {
   const said = new Set<string>();
   return rounds.flatMap(round => {
-    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer), { original_input: given, frozen } = round;
+    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
     return round.turns.flatMap((turn): Array<AgentTurnView & { run: AgentRunRef }> => {
       const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
       if (turn.kind === "system") return [];
+      const supplement = personalSupplement(turn);
+      if (supplement !== undefined) return [{ ...at, kind: "user", text: supplement }];
       if (turn !== opening) return [turn.steer?.original ? { ...at, text: turn.steer.original.text } : at];
+      // The passive projection has already replaced the opening with the person's words, if any.
+      if ("requested" in round) return round.requested ? [at] : [];
+      const { original_input: given, frozen } = round;
       if (!given) return frozen.continued_from ? [] : [{ ...at, kind: "notice" }];
       if (said.has(given.ref.input_id)) return [];
       said.add(given.ref.input_id);
       return [{ ...at, kind: given.written_by === "person" ? "user" : "notice", text: given.text }];
     });
   });
+}
+
+/** A session's place among its conversation's: its own rounds, and where the earlier ones are. */
+export type AgentConversationPart = Pick<AgentSessionView, "continues" | "forked_from" | "runs">;
+
+/**
+ * A conversation's rounds, oldest first, each under the session it was run in, which is where it is read: this session's (up to round `through`), and
+ * before them those of the session it took over from, or of the conversation it branched off up to the last one it carried over.
+ */
+export async function agentConversationRounds({ continues, forked_from, runs }: AgentConversationPart, readSession: (session: AgentSessionRef) => Promise<AgentConversationPart>, through?: string): Promise<AgentRunRef[]> {
+  const upto = through === undefined ? runs.length : runs.findIndex(run => run.run_id === through) + 1, further = upto ? undefined : through;
+  const earlier = continues ? await agentConversationRounds(await readSession(continues), readSession, further)
+    : forked_from?.run ? await agentConversationRounds(await readSession(forked_from.session), readSession, further ?? forked_from.run.run_id) : [];
+  return [...earlier, ...runs.slice(0, upto)];
 }
 
 /** Where a session stands, without its rounds: enough for a directory of many sessions. */
@@ -760,6 +796,8 @@ export interface AgentSessionStatus {
   steps?: { mine: number; subtasks: number; unowned: number };
   /** The rounds the platform started (`AgentFrozenStart.goes_on`), oldest first: a plugin that keeps something of each round itself takes in here those it has not got, however late it looks. */
   goes_on_runs?: string[];
+  /** As `AgentSessionView.forked_from`: a page that lists conversations says which one branched off which. */
+  forked_from?: import("./agent-conversations.js").AgentForkOrigin;
 }
 
 /** One of a plugin's own conversations in the list of them. `state`: where the whole of it stands (`WORK_EXECUTOR_SESSION_STATES`), not only its latest round. */

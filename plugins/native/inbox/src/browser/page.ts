@@ -1,7 +1,6 @@
 import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxActionEntry, InboxStageData } from "../actions.js";
 import { compareInboxRows, inboxAttentionRank, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
@@ -29,8 +28,8 @@ export interface InboxPage {
   readonly host: InboxHost;
   readonly root: HTMLElement;
   readonly state: InboxState;
-  /** Changes on leaving an entry or hiding the page, even when the person returns to the same entry. */
-  readonly selectionEpoch: number;
+  /** Ends on leaving this entry or hiding the page, even when the same entry is opened again. */
+  readonly selection: AbortSignal;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
   all<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T[];
   /** Every row, in the list's order. */
@@ -38,12 +37,10 @@ export interface InboxPage {
   /** The rows the view and the search show, in order. */
   shownRows(): HTMLElement[];
   rowOf(key: string): HTMLElement | null;
-  /** A status write of the person's own: it is not given up when they open another entry or go back to the list. */
-  write(key: string, status: AttentionStatus, revision?: number): Promise<InboxActionEntry>;
   /** Reads these entries again and draws them (their rows and details); the open entry stays open. */
   refreshEntries(keys: readonly string[], saved?: readonly InboxActionEntry[]): Promise<void>;
   /** Opens an entry in the reading page; `focus` puts the keyboard on its title. */
-  open(key: string, focus?: boolean): void;
+  open(key: string, focus?: boolean): boolean;
   /** Back to the list; `focusRow` puts the keyboard on the row that was open. */
   collapse(focusRow?: boolean): void;
   /** The view, the counts, the rows shown, the empty state and the pager, from the rows as they are now. */

@@ -81,12 +81,12 @@ test("CUI-01: a stream that is cut while the Host does not answer is followed ag
   let reply: ServerResponse | undefined;
   const opened = await openSession(t, response => { reply = response; response.write(delta("开头。\n\n")); }); if (!opened) return;
   const { page, ask } = opened;
-  // The stream runs through the workbench's own fetch: cut there, and the session's next read refused once.
+  // The stream comes on the window's one connection, through the workbench's own fetch: cut there, and the session's next read refused once.
   await page.owner.evaluate(`(()=>{window.cut=null;window.refuse=0;window.inFlight=0;window.sessionReads=0;const inner=window.fetch;window.fetch=async(input,init)=>{const url=String(input?.url||input);
     const isSessionRead=/\\/sessions\\/[^/?]+\\?window=/.test(url);
     if(isSessionRead){window.sessionReads++;if(refuse>0){refuse--;return new Response(JSON.stringify({error:'busy'}),{status:503,headers:{'content-type':'application/json'}});}window.inFlight++;}
     let answer;try{answer=await inner(input,init);}finally{if(isSessionRead)window.inFlight--;}
-    if(!url.includes('plugin-run-stream'))return answer;
+    if(!url.includes('plugin-streams')||!answer.headers.get('content-type')?.startsWith('text/event-stream'))return answer;
     const reader=answer.body.getReader();let out;const body=new ReadableStream({start(c){out=c;(async()=>{for(;;){const part=await reader.read();if(part.done){c.close();return;}c.enqueue(part.value);}})().catch(()=>{});}});
     cut=()=>{out.close();reader.cancel().catch(()=>{});};return new Response(body,{status:answer.status,headers:answer.headers});};})()`);
   const runId = await ask("说明登录为什么失败"), turn = `document.querySelector('[data-run="${runId}"] .coding-turn[data-kind=assistant]')`;
@@ -209,7 +209,7 @@ test("the screenshots a round took show under its reply: three, the rest behind 
   await page.waitFor(`${row} && ${thumbs}.length===3 && ${thumbs}.every(img=>img.naturalWidth>0)`, 30_000);
   assert.deepEqual(asked.toSorted(), ["p1", "p2", "p3"], "what is folded away is not read");
   assert.equal(await page.evaluate(`${row}.previousElementSibling.dataset.kind`), "assistant", "right under the reply");
-  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再查看 2 张"]);
+  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "查看其余 2 张"]);
   assert.equal(await page.evaluate(`(()=>{const box=${row}.getBoundingClientRect();return ${buttons}.every(button=>{const at=button.getBoundingClientRect();return at.left>=box.left-1&&at.right<=box.right+1;});})()`), true, "inside the reading column");
   await page.evaluate(`${buttons}.at(-1).click()`);
   await page.waitFor(`${thumbs}.length===4 && ${row}.textContent.includes('无法读取 第 5 张截图 · shop.example')`, 15_000);
@@ -236,14 +236,16 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   const adapter = ensureSystemAgentService(page.localHost, page.homeDirectory).agentHost.adapter("prologue"), read = adapter.read.bind(adapter), asked: string[] = [];
   const drawn: Record<string, string> = {};
   for (const [id, width, height, full, cut] of [["d1", 1280, 800, false, false], ["d2", 1280, 800, true, false], ["m1", 780, 1688, true, true], ["m2", 780, 1688, true, false]] as const) drawn[id] = await page.evaluate(signup(width, height, full, cut));
-  const picture = (id: string, width?: number) => ({ picture_id: id, call_id: "look-" + id, media_type: "image/png", site: "http://localhost:4310", at: "2026-12-30T00:00:00.000Z",
-    ...(width ? { view: { width, ...(width === 390 ? { phone: true as const } : {}), page: "signup" } } : {}) });
+  const picture = (id: string, width?: number, page = "signup") => ({ picture_id: id, call_id: "look-" + id, media_type: "image/png", site: "http://localhost:4310", at: "2026-12-30T00:00:00.000Z",
+    ...(width ? { view: { width, ...(width === 390 ? { phone: true as const } : {}), page } } : {}) });
   // Two looks at the desktop with a change of the files between them, then two at the phone with none; and one picture at the person's own width.
   const pictures = [picture("d1", 1280), picture("d2", 1280), picture("m1", 390), picture("m2", 390), picture("own")];
   const steps = ["d1", "d2", "m1", "m2"].map((id, index) => ({ call_id: "look-" + id, name: "surface-observe", target: "", state: "completed" as const, summary: "", at: null, sequence: 10 + index * 10 }));
+  const edit = { call_id: "edit", name: "edit", activity_kind: "file-change" as const, target: "src/signup.tsx", state: "completed" as const, summary: "", at: null, sequence: 14 };
+  let changes = [{ turn: 1, sequence: 15, at: null, files: [{ path: "src/signup.tsx", byte_length: 1, digest: "x", checkpoint_id: "c", file_number: 1 }] }];
   t.mock.method(adapter, "read", async (ref: AgentRunRef) => {
     const view = await read(ref);
-    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, ...steps], turn_changes: [{ turn: 1, sequence: 15, at: null, files: [{ path: "src/signup.tsx", byte_length: 1, digest: "x", checkpoint_id: "c", file_number: 1 }] }] };
+    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, steps[0]!, edit, ...steps.slice(1)], turn_changes: changes };
   });
   adapter.readPicture = async (_ref, id) => { asked.push(id); return { media_type: "image/png", bytes: new Uint8Array(Buffer.from(drawn[id] ?? ONE_PIXEL, "base64")) }; };
   const keep = async (name: string) => {
@@ -254,13 +256,13 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   await page.comeBack();
   const views = `document.querySelector('[data-run="${runId}"] > [data-taken-views]')`, shots = `[...${views}.querySelectorAll('figure')]`, loaded = `${shots}.every(one=>one.querySelector('img')?.naturalWidth>0)`;
   await page.waitFor(`${views} && ${shots}.length===2 && ${loaded}`, 30_000);
-  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('figcaption').innerText.split(/\\s*\\n\\s*/u).join(" "))`), ["电脑 1280 看了 2 遍", "手机 390 看了 2 遍"]);
+  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('figcaption').innerText.split(/\\s*\\n\\s*/u).join(" "))`), ["桌面端 1280 查看了 2 次", "手机 390 查看了 2 次"]);
   assert.deepEqual(asked.toSorted(), ["d2", "m2", "own"], "only what shows is read");
   assert.equal(await page.evaluate(`${views}.nextElementSibling.matches('[data-taken-pictures]') && ${views}.nextElementSibling.querySelectorAll('li:not([hidden])').length`), 1, "a picture at another width stays a thumbnail");
   await keep("coding-page-views");
   await page.evaluate(`${shots}[0].querySelector('button').click()`);
   await page.waitFor(`${views}.querySelector('[data-views-close]') && ${shots}.length===2 && ${loaded}`, 15_000);
-  assert.deepEqual(await page.evaluate(`[${views}.querySelector('.mw-views__head b').textContent,...${shots}.map(one=>one.querySelector('figcaption').innerText.trim())]`), ["电脑 1280", "改前", "改后"]);
+  assert.deepEqual(await page.evaluate(`[${views}.querySelector('.mw-views__head b').textContent,...${shots}.map(one=>one.querySelector('figcaption').innerText.trim())]`), ["桌面端 1280", "修改前", "修改后"]);
   assert.equal(await page.evaluate(`document.activeElement===${views}.querySelector('[data-views-close]')`), true);
   await keep("coding-page-compare");
   await page.afterAStateRead();
@@ -268,8 +270,29 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   await page.evaluate(`${views}.querySelector('[data-views-close]').click()`);
   await page.waitFor(`${shots}.length===2 && !${views}.querySelector('[data-views-close]')`, 15_000);
   assert.equal(await page.evaluate(`document.activeElement===${shots}[0].querySelector('button')`), true, "the keyboard is back where it was");
+  // Escape folds it as well.
+  await page.evaluate(`${shots}[0].querySelector('button').click()`);
+  await page.waitFor(`document.activeElement===${views}.querySelector('[data-views-close]')`, 15_000);
+  await page.evaluate("void document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  assert.equal(await page.evaluate(`${shots}.length===2 && document.activeElement===${shots}[0].querySelector('button')`), true);
   // Nothing changed between the two looks at the phone, so there is no before and after to show: it opens larger.
   await page.evaluate(`${shots}[1].querySelector('button').click()`);
   await page.waitFor(`document.querySelector('dialog.mw-picture[open] img')?.src===${shots}[1].querySelector('img').src`, 15_000);
   assert.equal(asked.length, new Set(asked).size, "each picture is read once");
+  // Another page at the same width has a name of its own.
+  drawn.s1 = drawn.d2!; pictures.push(picture("s1", 1280, "settings"));
+  await page.comeBack();
+  await page.waitFor(`${views} && ${shots}.length===3`, 30_000);
+  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('b').textContent)`), ["电脑 1280 · 页面 1", "手机 390 · 页面 1", "电脑 1280 · 页面 2"]);
+  // With no thumbnail after them, what stands next is below the words under a page, never over them: the files it changed, and the way to branch off where there are none.
+  pictures.splice(pictures.findIndex(one => one.picture_id === "own"), 1);
+  for (const [files, next] of [[changes, "coding-reading--after"], [[], "coding-fork-line"]] as const) {
+    changes = [...files];
+    await page.comeBack();
+    // Told to read again, the page still shows the round as it was: measured only once what is to stand next does.
+    const below = `(()=>{let next=${views};do next=next?.nextElementSibling;while(next&&!next.getBoundingClientRect().height);return next;})()`;
+    await page.waitFor(`${below}?.matches('.${next}') && ${loaded}`, 30_000);
+    const room = await page.evaluate<number>(`${below}.getBoundingClientRect().top-Math.max(...${shots}.map(one=>one.querySelector('figcaption').getBoundingClientRect().bottom))`);
+    assert.ok(room >= 0, `${next} stands ${room}px under the words`);
+  }
 });

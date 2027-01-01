@@ -120,7 +120,8 @@ test("a presentation changed elsewhere during discard is kept and the dialog rep
   await b.open();
   await frame.click("[data-ppt-back]");
   await frame.click(".mw-page-head [data-ppt-new]");
-  await frame.waitFor("document.querySelector('[data-stage-discard-new]')?.checkVisibility()");
+  // Creation opens the editor before refreshing the directory list, so wait for the turn and selected row to settle.
+  await frame.waitFor("document.querySelector('[data-ppt=workbench]')?.getAttribute('aria-busy') === 'false' && document.querySelector('[data-stage-discard-new]')?.checkVisibility() && document.querySelector('[data-ppt-id][aria-selected=true]')");
   const id = await frame.evaluate<string>("document.querySelector('[data-ppt-id][aria-selected=true]').dataset.pptId");
   const url = `/projects/${projectId}/api/plugins/${PPT}/ppt/${id}`;
   const { presentation: original } = await web.get<{ presentation: { version: number } }>(url);
@@ -181,7 +182,7 @@ test("a picture as the first edit keeps the deck and retires the discard action"
   await frame.click(".mw-page-head [data-ppt-new]");
   const discard = "document.querySelector('[data-stage-discard-new]').checkVisibility()";
   const image = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
-  await frame.waitFor(discard);
+  await frame.waitFor(`document.querySelector('[data-ppt=workbench]')?.getAttribute('aria-busy') === 'false' && ${discard}`);
   await frame.click("[data-ppt-image-pick]");
   await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
   await choose("[data-ppt-picture-document]", "观影指南");

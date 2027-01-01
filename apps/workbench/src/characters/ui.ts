@@ -80,7 +80,7 @@ export const CHARACTERS_STYLES = `
   .characters-row-copy small { font-size: 12px; color: var(--muted); }
   .characters-row-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .characters-row-chevron { width: 14px; height: 14px; color: var(--faint); }
-  .characters-tag { padding: 1px 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
+  .characters-tag { max-width: 100%; padding: 1px 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: normal; overflow-wrap: anywhere; }
   .characters-tag--quiet { color: var(--muted); }
 
   .characters-group-label { margin: 12px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
@@ -137,14 +137,16 @@ export const CHARACTERS_STYLES = `
   .characters-location { font-size: 12px; }
   .characters-location label { margin-top: 12px; }
   .characters-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .characters-run-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-  .characters-run-modes > section { border-top: 1px solid var(--line); padding-top: 12px; }
+  .characters-run-modes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+  .characters-run-modes > section { min-width: 0; border-top: 1px solid var(--line); padding-top: 12px; }
+  .characters-run-modes select { max-width: 100%; }
   .characters-run-modes h3 { font-size: 15px; margin: 8px 0; }
   [data-character-source-files] details { font-size: 12px; margin: 8px 0; }
   [data-character-source-files] pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; font-size: 12px; line-height: 1.65; }
   .characters-terminal { height: 420px; min-width: 0; overflow: hidden; position: relative; background: var(--paper); }
   .characters-terminal .tui-xterm { position: absolute; inset: 0; }
-  .characters-terminal-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; }
+  .characters-terminal-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; min-width: 0; font-size: 12px; }
+  .characters-terminal-toolbar > span { min-width: 0; overflow-wrap: anywhere; }
   [data-character-native-runs] { display: flex; gap: 8px; flex-wrap: wrap; }
   @container plugin-stage (max-width: 640px) { .characters-run-modes { grid-template-columns: 1fr; } .characters-terminal { height: 350px; } }
 `;

@@ -46,6 +46,12 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
     heading.append(el("span", "settings-muted", readText("workbench.package-install-card.package-author", { author: shown.publisher.publisher_id })));
   panel.append(heading);
   if (!shown.already_installed_here) heading.insertAdjacentHTML("afterend", installDetails(readText, view, "settings"));
+  // The same sentence as the in-page sheet, for every package that did not ship with Molis Work and is not already here.
+  if (!fromRelease && !shown.already_installed_here) {
+    const trust = el("p", "mw-alert mw-alert--warning", readText("workbench.plugins.install.not-fully-separated"));
+    trust.dataset.trustNote = "";
+    panel.append(trust);
+  }
   if (shown.already_installed) {
     panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : "workbench.install-review.joined")));
     if (!shown.already_installed_here && extra.length) {
@@ -162,14 +168,13 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
 function finishInstall(ctrl: ReviewController, shown: Preview, selected: InstallSpace) {
   const readText = globalThis.t.text;
   const { fail, toast } = ctrl.page;
-  const here = shown.already_installed_here;
-  const together = !here && shown.turns_on?.length
+  const together = shown.turns_on?.length
     ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) })
     : "";
   if (shown.already_installed && selected.project_id === ctrl.origin) {
     ctrl.close();
-    ctrl.load(here ? undefined : shown);
-    toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join") + together);
+    ctrl.load(shown);
+    toast(readText("workbench.settings-plugins.already-installed-join") + together);
     return;
   }
   ctrl.load(selected.project_id === ctrl.origin ? shown : undefined);
@@ -269,11 +274,8 @@ async function openInstallReview(
         if (live() && enabled) { ctrl.load(); void openInstallReview(ctrl, source, space); }
       });
     }
-    if (shown.already_installed_here) {
-      cancel.textContent = readText("common.control.done");
-      cancel.removeEventListener("click", ctrl.close);
-      cancel.addEventListener("click", () => { if (live()) void finishInstall(ctrl, shown, selected); });
-    } else {
+    if (shown.already_installed_here) cancel.textContent = readText("common.control.done");
+    else {
       const install = button(readText(shown.already_installed ? "workbench.install-review.join" : "workbench.settings-plugins.agree-install"), "primary");
       install.dataset.installConfirm = "";
       if (shown.preview.dependencies?.some(blocksInstall)) {

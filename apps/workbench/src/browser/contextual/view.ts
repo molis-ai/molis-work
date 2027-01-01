@@ -245,8 +245,8 @@ function readSelection(): { root: Element; focus: SurfaceFocus } | null {
   const selection_text = selection.toString().trim();
   if (!selection_text) return null;
 
-  // The targets give the toolbar its parts. The material keeps all spacing and line breaks (decision 91).
-  const parts = selection_text.split(/\r\n|[\r\n]/).map(part => part.trim()).filter(Boolean);
+  // Creation entries use these lines as the passage, including indentation and empty paragraphs (decision 91).
+  const parts = selection_text.split("\n");
   const role = parts.length > 1 ? "paragraph" : roleOf(anchor);
   const owner = context.belongs_to;
   return { root, focus: {

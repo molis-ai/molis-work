@@ -122,8 +122,9 @@ export type SavedFailure = ReturnType<typeof savedFailure>;
 /** `waited`: it went on from something it waited for, and from no part that was handed back. */
 export const handoffBlocked = (title: string, failure: SavedFailure, waited?: boolean) =>
   ({ ...assistantWords(waited ? "workbench.assistant-notice.waited-blocked" : "workbench.assistant-notice.handoff-blocked", { title }), failure });
-/** What it waited for is here, and the person has said something since that nobody has read: that may be just what changes it. */
+/** The person took back what something it waited for was to be read with. */
 export const waitTakenBack = (title: string) => assistantWords("workbench.assistant-notice.waited-revoked", { title });
+/** What it waited for is here, and the person has said something since that nobody has read: that may be just what changes it. */
 export const unreadFirst = (title: string) => assistantWords("workbench.assistant-notice.waited-unread", { title });
 
 export const roundLimit = (count: number) => assistantWords("workbench.assistant-notice.handoff-auto-limit", { count });

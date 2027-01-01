@@ -210,6 +210,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     surfaces: () => { const browser = browserSurfacesFor(ports.localHost); return [...(browser && !browser.off?.() ? ["browser" as const] : []), ...(computerSurfacesFor(ports.localHost)?.desktop() ? ["desktop" as const] : [])]; },
     onRevoked: listener => onHomePermissionRevoked(ports.homeDirectory, listener),
+    folderAt: (project, path) => ports.localHost.projectFolderAt(project, path),
     changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
     judge: work => hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),

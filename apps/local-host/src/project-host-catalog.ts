@@ -111,6 +111,11 @@ export class HostHomeCatalog {
     };
   }
 
+  /** The id of the project's folder at that place, the default location it was given included; one that was taken out and added again is another. */
+  projectFolderAt(projectId: string, canonicalPath: string): string | undefined {
+    return this.web?.access.read(current => current.projectDirectories(projectId).directories.find(folder => folder.canonical_path === canonicalPath)?.workspace_id);
+  }
+
   /** The default folder of a project or of the personal space, when the Assistant may read it now. */
   assistantDefaultFolder(projectId: string): string | undefined {
     const id = this.web?.access.read(current => current.projectDirectories(projectId).directories.find(folder => folder.default)?.workspace_id);

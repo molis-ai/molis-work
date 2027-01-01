@@ -87,7 +87,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** The same registry's entries for what the conversations wait for that is to appear or change; without it nothing can be watched. */
   changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
   /** Told as the person takes a permission back, whosever it was; answers how to stop. */
-  onRevoked?(listener: () => void): () => void;
+  onRevoked?(listener: (event: import("./assistant-wait-rights.js").TakenBack) => void): () => void;
+  /** Which of the project's folders is at that place now. */
+  folderAt?(projectId: string, canonicalPath: string): string | undefined;
   /** What of the side panel the person lets their AI use now. */
   surfaces?(): readonly import("./assistant-given.js").Surface[];
   /** One short judgment on the person's default text model, told apart from any round. Refused with `actions.model_required` while none is set up. */

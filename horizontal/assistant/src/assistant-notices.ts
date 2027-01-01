@@ -59,7 +59,7 @@ export class AssistantNotices {
     this.#answeredWaits(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
-    if (before === null) return;
+    if (before === null || this.#callingOff.has(work.work_id)) return;
     const rounds = this.store.rounds(work.work_id);
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
     // What a wait left for them to bring about is told and over by itself (`#askedByWaits`): it stands while they talk of something else.
@@ -95,6 +95,18 @@ export class AssistantNotices {
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
+  }
+
+  readonly #callingOff = new Set<string>();
+  /** Something it waited for is given up by the platform. That nothing is left to wait for then is no work done: only `text` is told, where there is one, until they have seen it or the work goes on. */
+  async calledOff(work: StoredWork, end: () => Promise<boolean>, text?: Extract<AssistantSavedText, { readonly key: string }>): Promise<void> {
+    const id = work.work_id;
+    this.#callingOff.add(id);
+    try {
+      if (!await end()) return;
+      if (text) this.store.notices.raise("stuck", workPartition(work), { work_id: id, text }, `${id}:called-off:${this.now().toISOString()}`);
+      this.notice(work, await this.link.stateSafely(work));
+    } finally { this.#callingOff.delete(id); }
   }
 
   /** It could not go on by itself: told with why, in place of the plain word that it waits for them. */

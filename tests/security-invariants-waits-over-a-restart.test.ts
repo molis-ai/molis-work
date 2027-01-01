@@ -3,15 +3,24 @@
  * conversation may do now, whichever is less. What the person took back meanwhile ends it for good. The whole Host is closed and opened on the same Home here.
  */
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ALL_AGENTS_SUBJECT_KEY } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { createPrologueConditionCheckers } from "../horizontal/agent-host/dist/adapters/prologue-checkers.js";
+import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
 import { type Call, conversation, type Reply, until, waitFor } from "./fixtures/assistant-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectFolder, changeProjectDirectories, projectFolderAt, readProjectDirectories, setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 import { toldNow } from "./fixtures/told-now.js";
 
 const TODO = builtinPluginUuid("todo"), READS = JSON.stringify(["todo.items.get", TODO]), READER = JSON.stringify(["todo.item.subject.read", TODO]);
+const PERSON = { principal: { kind: "human", entry: "workbench" }, project_id: null } as never;
+/** As the permission service names an action, or that action on one object. */
+const permissionOf = (key: string, ...object: string[]) => { const [capability_id, provider_id] = JSON.parse(key) as [string, string]; return `action:${JSON.stringify([provider_id, capability_id, ...object])}`; };
 const watch = (id: string): Call => ({ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: "system.assistant.rules", input: { waits_for: "投影仪确认好", kind: "todo_item", id, states: ["done"] } } });
 const arrived = (said: string): Call => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.change-arrived", params: { change_id: [...said.matchAll(/change_id\\*":\s*\\*"([\w-]+)/gu)].at(-1)![1] } }], onFailure: "continue", reason: "投影仪" } });
 /** Asks the to-do itself where it stands, at every look, as the round could with its own tool. */
@@ -27,10 +36,12 @@ async function world(t: Parameters<typeof conversation>[0], script: (id: () => s
   await c.say("投影仪确认好就通知大家。");
   await c.stands(1, "waiting");
   const store = () => f.host.assistantStore!();
-  return { ...c, call, store, restarts: async () => { f = await c.restarts(); }, done: () => call("todo.items.status", { id, status: "done" }),
+  return { ...c, call, store, restarts: async (meanwhile?: (home: string) => void) => { f = await c.restarts(meanwhile); }, done: () => call("todo.items.status", { id, status: "done" }),
     lets: (action: string, may: boolean) => store().setActionEnabled(LOCAL_PERSON_ACTOR_ID, action, may),
     told: () => toldNow(store().notices).flatMap(({ text }) => "key" in text ? [text.key] : []),
     plugin: async (on: boolean) => { await f.web[on ? "post" : "delete"](`/api/settings/projects/${encodeURIComponent(c.project.project_id)}/plugins`, { plugin_id: TODO, expected_revision: await projectPluginRevision(f.web, c.project.project_id) }); },
+    answers: (service: ReturnType<typeof homePermissionServiceFor>, name: string, answer: "deny" | "ask" | "allow" | null, subjectKey = "assistant") => { service.applySync(PERSON, [{ kind: "answer", input: { scope: { kind: "home" }, subjectKey, capability: name, answer } }]); },
+    service: () => f.host.permissions!.service, lists: () => f.web.get(`${c.at}/works`),
     quiet: () => runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 120_000)) };
 }
 
@@ -63,15 +74,19 @@ test("S-27 C-09 what the person took back is out of what a wait was given for go
 
 for (const restarted of [false, true]) test(`S-27 C-09 a wait for a change is over as the person takes back what it is read with${restarted ? ", also after the Host was started again" : ""}: they are told, and giving it again does not bring it back`, { timeout: 300_000 }, async t => {
   const c = await world(t, id => [() => watch(id()), arrived, "等它勾掉。"]);
+  await c.lists();
   if (restarted) await c.restarts();
   c.lets(READER, false);
   await until("the wait to be over", async () => (await c.waits()).length === 0);
   await until("the person to be told", () => c.told().includes("workbench.assistant-notice.waited-revoked"));
+  // It is there until they have seen it, whatever they open, and nothing says that the work is done.
+  await c.lists(); await new Promise(resolve => setTimeout(resolve, 400)); await c.lists();
+  assert.deepEqual(c.told(), ["workbench.assistant-notice.waited-revoked"]);
   c.lets(READER, true);
   await c.done();
   await c.quiet();
-  await new Promise(resolve => setTimeout(resolve, 400));
-  assert.deepEqual([(await c.read()).rounds.length, c.store().changeWaits.of(c.id())], [1, []]);
+  await until("nothing to be left of it", () => c.store().changeWaits.of(c.id()).length === 0);
+  assert.equal((await c.read()).rounds.length, 1);
 });
 
 test("S-27 a plugin that is off is no permission taken back: what it keeps is not there yet, and the wait goes on once it is on again", { timeout: 300_000 }, async t => {
@@ -87,4 +102,90 @@ test("S-27 a plugin that is off is no permission taken back: what it keeps is no
   await c.plugin(true);
   await c.quiet();
   assert.equal((await c.stands(2, "completed")).rounds[1]!.turns.at(-1)!.text, "可以通知大家了。");
+});
+
+test("S-27 a plugin that is off while a query waits has not said anything yet, and the query goes on once it is on again", { timeout: 300_000 }, async t => {
+  const c = await world(t, id => [() => asks(id()), "等它勾掉。", "可以通知大家了。"]);
+  await c.done();
+  await c.plugin(false);
+  await c.restarts();
+  const last = await until("a look while it is off", async () => { const look = await c.look(); return /unavailable/iu.test(look?.note ?? "") ? look : undefined; }, c.look, 90_000);
+  assert.deepEqual([last.status, last.checker_error], ["pending", undefined]);
+  await c.plugin(true);
+  assert.equal((await until("the conversation to go on", async () => { const view = await c.read(); return view.rounds[1]?.phase === "completed" ? view : undefined; }, c.look, 90_000)).rounds.length, 2);
+});
+
+test("S-27 C-09 what the person refused while no Host ran ends the wait as it starts again, and to be asked each time, a refusal of one object or the end of a standing yes ends none", { timeout: 300_000 }, async t => {
+  const c = await world(t, id => [() => watch(id()), arrived, "等它勾掉。"]), reader = permissionOf(READER);
+  c.answers(c.service(), reader, "ask", ALL_AGENTS_SUBJECT_KEY); c.answers(c.service(), reader, null, ALL_AGENTS_SUBJECT_KEY);
+  c.answers(c.service(), reader, "allow"); c.answers(c.service(), reader, null);
+  c.answers(c.service(), permissionOf(READER, "another"), "deny");
+  await c.quiet(); await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual([(await c.waits()).length, c.told()], [1, []]);
+  await c.restarts(home => c.answers(homePermissionServiceFor(home), reader, "deny"));
+  await c.read();
+  await until("the wait to be over", async () => (await c.waits()).length === 0);
+  assert.ok(c.told().includes("workbench.assistant-notice.waited-revoked"));
+});
+
+for (const how of ["made read-only", "taken out"] as const) for (const restarted of [false, true]) test(`S-27 C-09 a folder that was ${how} and given again${restarted ? " after the Host was started again" : ""} is not looked in for a wait of before`, { timeout: 300_000 }, async t => {
+  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), id = c.project.project_id, folder = join(c.f.home, "work"), other = join(c.f.home, "other");
+  await mkdir(other);
+  await c.say("report.txt 到了就读一下。");
+  await c.stands(1, "waiting");
+  const { web } = restarted ? await c.restarts() : c.f;
+  await setProjectDefaultFolder(web, id, other);
+  if (how === "made read-only") { await setProjectFolderAccess(web, id, folder, "read"); await setProjectFolderAccess(web, id, folder, "read_write"); }
+  else {
+    await changeProjectDirectories(web, id, "remove", { workspace_id: (await projectFolderAt(await readProjectDirectories(web, id), folder)).workspace_id });
+    await addProjectFolder(web, id, folder);
+  }
+  await c.arrives("report.txt");
+  const last = await until("the look to be refused", async () => { const look = await c.look(); return look?.checker_error ? look : undefined; }, c.look, 90_000);
+  assert.deepEqual([last.status, (await c.read()).rounds.length], ["unknown", 1]);
+});
+
+/** A round that registers a wait on a query, and the looks at it, with what its conversation's owner keeps written here. */
+async function registering({ kept = true }: { kept?: boolean } = {}) {
+  const ref = { capability_id: "x.get", provider_id: "P" }, rows = new Set<string>(), now = { available: true, throws: false, offered: true };
+  const view = () => ({ capability_id: "x.get", operation: "query", provider: { provider_id: "P" }, availability: { available: now.available }, action: { kind: "query", effect: "read", audiences: ["agent"], permissions: [] } });
+  const client = { discover: async () => now.offered ? [view()] : [], discoverOne: async () => { if (now.throws) throw new Error("it is being started"); return now.offered ? view() : undefined; }, invoke: async () => ({ status: "done" }) };
+  let hook: { handler(call: object): Promise<unknown> }, wait: object | undefined;
+  const made = () => {
+    const runtime = { waits: { list: () => wait ? [wait] : [], get: () => wait, subscribe: () => () => undefined }, hooks: { register: (one: typeof hook) => { hook = one; } } };
+    const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => "p", owner: async () => undefined, round: async () => ({ started_at: new Date().toISOString(), frozen: { action_gateway: true } as never }),
+      ports: { given: { keep: ({ run_id }, look) => { rows.add(run_id + JSON.stringify(look)); }, of: async ({ run_id }) => kept ? { may: look => rows.has(run_id + JSON.stringify(look)), offered: async () => now.offered, actions: { client: client as never }, assertCurrent: () => undefined, actor_id: "person" } : undefined } } });
+    checks.open();
+    return checks;
+  };
+  let checks = made();
+  checks.remember("r", { session_id: "s", actions: { client } as never, gateway: true }, { subscribe: () => () => undefined } as never);
+  const params = { tool: "read-capability", input: { ...ref, input: {} }, status: { path: ["status"], satisfied: ["done"] } }, scope = { kind: "board-step", board: "b", node: "n", generation: 1 };
+  return { now, rows, restart: () => { checks = made(); },
+    register: () => hook.handler({ toolName: "board-wait", origin: { run: "r", session: "s" }, input: { on: [{ kind: "external", checker: "molis.action-query", params }] } }),
+    look: async () => { wait = { ref: { id: "w" }, state: "waiting", scope, run: { id: "r" }, session: { id: "s" }, on: [] }; const { status } = await checks.checkers.check({ wait: { ref: { id: "w" } }, scope, check: { checker: { id: "molis.action-query" }, params } } as never, new AbortController().signal).catch(() => ({ status: "unknown" })); return status; } };
+}
+
+test("S-27 a query is waited for also where its plugin was being started as the wait was registered; without a record, or for what that round was not given, a look after a restart is refused", async () => {
+  for (const meanwhile of [{ available: false }, { throws: true }]) {
+    const r = await registering();
+    Object.assign(r.now, meanwhile);
+    await r.register();
+    assert.equal(r.rows.size, 1);
+    assert.equal(await r.look(), "available" in meanwhile ? "pending" : "unknown");
+    Object.assign(r.now, { available: true, throws: false });
+    assert.equal(await r.look(), "satisfied");
+  }
+  const r = await registering();
+  await r.register(); r.restart();
+  assert.equal(await r.look(), "satisfied");
+  r.now.offered = false;
+  assert.equal(await r.look(), "pending", "nobody offers it just now");
+  r.now.offered = true; r.rows.clear();
+  assert.equal(await r.look(), "unknown", "the conversation may use it now, and that round was not given it");
+  const others = await registering({ kept: false });
+  await others.register();
+  assert.equal(await others.look(), "satisfied", "while the Host remembers the round");
+  others.restart();
+  assert.equal(await others.look(), "unknown", "a session of anybody else's has no record");
 });

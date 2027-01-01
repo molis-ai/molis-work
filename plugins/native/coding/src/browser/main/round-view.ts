@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, roundChecks, type AgentSavedHistoryRun, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -36,7 +36,10 @@ const QUIET_AFTER_SECONDS = 20;
 const PART = { process: "[data-coding-process]", after: "[data-coding-after]", now: "[data-coding-now]" } as const;
 
 /** What the round's sub-tasks did in its own folder, as far as the page has read it. */
-export const helpersOf = ({ s }: Page, id: string) => helpersIn(s.allRuns.find(run => run.ref.run_id === id)?.frozen?.directory?.canonical_path, s.subagentGroups.find(found => found.run_id === id)?.children ?? []);
+const helpersOf = ({ s }: Page, { ref, frozen }: { readonly ref: { readonly run_id: string }; readonly frozen?: WriteRun["frozen"] }) => helpersIn(frozen?.directory?.canonical_path, s.subagentGroups.find(found => found.run_id === ref.run_id)?.children ?? []);
+
+/** What a round's checks came to, by everything of it the page has: what is offered under it and what a press then goes by are one judgement. */
+export const checksOf = (page: Page, run: RunView) => roundChecks(run, helpersOf(page, run));
 
 /** What a page does with the reading of its rounds: draw them again without disturbing the person, and answer what is pressed in them. */
 export function createRoundView(page: Page) {
@@ -100,7 +103,7 @@ export function createRoundView(page: Page) {
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
-    const { last: newest, ...where } = stand, context: ReadContext = { ...where, newest, writing: !over && replyInHand(run) !== undefined, children, helpers: helpersOf(page, run.ref.run_id), answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
+    const { last: newest, ...where } = stand, context: ReadContext = { ...where, newest, writing: !over && replyInHand(run) !== undefined, children, helpers: helpersOf(page, run), answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
       ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);

@@ -1,4 +1,3 @@
-import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkWords, ownCheckLines, ownCheckName, uncheckedLines } from "../../round-checks.js";
 import { checkOutput } from "../../page/round-reading.js";
@@ -8,13 +7,13 @@ import { showFailure } from "../dom.js";
 import { api, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { keepDecision, readPage } from "./read.js";
-import { helpersOf } from "./round-view.js";
+import { checksOf } from "./round-view.js";
 import { uncoverConversation } from "./report.js";
 import type { RunView } from "./shapes.js";
 
 /** The same receipts as the conversation. Missing checks stay missing, including after personal acceptance. */
 function evidence(page: Page, run: RunView): string {
-  const checks = roundChecks(run, helpersOf(page, run.ref.run_id));
+  const checks = checksOf(page, run);
   const lines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => {
     const label = `<code translate="no">${escapeHtml(check.command)}</code> ${escapeHtml(checkWords(check))}`;
     const output = checkOutput(run.activity[check.activityIndex]);
@@ -23,7 +22,7 @@ function evidence(page: Page, run: RunView): string {
   return (lines.length ? `<ul>${lines.join("")}</ul>` : "") + `<ul data-review-checks>${automaticChecks(run, checks)}</ul>`;
 }
 
-function automaticChecks(run: RunView, checks: ReturnType<typeof roundChecks>): string {
+function automaticChecks(run: RunView, checks: ReturnType<typeof checksOf>): string {
   const lines = checks.own.filter(check => check.state === "running").map(check => `<li>${escapeHtml(ownCheckName(check))}</li>`);
   for (const { name, meta } of [...ownCheckLines(checks), ...uncheckedLines(run.checks)]) {
     lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
@@ -60,7 +59,7 @@ export function mountFileReview(page: Page) {
     if (!run || run.light || run.checks === current.run.checks) return;
     current.run = { ...current.run, checks: run.checks };
     const list = footer.querySelector("[data-review-checks]");
-    if (list) list.innerHTML = automaticChecks(current.run, roundChecks(current.run, helpersOf(page, current.run.ref.run_id)));
+    if (list) list.innerHTML = automaticChecks(current.run, checksOf(page, current.run));
   };
 
   function show(view: Reading, revisit = false) {

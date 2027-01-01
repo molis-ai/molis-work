@@ -97,7 +97,7 @@ export function createCodingExecutionReport(input: {
   goal?: CodingExecutionReport["goal"];
   goal_source_error?: CodingExecutionReport["goal_source_error"];
   /** What its sub-tasks did in the same folder (`helpersIn`). */
-  helpers?: WorkRound["children"];
+  helpers?: WorkRound["children"] | "unreadable";
   /** The Skills in use now, in the reader's language: what the round froze is the model's own copy of their names. */
   skills?: Parameters<typeof catalogLabels>[0];
 }): CodingExecutionReport {
@@ -128,11 +128,11 @@ export function createCodingExecutionReport(input: {
   const checks = roundChecks({ ...run, activity: run.activity.map(item => {
     const output = outputs.get(item.call_id), end = !output ? undefined : output.timed_out ? "timed-out" as const : output.cancelled ? "cancelled" as const : output.exit_code;
     return end === undefined || end === null ? item : { ...item, command_end: end };
-  }) }, input.helpers);
+  }) }, input.helpers === "unreadable" ? [] : input.helpers);
   const changedFiles = checks.edited;
   const writeLines = [...ownCheckLines(checks), ...uncheckedLines(run.checks)].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`)
-    .concat(checks.helped.map(one => `${one.command || codingText("coding.round.command")} · ${[checkWords(one), codingText("coding.outcome.helper-ran")].join(" · ")}`), writeLines);
+    .concat(checks.helped.map(one => `${one.command || codingText("coding.round.command")} · ${[checkWords(one), codingText("coding.outcome.helper-ran")].join(" · ")}`), writeLines, input.helpers === "unreadable" ? [codingText("coding.server.subtasks-unreadable")] : []);
   const shellCommands = input.commands.filter(({ call_id }) => !isCheckReceipt(call_id));
   const unknownCmdCount = shellCommands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;
   const cancelledCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
@@ -331,9 +331,9 @@ export function readStepVerdict(storage: PluginPrivateStorage, session: string, 
   const saved = storage.get(stepVerdictKey(session, task));
   return typeof saved === "string" ? JSON.parse(saved) as StepVerdict : undefined;
 }
-/** `null`: they took it back. */
 /** A window that still shows an earlier doing of the step cannot put its word over what was said of the later one. */
 export const saidOfLater = (storage: PluginPrivateStorage, session: string, task: string): boolean => { const saved = readStepVerdict(storage, session, task); return saved !== undefined && doneAgain(task, [saved.task]); };
+/** `null`: they took it back. */
 export const saveStepVerdict = (storage: PluginPrivateStorage, session: string, task: string, verdict: StepVerdict | null): void => {
   if (verdict) storage.set(stepVerdictKey(session, task), JSON.stringify(verdict)); else storage.delete(stepVerdictKey(session, task));
 };

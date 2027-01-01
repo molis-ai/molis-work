@@ -35,7 +35,7 @@ function record() {
   kept.set(DRAFT("A"), field.value);
   mountVerdict(page, place, () => ({ task, work: s.stepWork.work as never }), () => {});
   return { s, posts, shown, told, kept, html: (tasks = [task]) => { s.board.state.view.tasks = tasks; return verdictHtml(page, task, s.stepWork.work as never); },
-    lose: () => { lost = true; }, submit: () => heard.get("submit")!({ preventDefault() {} }), arrive: async () => { await setImmediate(); answer!(); for (let turn = 0; turn < 5; turn++) await setImmediate(); } };
+    lose: () => { lost = true; }, press: (act: string) => heard.get("click")!({ target: Object.assign(new El(), { closest: () => ({ dataset: { stepVerdict: act } }) }) }), submit: () => heard.get("submit")!({ preventDefault() {} }), arrive: async () => { await setImmediate(); answer!(); for (let turn = 0; turn < 5; turn++) await setImmediate(); } };
 }
 
 test("what the person writes of a step goes to the AI as they wrote it, and is kept as said of that step once it is there", async () => {
@@ -65,6 +65,14 @@ test("told once, the AI is not told again because that could not be written down
   assert.deepEqual([at.told.length, at.posts.length, at.kept.has(DRAFT("A")), at.s.stepSaying, at.shown.length], [1, 1, false, "", 1]);
   assert.match(at.html(), /还差闰年[^]*已交给它/);
   assert.doesNotMatch(at.html(), /data-step-say|data-step-verdict="fix"/);
+});
+
+test("what was begun and put away is kept when the AI is told something else", async () => {
+  const at = record();
+  at.s.stepSaying = "";
+  at.press("fix");
+  await at.arrive();
+  assert.deepEqual([at.told.map(([, words]) => words), at.kept.get(DRAFT("A"))], [["「补闰年」：没做成，接着做。"], "还差闰年"]);
 });
 
 test("a step that was done again since is judged where that was, by its place on the board", () => {

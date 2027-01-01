@@ -76,9 +76,10 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
     finally { busy = false; place.removeAttribute("aria-busy"); if (lifetime.alive && s.current === session) redraw(); }
   };
   /** The AI is told first: only what it was told is called handed over. Told, it is not told again, whether that could be written down or not. */
-  const handOver = ({ task, work }: NonNullable<ReturnType<typeof shown>>, words: string, notes: string) => during(async session => {
+  const handOver = ({ task, work }: NonNullable<ReturnType<typeof shown>>, words: string, notes: string, written = false) => during(async session => {
     await sendBeside(page, session, words, () => undefined);
-    writeStoredText(draftKey(session, task.id), null, "session");
+    // What they had begun to write is theirs until it is what was sent.
+    if (written) writeStoredText(draftKey(session, task.id), null, "session");
     if (s.current === session && s.stepSaying === task.id) s.stepSaying = "";
     holds(session, task.id, work.generation, { status: "needs-work", notes, task: task.id, generation: work.generation, actor: "", at: new Date().toISOString() });
     await save(session, task.id, "needs-work", work.generation, notes);
@@ -98,7 +99,7 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
   lifetime.listen(place, "submit", event => {
     event.preventDefault();
     const notes = place.querySelector<HTMLTextAreaElement>(SAY)?.value.trim(), at = shown();
-    if (notes && at) void handOver(at, uiText.text("coding.verdict.of-step", { step: at.task.title, words: notes }), notes);
+    if (notes && at) void handOver(at, uiText.text("coding.verdict.of-step", { step: at.task.title, words: notes }), notes, true);
   });
   // Enter hands it over, Shift+Enter breaks the line, Escape puts the line away as its button does, and keeps what is in it.
   lifetime.listen(place, "keydown", event => {

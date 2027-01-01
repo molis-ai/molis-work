@@ -571,6 +571,8 @@ test("an earlier round counts only what did not pass; what it says besides keeps
   assert.match(ending(loosened, past).html, /本轮修改了 package\.json/);
   const mixed = ended([wrote("w"), command("t", "pnpm test", 1)], { checks: { runs: [ran("not-run", { reason: "timed-out" })] } }), said = ending(mixed, past);
   assert.equal(said.line[0], "1 处未通过"); assert.ok(said.line.some(one => one.startsWith("「类型检查」")), said.line.join(" | "));
+  const refused = ended([wrote("w"), step("x", "write", "b.ts", "failed", { error_code: "PATCH_BASE_CHANGED" })]), [what] = ending(refused).left;
+  assert.ok(what!.length > "写入 b.ts".length); assert.equal(ending(refused, past).line[0], what, "what failed never reads as done");
   const limited = round([wrote("w")], { phase: "failed", stop_category: "model-failed", model_failure: "rate_limited" }), now = ending(limited), then = ending(limited, past);
   assert.equal(now.left.length, 1); assert.deepEqual(then.left, []);
   assert.ok(now.left[0]!.startsWith(then.line[0]!) && now.left[0] !== then.line[0], `${now.left[0]} | ${then.line.join(" | ")}`);

@@ -1,4 +1,3 @@
-import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -16,7 +15,7 @@ import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { helpersOf } from "./round-view.js";
+import { checksOf } from "./round-view.js";
 import { api, openBrowserPanel, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 import { sendBeside } from "./composer-mount.js";
@@ -44,7 +43,7 @@ async function startFromRound(page: Page, intent: string, extra: Record<string, 
 function readOnlyCheck(page: Page, target: HTMLButtonElement) {
   const { s } = page, { codingReadCheck, codingCheckCall: call } = target.dataset;
   const run = s.allRuns.find(item => item.ref.run_id === codingReadCheck);
-  const checks = run && !run.light ? roundChecks(run) : undefined;
+  const checks = run && !run.light ? checksOf(page, run) : undefined;
   if (!run || !checks || (call ? checks.rerun !== call : !checks.none || run.ref.run_id !== s.lastRun?.ref.run_id)) {
     status(page, uiText.text("coding.round.card.check-changed"), true);
     return;
@@ -203,7 +202,7 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
 
 /** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
 function fixLeft(page: Page, target: HTMLButtonElement) {
-  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(roundChecks(run, helpersOf(page, run.ref.run_id)), run.checks?.runs ?? []) : undefined;
+  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(checksOf(page, run), run.checks?.runs ?? []) : undefined;
   if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
 }
 

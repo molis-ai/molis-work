@@ -249,7 +249,8 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   const request = { section, path: requestKey };
   panel.loading = request;
   // A linked Skill replaces the cached kit even though it belongs to the same settings section.
-  if (cached && options.kind === "project-settings" && section === "kit" && !load.fresh && !staleStamp) {
+  const linkedKit = options.kind === "project-settings" && section === "kit" && !load.fresh && !staleStamp;
+  if (cached && linkedKit) {
     const lifetime = env.retained.get(cached);
     if (lifetime?.beforeReplace) {
       const replace = await lifetime.beforeReplace();
@@ -279,6 +280,17 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   try {
     const embedded = await embeddedPromise;
     if (panel.loading !== request || embedded === undefined) return;
+    // Following an item link can replace a cached editor just like a settings reread.
+    const lifetime = cached && env.retained.get(cached);
+    if (cached && !linkedKit && lifetime?.beforeReplace) {
+      const replace = await lifetime.beforeReplace();
+      if (panel.loading !== request) return;
+      if (!replace) {
+        panel.showNode(cached, dir);
+        panel.active = section;
+        return;
+      }
+    }
     panel.mountSection(section, embedded, fetchPath);
   } catch (error) {
     if (panel.loading !== request) return;

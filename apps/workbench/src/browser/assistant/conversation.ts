@@ -138,13 +138,16 @@ function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, s
     return row.bubble;
   };
   const draw = () => {
-    let shown = false;
+    let shown = false, onItsWay = false;
     for (const row of pending.values()) {
       if (row.work ? session.curId !== row.work : !row.here()) { row.node.remove(); continue; }
       shown = true;
+      // One whose outcome is not known is no longer on its way: what to do about it (check, send again) is the next step.
+      onItsWay ||= row.mark.dataset?.mwState !== "verify";
       if (row.node.parentElement !== thread) thread.append(row.node);
     }
     thread.toggleAttribute("data-posting", shown);
+    thread.toggleAttribute("data-sending", onItsWay);
   };
   return {
     draw,

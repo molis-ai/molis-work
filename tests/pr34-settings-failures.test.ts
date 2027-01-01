@@ -73,6 +73,8 @@ class FakeElement extends FakeNode {
     }
   }
   get options() { return this.children.filter(child => child.tagName === "OPTION"); }
+  get selectedOptions() { return this.options.filter(option => option.selected); }
+  get text() { return this.textContent; }
   override append(...nodes: (MiniElement | string)[]) {
     super.append(...nodes);
     if (this.tagName !== "SELECT") return;
@@ -3847,6 +3849,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   const save = Promise.withResolvers<unknown>();
   const settings: unknown[] = [];
   let fail = false, reads = 0, checks = 0;
+  const discards: string[] = [];
   const apply = (current: typeof builtInSkill, state: string) => {
     current.local_state = state === "inherit" ? undefined : state;
     current.state = current.local_state ?? "auto";
@@ -3854,6 +3857,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   };
   const realm = {
     ...sharedRealm, CustomEvent: FakeEvent, navigator: { platform: "" }, location: here, sessionStorage, molisWorkLoadKit: async () => {},
+    molisWorkPageConfirm: async ({ body }: { body: string }) => { discards.push(body); return issue === "discard"; },
     DOMParser: class {
       parseFromString(html: string) {
         const temp = doc.createElement("div");
@@ -3926,7 +3930,7 @@ async function linkedSkillDirectory(t: TestContext, project = "p", issue?: strin
   };
   const assertWrites = (...writes: string[][]) => assert.deepEqual(settings,
     writes.map(([install_id, state]) => ({ install_id, state, skill_id: "review", scope: "project" })));
-  return { open, openInstructions, directory, offline, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites,
+  return { open, openInstructions, directory, offline, root, set, selectedState, selected, receipts, pages, ref, hostRef, kit, address, save, assertWrites, discards,
     stored: () => shared.skill.local_state, elsewhere: (state: string) => apply(shared.skill, state), reads: () => reads, checks: () => checks,
     fail: () => { fail = true; } };
 }
@@ -3943,6 +3947,7 @@ test("Project kit links leave an unfinished Skill in its original panel until th
   await ui.directory.loadProjectSection("general");
   await ui.open(ui.kit + "?install=host%3Ateam&skill=review");
   assert.equal(ui.pages.length, 1);
+  assert.equal(ui.discards.length, 1);
   assert.equal(ui.root(), original);
   assert.equal(ui.root().querySelector("h1")!.textContent, heading);
   assert.equal(doc.querySelector("[data-settings-section=kit]")!.getAttribute("aria-current"), "page");
@@ -3965,21 +3970,32 @@ test("Project kit links preserve an unsaved prompt, its pending save and later t
   const area = await ui.openInstructions("Mine");
   await ui.open();
   assert.equal(ui.pages.length, 1);
+  assert.deepEqual(ui.discards, ["Leaving will discard your changes to this prompt."]);
   ui.root().querySelector(".kit-prompt-form .mw-btn--primary")!.click();
   setField(area, "Original");
   await ui.open();
   assert.equal(ui.pages.length, 1);
+  assert.equal(ui.discards.length, 1, "no discard while saving");
   await ui.directory.loadProjectSection("general");
   assert.equal(area.isConnected, false);
   await respond(ui.save, { prompt: { key: "builtin/instructions", title: "Instructions", body: "Mine", effective: "user" } });
   await ui.open();
   assert.equal(ui.pages.length, 1);
+  assert.equal(ui.discards.length, 1, "do not offer to discard an edit hidden in another panel");
   assert.equal(ui.receipts.at(-1), "kit");
   assert.equal(ui.root().querySelector(".kit-prompt-form textarea")!.value, "Original");
   assert.ok(ui.root().querySelector("[data-kit-prompt-undo]"));
   setField(area, "Mine");
   await ui.open();
   assert.equal(ui.pages.length, 2);
+  assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
+});
+
+test("Confirming discard of the visible prompt opens the linked Skill once", async t => {
+  const ui = await linkedSkillDirectory(t, "p", "discard");
+  await ui.openInstructions("Unsaved edit");
+  await ui.open();
+  assert.equal(ui.discards.length, 1);
   assert.deepEqual(ui.selected, [{ ref: ui.ref, project: "p" }]);
 });
 

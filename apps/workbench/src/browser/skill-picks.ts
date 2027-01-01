@@ -124,10 +124,7 @@ export function mountSkillPicks(ports: Ports): void {
           // Everything else about the Skill (its text, its files, who published it) is on the 「能力包」 page, not copied here.
           { label: uiText.text("workbench.skill-picks.details"), run: () => {
             const target = new URL((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit", location.origin);
-            if (ports.project) {
-              target.searchParams.set("install", entry.ref.install_id);
-              target.searchParams.set("skill", entry.ref.skill_id);
-            }
+            if (ports.project) target.search = new URLSearchParams({ install: entry.ref.install_id, skill: entry.ref.skill_id }).toString();
             const href = target.href;
             close();
             if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);

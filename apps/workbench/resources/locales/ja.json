@@ -7958,7 +7958,6 @@
         "other": "以下の {n} 項目を補足してください"
       }
     },
-    "workbench.arrange.talk.write-later": "スキップすると最初のメッセージは空欄になり、あとで自分で書けます。",
     "workbench.arrange.talk.leave": "これらは任意です。スキップすると標準の既定値で設定します。",
     "workbench.arrange.talk.needed": "必須の質問にお答えください。ほかはスキップできます。",
     "workbench.arrange.talk.own": "自分で入力",
@@ -9157,8 +9156,6 @@
     "workbench.picker.first-page": "資料の一部を表示しています。タイトルや本文で検索できます。",
     "workbench.picker.nothing-found": "条件に合う資料がありません",
     "workbench.picker.only-part-listed-type-file-name-narrow": "一部のファイルのみ表示しています。ファイル名やパスで絞り込めます。",
-    "workbench.picker.partial-list": "表示できていない資料があります。しばらくしてからもう一度ご確認ください。",
-    "workbench.picker.partial-search": "まだ検索できない資料があります。しばらくしてからもう一度お試しください。",
     "workbench.picker.pieces-choose": "選択可能な資料",
     "workbench.picker.pin-snapshot": "固定版として保存",
     "workbench.picker.preview-title": "「{title}」をプレビュー",
@@ -12749,8 +12746,6 @@
     "workbench.skill-picks.plain": "スキルなしでやり直す",
     "workbench.skill-picks.plain-detail": "スキルを使わずに同じ依頼をもう一度実行します（設定は変更しません）",
     "workbench.skill-picks.from-now": "今後",
-    "workbench.skill-picks.from-now-personal": "個人スペースのみ",
-    "workbench.skill-picks.from-now-project": "このプロジェクトのみ",
     "workbench.skill-picks.make-manual": "手動のみに変更",
     "workbench.skill-picks.make-manual-detail": "メッセージで指定した場合や、ロールやシーンに追加した場合のみ使用",
     "workbench.skill-picks.turn-off": "オフにする",
@@ -17119,6 +17114,7 @@
     "workbench.kit.scene-conflict": "別の場所で設定が変更されました。シーンを開き直してください。",
     "workbench.kit.inherit": "全体設定に戻す",
     "workbench.kit.no-assignments": "関連するロールやシーンはまだありません。",
+    "workbench.kit.discard-prompt": "移動すると、このプロンプトへの変更は失われます。",
     "workbench.kit.all": "すべて",
     "workbench.settings-help.scenes.scope": "このスペース専用のスキルを選ぶことも、全体設定に戻すこともできます。スキルを追加してもツールの権限は付与されません。",
     "workbench.side-panel-files.page-unavailable": "このページはもう表示できません",

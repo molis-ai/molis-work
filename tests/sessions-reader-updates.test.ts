@@ -73,14 +73,16 @@ async function mount(projectId = "", locale = "zh", resume = false) {
   const { shown: failures, view: failureView } = fakeFailureView(), visits: string[] = [];
   const calls: Array<PromiseWithResolvers<unknown> & { name: string; body: Record<string, unknown> }> = [];
   const request = (path: string, init: { body: Record<string, unknown> }) => {
+    if (path === "/api/sessions/follow") return Promise.resolve({ following: false, since: null, checked_at: null, sessions: 0, skipped: 0, unfiled: 0, project_ai_read: true });
     if (path.endsWith("/api/assistant/names")) return Promise.resolve([{ id: "plugin:writer", title: "Writer", plugin: true }]);
     const pending = Promise.withResolvers<unknown>();
     calls.push({ ...pending, name: path.startsWith("/api/sessions/") ? path.slice("/api/sessions/".length) : path, body: structuredClone(init.body) });
     return pending.promise;
   };
   const words = pageTextScriptForPacks(locale, language);
+  const molisShellStreams = new Map([[JSON.stringify(["molis-work-events", null, "/api/events"]), { readers: new Set(), start() {}, stop() {} }]]);
   const start = runInNewContext(words + "\n" + page + ";\nmolisWorkbenchPluginFactories.sessions", {
-    document, window: Object.assign(new EventTarget(), { setTimeout: () => 0 }),
+    document, window: Object.assign(new EventTarget(), { molisShellStreams, setTimeout: () => 0 }),
     crypto, URLSearchParams, CSS: { escape: (id: string) => id }, location: { assign: (address: string) => visits.push(address) },
     CustomEvent, Event, HTMLElement: MiniElement, HTMLButtonElement: MiniElement, HTMLInputElement: MiniElement, AbortController, AbortSignal, setTimeout, clearTimeout,
     molisWorkRequest: Object.assign(request, failureView),
@@ -243,7 +245,7 @@ for (const locale of ["zh", "en", "ja"]) for (const stage of ["stopping", "faile
     press("return-project");
     await setImmediate();
     assert.deepEqual(calls, []);
-    assert.deepEqual(visits, ["/projects/alpha/?openPlugin=sessions&openItem=one"]);
+    assert.deepEqual(visits, ["/projects/alpha/?openPlugin=sessions&openItem=one&openAt=handoff%3Ahandoff1"]);
   });
 }
 
@@ -581,14 +583,14 @@ for (const locale of ["zh", "en", "ja"]) {
       else root.querySelector("[data-detail-next]")!.click();
       const read = await next("history");
       assert.equal(read.body.session_key, item.session_key);
-      read.reject(index < 2 ? await readRefusedResponse(Response.json({ error: message, code: unsupported.code }, { status: 503 }), "") : new Error("interrupted"));
+      read.reject(item === droid ? await readRefusedResponse(Response.json({ error: message, code: unsupported.code }, { status: 503 }), "") : new Error("interrupted"));
       await setImmediate();
       assert.ok(detail.textContent.includes((index + 1) + " / 3"));
       assert.ok(detail.querySelector("[data-detail-change-attr]") && detail.querySelector("[data-detail-origin]"));
       if (!index) assert.ok(detail.textContent.includes(droid.return_target.label));
-      if (index < 2) assert.equal(detail.querySelector("[data-session-failure]")!.textContent, message);
-      assert.equal(!!detail.querySelector("[data-detail-retry]:not([hidden])"), index === 2);
-      for (const key of ["data-detail-find", "data-session-organize"]) assert.equal(!!detail.querySelector("[" + key + "]"), index === 2);
+      if (item === droid) assert.equal(detail.querySelector("[data-session-failure]")!.textContent, message);
+      assert.equal(!!detail.querySelector("[data-detail-retry]:not([hidden])"), item !== droid);
+      for (const key of ["data-detail-find", "data-session-organize"]) assert.equal(!!detail.querySelector("[" + key + "]"), item !== droid);
       (await next("handoff")).resolve({ tools: [], handoff: null });
       await reply(await next("control"), { ...view("idle", 1), session_key: item.session_key });
     }
@@ -607,8 +609,8 @@ test("SRB-19: a mixed organizer lets the person select the readable session and 
   const label = words("workbench.sessions.error.history-unsupported");
   for (const key of [droid.session_key, qwen.session_key, supported.session_key]) {
     const choice = shell.querySelector(`[data-org="${key}"]`)!;
-    assert.equal(choice.closest("label")!.textContent.includes(label), key !== supported.session_key);
-    assert.equal(choice.disabled, key !== supported.session_key);
+    assert.equal(choice.closest("label")!.textContent.includes(label), key === droid.session_key);
+    assert.equal(choice.disabled, key === droid.session_key);
   }
   assert.deepEqual(calls, []);
 });
@@ -645,7 +647,7 @@ test("SRB-19: a page with no readable sessions still lets the person load later 
   const { root, next, organize } = await mixedSources("ja");
   for (const total of [2, 4]) {
     root.querySelector('[data-sessions-view="project"]')!.click();
-    await reply(await next("list"), { sessions: [droid, qwen], total, sources, next_cursor: total > 2 ? "more" : null });
+    await reply(await next("list"), { sessions: [droid, toolHits[4]!], total, sources, next_cursor: total > 2 ? "more" : null });
     assert.equal(organize.hidden, total === 2);
     if (total > 2) assert.equal(organize.disabled, false);
   }

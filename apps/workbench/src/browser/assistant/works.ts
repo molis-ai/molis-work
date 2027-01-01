@@ -474,7 +474,9 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const closeDrawer = () => { if (drawer) toggle(false); }, front = () => drawer ? directory.nav : !layout.spacious() && layout.sideOpen() ? side : undefined;
   const set = (next: boolean) => {
     if (on === next) return;
+    const seen = talk.seeGround();
     talk.move(() => change(next));
+    talk.carryGround(seen);
     if ((session.problem || session.view?.problem) && !signal.aborted) render();
   };
   const change = (next: boolean) => {

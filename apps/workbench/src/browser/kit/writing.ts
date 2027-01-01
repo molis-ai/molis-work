@@ -476,10 +476,10 @@ function caseFormDirty(w: Workshop): boolean {
 const workshopDirty = (w: Workshop) =>
   JSON.stringify(sentFields(w.opened)) !== JSON.stringify(sentFields(w.fields))
   || hasText(w.ask) || Object.keys(w.replacements).length > 0 || w.cases.some(item => item.local) || caseFormDirty(w);
-const confirmDiscard = (): Promise<boolean> =>
+export const confirmDiscard = (body = readText("workbench.skill-improve.discard-body")): Promise<boolean> =>
   globalThis.molisWorkPageConfirm({
     title: readText("workbench.skill-improve.discard-title"),
-    body: readText("workbench.skill-improve.discard-body"),
+    body,
     confirmLabel: readText("workbench.skill-improve.discard-confirm"),
     tone: "danger",
   });

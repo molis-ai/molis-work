@@ -13,7 +13,7 @@ import { renderAlert, renderEmpty, renderNote, type AttrValue } from "@molis-ai/
 import { act, button, esc, kitOf, linkedKitEntry, post, readText, setSkillScenes, skillUi, type Kit } from "./common.js";
 import { applyPicked, exportPack, handPackage, importPanel, directoryMarkup, itemMarkup, previewKit, readKitFile, type ExportPart, type View } from "./view.js";
 import type { RetainedSettingsPage } from "../settings/elements.js";
-import { skillWriting, type WritingFocus } from "./writing.js";
+import { confirmDiscard, skillWriting, type WritingFocus } from "./writing.js";
 
 /** The sentence under an edit that stays on this device, as the 「提示词」 page says it. */
 const SYNC_NOTE: Record<PromptSyncBlock, string> = {
@@ -523,17 +523,29 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     show: rt.show,
   });
   const release = directoryKeys(root, search, view);
+  const selecting = () => view.busy || view.importing || view.assignment || view.batch;
   page?.retain({
     onShow() {
       // Other panels can change skills and bindings. Keep the current view and leave in-progress edits alone.
-      if (rt.drafts.size || view.busy || view.workshop || view.asking || view.importing || view.assignment || view.batch || body.querySelector(".kit-prompt-editor textarea")) return;
+      if (rt.drafts.size || selecting() || view.workshop || view.asking || body.querySelector(".kit-prompt-editor textarea")) return;
       void rt.reload();
     },
     dispose() { rt.disposed = true; release(); rt.drafts.clear(); setSkillScenes([]); },
     async beforeReplace() {
+      const { workshop } = view;
+      if (selecting() || leaveInFlight || view.asking?.busy || workshop?.saving || workshop?.savingCase || workshop?.asking || workshop?.running) return false;
       const prompts = rt.kit?.catalog.entries.filter(entry =>
         entry.kind === "prompt" && rt.drafts.has(entry.ref.owner_id + "/" + entry.ref.prompt_id)) ?? [];
-      if (!rt.writing.editing() && !(rt.kit ? prompts.length : rt.drafts.size) && !view.importing && $("local-import").hidden) return true;
+      // Only the one draft the person can see may be discarded. Keep pending writes and other drafts.
+      const only = rt.drafts.size === 1 ? rt.drafts.values().next().value : undefined;
+      const visible = only && !only.writing && only.text.isConnected && body.contains(only.text) && !rt.writing.editing() ? only.text : undefined;
+      if ((visible || !(rt.kit ? prompts.length : rt.drafts.size)) && $("local-import").hidden) {
+        const text = visible?.value;
+        const proceed = visible ? confirmDiscard(readText("workbench.kit.discard-prompt")) : rt.writing.leaving("overview");
+        if (proceed === true) return true;
+        leaveInFlight = true;
+        try { if (await proceed && visible?.value === text && !only?.writing) return true; } finally { leaveInFlight = false; }
+      }
       if (notice.hidden) notice.replaceChildren();
       notice.hidden = false;
       if (!notice.querySelector("[data-kit-kept]")) {
@@ -542,7 +554,7 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
         notice.append(kept);
       }
       for (const old of notice.querySelectorAll("[data-kit-act=resume-prompt]")) old.remove();
-      if (!rt.writing.editing() && !view.importing) for (const entry of prompts) {
+      if (!rt.writing.editing()) for (const entry of prompts) {
         if (entry.key === view.item && body.querySelector(".kit-prompt-form")) continue;
         const resume = el("button", "mw-btn mw-btn--link", readText("workbench.settings-prompts.edit-prompt-title", { title: entry.name }));
         resume.type = "button"; resume.dataset.kitAct = "resume-prompt"; resume.dataset.kitV = entry.key;

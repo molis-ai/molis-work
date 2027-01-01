@@ -89,11 +89,11 @@ export const DEVICE_PREFERENCES_CLIENT_SCRIPT = `
       ? (document.documentElement.dataset.resolvedTheme || (media.matches ? "dark" : "light"))
       : next;
     const previousResolved = document.documentElement.dataset.resolvedTerminalTheme;
-    document.documentElement.dataset.terminalTheme = next;
-    document.documentElement.dataset.resolvedTerminalTheme = resolved;
+    if (document.documentElement.dataset.terminalTheme !== next) document.documentElement.dataset.terminalTheme = next;
+    if (previousResolved !== resolved) document.documentElement.dataset.resolvedTerminalTheme = resolved;
     document.querySelectorAll("[data-terminal-theme-option]").forEach((button) => {
-      const selected = button.getAttribute("data-terminal-theme-option") === next;
-      button.setAttribute("aria-pressed", String(selected));
+      const selected = String(button.getAttribute("data-terminal-theme-option") === next);
+      if (button.getAttribute("aria-pressed") !== selected) button.setAttribute("aria-pressed", selected);
     });
     if (previousResolved !== resolved) {
       window.dispatchEvent(new CustomEvent("molis-work:terminal-theme-change", { detail: { theme: resolved } }));
@@ -106,11 +106,12 @@ export const DEVICE_PREFERENCES_CLIENT_SCRIPT = `
       catch { transient.set(themeKey, next); }
       showStorageState();
     }
-    document.documentElement.dataset.theme = next;
-    document.documentElement.dataset.resolvedTheme = next === "system" ? (media.matches ? "dark" : "light") : next;
+    const resolved = next === "system" ? (media.matches ? "dark" : "light") : next;
+    if (document.documentElement.dataset.theme !== next) document.documentElement.dataset.theme = next;
+    if (document.documentElement.dataset.resolvedTheme !== resolved) document.documentElement.dataset.resolvedTheme = resolved;
     document.querySelectorAll("[data-theme-option]").forEach((button) => {
-      const selected = button.getAttribute("data-theme-option") === next;
-      button.setAttribute("aria-pressed", String(selected));
+      const selected = String(button.getAttribute("data-theme-option") === next);
+      if (button.getAttribute("aria-pressed") !== selected) button.setAttribute("aria-pressed", selected);
     });
     applyTerminalTheme(readTerminalTheme());
   };
@@ -121,10 +122,10 @@ export const DEVICE_PREFERENCES_CLIENT_SCRIPT = `
       catch { transient.set(densityKey, next); }
       showStorageState();
     }
-    document.documentElement.dataset.density = next;
+    if (document.documentElement.dataset.density !== next) document.documentElement.dataset.density = next;
     document.querySelectorAll("[data-density-option]").forEach((button) => {
-      const selected = button.getAttribute("data-density-option") === next;
-      button.setAttribute("aria-pressed", String(selected));
+      const selected = String(button.getAttribute("data-density-option") === next);
+      if (button.getAttribute("aria-pressed") !== selected) button.setAttribute("aria-pressed", selected);
     });
   };
   // Delegated, so controls rendered after load (settings panes, onboarding steps) choose the same way.

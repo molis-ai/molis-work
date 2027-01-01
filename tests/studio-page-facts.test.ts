@@ -100,7 +100,7 @@ test("a rule shows the word the person chose in its place, and one without a wor
 
 test("what the person picked goes along as far as the plan still offers it", () => {
   const plan = { steps: [], options: [], uses: [], pages: [{ id: "p1", title: "List", why: "" }, { id: "p3", title: "Board", why: "" }], rules: [{ id: "r1", text: "Ask {days}", choices: ["7 days", "3 days"] }, { id: "r2", text: "{Always} keep", choices: ["Always", "Never"] }] };
-  assert.deepEqual(standingPicks(plan as never, { later: new Set(["p2", "p3"]), rules: { r1: "3 days", r2: "Sometimes", r9: "gone" } }), { later: ["p3"], rules: { r1: "3 days" } });
+  assert.deepEqual(standingPicks(plan, { later: ["p2", "p3"], rules: { r1: "3 days", r2: "Sometimes", r9: "gone" } }), { later: ["p3"], rules: { r1: "3 days" } });
 });
 
 test("only what a build holds is connected, and only what QA could not see is left to the person", () => {

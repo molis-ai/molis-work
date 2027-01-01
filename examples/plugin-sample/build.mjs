@@ -8,6 +8,7 @@ import {
   defineDirectoryListAction,
   defineGoalCheckAction,
   definePlacementRelationAction,
+  definePresentationBlockAction,
   defineResumeSummaryAction,
   defineSettingsActions,
   defineSubjectContextAction,
@@ -57,6 +58,8 @@ const settingsActions = defineSettingsActions({
   },
 });
 
+const daily = definePresentationBlockAction(id("presentation.daily"), "series", "Notes made each day", ["storage:private"]);
+const noteViews = ["view:workbench", "view:checklist", "view:glance"];
 const actions = localizeManifestActions([
   createActionDefinition(id("health"), "query", {
     title: "Sample health",
@@ -108,6 +111,7 @@ const actions = localizeManifestActions([
     output_schema: noteListOutput,
   }), { list: "items", id: "id", title: "title" }),
   defineDirectoryListAction(id("directory.list"), ["storage:private"]),
+  { ...daily, action: { ...daily.action, audiences: ["user", "plugin"] } },
   {
     ...notesReadAction,
     action: {
@@ -119,7 +123,7 @@ const actions = localizeManifestActions([
   createActionDefinition(id("notes.create"), "local_write", {
     title: "New sample note",
     description: "Makes a blank sample note.",
-    invalidates: ["view:workbench", "view:checklist"],
+    invalidates: noteViews,
     audiences: ["user"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
@@ -146,7 +150,7 @@ const actions = localizeManifestActions([
   createActionDefinition(id("notes.from-file"), "local_write", {
     title: "Make a note from a file",
     description: "Read the text of one file (PDF, Word, Excel, web page, text and other formats the platform reads) and keep it as a sample note. Tells whether only part of it was read.",
-    invalidates: ["view:workbench", "view:checklist"],
+    invalidates: noteViews,
     scheduling: "concurrent",
     audiences: ["user"],
     permissions: ["storage:private", "materials:read"],
@@ -161,6 +165,7 @@ const actions = localizeManifestActions([
     audiences: ["user", "agent"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
+    input_subject: { id: "subject_id" },
     input_schema: objectSchema({ subject_id: nonEmptyText, at: { type: "string", format: "date-time", description: "When, as an ISO 8601 time with its offset." } }),
     output_schema: objectSchema({ due_at: text }),
   }),
@@ -218,6 +223,7 @@ const actions = localizeManifestActions([
     audiences: ["user"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
+    result_subject: false,
     requires_trusted_decision: true,
     trusted_decision_request: { capability_id: id("notes.clear.review") },
     input_schema: emptyInput,
@@ -280,7 +286,7 @@ const actions = localizeManifestActions([
   createActionDefinition(id("notes.write"), "local_write", {
     title: "Write a note",
     description: "Write one sample note: a short title, and its text when there is more to say than the title.",
-    invalidates: ["view:workbench", "view:checklist"],
+    invalidates: noteViews,
     audiences: ["user", "agent", "mcp"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
@@ -296,6 +302,7 @@ const actions = localizeManifestActions([
   [id("results.publish")]: ["notes.action.results-publish.title", "notes.action.results-publish.description"],
   [id("results.preview")]: ["notes.action.results-preview.title", "notes.action.results-preview.description"],
   [id("notes.list")]: ["notes.action.list.title", "notes.action.list.description"],
+  [id("presentation.daily")]: ["notes.action.presentation-daily.title", "notes.action.presentation-daily.description"],
   [id("notes.read")]: ["notes.action.read-note.title", "notes.action.read-note.description"],
   [id("notes.create")]: ["notes.start.title", "notes.start.hint"],
   [id("notes.from-file")]: ["notes.action.notes-from-file.title", "notes.action.notes-from-file.description"],
@@ -425,6 +432,15 @@ const manifest = parsePluginManifest({
         title_text: { key: "notes.checklist.title" },
       },
       {
+        view_id: "glance",
+        slot: "home",
+        icon: "note",
+        contribution_id: CONTRIBUTION_ID,
+        title: "Notes at a glance",
+        title_text: { key: "notes.glance.title" },
+        home_height: "short",
+      },
+      {
         view_id: "detail",
         slot: "side",
         icon: "note",
@@ -437,6 +453,10 @@ const manifest = parsePluginManifest({
       },
     ],
     locales: { default: "en", text_prefix: "notes", available: ["en", "zh", "ja"] },
+  },
+  presentation: {
+    objects: [],
+    blocks: [{ id: "daily", title: { key: "notes.presentation.daily" }, gives: "series", capability_id: id("presentation.daily"), look: "columns" }],
   },
   actions,
   routes: [{ route_id: id("helper.say"), method: "POST", path: "/helper/say" }],

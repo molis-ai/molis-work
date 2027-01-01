@@ -1,6 +1,6 @@
 import { ActionError, bindActionHandler, searchText, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionDirectory, PluginDefinition, PluginDueClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions, type AssistantScheduledAnswer } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { actionErrorKind, bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,7 +24,7 @@ const RECENT = 20;
 type Creation = { id: string; actor: string; set_by: string | null };
 const NOTHING_SAID: AssistantScheduledAnswer = { works: [], arranged: [] };
 
-export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; modelReady(): boolean }): ActionHandlerBinding[] {
+export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; readonly ui: Pick<PluginUiClient, "invalidate">; modelReady(): boolean }): ActionHandlerBinding[] {
   const { projectId } = runtime;
   // What came of a run, as the platform's one table says it.
   const HOW: Partial<Record<ScheduleRunView["state"], NonNullable<SelfRunning["last"]>["state"]>> = { running: "running", waiting: "waiting", succeeded: "done", gone: "done", failed: "failed", missed: "failed" };
@@ -253,6 +253,9 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       // As with an edit, whom the person chose goes back first: refused, the task stays as it is.
       if (before && (!now || before.instructions !== now.instructions || !sameHand(hand_to, now.hand_to))) await arrange(before, now, hand_to, caller);
       await runtime.write(caller, (tx, touched) => { revertChange(tx, input.change_id, nowIso()); touched(task_id); });
+      // Which task it was is in no answer: an edit taken back, a deletion, or the making of it.
+      try { services.ui.invalidate({ topics: [], subjects: [{ kind: "schedule_task", id: task_id }], ...(before && after ? {} : { objects: before ? "made" : "gone" }) }); }
+      catch { /* No notice for a caller whose access ended: what was taken back stays so. */ }
       if (!before && now?.hand_to) await arrange({ ...now, task_id }, now, null, caller).catch(() => undefined);
       return { reverted: true as const };
     }),
@@ -299,7 +302,7 @@ export function createSchedulePlugin(): PluginDefinition {
           return {};
         },
         actions: [
-          ...createScheduleHandlers(runtime, { due: services.due, ...(services.actions.directory ? { directory: services.actions.directory } : {}), modelReady: () => services.model?.availability().available === true }),
+          ...createScheduleHandlers(runtime, { due: services.due, ui: services.ui, ...(services.actions.directory ? { directory: services.actions.directory } : {}), modelReady: () => services.model?.availability().available === true }),
           scheduleDirectoryHandler(runtime),
           scheduleSentenceHandler({ now: () => runtime.clock(), takers: async caller => (await runtime.assistant(assistantScheduledActions.takers, {}, authorityOf(caller))).takers, availability: () => modelAvailabilityOf(services.model, "Schedule needs a configured text model"), ...(services.model ? { complete: (prompt, options) => services.model!.complete(prompt, options) } : {}) }),
         ],

@@ -1,7 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionInputSubject, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionSubject, ActionError, type ActionProgressEvent, actionDotPathValue, actionInputSubject, actionResultStanding, actionResultSubject, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contributionPolicies, HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload, type PluginContribution, type PluginExecutionControl, type PluginManifest, type PluginRouteResponse, type PluginRouteStreamLine, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput, PluginRefreshOutput, PluginRefreshPolicy } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -48,7 +48,7 @@ export function settledInvalidation(manifest: PluginManifest, capability_id: str
  * (`result_subject`), when it answers with a new version of it, or that it deletes (`removes_subject`). An action that leaves that open says nothing
  * here; its plugin still can, where it writes (`services.ui.invalidate`).
  */
-export function settledChange(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { readonly subject: ActionSubject; readonly gone?: true; readonly revision?: string } | undefined {
+export function settledChange(manifest: PluginManifest, capability_id: string, input: unknown, output: unknown): { readonly subject: ActionSubject; readonly gone?: true; readonly made?: true; readonly state?: string; readonly revision?: string } | undefined {
   const action = settledCommand(manifest, capability_id);
   if (!action) return undefined;
   const { removes_subject, input_subject, result_subject, subject_kinds: [kind] } = action;
@@ -58,7 +58,7 @@ export function settledChange(manifest: PluginManifest, capability_id: string, i
   }
   const made = result_subject && actionResultSubject(action, input, output);
   // Named without a version: a snapshot of it, a run started from it, or nothing to change left it as it was.
-  return made && made.revision !== null ? { subject: made.subject, revision: made.revision } : undefined;
+  return made && made.revision !== null ? { subject: made.subject, revision: made.revision, ...actionResultStanding(action, output) } : undefined;
 }
 function settledCommand(manifest: PluginManifest, capability_id: string) {
   const definition = manifest.actions?.find(item => item.capability_id === capability_id);
@@ -79,7 +79,10 @@ export function settledPluginRefresh(home: string, pages: PluginPageAuthority, c
   if (!live || action.plugin.partition === null) return;
   // What was changed stays changed when whoever asked is gone by the time it ends.
   const called = [live.manifest, action.capability_id, observation.input, observation.result] as const, changed = settledChange(...called), about = settledSubject(...called);
-  if (changed) partitionObjectsChanged(home, action.plugin.partition, action.plugin.uuid, [changed.subject], caller, changed);
+  if (changed) {
+    const { subject, ...became } = changed;
+    partitionObjectsChanged(home, action.plugin.partition, action.plugin.uuid, [subject], caller, became);
+  }
   // It is asked what it is called now, so that it need not say what was changed.
   if (about) namedThingChanged(home, { by: action.plugin.uuid, project_id: action.plugin.partition, ...about }, caller);
 }

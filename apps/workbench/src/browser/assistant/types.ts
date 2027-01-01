@@ -28,6 +28,8 @@ export interface Host {
   route(path: string): string;
   headers(): Record<string, string>;
   project: Project | null;
+  firstTask?: string | null;
+  homeReady?(): Promise<void> | undefined;
   interaction(root: HTMLElement, handlers: InteractionClientHost): InteractionClient;
   receipts: InputReceipts;
   teamComposerDrafts?: boolean;

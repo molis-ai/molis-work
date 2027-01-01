@@ -7,7 +7,7 @@ import type { StudioQaState, StudioRequirementState } from "../qa.js";
 import type { StudioRenewal } from "../trial.js";
 import type { StudioUse, StudioUses } from "../uses.js";
 
-export { asked, type AskedQuestion, latestRound, toPick, working } from "../progress.js";
+export { asked, type AskedQuestion, latestRound, standingPicks, toPick, working } from "../progress.js";
 
 // What a draft's page shows follows from what is on record (specs/plugin-builder-upgrade/design-114-2.md): the Studio keeps no "step". Everything
 // here is worked out from the records alone, so that closing the page, a stop or an answer from elsewhere lead to the same screen.
@@ -34,12 +34,6 @@ export type StudioStage = "talk" | "pick" | "make" | "halted" | "ready" | "trial
 
 /** A question that is known of but not read yet, so there is no card for it: it is read again. */
 export const unread = (question: AskedQuestion): boolean => question.unavailable_code === "loading" || !("view" in question);
-
-/** What the person picked that the plan still offers: the assistant may have written it again since, and what it changed goes by another name. */
-export const standingPicks = (plan: StudioPlan, { later, rules }: { readonly later: ReadonlySet<string>; readonly rules: Readonly<Record<string, string>> }): { readonly later: string[]; readonly rules: Record<string, string> } => ({
-  later: plan.pages.flatMap(({ id }) => later.has(id) ? [id] : []),
-  rules: Object.fromEntries(plan.rules.flatMap(({ id, choices }) => rules[id] !== undefined && choices.includes(rules[id]) ? [[id, rules[id]]] : [])),
-});
 
 /** What was asked of it and QA has not seen hold on the latest build. */
 export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);

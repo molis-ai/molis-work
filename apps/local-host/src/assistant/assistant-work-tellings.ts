@@ -65,7 +65,7 @@ export function scheduledTellings(homeDirectory: string, store: Pick<AssistantSt
     if (stood.size > 1000) stood.delete(stood.keys().next().value!);
     const resuming = preExisting.delete(workId);
     if (!before && !resuming && state === "running") return;
-    partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone" });
+    partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone", state });
     await tellPages(whose, workId);
   };
   return changed => {

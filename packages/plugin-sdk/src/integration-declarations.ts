@@ -324,7 +324,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   }
   if (value.read_posts !== undefined && (value.kind !== "source" || !Array.isArray(value.read_methods) || !value.read_methods.includes("POST")
     || !Array.isArray(value.read_posts) || !value.read_posts.length || !value.read_posts.every(post => validReadPost(post, origins, sends)))) {
-    problems.push(`来源集成 ${id} 的 read_posts 每项要有本插件服务的完整地址和写死形状的 body，并在 read_methods 里写 POST`);
+    problems.push(`Source integration ${id}: each read_posts entry must declare a full URL on this plugin's service with a fixed-shape body, and read_methods must include POST`);
   }
   return problems;
 }

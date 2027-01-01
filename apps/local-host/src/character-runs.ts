@@ -85,7 +85,10 @@ export function characterRuns(options: { home: string; actorId: string; projectI
     try { return action(handle.runs); } finally { handle.close(); }
   };
   const present = (run: CharacterRunRecord["run"]) => run.status === "failed"
-    ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") } : run;
+    ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") }
+    : run.status === "dispatched"
+      ? { ...run, status_message: readWorkbenchText("workbench.characters.native-dispatched") }
+      : run;
   return {
     execution: async content => ({ executable: content.import_snapshot ? options.executable(content.import_snapshot.runtime_id) : null,
       workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: readWorkbenchText("workbench.characters.native-notice") }),

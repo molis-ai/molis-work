@@ -268,7 +268,7 @@ export const TOOL_PROMPTS = {
   checksWorkspace: internalPrompt("system:agent-host", "tool.after-write.workspace",
     "Workspace authorization was withdrawn"),
   waitUnknown: internalPrompt("system:agent-host", "tool.wait.unknown-tool",
-    "This is not an action tool offered to this run. Use the exact act__ name from find-tools."),
+    "This is not an action tool offered to this run. Use the exact act__ name from find-tools, or read-capability with an exact capability from find-capabilities."),
   waitNotRead: internalPrompt("system:agent-host", "tool.wait.not-read",
     "Only read-only queries can be checked repeatedly. Do not wait on a command, a judgment or a write."),
   waitModel: internalPrompt("system:agent-host", "tool.wait.model-query",

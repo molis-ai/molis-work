@@ -103,8 +103,8 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${PANEL} .assistant-library-card[hidden] { display:none }
   /* The column beside the floating sheet is a raised sheet too. With no list to switch to, its one tab is only the column's name,
      set quietly at its left edge; and how the conversation stands is words on that sheet, not another card drawn inside it. */
-  ${PANEL}:not([data-max]) .assistant-side .info-tabs:not(:has([data-info-tab]:not([data-info-tab="info"]):not([hidden]))) > .info-tab { flex:none; justify-content:flex-start; padding-inline:8px; background:none; color:var(--muted); font-weight:600; cursor:default }
-  ${PANEL}:not([data-max]) .assistant-side .assistant-event-card .work-card-now { padding:2px 8px 6px; border-radius:0; background:none; box-shadow:none }
+  :is(${PANEL}[data-personal-thread]:not([data-max]) .assistant-side .info-tabs, ${PANEL}:not([data-max]) .assistant-side .info-tabs:not(:has([data-info-tab]:not([data-info-tab="info"]):not([hidden])))) > .info-tab[data-info-tab="info"] { flex:none; justify-content:flex-start; padding-inline:8px; background:none; color:var(--muted); font-weight:600; cursor:default }
+  ${PANEL}:not([data-max]) .assistant-side :is(.assistant-event-card,.work-place-card) .work-card-now { padding:2px 8px 6px; border-radius:0; background:none; box-shadow:none }
   ${PANEL} .assistant-library-head {
     display:flex; align-items:center; gap:6px; min-height:28px; margin:0 0 2px; padding:0 8px; border-radius:8px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px; list-style:none; cursor:pointer;
     &::-webkit-details-marker { display:none }

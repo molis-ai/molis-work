@@ -442,8 +442,9 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       const offset = Math.max(0, Number.parseInt(query.get("offset") ?? "0", 10) || 0);
       if (method === "GET" && route === "overview") {
         const states = (query.get("state") ?? "").split(",").filter((value): value is KnowledgeCardState => (KNOWLEDGE_CARD_STATES as readonly string[]).includes(value));
-        const [cards, receipts] = await Promise.all([call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset }),
-          call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
+        const list = call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset });
+        if (query.get("view") === "cards") return { status: 200, body: await list };
+        const [cards, receipts] = await Promise.all([list, call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
         return { status: 200, body: { ...(cards as object), recent: receipts } };
       }
       if (method === "GET" && route === "receipts") {

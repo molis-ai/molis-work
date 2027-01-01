@@ -801,13 +801,14 @@ test("manual model refresh reloads providers and supersedes a pending read witho
   await click("[data-model-back]");
   await waitFor("mc.reads.length === 4 && !mc.root.hasAttribute('aria-busy')");
   await evaluate("mc.reply(3); mc.hold = Promise.withResolvers(); void 0");
-  await click("[data-model-refresh]");
-  await waitFor("mc.pages.length === 6");
-  await evaluate(`const pick = mc.find('[data-judgment-pick]');
+  assert.deepEqual(await evaluate(`const pick = mc.find('[data-judgment-pick]');
     pick.value = 'typesafe';
     pick.dispatchEvent(new Event('change', { bubbles: true }));
     mc.key = mc.find('[data-judgment-key] input');
-    mc.key.value = 'later edit';
+    [document.activeElement === mc.key, mc.key.value]`), [true, ""]);
+  await click("[data-model-refresh]");
+  await waitFor("mc.pages.length === 6");
+  await evaluate(`mc.key.value = 'later edit';
     mc.key.dispatchEvent(new Event('input', { bubbles: true }));
     mc.hold.resolve(); delete mc.hold`);
   await waitFor("!mc.root.hasAttribute('aria-busy')");

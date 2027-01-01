@@ -3,6 +3,7 @@ import test from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { putInput, readWork, sendBarrier, sendBrowser, sharedSendHome, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
 const home = sharedSendHome(), { chrome } = home.home;
 const field = "document.querySelector('[data-assistant-composer] textarea')";
@@ -318,7 +319,7 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
     await browser.click("[data-assistant-composer] [data-composer-send]");
     await waitFor(`${CURRENT_WORK} && ${ready} && ${stop}`);
     // The project clock is available on the closed bar. In the panel its place is the conversation's own task board.
-    if (await evaluate("document.querySelector('[data-assistant-panel-close]')?.checkVisibility()")) await browser.click("[data-assistant-panel-close]");
+    if (await evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click(await evaluate<string>(ASSISTANT_FOLD_KEY));
     await putInput(browser, "补充两份账单");
     const positions = new Map<number, Awaited<ReturnType<typeof check>>>();
     for (const width of widths) positions.set(width, await check(width, true));

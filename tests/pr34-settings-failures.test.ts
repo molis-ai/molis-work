@@ -823,6 +823,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
   let resolveFirst!: (response: unknown) => void;
   const pending = new Promise(resolve => { resolveFirst = resolve; });
   let offline = true;
+  const notices: string[] = [];
   const contents = createMatterContents({
     view: {
       read: () => ({ mainline: { items: [] }, resolved: { a: { title: "Venue", state: "ok" }, b: { title: "Tickets", state: "ok" } } }),
@@ -830,7 +831,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
     },
     call: async (path: string, body: { item_id?: string }) => {
       requests.push({ path, body });
-      if (!body.item_id) return {};
+      if (path === "/api/mainline/holds/bind") return { targets: [{ kind: "work_item", id: "b" }] };
       if (body.item_id === "a") return pending;
       if (offline) throw new Error("offline");
       return {
@@ -838,7 +839,8 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
         suggestions: [{ ...material("invite", "Invitation"), removable: false, reason: "updated" }],
       };
     },
-    undoable() {},
+    toast: (message: string) => notices.push(message),
+    undoable: () => notices.push("undo"),
   } as unknown as Parameters<typeof createMatterContents>[0]);
   contents.mount(page as unknown as HTMLElement);
   first.click(); second.click();
@@ -858,6 +860,7 @@ test("matter preview isolates slow reads and errors by item, and only accepting 
   panel.querySelector("[data-ref-link]")!.click();
   await flush();
   assert.deepEqual(requests.at(-1), { path: "/api/mainline/holds/bind", body: { subject: { kind: "note", id: "invite" }, target: { kind: "work_item", id: "b" } } });
+  assert.deepEqual(notices, [sdkUi.t.text("workbench.discussion.in-matter", { name: "Tickets" })], "an already linked suggestion has no new undo");
   panel.querySelector("[data-ref-close]")!.click();
   assert.equal(panel.open, false);
   assert.equal(doc.activeElement, second);

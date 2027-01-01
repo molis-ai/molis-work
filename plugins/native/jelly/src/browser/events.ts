@@ -100,7 +100,7 @@ async function expandDay(page: JellyPage): Promise<void> {
   const scroll = (key: string) => view.querySelector(`.jelly-${key}`)?.scrollTop ?? 0;
   state.fromDay = { day, body: scroll("body"), main: scroll("main"), rail: scroll("rail") };
   state.tab = "notes";
-  state.note = { ...blankNote(day), note: editor.note, body: editor.body, open: true };
+  state.note = { ...blankNote(editor.note ? editor.note.day : day), note: editor.note, body: editor.body, open: true };
   state.noteRead = false;
   delete state.selection;
   page.paint();
@@ -324,7 +324,13 @@ function handleChange(page: JellyPage, event: Event): void {
   } else if (state.draft && target.matches("[name=category_id]")) readForm();
   else if (state.draft && target.matches("[data-jelly-all-day]")) { readForm(); state.draft.allDay = target.checked; paint(); }
   else if (target.matches("[data-jelly-batch-move]")) { const day = target.value; if (day) run(() => page.changePicked("move", day)); }
-  else if (target.matches("[data-jelly-note-day]")) { state.note.day = target.value || null; target.closest<HTMLElement>("[popover]")?.hidePopover(); queueSave(state.note); paint(); }
+  else if (target.matches("[data-jelly-note-day]")) {
+    state.note.day = target.value || null;
+    state.note.dayEdited = true;
+    target.closest<HTMLElement>("[popover]")?.hidePopover();
+    queueSave(state.note);
+    paint();
+  }
   else if (target.matches("[data-jelly-category-name]")) {
     const name = target.value.trim();
     if (name) run(() => saveCategory(target.dataset.jellyCategoryName!, { name }));

@@ -30,7 +30,7 @@ import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusal
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { rehearseOn } from "./rehearsal.js";
-import { copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
+import { copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 
@@ -106,6 +106,8 @@ export interface StudioSandboxPreviewHandle {
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null>;
   /** What the last try of the draft's build in the installed one's place told, as the person may read it; null when there is none. */
   readRehearsal(buildUuid: string): StudioRehearsalView | null;
+  /** What the installed version was found to say otherwise from one time to the next on the copy of this space (`RehearsedSpace.otherwise`). */
+  saidOtherwise(buildUuid: string, partitionId: string): ReadonlySet<string>;
   /** Shows that build on a copy of one of the spaces, made for it: only the person's own page asks for it (`copy-http.ts`). */
   lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null>;
   /** The changes this sandbox announces, until `stop` or the sandbox's own end (`ended`). */
@@ -117,7 +119,7 @@ interface DraftQueue { tail: Promise<unknown> }
 /** A try under way and how many wait for it. */
 interface Rehearsing { readonly versions: string; readonly stand?: string | undefined; readonly control: AbortController; readonly tried: Promise<StudioRehearsalView>; waiting: number }
 /** What the last try of a draft told, until it is tried again. */
-interface Rehearsed { readonly draft: SandboxDraftRef; readonly versions: string; readonly view: StudioRehearsalView }
+interface Rehearsed { readonly draft: SandboxDraftRef; readonly versions: string; readonly view: StudioRehearsalView; readonly otherwise: ReadonlyMap<string, ReadonlySet<string>> }
 
 interface Running {
   /** Which sandbox this is (`sandboxKey`); of one on a copy, the draft and the space. */
@@ -499,12 +501,14 @@ class StudioSandbox implements StudioSandboxPort {
     const ports = this.#onCopies, letGo = this.#holdCopies();
     try {
       const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports);
-      const spaces: StudioRehearsalView["spaces"][number][] = [];
-      for (const [index, space] of spacesKept(this.#home, plugin).entries()) {
+      const spaces: StudioRehearsalView["spaces"][number][] = [], otherwise = new Map<string, ReadonlySet<string>>();
+      for (const [index, space] of spacesCopied(this.#home, plugin).entries()) {
         const into = folder(), told = { place: index + 1, ...space };
         try {
           const copy = await copyPlugin(this.#home, plugin, space, into, signal);
-          spaces.push({ ...told, ...await rehearseOn(copy, { installed, next, install_id: plugin.install_id, buildUuid: build_uuid, locale, folder, discard, ...(draft.tables ? { tables: draft.tables } : {}), signal }) });
+          const { otherwise: unsteady, ...said } = await rehearseOn(copy, { installed, next, install_id: plugin.install_id, buildUuid: build_uuid, locale, folder, discard, ...(draft.tables ? { tables: draft.tables } : {}), signal });
+          if (unsteady) otherwise.set(space.partition_id, unsteady);
+          spaces.push({ ...told, ...said });
         } catch (error) {
           signal.throwIfAborted();
           // What the person's own library cannot be read for is so with either version.
@@ -512,12 +516,14 @@ class StudioSandbox implements StudioSandboxPort {
         } finally { discard(into); }
       }
       const view: StudioRehearsalView = { spaces };
-      this.#told.set(build_uuid, { draft, versions, view });
+      this.#told.set(build_uuid, { draft, versions, view, otherwise });
       return view;
     } finally { discardSandboxDirs(own); await letGo(); }
   }
 
   readRehearsal(buildUuid: string): StudioRehearsalView | null { return this.#told.get(buildUuid)?.view ?? null; }
+
+  saidOtherwise(buildUuid: string, partitionId: string): ReadonlySet<string> { return this.#told.get(buildUuid)?.otherwise.get(partitionId) ?? new Set(); }
 
   /** The build that was tried, on a copy made now of one of the spaces, for the person to use and look at. Null once another build stands there. */
   async lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null> {

@@ -81,6 +81,44 @@ export interface PluginPendingDefaultSource {
 }
 
 /**
+ * Somebody who is in the middle of something with an installed plugin. `background`: work of the plugin's own that nobody waits for. `session_id`: the
+ * conversation or round it is for, where one is.
+ */
+export interface PluginInUseBy {
+  readonly by: "person" | "assistant" | "workflow" | "outside_tool" | "plugin" | "background";
+  readonly project_id: string | null;
+  readonly plugin_id?: string;
+  readonly session_id?: string;
+}
+
+/** What of an installed plugin's data came along in one space, by the steps its version declares (`databases.partition.moved`). */
+export interface PluginEarlierSpace {
+  readonly project_id: string;
+  readonly name: string;
+  readonly recycled?: true;
+  /** `left`: not all did. `waiting`: the version has not run here yet, and copies what there is when it does. */
+  readonly state: "moved" | "left" | "waiting" | "unreadable";
+  /** The old tables with anything in them: how many rows, how many of them did not come along, and the first of those by their places from 1. */
+  readonly tables: readonly { readonly table: string; readonly to: string; readonly rows: number; readonly left: number; readonly at?: readonly number[] }[];
+}
+
+/** What is kept of the version that ran before the installed one (S-plugin-earlier-version). */
+export interface PluginEarlierKept {
+  /** The person can go back to it. */
+  readonly previous?: { readonly replaced_at: string };
+  /** The installed version is one they went back to. */
+  readonly went_back?: true;
+  readonly spaces: readonly PluginEarlierSpace[];
+  /** There is something to clear, and nothing keeps it. */
+  readonly clears: boolean;
+  /**
+   * What keeps it. `referred_to`: a table that stays refers to an old one, or a trigger stands on one. `numbered`: its rows have numbers SQLite gives, and the
+   * person has gone back since.
+   */
+  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered"; readonly project_id?: string; readonly table?: string }[];
+}
+
+/**
  * A permission a plugin declares that the person has turned off for it here (an explicit deny, C-09): it stays off through an uninstall, a
  * restore and an enable, until the person turns it on again. `expected` names the very refusals the person was shown, so turning it on
  * never lifts one made since. `scopes`: where it is off, this project or every project of this Home.
@@ -104,6 +142,13 @@ export interface PluginInstalledView {
   readonly permissions: readonly PluginPermissionView[];
   /** Which of what it declares the person has turned off for it here; absent when none is. */
   readonly closed_permissions?: readonly ClosedPluginPermission[];
+  /**
+   * What the installed version asks for and nobody has decided about here yet: it took another version's place while the person was in another space, or
+   * did not start. It is refused until they agree to it here (`plugins.installed.permissions`, `agree`).
+   */
+  readonly unagreed_permissions?: readonly string[];
+  /** The version before is kept, and the person can go back to it (S-plugin-earlier-version). */
+  readonly previous?: { readonly replaced_at: string };
   readonly artifact_reads?: readonly PluginArtifactReadView[];
   readonly jobs: readonly PluginJobView[];
   readonly consents: readonly PluginConsentRecord[];

@@ -254,7 +254,9 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
   await click("View this Skill in Settings");
 
   assert.equal(dispatched.length, 1, "dispatches molis-work:open-settings-path");
-  assert.equal((dispatched[0]!.detail as { href: string }).href, "http://127.0.0.1:4321/projects/proj-1/settings/kit");
+  const skill = new URL((dispatched[0]!.detail as { href: string }).href);
+  assert.equal(skill.origin + skill.pathname, "http://127.0.0.1:4321/projects/proj-1/settings/kit");
+  assert.deepEqual(Object.fromEntries(skill.searchParams), { install: "inst-1", skill: "skill-1" });
   assert.equal(assigned.length, 0, "does not call location.assign when settings overlay handles the event");
   await click("Turn off", true);
   assert.ok(undo);

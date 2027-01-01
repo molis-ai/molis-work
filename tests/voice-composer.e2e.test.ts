@@ -101,7 +101,7 @@ test("VOICE-02: words that come back to a changed draft wait for the person, and
   assert.equal(await c.page.evaluate("document.querySelector('.mw-voice__state').textContent"), "<b>说的话</b>", "shown as it was said");
   assert.equal(await c.sendable(), false);
   await c.shot("ready");
-  await c.caret(1);
+  await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).setSelectionRange(1, 2, 'backward')`);
   await c.act("insert");
   assert.equal(await c.text(), "甲<b>说的话</b>乙");
 });
@@ -208,7 +208,7 @@ test("VOICE-09: the words go where the caret was when the recording began, not w
   await c.caret(0);
   await c.mic();
   await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
-  await c.caret(2);
+  await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).setSelectionRange(1, 2, 'forward')`);
   await c.act("begin");
   await c.page.wait("voice.sent.some(one => one.type === 'start')");
   await c.tell({ type: "recording", route: DEVICE, seconds: 1, level: 0.5 });

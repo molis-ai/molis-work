@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackageFile } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codePackageFiles, parseJson, parsePluginManifest, parsePluginPackageManifest, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
+import { listDraftFiles } from "./files.js";
 
 // Drafts belong to the person, not a project (113 K-line look-ahead ④, decision 71). A draft is one future plugin: its `plugin_uuid` is
 // fixed when it is created, so installing the same draft again replaces the same plugin. Deleting a draft is the person's call and is never
@@ -87,7 +89,7 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_plans (build_uuid TEXT PRIMARY KEY, plan TEXT NOT NULL, ids TEXT NOT NULL, chosen TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_looks (build_uuid TEXT PRIMARY KEY, asked TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS plugin_studio_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL, built INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_imports (build_uuid TEXT PRIMARY KEY, imports TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_builds (
     kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, own INTEGER NOT NULL, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
@@ -119,6 +121,9 @@ export interface StudioKeptBuild {
   readonly views: readonly string[];
   readonly actions: readonly string[];
 }
+
+/** A message by which a workflow or an outside tool asked for something, and the latest build there was then (`kept_id`, 0 for none). */
+export interface StudioElsewhere { readonly message: string; readonly built: number }
 
 type KeptRow = { kept_id: number; version: string; words: string | null; own: number; views: string; actions: string; created_at: string };
 
@@ -392,18 +397,30 @@ export class StudioDrafts {
 
   /**
    * The latest message by which a workflow or an outside tool asked for the work that is on; null while all that is asked of it is the person's. It
-   * stands until that work has come to its end, through whatever the person says meanwhile, a stop and a restart: what is made until then waits for
-   * their press (S-plugin-trial).
+   * stands until that work is done (`builtAll`), through whatever the person says meanwhile, a turn that ends with a question, a stop and a restart:
+   * what is made until then waits for their press (S-plugin-trial).
    */
-  elsewhere(buildUuid: string): string | null {
-    return (withStudioDatabase(this.home, db => db.reader.prepare("SELECT message FROM plugin_studio_elsewhere WHERE build_uuid = ?").get(buildUuid)) as { message: string } | undefined)?.message ?? null;
+  elsewhere(buildUuid: string): StudioElsewhere | null {
+    const found = withStudioDatabase(this.home, db => db.reader.prepare("SELECT message, built FROM plugin_studio_elsewhere WHERE build_uuid = ?").get(buildUuid)) as StudioElsewhere | undefined;
+    return found ? { message: found.message, built: found.built } : null;
   }
 
-  askElsewhere(buildUuid: string, message: string | null): void {
+  askElsewhere(buildUuid: string, asked: StudioElsewhere | null): void {
     withStudioDatabase(this.home, ({ writer }) => {
-      if (message === null) writer.prepare("DELETE FROM plugin_studio_elsewhere WHERE build_uuid = ?").run(buildUuid);
-      else writer.prepare("INSERT INTO plugin_studio_elsewhere (build_uuid, message) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1) ON CONFLICT(build_uuid) DO UPDATE SET message = excluded.message").run(buildUuid, message);
+      if (asked === null) writer.prepare("DELETE FROM plugin_studio_elsewhere WHERE build_uuid = ?").run(buildUuid);
+      else writer.prepare(`INSERT INTO plugin_studio_elsewhere (build_uuid, message, built) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)
+        ON CONFLICT(build_uuid) DO UPDATE SET message = excluded.message, built = excluded.built`).run(buildUuid, asked.message, asked.built);
     });
+  }
+
+  /** Whether the latest build worked, was made since the one `kept_id` names, and has all that was written: nothing of the source is otherwise than what it was made from. */
+  async builtAll(buildUuid: string, kept_id: number): Promise<boolean> {
+    const [latest] = this.builds(buildUuid);
+    if (!latest || latest.kept_id <= kept_id || latest.version !== this.version(buildUuid)) return false;
+    const { draft } = this.folders(buildUuid), { source } = this.keptBuild(buildUuid, latest.version), now = await listDraftFiles(draft);
+    if (!isDeepStrictEqual(now, await listDraftFiles(source))) return false;
+    for (const { path } of now) if (!(await readFile(join(draft, path))).equals(await readFile(join(source, path)))) return false;
+    return true;
   }
 
   /** The draft's conversation with the Studio's builder, once its first round started one. */

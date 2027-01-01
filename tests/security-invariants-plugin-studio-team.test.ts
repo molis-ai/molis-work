@@ -196,6 +196,38 @@ test("S-studio-sandbox-contained: what the person stops between the assistant's 
   assert.equal(await stopped(), false);
 });
 
+for (const where of ["the turn that handed the part out", "a later turn", "a turn that took its place"]) test(`S-studio-sandbox-contained: what the person stops in the middle of ${where} stops its members too, and going on hands out again`, { timeout: 90_000 }, async t => {
+  const working = Promise.withResolvers<void>(), leading = Promise.withResolvers<void>(), never = Promise.withResolvers<string>(), first = where === "the turn that handed the part out";
+  const hold: StudioTurn = async () => { leading.resolve(); return never.promise; };
+  const world = await studioWorld(t, { lead: [() => openStep("server"), () => handTo("backend", "Write it"), ...first ? [] : [where === "a later turn" ? () => "Handed out." : () => never.promise], hold, () => ({ name: "board-open", input: { node: "server" } }), () => handTo("backend", "Write it after all"), () => "Handed out again.", finish],
+    backend: [async () => { working.resolve(); return never.promise; }, () => "Written."] });
+  let done = 0;
+  const send = world.rounds.send.bind(world.rounds), sending = t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, finished: () => { done += 1; } }));
+  t.after(() => never.resolve("late"));
+  const { build_uuid } = await world.draft("Stop them");
+  let { run_id } = await world.send(build_uuid, "Make it");
+  await working.promise;
+  if (where === "a later turn") await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  if (!first) {
+    // A file ends the turn that is on, and the members go on.
+    const { attachment } = await world.call<{ attachment: { ref: unknown } }>("files.attach", { build_uuid, file_name: "notes.txt", data_base64: Buffer.from("November").toString("base64") });
+    ({ run_id } = await world.call<{ run_id: string }>("session.send", { build_uuid, text: "What about this one?", attachments: [attachment.ref] }));
+  }
+  await leading.promise;
+  const calls = world.calls.length, [part] = await world.parts(build_uuid);
+  assert.deepEqual(await world.phases(part!.part_id), ["running"]);
+  await world.call("session.control", { build_uuid, run_id, control: { kind: "stop" } });
+  await world.until(async () => (await world.phases(part!.part_id)).every(phase => ["stopped", "cancelled"].includes(phase)));
+  const view = await world.until(async () => { const read = await world.call<{ waits: AgentCollaborationSessionView | null; session: { latest_run: { phase: string; ended_at?: string } } }>("session.get", { build_uuid }); return read.session.latest_run.ended_at && !openWaits(read.waits ?? undefined).length && read; });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual([view.session.latest_run.phase, world.calls.length, done], ["stopped", calls, 0], "no turn of anybody's follows, and what they stopped is not done");
+  sending.mock.restore();
+  assert.ok((await world.call<{ run_id: string | null }>("session.continue", { build_uuid })).run_id);
+  await world.until(() => world.calls.filter(call => call.who === "backend").length === 2, 30_000);
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at && !openWaits((await world.call<{ waits: AgentCollaborationSessionView | null }>("session.get", { build_uuid })).waits ?? undefined).length, 30_000);
+  assert.deepEqual(world.failures, []);
+});
+
 /**
  * A draft whose plugin the person is trying: `replaced` lists the versions put in its place with nobody pressing. `build` is a turn that builds a
  * version of its own, and `checked` one that ends with QA having seen the latest hold.
@@ -356,4 +388,54 @@ test("S-plugin-trial a build an outside tool makes itself is not the person's, a
   await h.world.send(h.build_uuid, "Make it blue");
   await h.world.until(() => h.replaced.length > 1);
   assert.deepEqual(h.own(), [true, false, true]);
+});
+
+test("S-plugin-trial what an outside tool asked for is done once a build has all of it, not at a turn that ends with a question: the person's answer makes none of it theirs, and what they ask next is", { timeout: 180_000 }, async t => {
+  const currency = "Which currency is it in?";
+  const ways: Record<string, (t: TestContext) => Promise<Awaited<ReturnType<typeof trialWorld>>>> = {
+    "asked before anything was built": async t => {
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [() => currency, build, checked("Done."), build, checked("Blue.")] }));
+      await h.world.send(h.build_uuid, "Count money", h.outside);
+      return h;
+    },
+    "asked with the change written and not built, over a build that held": async t => {
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), () => { h.change(); return currency; }, build, checked("Done."), build, checked("Blue.")] }));
+      await h.world.send(h.build_uuid, "Make it");
+      await h.world.until(() => h.replaced.length);
+      await h.over();
+      await h.world.send(h.build_uuid, "Count money", h.outside);
+      return h;
+    },
+  };
+  for (const [when, way] of Object.entries(ways)) await t.test(when, async t => {
+    const h = await way(t);
+    await h.over();
+    const before = [...h.replaced], built = h.own();
+    assert.ok(h.world.drafts.elsewhere(h.build_uuid), "it waits for an answer");
+    await h.world.send(h.build_uuid, "Yuan");
+    await h.world.until(() => h.own().length > built.length);
+    await h.over();
+    assert.deepEqual([h.replaced, h.own(), h.world.drafts.elsewhere(h.build_uuid)], [before, [false, ...built], null]);
+    await h.world.send(h.build_uuid, "Make it blue");
+    await h.world.until(() => h.replaced.length > before.length);
+    assert.deepEqual([h.replaced, h.own()], [[...before, h.version()], [true, false, ...built]]);
+  });
+});
+
+test("S-plugin-trial an answer taken up after Molis Work was closed ends the work it was asked in like any other: the person's version goes in, an outside tool's does not", { timeout: 120_000 }, async t => {
+  for (const asker of ["the person", "an outside tool"]) await t.test(asker, async t => {
+    const mine = asker === "the person";
+    const h = await trialWorld(t, ({ build, checked }) => ({ lead: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), build, checked("Done.")] }));
+    await h.world.send(h.build_uuid, "Make it", ...mine ? [] : [h.outside]);
+    await h.world.until(async () => (await h.world.session(h.build_uuid)).latest_run?.awaiting_input.length);
+    await h.world.restart();
+    type Asked = { ref: { run_id: string }; awaiting_input: ReadonlyArray<{ pending_id: string; pending_revision: number; parked?: unknown }> };
+    const asked = await h.world.until(async () => { const { latest_run } = (await h.world.call<{ session: { latest_run: Asked } }>("session.get", { build_uuid: h.build_uuid })).session; return latest_run.awaiting_input[0]?.parked && latest_run; }, 30_000);
+    const { pending_id, pending_revision } = asked.awaiting_input[0]!, control = (given: object) => h.world.call("session.control", { build_uuid: h.build_uuid, run_id: asked.ref.run_id, control: given });
+    await control({ kind: "answer", pending_id, pending_revision, text: "The first" });
+    await control({ kind: "take-up", pending_id });
+    await h.world.until(() => h.own().length, 30_000);
+    await h.over();
+    assert.deepEqual([h.replaced, h.own()], mine ? [[h.version()], [true]] : [[], [false]]);
+  });
 });

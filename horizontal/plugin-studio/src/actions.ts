@@ -16,7 +16,7 @@ import { createActionDefinition, defineAction, withResultItems, type ActionShape
 import { activeUiLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from "./build.js";
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
-import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
+import { StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, outgoing, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
 import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
@@ -305,7 +305,7 @@ export const pluginStudioActions = {
     "Read one turn of the draft's conversation whole, by its run_id from the conversation: what was said, done and asked in it.",
     { type: "object", properties: { build_uuid: idString, run_id: idString }, required: ["build_uuid", "run_id"] }, { type: "object", properties: { round: { type: "object" } }, required: ["round"] }),
   sessionControl: define<{ ok: true }>(STARTERS, STUDIO_RUN)("plugin_builder.session.control", "local_write", "Control the creation assistant's turn",
-    "Pause, resume, stop or cancel the current or interrupted turn, or switch to another configured model for subsequent work. stop-waiting stops the members the conversation waits for between turns, so it does not go on by itself. Only the person may answer a pending question; subagent_id names the member that asks it. take-up goes on with an answer that was kept while Molis Work was closed.",
+    "Pause, resume, stop or cancel the current or interrupted turn, or switch to another configured model for subsequent work. The person's own stop takes the members at work along. stop-waiting stops the members the conversation waits for between turns, so it does not go on by itself. Only the person may answer a pending question; subagent_id names the member that asks it. take-up goes on with an answer that was kept while Molis Work was closed.",
     { type: "object", properties: { build_uuid: idString, run_id: idString, control: { type: "object", properties: {
       kind: { enum: ["pause", "resume", "stop", "cancel", "stop-waiting", "switch-model", "answer", "take-up"] }, provider_id: idString, model_id: idString,
       pending_id: idString, subagent_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
@@ -693,12 +693,20 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     } catch { settle(null); }
   };
   const renews = (buildId: string, caller: ActionExecutionContext, back?: true): void => { void renewTrial(buildId, caller.locale ?? null, back).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
-  /** Only work the person alone asked for brings its version by itself (S-plugin-trial). What somebody else asked something of ends here, and what is asked next is new work. */
+  /**
+   * What somebody else asked for is done once a build made since they asked has all that was written and nothing left for QA, and what is asked next is
+   * new work. A turn that ends before that, with a question back or a check that failed, ends nothing: what the person then says is said of that work.
+   */
+  const elsewhereDone = async (buildId: string, { message, built }: StudioElsewhere): Promise<void> => {
+    if (studioQaVerdict(stateOf(buildId)) === "continue" || !await drafts.builtAll(buildId, built)) return;
+    // Asked for again meanwhile, that is other work, with an end of its own.
+    if (drafts.elsewhere(buildId)?.message === message) drafts.askElsewhere(buildId, null);
+  };
+  /** Only work the person alone asked for brings its version by itself (S-plugin-trial). */
   const whenDone = (buildId: string, caller: ActionExecutionContext): (() => void) => {
     const theirs = drafts.elsewhere(buildId);
     return () => {
-      // Asked for again meanwhile, that is other work, with an end of its own.
-      if (theirs !== null && drafts.elsewhere(buildId) === theirs) drafts.askElsewhere(buildId, null);
+      if (theirs) void elsewhereDone(buildId, theirs).catch(() => { /* The draft is gone, or written in again. */ });
       else if (isDirectPerson(caller)) renews(buildId, caller);
     };
   };
@@ -706,7 +714,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const asked = async <T>(buildId: string, caller: ActionExecutionContext, begin: (finished: () => void) => Promise<T>): Promise<T> => {
     if (isDirectPerson(caller)) return begin(whenDone(buildId, caller));
     const before = drafts.elsewhere(buildId);
-    drafts.askElsewhere(buildId, randomUUID());
+    drafts.askElsewhere(buildId, { message: randomUUID(), built: drafts.builds(buildId)[0]?.kept_id ?? 0 });
     try { return await begin(whenDone(buildId, caller)); }
     catch (error) { drafts.askElsewhere(buildId, before); throw error; }
   };
@@ -997,10 +1005,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!sessionId) throw studioErrors.draft_missing("Draft has no builder session", { key: "workbench.plugin-studio.error.no-conversation" }, { build_uuid: input.build_uuid });
       const port = agent(), run = { session_id: sessionId, run_id: input.run_id }, { kind } = control;
       const act = () => {
-        if (kind === "stop-waiting") return () => port.stopWaiting(item.build_uuid, sessionId, callOf(caller));
+        if (kind === "stop-waiting") return () => port.stopWork(item.build_uuid, sessionId, callOf(caller));
+        // The person stops the work, not one turn of it: nobody of the team is left at it.
+        if (kind === "stop" && isDirectPerson(caller)) return () => port.stopWork(item.build_uuid, sessionId, callOf(caller), input.run_id);
         if (kind !== "answer" && kind !== "take-up") { const given = runControl({ ...control, kind }); return () => port.control(run, given, callOf(caller)); }
         const given = personAnswer(caller, control), { subagent_id } = control;
-        if (kind === "take-up") return () => port.takeUp(workOn(item), run, given.pending_id, callOf(caller));
+        if (kind === "take-up") return () => asked(item.build_uuid, caller, finished => port.takeUp(workOn(item), run, given.pending_id, { ...callOf(caller), finished }));
         if (subagent_id === undefined) return () => port.control(run, given, callOf(caller));
         return async () => {
           if (!await port.answerMember(workOn(item), sessionId, subagent_id, given, callOf(caller))) throw studioErrors.control_invalid("The member's question is closed", { key: "common.agent.question.closed" });

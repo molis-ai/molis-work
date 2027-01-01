@@ -63,6 +63,8 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
       assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
     },
     version: () => drafts.version(build_uuid)!, finish: () => { finished(); }, over: () => over,
+    /** What an outside tool asked for is done: that is read from the files, a moment after the end of the work is told. */
+    theirsDone: async () => { while (drafts.elsewhere(build_uuid)) await new Promise(resolve => setImmediate(resolve)); },
     installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
 }
 /** Lets what was started after the answer come to where it would have acted. */
@@ -139,10 +141,11 @@ test("what the person keeps for good is replaced by nobody but them", async t =>
   assert.deepEqual(h.done, []);
 });
 
-test("what an outside tool asked for is made and checked, and waits for the person to put it in, whatever they say afterwards", async t => {
+test("what an outside tool asked for is made and checked, and waits for the person to put it in, whatever they say afterwards", { timeout: 60_000 }, async t => {
   const h = await studio(t), waits = async (why: string) => {
     h.record("passed");
     h.finish();
+    await h.theirsDone();
     await later();
     assert.deepEqual(h.done, [], why);
     assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: null }, "the page offers it");

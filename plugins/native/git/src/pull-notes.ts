@@ -10,7 +10,7 @@ import { bestTaker, fixInProgress, GITHUB_SLOT, pullId } from "./changes.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { FIX_ENTRY, type gitPullFixes } from "./pull-fixes.js";
-import type { NotesFound, NotesView, notesOpenInput, PullFix, PullFixes, PullTalk } from "./schemas.js";
+import type { NotesFound, NotesView, notesOpenInput, PullFixes, PullTalk } from "./schemas.js";
 import type { gitPulls } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 
@@ -80,11 +80,13 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   /** One round that cannot be read ends nothing else, unless the whole of it was taken back. */
   const unread = (error: unknown): undefined => { if (!stands(watched())) throw error; return undefined; };
+  type Standing = Awaited<ReturnType<typeof fixes.standing>>;
   /** Says once how each note that was taken up ended, or why it was not begun. Whether one of them still goes on. */
-  const tellEnds = async (): Promise<boolean> => {
+  const tellEnds = async (ended?: { id: string; fix: Standing }): Promise<boolean> => {
     let going = false;
     for (const row of stores().read(store => store.untold())) {
-      const { comment_id, number } = row, fix = row.refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id }).catch(unread);
+      const { comment_id, number } = row;
+      const fix = ended?.id === comment_id ? ended.fix : row.refused ? null : await fixes.standing(row.repository, number, { kind: "note", target: comment_id }).catch(unread);
       // Whoever does it is turned off here now: it is told once that can be asked again, and holds up no other.
       if (fix === undefined) continue;
       // Whoever does it tells them what it waits for.
@@ -108,7 +110,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     await beforeWrite();
     await stores().write(store => store.save(row));
     const note = { kind: "note", target: id } as const;
-    let fix: Pick<PullFix, "state"> | null;
+    let fix: Standing;
     try { fix = await fixes.start(workspaceId, number, note, beforeWrite, undefined, { plugin_id: watch.executor, role_id: watch.executor_role, title: watch.executor_title }); }
     catch (error) {
       // It was turned off just now, or this pull request cannot be read: nothing began and nothing is decided. The next look tries again, and one that can never be read holds up no other.
@@ -122,7 +124,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       }
     }
     // start reads the work after subscribing. If it already ended there may be no later change to wake us.
-    return fixInProgress(fix) || tellEnds();
+    return fixInProgress(fix) || tellEnds({ id, fix });
   };
 
   /** GitHub cannot be reached now, and the next look finds what this one missed; or it was turned off meanwhile. */

@@ -80,19 +80,19 @@ export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"]
   if (!with_) return { act: "", below: "" };
   // A check is one of a commit: what was done about it on an earlier one is not told of this one, unless it is still to be committed.
   const fix = with_.fixes.find(one => fixPlace(one) === place && one.state !== "gone" && (kind !== "check" || one.head_sha === pull.head_sha || one.left.length > 0)), starting = state.starting === place;
-  const look = !fix && kind === "check" ? "primary" : fix ? "ghost" : "secondary", able = with_.takers.filter(taker => taker.problem === null && taker.here), offer = (!fix || !fixInProgress(fix)) && fixBlock(pull, with_) === null && !starting && !(fix && state.card?.place === shipPlace(fix));
+  const going = fixInProgress(fix), look = !fix && kind === "check" ? "primary" : fix ? "ghost" : "secondary", able = with_.takers.filter(taker => taker.problem === null && taker.here), offer = !going && fixBlock(pull, with_) === null && !starting && !(fix && state.card?.place === shipPlace(fix));
   // Where several can, each by its name: whom the work goes to is the person's to say.
   const act = !offer ? "" : able.length > 1 ? able.map(({ plugin_id, title }) => button("fix-with", uiText(fix ? "git.fix.again-with" : "git.fix.start-with", { executor: title }), `${plugin_id} ${place}`, look === "primary" ? "secondary" : look, state.starting !== null)).join("")
     : button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, look, state.starting !== null);
   const trouble = state.fixTrouble?.place === place ? `<p class="pr-hint" role="alert" data-fix-trouble></p>` : "";
   if (starting) return { act, below: `<p class="pr-hint" role="status" data-pull-anchor="fix:${esc(place)}">${uiText("git.fix.starting", { executor: with_.takers.find(one => one.plugin_id === state.startingWith)?.title ?? with_.taker.title })}</p>` };
   if (!fix) return { act, below: trouble };
-  const files = fix.files.length && !fixInProgress(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
-  const mixed = fix.mixed.length && !fixInProgress(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
-  const beside = fix.beside.length && !fixInProgress(fix) ? `<p class="pr-hint">${uiText(fix.beside.length > 5 ? "git.fix.beside-more" : "git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)), count: fix.beside.length })}</p>` : "";
+  const files = fix.files.length && !going ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
+  const mixed = fix.mixed.length && !going ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
+  const beside = fix.beside.length && !going ? `<p class="pr-hint">${uiText(fix.beside.length > 5 ? "git.fix.beside-more" : "git.fix.beside", { files: format.list.text(fix.beside.slice(0, 5).map(baseName)), count: fix.beside.length })}</p>` : "";
   const ship = shipPart(state, pull, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
   return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${beside}${ship.above}<div class="pr-acts">${ship.act}${
-    fixInProgress(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.open ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
+    going ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.open ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
 }
 
 /** Why a comment that begins with `/molis` is not gone by, for the person whose comment it is or who reads what somebody else tried. */

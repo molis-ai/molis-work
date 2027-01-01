@@ -172,9 +172,10 @@ for (const { name, text } of PASSAGES) {
   });
 }
 
-test("RAC-2170 every paragraph of a long selection goes on, each whole", () => {
+test("RAC-2170 a long selection retains every whole paragraph and the blank lines between them", () => {
   const targets = targetsOf(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(PARAGRAPHS.join("\n\n")));
-  assert.deepEqual(targets.map(target => target.text), PARAGRAPHS);
+  const lines = PARAGRAPHS.flatMap((text, index) => index === 0 ? [text] : ["", text]);
+  assert.deepEqual(targets, lines.map(text => ({ kind: "text_range", role: "paragraph", text })));
 });
 
 test("Decision 91: the Assistant card keeps the spaces and line breaks between selected parts", async () => {

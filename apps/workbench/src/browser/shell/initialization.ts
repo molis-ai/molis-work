@@ -234,8 +234,8 @@ function mountHomeAndDeferred(
     project.project_id && pluginPanel && pluginCircle
       ? globalThis.molisWorkHomeView?.mountStartEntries({
           root: pluginPanel,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: (suffix, body, signal, readOnly) =>
+            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
           navigationFrom: () => tw?.positionNavigationFrom!(pluginCircle) ?? (() => false),
           receipt: showToast,
           close: () => barMenus.close(),

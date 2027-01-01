@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PPT_SUBJECT_KIND } from "../contract.js";
@@ -46,16 +46,16 @@ async function leaveDeck(page: PptPage): Promise<boolean> {
 async function createDeck(page: PptPage): Promise<void> {
   if (!await leaveDeck(page)) return;
   const left = page.s.editRev;
-  const payload = await page.request<Reply>("POST", page.api, {});
-  await page.loadList();
-  // Typed on in the deck still open while the new one was made: that is stored before it gives way.
-  if (page.s.editRev !== left && !await leaveDeck(page)) return;
-  if (page.host.scope.signal.aborted) return;
-  const fresh = page.s.directory.records.find(row => row.id === payload.presentation.id);
-  const opened = fresh && fresh.version >= payload.presentation.version ? fresh : payload.presentation;
-  page.s.slideKey = opened.slides[0]?.id || "";
-  page.fillEditor(opened, payload.presentation.version);
-  page.placed({ verb: "created", title: deckTitle(opened.title), object: { kind: "presentation", id: opened.id } });
+  await createAndOpen(() => page.request<Reply>("POST", page.api, {}), async payload => {
+    // Typed on in the deck still open while the new one was made: that is stored before it gives way.
+    if (page.s.editRev !== left && !await leaveDeck(page)) return;
+    if (page.host.scope.signal.aborted) return;
+    const fresh = page.s.directory.records.find(row => row.id === payload.presentation.id);
+    const opened = fresh && fresh.version >= payload.presentation.version ? fresh : payload.presentation;
+    page.s.slideKey = opened.slides[0]?.id || "";
+    page.fillEditor(opened, payload.presentation.version);
+    page.placed({ verb: "created", title: deckTitle(opened.title), object: { kind: "presentation", id: opened.id } });
+  }, () => page.loadList(), page.el.note, result => page.host.scope.alive && page.s.selected?.id === result.presentation.id);
 }
 
 async function openDeck(page: PptPage, id: string, signal = page.host.scope.signal): Promise<void> {
@@ -330,6 +330,8 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
   const row = button.closest<HTMLElement>("[data-ppt-id]");
   const command = COMMANDS.find(({ selector, open }) => button.closest(selector) && (!open || s.selected));
   // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
+  const directoryError = page.el.bench.querySelector<HTMLElement>("[data-ppt-open-error]")!;
+  directoryError.hidden = true;
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
   try {
@@ -339,6 +341,13 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
     const run = async () => { if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found); };
     await (command.when === "here" ? run() : page.work.press(button, () => page.work.inTurn(run)));
   } catch (error) {
+    if (isAbort(error) || !page.host.scope.alive) return;
+    if (page.el.workspace.hidden) {
+      directoryError.hidden = false;
+      molisWorkRequest.show(directoryError, error, uiText.text("ppt.error.request"));
+      directoryError.scrollIntoView({ block: "nearest" });
+      return;
+    }
     if ((error as Failure).code === "ppt.conflict") s.saveError = error;
     if (s.saveError === error) page.showSaveFailure(error);
     else page.showFailure(error);

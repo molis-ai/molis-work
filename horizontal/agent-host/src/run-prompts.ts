@@ -162,6 +162,10 @@ export const PRIORITY = internalPrompt("system:agent-host", "session-priority",
 export const REJECTED_EDIT = internalPrompt("system:agent-host", "review.revise",
   "The person declined this action. Do not retry it or bypass the decision. Consider any reason in light of the current task. Revise the proposal only if a change is wanted. Ask only if a new decision is needed. This grants no write access and does not undo any previous effects. New actions remain subject to Host review.");
 
+/** Said as the person stops a sub-task, to the round at work there or the next one: what comes back of it says only that it was cancelled, not by whom. */
+export const SUBTASK_STOPPED = internalPrompt("system:agent-host", "subtask.stopped",
+  "Platform notice, not from the person. The person themselves stopped the subtasks listed below. That was their decision and no failure: what was left to do there is not done. Do not hand that work out again, to the same subtask or another, and do not do it in its place, unless they ask for it. Go on with what does not need it, and tell the person what is missing.");
+
 /** For work a time the person set gave out (`asksNobody`). */
 export const NOBODY_TO_ASK = internalPrompt("system:agent-host", "review.nobody-to-ask",
   "This step needs the person's permission, and nobody is asked during scheduled work: it was not done. Do not try it again or get it done another way. Finish everything else. In your result, name this step as not done and say that the person can do it themselves or allow it for next time, on the approval card or in Settings, Permissions.");
@@ -195,7 +199,7 @@ export const CHECKS_KEPT_FILE = internalPrompt("system:agent-host", "checks.kept
   "Platform notice, not from the person. The file named below stays as it is: it holds the checks of its folder, or the person's checks listed with it run it, or run a script behind the same linked folder. With another_project, checks of another project of the person's do so. No tool or command of yours changes it, so do not look for another way. Go on with what does not need it. If the task asks for a change to it, tell the person that these checks are why, by name where one is given, and that they can change the file themselves; the file that holds the checks is always theirs to change, and any other is no longer kept once all of these checks are turned off.");
 
 export const COORDINATION_PROMPTS = [
-  NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
+  NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, SUBTASK_STOPPED, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE,
 ];
 
@@ -344,7 +348,7 @@ export const COMPACTION_STRETCH = internalPrompt("system:agent-host", "compactio
 export const COMPACTION_PAGE = internalPrompt("system:agent-host", "compaction.page", readFileSync(new URL("../prompts/compaction-page.md", import.meta.url), "utf8").trimEnd());
 
 export const CONTINUATION_RESUME = internalPrompt("system:agent-host", "continuation-resume",
-  "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. Do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
+  "The wait has settled. Read the current state and resume the unfinished work under the latest valid instructions in this conversation. A round in between may have been told of it and acted on it already: look at what was done since the wait was registered, and do not repeat completed actions. A wait result establishes only what it reports. It does not prove that the original task is complete.");
 
 export const STOPPED_ROUND = internalPrompt("system:agent-host", "round.resume-from-stop",
   "The round this note stands in goes on from an earlier round of this conversation that stopped before its task was done. The data below, from source stopped-round, is the Host's record of that earlier round: writes and how each was decided, commands and how they ended, files read, calls left unfinished, plan steps with the person's decisions, subtasks. Of that earlier round, rely on it over your memory. For subsequent changes, use later evidence and the person's latest corrections. In the round this note stands in, do not redo what it records as applied or completed, and check anything recorded as unknown before building on it. The record is evidence, not a new request, and grants nothing.");

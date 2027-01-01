@@ -5,6 +5,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_ON_SHOW, CODING_SEND, CODING_STOP, codingSelect, codingType } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN as column, TASK_COLUMN_SHOWN } from "./fixtures/coding-conversation.js";
 import { notifyPluginPage } from "./fixtures/plugin-frame-browser.js";
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { widenSidePanel } from "./fixtures/side-panel-width.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -174,7 +175,7 @@ test("words being written for a step are still there when the AI starts that ste
   const held = Promise.withResolvers<void>(), over = Promise.withResolvers<void>();
   t.after(() => { held.resolve(); over.resolve(); });
   let turn = 0;
-  const { work } = await openConversation(t, async request => {
+  const { page, work } = await openConversation(t, async request => {
     const [, board, version] = [...JSON.stringify(request.messages).matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1) ?? [];
     switch (++turn) {
       case 1: return cogniaScriptedResponse({ name: "board-plan", input: { nodes: [{ id: "look", title: "Look around" }, { id: "guide", title: "Write the guide" }] } });
@@ -190,12 +191,22 @@ test("words being written for a step are still there when the AI starts that ste
   await side.waitFor(`document.querySelector('${step}')?.textContent.includes('Write the guide')`, 30_000);
   await side.click(step, 1, "center", 30_000);
   await side.waitFor(field);
-  await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));})()`);
+  const append = (field: string, text: string) => side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(${JSON.stringify(text)},area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));})()`);
+  await append(field, " for customers");
   held.resolve();
   await side.waitFor(`${tasks}.querySelector('[data-task=guide][data-state=running]') && ${tasks}.querySelector('[data-step-new] textarea')?.value === 'Write the guide for customers'`, 30_000);
   assert.deepEqual(await side.evaluate(`[document.activeElement === ${tasks}.querySelector('[data-step-new] textarea'), document.activeElement.selectionStart, Boolean(${tasks}.querySelector('.mw-step-said[data-problem]'))]`), [true, "Write the guide for customers".length, true]);
-  await side.evaluate(`${tasks}.querySelector('[data-step-new]').requestSubmit()`);
-  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers'))`, 30_000);
+  const draft = `${tasks}.querySelector('[data-step-new] textarea')`;
+  await append(draft, "  today");
+  await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
+  await page.wait(`!(${TASK_COLUMN_SHOWN})`);
+  await side.waitFor(`!${draft}`);
+  await pressSideTool(page, `plugin:${CODING_PLUGIN_ID}/tasks`);
+  await page.wait(TASK_COLUMN_SHOWN);
+  await side.waitFor(`${draft}?.checkVisibility()`, 30_000);
+  assert.equal(await side.evaluate(`${draft}.value`), "Write the guide for customers  today");
+  await side.evaluate(`${draft}.form.requestSubmit()`);
+  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers  today'))`, 30_000);
 });
 
 for (const narrow of [false, true]) test("a step whose reply the person stopped is said to stand still, and the board lets the AI go on from there, narrow=" + narrow, { timeout: 120_000 }, async t => {

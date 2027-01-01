@@ -1,5 +1,5 @@
 import { UI_FILE_PATTERNS, type UiRoleSpec, type UiTokenValue, UI_COMPONENT_VALUES, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiSkinFile, type UiSpecFile, type TextRef, type UiDefinitionRef, type UiFileProblem, type UiFontFace, type UiFontFamily, type UiFontRole, type UiShadowLayer, type UiTokenMap } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isRecord } from "../json-value.js";
+import { isPositiveSafeInteger, isRecord } from "../json-value.js";
 import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { PLUGIN_ICON_NAMES } from "./html.js";
 import { textRefProblems } from "./text-lookup.js";
@@ -114,7 +114,6 @@ const TERMINAL_MAPS = ["unset", "light", "dark"] as const;
 
 const isOneOf = <T>(value: unknown, allowed: readonly T[]): value is T => (allowed as readonly unknown[]).includes(value);
 
-const isPositiveInteger = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) > 0;
 
 function checkPattern(sink: ProblemSink, path: string, value: unknown, pattern: RegExp, what: string): void {
   if (typeof value !== "string" || !pattern.test(value)) sink.add(path, "ui.file_value", `Wrong shape for ${what}: ${JSON.stringify(value)?.slice(0, 80) ?? "empty"}`, `Use only the allowed characters in ${what}; for the shape see ${String(pattern)}`);
@@ -124,12 +123,12 @@ function checkDefinitionRef(sink: ProblemSink, path: string, value: unknown): vo
   const ref = readObject(sink, value, path, ["id", "revision"]);
   if (ref === null) return;
   checkPattern(sink, childPath(path, "id"), ref.id, UI_FILE_PATTERNS.definition_id, "id");
-  if (!isPositiveInteger(ref.revision)) sink.add(childPath(path, "revision"), "ui.file_value", "revision must be a positive integer", "Write a number such as 1 or 2");
+  if (!isPositiveSafeInteger(ref.revision)) sink.add(childPath(path, "revision"), "ui.file_value", "revision must be a positive integer", "Write a number such as 1 or 2");
 }
 
 function checkIdentity(sink: ProblemSink, file: Record<string, unknown>): void {
   checkPattern(sink, "$.id", file.id, UI_FILE_PATTERNS.definition_id, "id");
-  if (!isPositiveInteger(file.revision)) sink.add("$.revision", "ui.file_value", "revision must be a positive integer", "Write a number such as 1 or 2");
+  if (!isPositiveSafeInteger(file.revision)) sink.add("$.revision", "ui.file_value", "revision must be a positive integer", "Write a number such as 1 or 2");
 }
 
 function checkTextRef(sink: ProblemSink, path: string, value: unknown): void {

@@ -1,6 +1,6 @@
 import { installedRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assistantMethod, assistantRoundOpen, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantMethod, assistantCanStop, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostMethodInstallId } from "./agent-definitions/host-methods.js";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
@@ -44,6 +44,7 @@ import { installedPluginEntries } from "./project-plugin-http.js";
 import { stageErrorsOf } from "./project-plugin-stages.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectSettingForms } from "./web-plugin-settings.js";
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -244,7 +245,13 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       if (req.method === "GET" && url.pathname === prefix) {
         // The setup a conversation proposed for the project it is in, for that conversation's own panel: the space's one open proposal.
         if (url.searchParams.get("proposal") === "1") {
+          accountCurrent?.();
           const projectId = url.searchParams.get("project");
+          if (projectId) {
+            const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+            if (!visibleProjects(home, [project]).length) throw new ActionError("actions.missing", "Project not found", { text_key: "workbench.index.project-not-found" });
+            accountCurrent?.();
+          }
           const open = projectId ? withContextJourneys(home, store => store.arrangingIn(projectId)) : null;
           sendJson(res, 200, { open: open?.arrangement?.proposal ? { id: open.id, proposal: open.arrangement.proposal } : null });
           return true;
@@ -399,7 +406,7 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
     },
     endConversation: async (home, work_id) => {
       const assistant = homeAssistant(home), { work } = await assistant.read(work_id);
-      if (assistantRoundOpen(work.state)) await assistant.control(work_id, { kind: "stop" });
+      if (assistantCanStop(work.state)) await assistant.control(work_id, { kind: "stop" });
     },
     // A scene that made its own project was adopted from outside every project; one for a space the person has, inside it.
     adopted: async (home, adoption_id, project_id) => {

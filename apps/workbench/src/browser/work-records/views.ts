@@ -132,12 +132,7 @@ const periodLabel = (p: ObservationRetentionMode): string => {
   return readText("workbench.settings-work-records.period-keep");
 };
 
-const periodDays = (p: ObservationRetentionMode): number => p === "keep" || p === "manual" ? Infinity : Number(p);
-
-export function needsRetentionConfirmation(current: ObservationSettingsView["retention"], next: ObservationRetentionMode): boolean {
-  const days = periodDays(next);
-  return days < periodDays(current.mode) && current.requirements.some(row => days < row.need_days);
-}
+export const periodDays = (p: ObservationRetentionMode) => p === "keep" || p === "manual" ? null : Number(p);
 
 /* ───────── Scope, Clean, and Space tabs ───────── */
 
@@ -194,25 +189,22 @@ export function renderCleanTab(S: WorkRecordsState): string {
     ? alertHtml("success", esc(readText("workbench.settings-work-records.clean-done-title", { size: fmtBytes(S.cleanupDone.freed_bytes), count: fmtNum(S.cleanupDone.deleted_records) })),
         esc(readText("workbench.settings-work-records.clean-done-body")), btnHtml(readText("workbench.settings-work-records.see-gaps"), { attrs: { "data-wr-goto": "gaps" } }))
     : "";
-  const periodOpts: readonly [string, string][] = [
-    ["keep", readText("workbench.settings-work-records.period-keep")], ["365", readText("workbench.settings-work-records.period-365")],
-    ["180", readText("workbench.settings-work-records.period-180")], ["90", readText("workbench.settings-work-records.period-90")],
-    ["30", readText("workbench.settings-work-records.period-30")], ["manual", readText("workbench.settings-work-records.period-manual")],
-  ];
+  const periods: ObservationRetentionMode[] = ["keep", "365", "180", "90", "30", "manual"];
   const periodNote = curMode === "keep" ? readText("workbench.settings-work-records.period-note-keep")
     : curMode === "manual" ? readText("workbench.settings-work-records.period-note-manual") : "";
   const periodRow = settingHtml("wr-period", readText("workbench.settings-work-records.period-row-title"), periodNote,
-    selectHtml(`data-wr-period aria-labelledby="wr-period"${S.busy ? " disabled" : ""}`, periodOpts, curMode));
-  const needsHtml = curMode === "keep" || curMode === "manual" ? ""
+    selectHtml(`data-wr-period aria-labelledby="wr-period"${S.busy ? " disabled" : ""}`, periods.map(mode => [mode, periodLabel(mode)]), curMode));
+  const needsHtml = days === null ? ""
     : `<ul class="mw-items">${reqs.map((r) => {
         const ok = days >= r.days;
         return itemHtml(renderKindMark({ icon: ok ? "check" : "alert" }), r.name, readText("workbench.settings-work-records.need-days", { days: fmtNum(r.days) }),
           statusHtml(ok ? readText("workbench.settings-work-records.st-kept") : readText("workbench.settings-work-records.st-will-lose"), ok ? "done" : "attention"));
       }).join("")}</ul>`
       + (S.periodDraft ? alertHtml("warning",
-          esc(readText("workbench.settings-work-records.period-warning", { days: fmtNum(days) })), "",
+          esc(readText("workbench.settings-work-records.period-warning", { days: fmtNum(days) })),
+          esc(readText("workbench.settings-work-records.period-scope")),
           btnHtml(readText("workbench.settings-work-records.period-cancel"), { attrs: { "data-wr-act": "cancelPeriod" }, disabled: S.busy })
-          + btnHtml(readText("workbench.settings-work-records.period-apply", { days: fmtNum(days) }), { attrs: { "data-wr-act": "applyPeriod" }, disabled: S.busy }))
+          + btnHtml(readText("workbench.settings-work-records.period-apply"), { v: "danger", attrs: { "data-wr-act": "applyPeriod" }, disabled: S.busy }))
         : "");
   const holds = settings.evaluation_holds;
   return `${top}<section><h2>${esc(readText("workbench.settings-work-records.auto-clean-heading"))}</h2>${settingsHtml(periodRow)}${needsHtml}</section><section><h2>${esc(readText("workbench.settings-work-records.manual-clean-heading"))}</h2>${settingsHtml(settingHtml("wr-manual", readText("workbench.settings-work-records.manual-row-title"), readText("workbench.settings-work-records.manual-row-note"), btnHtml(readText("workbench.settings-work-records.choose-btn"), { icon: "trash", attrs: { "data-wr-act": "openDlg" }, disabled: S.busy })))}</section><section><h2>${esc(readText("workbench.settings-work-records.samples-heading"))}</h2>${settingsHtml(settingHtml("wr-samples", readText("workbench.settings-work-records.samples-row-title"), readText("workbench.settings-work-records.samples-row-note", { days: fmtNum(holds.retention_days) }), renderBadge({ label: readText("workbench.settings-work-records.samples-badge", { count: fmtNum(holds.count) }), tone: "neutral" })))}</section>`;

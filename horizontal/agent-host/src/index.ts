@@ -28,7 +28,7 @@ export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.j
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchSends, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
 export { callerTells, helpersAtWork, roundDoneKey } from "./dispatch/news.js";
-export { cameAlone, cameOf, followUps, partSteps, theirOwn, workHanded, worksFor } from "./dispatch/parts.js";
+export { cameAlone, cameOf, followUps, partSteps, personsOwn, theirOwn, workHanded, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
 export { catalogueRoles, nameableRoles, namesRole, outsideRole, toolOfRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
@@ -288,7 +288,7 @@ export interface AgentStartAuthority {
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
-    /** Even a writable directory needs the person's decision on each proposed change, and on each run of the check they set to follow it. */
+    /** Even a writable directory needs the person's decision on each proposed change, and on each run of a check of theirs: what works there was not started in their own words. */
     review_each_change?: true;
   };
   /** The Host's own worktrees of the default directory, verified now: the only other places a round may work in. */

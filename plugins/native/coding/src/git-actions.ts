@@ -101,12 +101,15 @@ async function inspectGitSummary(
   return notRepository;
 }
 
+const readyToSeparate = (git: Awaited<ReturnType<typeof inspectGitSummary>>) =>
+  Boolean(git?.headCommit && !git.dirtyCount && !git.merging);
+
 /** Whether Git can make a separate folder of this one now: from its last commit, and only while nothing in it is left uncommitted, which would not come along. */
 export async function canSeparate(actions: ActionsPort | undefined, workspaceId: string, control: ControlArg): Promise<boolean> {
   if (!actions) return false;
   try {
     const git = await inspectGitSummary(actions, workspaceId, control);
-    return Boolean(git?.headCommit) && !git!.dirtyCount && !git!.merging;
+    return readyToSeparate(git);
   } catch (error) { rethrowIfCancelledOrDenied(error); return false; }
 }
 
@@ -147,6 +150,7 @@ export async function inspectCodingEnvironment(
       branch: gitInfo.branch,
       head_commit: gitInfo.headCommit,
       dirty_count: gitInfo.dirtyCount,
+      ...(readyToSeparate(gitInfo) ? { separable: true as const } : {}),
       git_conflicted_count: gitInfo.conflictedCount,
       git_merging: gitInfo.merging,
       is_git_repo: gitInfo.isGitRepo,
@@ -173,6 +177,7 @@ export interface CodingEnvironmentFacts extends EnvironmentIdentity {
   readonly branch: string | null;
   readonly head_commit: string | null;
   readonly dirty_count: number;
+  readonly separable?: true;
   readonly git_conflicted_count: number;
   readonly git_merging: boolean;
   readonly is_git_repo: boolean;

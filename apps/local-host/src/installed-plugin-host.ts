@@ -500,7 +500,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       records, releaseFor, recoveryErrors,
       installPackage: (release: InstalledRelease, input: InstallPackageInput) => installPackageHere(state, release, input),
       packageOf: (pluginId: string) => packages.packageForControl(recordForHere(state, pluginId)),
-      uninstall: async (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => {
+      uninstall: async (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void; beforeEffect?: () => Promise<void> }) => {
         const retained = await uninstallInstalledRecord(context, pluginId, input);
         await partitionHostOf(state)?.stopPlugin(pluginId, projectId).catch(() => {});
         partitionHostOf(state)?.syncInstalledEntries(true);

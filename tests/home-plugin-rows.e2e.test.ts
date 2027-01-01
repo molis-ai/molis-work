@@ -134,3 +134,34 @@ test("a plugin's section on the home draws as many rows as the person set, fills
   await b.click(`${section} .mw-first-page__quiet button`);
   await b.waitFor(`document.querySelector('iframe[data-plugin-frame="${todo}"]')?.checkVisibility()`, 20_000);
 });
+
+test("a create button in the plugin panel whose answer is lost says to check, not that nothing opened", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "coding"] });
+  if (!b) return;
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
+  /** Presses the plugin's create button and loses the click, before it is sent or after the Host answered it. */
+  const lose = async (plugin: string, requestStage: "Request" | "Response") => {
+    const tile = `[data-plugin-tile="${builtinPluginUuid(plugin)}"]`, start = tile + " [data-rail-start]";
+    await b.waitFor("document.querySelector('[data-bar-menu=plugins]')?.checkVisibility()", 25_000);
+    await b.click("[data-bar-menu=plugins]");
+    const text = await b.evaluate<string>(`document.querySelector('${tile} .plugin-rail-item').title`);
+    await b.click("[data-plugin-find]");
+    await b.command("Input.insertText", { text }, b.sessionId);
+    await b.waitFor(`document.querySelector('${start}')?.checkVisibility()`, 25_000);
+    await b.command("Fetch.enable", { patterns: [{ urlPattern: "*/surface-home/click", requestStage }] }, b.sessionId);
+    const paused = Promise.withResolvers<{ requestId: string; responseStatusCode?: number }>();
+    const release = b.on("Fetch.requestPaused", event => paused.resolve(event as { requestId: string; responseStatusCode?: number }));
+    await b.click(start);
+    const { requestId, responseStatusCode } = await paused.promise;
+    await b.command("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" }, b.sessionId);
+    release();
+    await b.command("Fetch.disable", {}, b.sessionId);
+    return responseStatusCode;
+  };
+  const says = (key: string) => b.waitFor(`document.querySelector('[data-toast].is-visible')?.textContent.trim() === t.text(${JSON.stringify(key)})`);
+  assert.equal(await lose("coding", "Response"), 200, "the conversation was created");
+  await says("common.request-client.we-can-t-tell-whether-finished-refresh-page");
+  // Goals only opens its form: with no answer there is nothing to check, it can be pressed again.
+  await lose("goals", "Request");
+  await says("common.request-client.can-t-reach-molis-work-service-try-again");
+});

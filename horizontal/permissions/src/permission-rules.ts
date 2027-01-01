@@ -73,14 +73,15 @@ export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 /** The space a request is about; none for the Home. */
 export const partitionOf = (scope: PermissionScope): string | undefined => scope.kind === "partition" ? scope.partitionId : undefined;
 
-/** Whether the personal space has ticked `other` (or every space) under its switch. */
+/** Whether the personal space has ticked `other` (or every space, unless `other` is explicitly denied) under its switch. */
 export function personalAllows(other: string, grants: GrantLookup): boolean {
   const scope = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subject = spaceSubjectKey(PERSONAL_SPACE_PROJECT_ID);
-  const on = (capability: string) => {
-    const found = grants.find(scope, subject, capability);
-    return Boolean(found.allow && !found.deny);
-  };
-  return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
+  const read = (capability: string) => grants.find(scope, subject, capability);
+  const on = (capability: string) => { const found = read(capability); return Boolean(found.allow && !found.deny); };
+  if (!on(capabilities.spaceCross)) return false;
+  const project = read(capabilities.spaceUse(other));
+  if (project.deny) return false;
+  return Boolean(project.allow) || on(capabilities.spaceUse("all"));
 }
 
 /**

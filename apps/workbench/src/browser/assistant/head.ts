@@ -1,5 +1,5 @@
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantMaterial, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantCanStop, type AssistantMaterial, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services/memory";
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { createChoosers } from "./choosers.js";
@@ -152,10 +152,10 @@ export function createInfo({
     if (nowEl) { nowEl.textContent = now; nowEl.hidden = !now; }
     const state = work ? work.state : "idle";
     const controls = (kind: string) => island.querySelectorAll<HTMLElement>('[data-assistant-control="' + kind + '"]');
-    controls("pause").forEach((btnEl) => { btnEl.hidden = state !== "running" || !!work?.pending_control; });
+    controls("pause").forEach((btnEl) => { btnEl.hidden = state !== "running" && state !== "waiting" || !!work?.pending_control; });
     controls("resume").forEach((btnEl) => { btnEl.hidden = state !== "paused" || !!work?.pending_control; });
     const liveChildren = work && session.view?.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
-    controls("stop").forEach((btnEl) => { btnEl.hidden = btnEl.hasAttribute("data-keep-connections") ? state !== "waiting-input" || work!.executor.kind !== "assistant" : !isLive(state) && !liveChildren; });
+    controls("stop").forEach((btnEl) => { btnEl.hidden = btnEl.hasAttribute("data-keep-connections") ? state !== "waiting-input" || work!.executor.kind !== "assistant" : !assistantCanStop(state) && !liveChildren; });
     stripPanel.paintStrip(); doneWhen.paint(); paintContext(work); paintMeta(work);
   }
   const paintSideDot = (work: AssistantWork | null) => {
@@ -196,7 +196,7 @@ export function createWorkList({
     const labels = [readText("workbench.assistant-island.group-waiting"), readText("workbench.assistant-island.group-in-progress"), readText("workbench.assistant-island.group-recent")];
     const rows = listedWorks(session.works).map(work => {
       const mark = heading.markOf(work);
-      return { work, group: mark === "waiting" ? 0 : work.state === "running" || work.state === "paused" ? 1 : 2, mark, meta: workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title) };
+      return { work, group: mark === "waiting" ? 0 : work.state === "running" || work.state === "waiting" || work.state === "paused" ? 1 : 2, mark, meta: workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title) };
     });
     const start = readText("workbench.assistant-island.new-work-2"), empty = readText("workbench.assistant-island.no-work-yet-send-message-start-first-one"), failed = problem();
     const signature = JSON.stringify([start, empty, session.curId, labels, rows.map(({ work, mark, meta }) => [work.work_id, work.title, work.state, mark, meta])]);

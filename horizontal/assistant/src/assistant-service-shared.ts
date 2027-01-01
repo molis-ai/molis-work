@@ -50,7 +50,7 @@ export interface AssistantHostParts {
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
-  setupMaterial?(work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined;
+  setupMaterial?(work: StoredWork, offered: readonly ActionView[]): AgentTextMaterial | undefined;
   /** What a session the person handed over says, asked of its owner once more for the plugin they chose; none where it may not be read any more. */
   handedSession?(work_id: string, material: Pick<ReadMaterial, "material_id" | "handed_over">): Promise<string | undefined>;
   /** The Home's conversation attachments, as the Assistant's: files the person brings, read once and kept by the platform. */
@@ -180,6 +180,8 @@ export function pageEventText(event: import("./assistant-inputs.js").PageEvent):
 
 export type AssistantSendCaller = Omit<AssistantCaller, "project_ref"> & { project_ref?: LocalHostProjectReference; schedule_label?: string;
   page_event?: import("./assistant-inputs.js").PageEvent;
+  /** An observer of this send can wait for naming and placement without holding up the conversation. */
+  onNaming?(done: ReturnType<typeof import("./assistant-send.js").titleWork>): void;
   /**
    * The person themselves, in this conversation in the workbench: words they typed and sent, or their press of 「接着做」 on its board. Only then
    * does a Send go on with a work they stopped (S-stopped-work-reopen). Set by the panel's door, never read from HTTP input.

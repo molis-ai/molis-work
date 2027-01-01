@@ -6,7 +6,7 @@ import { holdExamples, newTalk, refreshFold } from "./home.js";
 import { codingWayName } from "../../words.js";
 import { askBeside } from "./aside.js";
 import { openExport } from "./export-talk.js";
-import { askOverlap, canFork, fork } from "./forks.js";
+import { askOverlap, canExport, canFork, fork } from "./forks.js";
 import { stopLive, renderPriority, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
 import type { Page } from "./page.js";
@@ -50,7 +50,14 @@ export async function startFromComposer(page: Page, id: string, task: string, se
   // Another session already working on the same files in this directory: the person decides who goes first.
   const { overlaps, separable = false } = await api<{ overlaps: Overlap[]; separable?: boolean }>(page, sessionPath(id) + "/scope-check", "POST", { task, workspace_id: selection.workspace_id, worktree_id: selection.worktree_id });
   const choice = overlaps.length ? await askOverlap(page, overlaps, separable) : null;
-  if (choice?.kind === "cancel") { status(page, uiText.text("coding.overlap.not-sent")); return false; }
+  if (choice?.kind === "cancel") {
+    status(page, uiText.text("coding.overlap.not-sent"));
+    // No round will refresh the branch after cancellation. Git may have changed while the person was choosing.
+    if (page.lifetime.visible && page.s.current === id && page.s.lastData?.forked_from) {
+      void refreshState(page).catch(error => status(page, { error }));
+    }
+    return false;
+  }
   if (choice?.kind === "folder") selection = { ...selection, worktree_id: choice.worktree_id };
   const wait = choice?.kind === "wait" ? choice.target : undefined;
   await startRound(page, id, task, intent, modelValue, selection, { command_prompt, wait_for: wait?.runtime_session_id });
@@ -148,7 +155,7 @@ function builtInCommands(page: Page, init: CommandItem): CommandItem[] {
     ...intentCommands(page),
     { slash: "btw", label: readText("coding.aside.title"), hint: readText("coding.aside.hint"), keywords: ["旁问", "aside", "question"], enabled: Boolean(s.runtimeSessionId), run: () => askBeside(page) },
     { slash: "fork", label: readText("coding.fork.command"), hint: readText("coding.fork.hint"), keywords: ["分叉", "branch"], enabled: canFork(page), run: () => fork(page).catch(error => status(page, { error })) },
-    { slash: "export", label: readText("coding.export.title"), hint: readText("coding.export.hint"), keywords: ["导出", "markdown", "html"], enabled: canFork(page), run: () => openExport(page) },
+    { slash: "export", label: readText("coding.export.title"), hint: readText("coding.export.hint"), keywords: ["导出", "markdown", "html"], enabled: canExport(page), run: () => openExport(page) },
     { slash: "compact", label: uiText.text("coding.palette.compact"), hint: uiText.text("coding.palette.compact-hint"), keywords: ["摘要", "整理", "context"], enabled: Boolean(open && s.runtimeSessionId),
       run: () => page.refs.usageMeter.compact() },
     { slash: "usage", label: readText("coding.meter.title"), hint: readText("coding.palette.usage-hint"), keywords: ["cost", "费用", "预算", "context"], enabled: q("[data-coding-meter]").dataset.available === "true", run: () => q("[data-coding-meter-toggle]").click() },

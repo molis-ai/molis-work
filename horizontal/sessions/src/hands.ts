@@ -1,7 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { sessionsErrors as errors, type ExternalSessionHistoryInput, type ExternalSessionHistoryOutput } from "@molis-ai/molis-work-contracts/services/sessions";
-import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryKeyForPath, evaluateDerivedDirectory } from "./attribution.js";
 import { getSessionAdapter } from "./adapters/index.js";
 import { controlFailed, openElsewhere, type HowToSend, type RunOutcome, type SessionControl } from "./control.js";
@@ -114,8 +113,8 @@ export class SessionHands {
     const after = added.slice(at + 1), next = after.findIndex(entry => entry.message_id !== null && others.includes(entry.message_id)), later = next < 0 ? after : after.slice(0, next), last = later.filter(({ role }) => role === "tool").at(-1);
     if (!last) return { over: false };
     const said = (await this.history({ session_key, from: { around: last.position }, limit: 1 }, caller)).entries.find(({ position }) => position === last.position);
-    // It goes to the Agent that handed the work out: keys that stand in it do not (S-sessions-person-decides).
-    return { ...(said?.text ? { text: redactSecrets(said.text) } : {}), over: next >= 0 || over === true };
+    // `history` reads with `forceOther` (C-02: JSON-aware redaction before 64 KiB truncation) before handing back to the Agent.
+    return { ...(said?.text ? { text: said.text } : {}), over: next >= 0 || over === true };
   }
 
   end(session_key: string): void { this.control.end(session_key); }

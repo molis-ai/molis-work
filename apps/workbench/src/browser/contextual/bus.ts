@@ -198,12 +198,17 @@ export function createLanding(api: ContextApi, error: ShowError) {
     try {
       const offer = await api.prepare({ ...choice, request_id: newRequestId() });
       if (let_go ? !visible(let_go.element) : available() !== at) { gone(); return; }
+      const request_id = newRequestId();
       let run: Promise<unknown> | undefined;
       const event = new CustomEvent<Chosen>("molis:assistant-context-action-chosen", { cancelable: true, detail: {
         plugin_id: landing.plugin_id, context_id: focus.context_id, key, offer_id: candidate.offer_id,
         apply: candidate.apply, intent: candidate.intent, title: candidate.title, object: landing.object,
         landing, _surface: at.element, prepare: async () => offer,
-        run: control => run ??= api.attach({ ...choice, request_id: newRequestId() }, control),
+        // Share an in-flight or successful confirmation, but let the person retry after failure.
+        run: control => run ??= api.attach({ ...choice, request_id }, control).catch(error => {
+          run = undefined;
+          throw error;
+        }),
       } });
       window.dispatchEvent(event);
       const taken = event.detail.handled ? await event.detail.handled : event.defaultPrevented;

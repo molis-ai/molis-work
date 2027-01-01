@@ -14,6 +14,7 @@ import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/inter
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
 import { presentChecks, roundDiagnostics } from "../horizontal/assistant/dist/assistant-present.js";
 import { presentActivity } from "../horizontal/assistant/dist/assistant-service.js";
+import { readRoundFiles } from "../horizontal/assistant/dist/assistant-round-projection.js";
 import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { roundMaterialId } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -329,10 +330,10 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks } = {}): { process: string; after: string; originalReply?: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks; folder?: string } = {}): { process: string; after: string; originalReply?: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
-  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made, ...presentChecks(more.checks) };
+  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made, ...(more.folder ? { folder: { workspace_id: "w", name: more.folder, access: "read_write" } } : {}), ...presentChecks(more.checks) };
   return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, goesOn: () => more.goesOn === true, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []), askedByCard: () => more.cards ?? 0 });
 }
 
@@ -354,6 +355,27 @@ test("a round in a folder says which of the person's checks stopped a step and w
     assert.deepEqual([folded(wrote("a", "completed"), { runs: [ran("failed", { exit_code: 2 })] }), folded(wrote("a", "failed"), { runs: [guard("stopped-step", "a")] }), folded({ ...wrote("a", "failed"), error_code: "ROOT_PATH_PROTECTED" }, { runs: [] }),
       folded(wrote("a", "failed"), { runs: [] }), folded(wrote("a", "failed"), { runs: [guard("not-run", "a", { reason: "turned-off" })] })], [false, false, false, true, true]);
   });
+});
+
+test("the files a round wrote in its folder are one row under the answer, each named once, and what was done to them opens there", () => {
+  const wrote = (call_id: string, target: string, state: "completed" | "failed" = "completed") => ({ call_id, name: "write", activity_kind: agentToolActivityKind("write"), target, state, summary: "", at: null, sequence: 1 }) as const;
+  withPageText("zh", [], () => {
+    const after = (steps: Parameters<typeof presentActivity>[0], folder?: string) => readRound(presentActivity(steps, true), folder ? { folder } : {}).after, plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const two = after([wrote("1", "src/signup.js"), wrote("2", "src/limits.js"), wrote("3", "src/signup.js"), wrote("4", "src/refused.js", "failed")], "网站");
+    assert.match(plain(two), /已更新 signup\.js、limits\.js 网站 查看改动/);
+    assert.ok(two.includes("files:r-1@3"), "opened again after another write, it is read again");
+    assert.match(plain(after(["a", "b", "c", "d"].map(name => wrote(name, `src/${name}.js`)), "网站")), /a\.js、b\.js、c\.js 等 4 个文件/);
+    assert.match(plain(after([wrote("1", "src/index.ts"), wrote("2", "test/index.ts"), wrote("3", "./src/index.ts")], "网站")), /已更新 src\/index\.ts、test\/index\.ts 网站/, "two of one name, and one file written two ways");
+    assert.doesNotMatch(after([wrote("1", "src/signup.js")]), /查看改动/, "a round that had no folder of its own has nothing to read them from");
+  });
+});
+
+test("what a round did to its files is read from the writes that were made: those in a row are one, what somebody else did in between is not the round's, and a record that cannot be read is no empty one", async () => {
+  const edit = (review_id: string, target_path: string, before_text: string | null, after_text: string, more: object = {}) => ({ review_id, run: { session_id: "s", run_id: "r" }, document: { kind: "text-edit", target_path, exists: before_text !== null, before_text, after_text }, ...more });
+  const rows = [edit("1", "a.js", null, "1"), edit("2", "a.js", "1", "2"), edit("3", "a.js", "theirs", "3"), edit("4", "b.js", "b", "c"), edit("5", "c.js", "x", "y"), edit("6", "d.js", "x", "y", { run: { session_id: "s", run_id: "earlier" } })];
+  const host = { reviews: { refresh: async () => {}, list: () => rows, receipt: (id: string) => ({ effect_settled: id !== "5" }) } }, work = { session_id: "s", scope: { project_id: "p" } };
+  assert.deepEqual((await readRoundFiles(host as never, work as never, "r")).changes, [{ name: "a.js", before: "", after: "2" }, { name: "a.js", before: "theirs", after: "3" }, { name: "b.js", before: "b", after: "c" }]);
+  await assert.rejects(readRoundFiles({ reviews: { ...host.reviews, refresh: async () => { throw new Error("unreadable"); } } } as never, work as never, "r"), /unreadable/);
 });
 
 test("CUI-26: checking a command or a window is not another execution or a desktop action", () => {

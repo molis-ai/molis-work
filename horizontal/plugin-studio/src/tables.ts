@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { StudioTableSheet } from "./attachments.js";
 import { withStudioDatabase } from "./drafts.js";
 
@@ -36,7 +36,7 @@ const BATCH = 200;
  * The same rows of the same sheet of a file by the same name, taken by the same action, are one import, whoever starts it, however often it is taken
  * up again, and in whichever later copy of the file they stand unchanged. Taken by another, they may be another kind of entry: that is another import.
  */
-export const importIdOf = (file: string, { name, rows }: StudioTableSheet, take: string): string => createHash("sha256").update(JSON.stringify([file, name, rows, take])).digest("hex").slice(0, 32);
+export const importIdOf = (file: string, { name, rows }: StudioTableSheet, take: string): string => sha256Json([file, name, rows, take]).slice(0, 32);
 
 /** Why an import did not end as it should, for the team to mend: the plugin's two actions do not keep to what is asked of them. */
 export class ImportProblem extends Error {

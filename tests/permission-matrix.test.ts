@@ -87,6 +87,33 @@ test("matrix-02 cross-space C-11 isolation and personal space bidirectional cros
   assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "deny");
 });
 
+test("matrix-02b P2-1: personal space explicit space:use:<project> deny overrides space:use:all in both directions and asset reads", async () => {
+  const { service } = rig();
+  const assistant: PermissionSubject = { kind: "assistant" };
+  const assistantB: PermissionCaller = { principal: { kind: "assistant" }, project_id: "proj-b" };
+  const spaceKey = `space:${PERSONAL_SPACE_PROJECT_ID}`;
+
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: true });
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceUse("all"), enabled: true });
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PROJECT_B, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: assistantB, capability: cap.action("skills.read"), effect: "read" }).verdict, "allow");
+
+  // Explicitly unticking proj-b under "all projects" denies proj-b in both directions and for cross-space asset reads, while proj-a stays allowed.
+  await service.setAnswer(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceUse("proj-b"), answer: "deny" });
+  assert.equal(service.check({ scope: PROJECT_B, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "deny");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: assistantB, capability: cap.action("skills.read"), effect: "read" }).verdict, "deny");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.assetRead("asset-b"), effect: "read", assetPartition: "proj-b" }).verdict, "deny");
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_A, capability: cap.action("skills.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.assetRead("asset-a"), effect: "read", assetPartition: "proj-a" }).verdict, "allow");
+
+  // Clearing the explicit deny restores proj-b access via space:use:all.
+  await service.setAnswer(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceUse("proj-b"), answer: null });
+  assert.equal(service.check({ scope: PROJECT_B, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("notes.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.assetRead("asset-b"), effect: "read", assetPartition: "proj-b" }).verdict, "allow");
+});
+
 test("matrix-03 explicit deny and C-09 disabled subject override allow/scope_default; non-person sources cannot lift explicit deny", async () => {
   let pluginEnabled = true;
   const { service } = rig({ enabled: subj => subj.kind !== "plugin" || pluginEnabled });

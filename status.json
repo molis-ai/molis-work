@@ -1,6 +1,6 @@
 {
-  "revision": "ebb0856e565945a9a3592390d9016184f566a8f0",
-  "generatedAt": "2027-01-01T16:52:04Z",
+  "revision": "848d8e097cdb7fb09731e2e7b64e29cc3b687c05",
+  "generatedAt": "2027-01-01T17:06:49Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9215,7 +9215,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ebb0856e565945a9a3592390d9016184f566a8f0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/848d8e097cdb7fb09731e2e7b64e29cc3b687c05/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10192,10 +10192,6 @@
       "title": "115-7 ② · 一次改完几个文件，还在的错误当轮告诉 AI"
     },
     {
-      "number": 5017,
-      "title": "讨论摘录测试等撤销按钮可见再点击，分别核实拖放和键盘撤销"
-    },
-    {
       "number": 5028,
       "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
     },
@@ -10210,10 +10206,6 @@
     {
       "number": 5046,
       "title": "数据多了以后 Coding 每轮不再越聊越慢"
-    },
-    {
-      "number": 5050,
-      "title": "测试精简 · 设置页按语言和宽度复用工作台，核对四个项目页"
     },
     {
       "number": 5051,
@@ -10236,10 +10228,6 @@
       "title": "订阅设置区分续费和升档，显示剩余服务及积分损失"
     },
     {
-      "number": 5057,
-      "title": "测试精简 · 合并弹窗焦点和提交的重复遍历，提交前重新打开弹窗"
-    },
-    {
       "number": 5059,
       "title": "修复数据表编辑区偏离窗口中间、顶栏被撑高，main 的栏宽用例回绿"
     },
@@ -10250,14 +10238,6 @@
     {
       "number": 5063,
       "title": "115-7 ③ · 一轮做完收成一行，步骤在记录里验收，去掉那个窗口"
-    },
-    {
-      "number": 5064,
-      "title": "修复演示稿新建后等待列表刷新再读取选中行的测试竞态"
-    },
-    {
-      "number": 5065,
-      "title": "目标看板滚轮测试切换窄屏后等待绘制提交再发送滚轮事件"
     },
     {
       "number": 5066,
@@ -10286,6 +10266,14 @@
     {
       "number": 5072,
       "title": "搜索和清空待办只读列表，在待确认建议里收起无效搜索框"
+    },
+    {
+      "number": 5074,
+      "title": "让选中文字的中文说明读起来顺畅"
+    },
+    {
+      "number": 5075,
+      "title": "从项目对话直接打开用过的技能，保留未保存的编辑"
     }
   ]
 }

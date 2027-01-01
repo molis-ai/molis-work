@@ -90,3 +90,29 @@ test("117-10 · a split is the same terminal, and ending asks while something ru
   await browser.click(".assistant-terminal-ask button");
   await browser.waitFor(`!${visible(".assistant-terminal")} && document.querySelector('.assistant-terminal-view') === null`);
 });
+
+test("a split whose conversation cannot be read when the layout comes back stays, and a retry brings its terminal", { timeout: 120_000 }, async t => {
+  await plainShell(t);
+  const browser = await sendBrowser(t); if (!browser) return;
+  const id = await seedWork(browser, "你好");
+  await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const send = window.fetch;
+    window.fetch = (url, init) => sessionStorage.getItem('workLost') && /\\/works\\/${id}(?:\\?|$)/.test(String(url?.url ?? url)) ? Promise.reject(new TypeError('Lost')) : send(url, init);
+  })()` }, browser.sessionId);
+  const open = () => browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}` }, browser.sessionId));
+  await open();
+  await browser.waitFor(visible("[data-tab-panes]"));
+  await openWork(browser, id);
+  await browser.waitFor(visible(KEY)); await browser.click(KEY);
+  await browser.waitFor(`${screen}.trim() !== '' && document.activeElement?.closest('.assistant-terminal') !== null`);
+  await type(browser, "echo split-line"); await browser.waitFor(`${screen}.split('split-line').length > 2`);
+  await browser.click(".assistant-board-tabs [data-terminal-split]");
+  await browser.waitFor(`${visible(".assistant-terminal-split .xterm")} && ${screen}.includes('split-line')`);
+  await browser.evaluate("sessionStorage.setItem('workLost', '1')");
+  await open();
+  const retry = ".assistant-terminal-split [data-molis-failure-step=retry]";
+  await browser.waitFor(visible(retry));
+  await browser.evaluate("sessionStorage.removeItem('workLost')");
+  await browser.click(retry);
+  await browser.waitFor(`${visible(".assistant-terminal-split .xterm")} && ${screen}.includes('split-line')`);
+});

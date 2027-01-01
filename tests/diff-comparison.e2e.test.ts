@@ -41,6 +41,10 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, DIFF_PLUGIN_ID);
     const next = prefix + "/?openPlugin=" + DIFF_PLUGIN_ID;
+    await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const send = window.fetch;
+      window.fetch = (url, init) => window.diffLost && /\\/state(?:\\?|$)/.test(String(url?.url ?? url)) ? Promise.reject(new TypeError('Lost')) : send(url, init);
+    })()` });
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     await frame.waitFor("document.querySelector('[data-phase=waiting]')?.textContent.includes('Before')", 30_000);
     const instructions = await frame.evaluate<string>("document.querySelector('[data-phase=waiting]').innerText");
@@ -120,6 +124,17 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     assert.equal(await frame.evaluate("window.firstRows.isConnected"), true);
     assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
     assert.equal(await frame.evaluate(rows + ".includes('Live only')"), false);
+    // A reading that is lost leaves the comparison and the reader's place in it.
+    const retry = "document.querySelector('[data-companion-status] [data-molis-failure-step=retry]')";
+    await frame.evaluate("document.querySelector('[data-companion-list]').scrollTop = 400");
+    await page.evaluate("window.diffLost = true");
+    await frame.evaluate("document.querySelector('[data-companion-refresh]').click()");
+    await frame.waitFor(retry + " !== null");
+    assert.deepEqual(await frame.evaluate("[window.firstRows.isConnected, document.querySelector('[data-companion-list]').scrollTop >= 400]"), [true, true]);
+    await page.evaluate("window.diffLost = false");
+    await frame.evaluate(retry + ".click()");
+    await frame.waitFor(retry + " === null && document.querySelector('[data-companion]').getAttribute('aria-busy') === 'false'");
+    assert.equal(await frame.evaluate("window.firstRows.isConnected"), true);
 
     // Same file and proposal twice, then the identical text once applied. The active row and receipt follow the selected occurrence.
     const { platform } = await partitionInstallation(home.host, project, CODING_PLUGIN_ID);

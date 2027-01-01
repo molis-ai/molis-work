@@ -45,6 +45,8 @@ export interface RiskPageState {
   log: "progress" | "changes";
   linkQuery: string;
   rows: RiskRow[];
+  /** The filter `rows` were read under. */
+  rowsOf: string;
   /** Under the default view with nothing open: whether closed risks exist, so the page does not say there are none. */
   anyClosed: boolean;
   owners: string[];

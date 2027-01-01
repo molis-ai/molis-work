@@ -113,13 +113,16 @@ const CRAFT_BAR_STYLES = `
     position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
     /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text.
        A card that waits for approval is given its own height over all of these (assistant/card-room.ts). */
-    min-height: max(var(--assistant-min-height), min(var(--assistant-card-room, 0px), var(--assistant-room-y))); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
+    min-height: max(var(--assistant-min-height), min(var(--assistant-card-room, 0px), var(--assistant-room-y))); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center;
+    /* It comes up out of the input and goes back into it the way it came, quicker (DESIGN.md Motion: one rule for what opens from the bar). */
+    transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-quint), display var(--dur-hover) allow-discrete;
+    @starting-style { opacity: 0; transform: translateY(5px); }
   }
-  ${ASSIST} .assistant-panel[hidden] { display: none; }
+  ${ASSIST} .assistant-panel[hidden] { display: none; opacity: 0; transform: translateY(5px); pointer-events: none; transition-duration: var(--dur-hover); }
   /* The side stands above it on a phone and is given what it leaves: a waiting card takes no more of it. */
   ${ASSIST}[data-side-lifted] .assistant-panel { --assistant-card-room: 0px !important; max-height: min(40dvh, var(--assistant-room-y)); }
   /* Maximised: up to the tab strip (the height is measured, assistant-stage.ts); the work surface and the side give way and come back as they were. */
-  ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-room-y); max-height: none; animation: none; }
+  ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-room-y); max-height: none; transition: none; }
   ${ASSIST}[data-assistant-max] :is([data-plugin-stage], [data-side-panel], .side-panel-divider) { visibility: hidden; }
   /* The conversation column's one line (helm.html .lv-t): the state mark, whose words these are, then what it is and where it is
      kept in a smaller hand; its three 28px keys stand at the top right, 8px in. */
@@ -427,11 +430,14 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & .assistant-tile.is-attention { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-attention) 38%, var(--line)); }
     /* The conversation reads like a document: headings, lists (nested, checklists), tables, quotes, rules and links from
        Markdown, code with its language, length, colours and a copy button. Nothing a model wrote becomes markup. */
-    & .assistant-rich :is(h3, h4, h5) { margin: 14px 0 6px; color: var(--ink); line-height: 1.4; }
+    /* A heading is never smaller than the words under it: each level is set from the text's own size, so a wider reading
+       column that sets larger words gets larger headings with them. The space above is what sets a part apart. */
+    & .assistant-rich :is(h3, h4, h5) { margin: 18px 0 6px; color: var(--ink); line-height: 1.4; font-weight: 600; }
     & .assistant-rich > :first-child { margin-top: 0; }
-    & .assistant-rich h3 { font-size: 15px; font-weight: 600; }
-    & .assistant-rich h4 { font-size: 13px; font-weight: 600; }
-    & .assistant-rich h5 { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
+    & .assistant-rich h3 { font-size: calc(1em + 3px); }
+    & .assistant-rich h4 { font-size: calc(1em + 1px); }
+    & .assistant-rich h5 { font-size: 1em; color: var(--ink-soft); }
+    & .assistant-rich :is(strong, b) { font-weight: 600; }
     & .assistant-rich :is(ul, ol) :is(ul, ol) { margin: 2px 0 2px; }
     & .assistant-rich li + li { margin-top: 2px; }
     & .assistant-rich li::marker { color: var(--muted); }
@@ -594,6 +600,13 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
     & .assistant-reply-keys { display: flex; gap: 4px; }
     @media (hover: none) { & .assistant-copy { opacity: 1; } }
+    /* With a pointer the keys of a reply take no place in the column: they come up over the end of the words they copy. */
+    @media (hover: hover) {
+      & .assistant-round > .assistant-reply-keys { grid-column: 1 / -1; position: relative; justify-self: end; align-self: start; height: 0; margin-top: -8px; pointer-events: none; }
+      & .assistant-round > .assistant-reply-keys > .assistant-copy { position: absolute; right: 0; bottom: 0; pointer-events: auto; background: var(--popover); box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
+      & .assistant-round > .assistant-reply-keys > .assistant-copy:hover { background: color-mix(in srgb, var(--ink) 6%, var(--popover)); }
+      & .assistant-round > :has(+ .assistant-reply-keys) { grid-column: 1 / -1; }
+    }
     /* A later round opens with when it began. */
     & .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
     & .assistant-round-time::before, & .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -681,7 +694,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   @media (min-width: 601px) {
     ${SHELL} dialog.global-search-dialog[open] { position: fixed; inset: auto 0 calc(var(--dock-h) + 4px) 0; margin: 0 auto; width: min(640px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
   }
-  @keyframes craft-dock-rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
   ${SHELL} .dock-window-action {
     display: inline-flex; align-items: center; gap: 8px; width: auto; height: 28px; padding: 0 8px; border: 0; border-radius: 8px;
     background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; cursor: pointer;

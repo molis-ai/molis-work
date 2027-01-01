@@ -405,6 +405,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* It waits while the line above says how the last recording is doing. */
   ${IN}:has(.mw-voice--line) > .mw-composer__box [data-composer-voice] { display: none; }
   ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right: 0; left: auto; }
+  ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) .mw-menu { transform-origin: bottom right; }
   ${BOX} > .mw-voice--line { padding: 2px 8px 4px; }
   ${BOX}[data-dictating] {
     > .mw-voice--row { grid-area: 7 / 2 / 8 / -1; min-height: var(--capsule-h); padding-inline: 12px 4px; }

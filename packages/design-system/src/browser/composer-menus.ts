@@ -99,8 +99,27 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     field.setAttribute("aria-activedescendant", row.id);
     row.scrollIntoView({ block: "nearest" });
   }
+  /**
+   * A closed menu is emptied at once, so what is seen going back into its key is a copy: nothing in it can be reached,
+   * pressed or found by the composer, and it is gone when its going is over (at once where motion is stilled).
+   */
+  function leave(menu: HTMLElement) {
+    for (const old of menu.parentElement?.querySelectorAll(":scope > [data-leaving]") ?? []) old.remove();
+    if (!menu.firstElementChild || !menu.checkVisibility?.()) return;
+    const copy = menu.cloneNode(true) as HTMLElement;
+    copy.removeAttribute("data-compose-menu"); copy.setAttribute("data-leaving", ""); copy.setAttribute("aria-hidden", "true"); copy.inert = true;
+    for (const node of copy.querySelectorAll<HTMLElement>("*")) {
+      node.removeAttribute("id");
+      for (const name of node.getAttributeNames()) if (name.startsWith("data-composer-")) node.removeAttribute(name);
+    }
+    menu.after(copy);
+    const going = copy.getAnimations?.({ subtree: true }) ?? [];
+    if (!going.length) { copy.remove(); return; }
+    void Promise.allSettled(going.map(animation => animation.finished)).then(() => copy.remove());
+  }
   function show(menu: HTMLElement, html: string, focus = true, commands?: Composer["shownCommands"]) {
     if (c.open !== menu) c.close();
+    for (const old of menu.parentElement?.querySelectorAll(":scope > [data-leaving]") ?? []) old.remove();
     // The row indices belong to this drawing. The owner can reorder its list in place while the menu is open.
     c.shownCommands = commands?.slice();
     // Drawn again while the person is in it (the sources arrive): the focus stays in the menu instead of falling to the page, where Esc no longer reaches the composer.
@@ -130,6 +149,7 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     const opener = menu.parentElement?.querySelector<HTMLElement>("[aria-expanded]");
     opener?.setAttribute("aria-expanded", "false");
     const inside = menu.contains(document.activeElement);
+    leave(menu);
     c.shownCommands = undefined; menu.hidden = true; menu.replaceChildren();
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };

@@ -19,16 +19,18 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     & .mw-made__changes { border:1px solid var(--line); border-radius:12px }
     & .mw-made__verb { color:var(--muted) }
     & .mw-made__row:has(> .mw-made__verb) { padding-inline-start:0 }
-    /* The icon belongs to the link. The action and the current revision read together under the name. */
+    /* One thing a row, read in the order it happened: what was done, then its name in the words' own size, then what it is.
+       Nothing here is set heavier than the answer above it, and what can be done with a thing shows when it is pointed at. */
     @media (width > 760px) and (pointer:fine) {
       @container (min-width:481px) {
         & .mw-made__row:has(> .mw-made__verb + [data-made-open] > svg) {
-          display:grid; grid-template-columns:32px max-content minmax(0,1fr) auto; gap:1px 6px;
-          & > [data-made-open] { grid-column:1 / 4; grid-row:1; position:relative; padding-inline-start:38px; min-height:24px; justify-self:start; max-width:100%; box-sizing:border-box }
-          & > [data-made-open] > svg { position:absolute; left:0; top:4px }
-          & > .mw-made__verb { grid-column:2; grid-row:2 }
-          & > small { grid-column:3; grid-row:2; min-width:0 }
-          & > .mw-made__acts { grid-column:4; grid-row:1 / 3 }
+          min-height:36px; margin-inline:-8px; padding:0 8px; border-radius:9px; transition:background-color var(--dur-hover) var(--ease-quint);
+          &:is(:hover,:focus-within) { background:var(--nav-hover) }
+          & > .mw-made__verb { min-width:3.5em }
+          & > [data-made-open] { flex:0 1 auto; gap:7px; min-height:0; font-size:inherit; font-weight:560 }
+          & > [data-made-open] > svg { width:16px; height:16px; padding:0; border-radius:0; background:none }
+          & > .mw-made__acts { opacity:0; transition:opacity var(--dur-hover) var(--ease-quint) }
+          &:is(:hover,:focus-within) > .mw-made__acts, & > .mw-made__acts:has([aria-expanded="true"]) { opacity:1 }
         }
       }
     }
@@ -78,15 +80,16 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   @media(min-width:380.02px) { ${PANEL} [data-assistant-library-item] { display:none } }
   ${PANEL} > .assistant-library { position:fixed; inset:auto; width:min(420px,calc(100vw - 16px)); margin:0; padding:10px; overflow:auto; overscroll-behavior:contain }
   ${PANEL} .assistant-library-card { padding:8px 4px 0 }
-  /* The setup a conversation proposed for its project (118): one card at the end of what it said, with the parts as ticks. */
+  /* The setup a conversation proposed for its project (118): one card at the end of what it said, with the parts as ticks.
+     The conversation is a raised sheet already, so the card is only a quieter ground on it: no line around it, no lift of its own. */
   ${PANEL} .assistant-setup {
-    display:grid; gap:10px; min-width:0; margin-block:6px 4px; padding:16px; border-radius:16px; background:var(--paper); box-shadow:0 0 0 1px var(--line),var(--lift-1);
+    display:grid; gap:10px; min-width:0; margin-block:6px 4px; padding:16px; border-radius:16px; background:var(--nav-hover);
     &[hidden] { display:none }
     & > .assistant-setup__title { margin:0; font-size:15px; font-weight:620; line-height:1.4; overflow-wrap:anywhere }
     & > .assistant-setup__why { margin:-4px 0 0; color:var(--muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere }
     & > .assistant-setup__parts { display:grid; gap:2px; margin:0 -8px; padding:0; list-style:none }
     & .assistant-setup__part > label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; min-height:32px; padding-inline:8px; border-radius:var(--r-row); font-size:13px; cursor:pointer }
-    & .assistant-setup__part:not([data-missing]) > label:hover { background:var(--wash) }
+    & .assistant-setup__part:not([data-missing]) > label:hover { background:var(--nav-active) }
     & .assistant-setup__part b { min-width:0; font-weight:560; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
     & .assistant-setup__part span { color:var(--muted); font-size:12px; white-space:nowrap }
     & .assistant-setup__part[data-missing] > label { color:var(--muted); cursor:default }

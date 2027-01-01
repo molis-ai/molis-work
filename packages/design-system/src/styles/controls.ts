@@ -651,7 +651,12 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   .mw-composer .mw-compose__anchor { position: static; }
   .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px + var(--mw-composer-menu-lift, 0px)); left: auto; width: min(340px, 100%); }
   .mw-composer__start .mw-compose__menu { right: auto; left: 0; }
-  .mw-composer .mw-compose__menu .mw-menu { width: 100%; min-width: 0; max-height: min(440px, 60vh, var(--mw-composer-menu-room, 60vh)); overflow-y: auto; animation-name: craft-rise-from-bar; }
+  /* Over the input a menu grows up out of the key it belongs to, and goes back into it (composer-menus.ts leaves a copy to go). */
+  .mw-composer .mw-compose__menu .mw-menu { width: 100%; min-width: 0; max-height: min(440px, 60vh, var(--mw-composer-menu-room, 60vh)); overflow-y: auto; animation-name: craft-rise-from-bar; transform-origin: bottom right; }
+  .mw-composer__start .mw-compose__menu .mw-menu { transform-origin: bottom left; }
+  .mw-composer .mw-compose__menu[data-leaving] { pointer-events: none; }
+  .mw-composer .mw-compose__menu[data-leaving] .mw-menu { animation: mw-compose-leave var(--dur-hover) var(--ease-quint) forwards; }
+  @keyframes mw-compose-leave { to { opacity: 0; transform: translateY(4px) scale(.97); } }
   /* A refusal still explains itself: only the disabled name and icon are faint, never the reason beneath. */
   .mw-composer .mw-menu__item:disabled:has(.mw-menu__desc) { opacity: 1; }
   .mw-composer__query { padding: 4px 4px 6px; }

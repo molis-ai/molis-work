@@ -114,7 +114,9 @@ export const createStepRow = (input: {
     for (const node of thread.querySelectorAll<RecordElement>("[data-ix-record]")) if (node.ixBound !== node.firstChild) { input.bindText(node); node.ixBound = node.firstChild; }
     if (work !== shownWork) { shownWork = work; unfolded = false; previous = undefined; }
     const hints = open ? input.hints() : [];
-    const html = hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
+    // Once something new is on its way, the steps that followed the last answer are no longer the next ones.
+    const sending = thread.hasAttribute("data-posting");
+    const html = sending || hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
     if (previous !== html) {
       const { key, words } = rowContent(html);
       input.drawn(row, html, { onStep: (_: unknown, button: HTMLElement) => go(button.dataset.ixStepId!) }, key);
@@ -129,6 +131,7 @@ export const createStepRow = (input: {
     visible(hasSteps && (open || !!offer), hasSteps);
   };
   const paint = () => input.settled(draw);
+  new MutationObserver(paint).observe(thread, { attributes: true, attributeFilter: ["data-posting"] });
   row.addEventListener("click", (event) => {
     if (!(event.target as HTMLElement).closest?.("[data-ix-steps-more]")) return;
     unfolded = true; paint();

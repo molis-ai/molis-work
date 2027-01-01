@@ -259,16 +259,19 @@ test("a pull after the service forgot the position asks for a new one, from the 
   assert.deepEqual(page.underWay("POST", "/sources/source-1/sync").body, { mode: "rebuild_cursor" });
 });
 
-test("adding a source still sets how often it pulls after the person moved on", async t => {
+test("adding the next source keeps both schedules with their source, including a retry", async t => {
   const register = new Node("button", { "data-feed-source-register": "web_query" });
   const query = new Node("input", { "data-feed-source-value": "web_query" });
   query.value = "agent os";
-  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "360"], "360", "0");
+  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["manual", "360"], "360", "manual");
   const form = new FormNode("form", { "data-feed-add-form": "" }, [register, new Node("input", { "data-feed-add-name": "" }), query, frequency]);
   const page = await feedPage(t, [form]);
   await page.submit(form);
   const create = page.underWay("POST", "/sources");
   await page.moveOn();
+  query.value = "release notes";
+  page.root.dispatch("input", { target: query });
+  form.reset = () => { query.value = ""; };
   create.answer({ source: { source_id: "new-source" } });
   await settle();
   const schedule = page.underWay("PUT", "/sources/new-source/schedule");
@@ -277,6 +280,22 @@ test("adding a source still sets how often it pulls after the person moved on", 
   await settle();
   assert.deepEqual(page.toasts, ["feed.sources.source-added"]);
   assert.equal(form.dataset.createdSourceId, undefined, "the form is free for the next source");
+  assert.equal(query.value, "release notes");
+  await page.submit(form);
+  const next = page.underWay("POST", "/sources");
+  assert.deepEqual(next.body, { kind: "web_query", name: "", query: "release notes" });
+  next.answer({ source: { source_id: "second" } });
+  await settle();
+  page.underWay("PUT", "/sources/second/schedule").refuse(new Error("no reply"));
+  await settle();
+  frequency.value = "manual";
+  await page.submit(form);
+  const retry = page.underWay("PUT", "/sources/second/schedule");
+  assert.deepEqual(retry.body, { mode: "manual" });
+  assert.equal(page.sent.length, 5, "two registrations and only one extra schedule write");
+  retry.answer({});
+  await settle();
+  assert.equal(query.value, "");
 });
 
 function sourceSettings() {

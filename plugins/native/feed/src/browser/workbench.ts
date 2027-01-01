@@ -317,7 +317,7 @@ function renderFeedSetupPanel(model: FeedUiModel): string {
         <form id="feed-add-task-form" data-feed-add-form hidden><label><span>${uiText("feed.ui.source-name")} <small>${uiText("feed.ui.optional")}</small></span><input data-feed-add-name placeholder="${uiText("feed.ui.example-product-notes")}"></label>
           ${configured.map(item => item.form).join("")}
           <label data-feed-setup-kind="web_query" hidden><span>${uiText("feed.ui.what-do-want-follow")}</span><input data-feed-source-value="web_query" placeholder="${uiText("feed.ui.example-ai-product-design")}" required></label>
-          <label><span>${uiText("feed.ui.pull-frequency")}</span><select class="mw-select" data-feed-create-frequency><option value="0">${uiText("feed.ui.pull-manually")}</option>${[60, 360, 1440].map((minutes) => `<option value="${minutes}">${p.escape(pullFrequencyText(minutes))}</option>`).join("")}</select><small>${uiText("feed.ui.scheduled-pulls-need-molis-work-local-service-stay")}</small></label>
+          <label><span>${uiText("feed.ui.pull-frequency")}</span><select class="mw-select" data-feed-create-frequency><option value="manual">${uiText("feed.ui.pull-manually")}</option>${[60, 360, 1440].map((minutes) => `<option value="${minutes}">${p.escape(pullFrequencyText(minutes))}</option>`).join("")}</select><small>${uiText("feed.ui.scheduled-pulls-need-molis-work-local-service-stay")}</small></label>
 
           <p class="form-error" data-feed-add-error role="alert" hidden></p>
         </form>

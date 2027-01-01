@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { putInput, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { putInput, readWork, sendBarrier, sendBrowser, sharedSendHome, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
-const chrome = sharedGoalChrome();
+const home = sharedSendHome(), { chrome } = home.home;
 const field = "document.querySelector('[data-assistant-composer] textarea')";
 const card = "[data-assistant-thread] [data-question]";
 const submitAnswer = card + " [type=submit]";
@@ -36,7 +35,7 @@ async function trace(browser: SendBrowser) {
 }
 
 test("CUI-17: Enter on the first screen keeps its exact words through a slow composer load", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const { posts, close } = await trace(browser);
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
@@ -58,7 +57,7 @@ test("CUI-17: Enter on the first screen keeps its exact words through a slow com
 });
 
 test("CUI-17: a candidate or a changed edit on the first screen cannot submit on load", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const { posts, close } = await trace(browser);
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
@@ -88,7 +87,7 @@ test("CUI-17: a candidate or a changed edit on the first screen cannot submit on
 });
 
 test("CUI-17: a later page selection cannot ride an earlier press during startup", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const { posts, close } = await trace(browser);
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
@@ -114,7 +113,7 @@ test("CUI-17: a later page selection cannot ride an earlier press during startup
 });
 
 test("CUI-18: reloading during startup restores the draft without replaying Enter", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const { posts, close } = await trace(browser);
   await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
@@ -350,7 +349,7 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
 });
 
 test("CUI-03/17: inserting, undoing and reinserting multiline text delivers every line and paints before Enter returns", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome);
+  const browser = await sendBrowser(t, true, [], {}, home);
   if (!browser) return;
   const { evaluate, command, sessionId, waitFor } = browser;
   const { posts, close } = await trace(browser);

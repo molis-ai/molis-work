@@ -392,7 +392,9 @@ test("the redaction confirmation updates the visible scope for the default and e
 });
 
 test("P1-39 confirm choices render keyboard-usable button[role=radio] with roving tabindex and arrow/Home/End navigation", async () => {
-  const { doc, page, seg } = makeShelfFixture();
+  const { doc, page, seg, stageWorkspace } = makeShelfFixture();
+  // The choices are on the stage, which is open when a person moves between them.
+  stageWorkspace.hidden = false;
   page.selected = { item_id: "item-1", name: "note.txt", kind: "text", group: "material", status: "ready", relative_path: "note.txt" };
   page.pending = { recipe: "translate", option: "en", shortcut: null };
   const { realm } = makeRealm(doc, async () => ({}));

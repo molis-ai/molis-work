@@ -130,9 +130,9 @@ test("the person reads what QA ran by the names of its actions in their language
   } }), { build_uuid, requirement_id } = h;
   const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
   const names = async (audience: "user" | "agent", locale = "en") => (await h.call<StudioQaState>("requirements.get", { build_uuid }, audience, locale)).requirements[0]!.verification?.steps.map(({ action }) => action);
-  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add")] }, { result: "passed", evidence: "" });
+  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add")] }, { result: "passed", evidence: "" });
   assert.deepEqual([await names("user", "zh"), await names("user"), asked], [["记一笔"], ["Add one"], []], "the others are looked up only where one of theirs was called");
-  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
+  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
   assert.deepEqual(await names("user"), ["Add one", "Add a to-do", "List to-dos", undefined, undefined]);
   assert.ok((await names("agent"))!.every(name => name === undefined));
 });
@@ -142,7 +142,7 @@ test("where the others' names cannot be looked up, the person reads the record a
   let meanwhile = () => {};
   const h = await studio(t, { names: { made: () => ({ titles: { "expenses.add": "Add one" } }), actions: async () => { meanwhile(); throw new Error("The directory is closing"); }, elsewhere: () => [] } }), input = { build_uuid: h.build_uuid };
   const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
-  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
+  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
   const [one] = (await h.call<StudioQaState>("requirements.get", input)).requirements;
   assert.deepEqual([one!.result, one!.verification!.steps.map(({ action }) => action)], ["passed", ["Add one", undefined]]);
   meanwhile = () => taken.abort();

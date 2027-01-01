@@ -131,7 +131,7 @@ function bindAcceptanceColumnInputs(
     else if (target.matches("[data-acceptance-new-send]")) { const field = column.querySelector<HTMLTextAreaElement>("[data-acceptance-new]"); if (field) add(field); }
     else if (target.matches("[data-acceptance-note-send], [data-acceptance-text-send]")) send(target);
     else if (!one) return;
-    else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }));
+    else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }), ui => ui);
     else if (target.matches("[data-acceptance-evidence]")) open({ kind: ARTIFACT_SUBJECT_KIND, id: target.dataset.acceptanceEvidence! });
     else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), now => now);
     else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }

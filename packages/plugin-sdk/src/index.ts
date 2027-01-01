@@ -162,8 +162,8 @@ import type { IntegrationAccountPresentation, IntegrationBinding } from "@molis-
 export { checkedSourcePresentation, checkedSourcePresentationInput } from "./subject-pages.js";
 
 export function definePlugin(definition: PluginDefinition): PluginDefinition {
-  assertManifest(definition.manifest);
-  return Object.freeze(definition);
+  const manifest = parsePluginManifest(definition.manifest);
+  return Object.freeze(manifest === definition.manifest ? definition : { ...definition, manifest });
 }
 
 /** Create a provider for each binding so a change of account or settings needs no restart. */

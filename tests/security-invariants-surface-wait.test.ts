@@ -196,11 +196,25 @@ for (const [how, sent] of [["by itself", { text: "先别看页面，直接说结
 }
 
 test("a note of the Host's own does not end a wait for the page: it is read whenever the round goes on", { timeout: 40_000 }, async t => {
+  const polls = new Map<unknown, () => void>(), { setTimeout: later, clearTimeout: never } = globalThis;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number, ...given: []) => {
+    const timer = later(run, ms, ...given);
+    if (ms === 400) polls.set(timer, run);
+    return timer;
+  }) as typeof setTimeout);
+  t.mock.method(globalThis, "clearTimeout", (timer: NodeJS.Timeout) => { polls.delete(timer); never(timer); });
   const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
   await s.waits(run, PERSON);
+  const asked = s.requests.length, seen = s.looks();
   await s.adapter.inputs!.send(run, { text: "The plan changed.", key: "note-1", source: "host" });
-  await new Promise(resolve => setTimeout(resolve, 900));
-  assert.deepEqual([(await s.adapter.read(run)).phase, (await s.adapter.read(run)).surface_wait], ["running", PERSON]);
+  for (let i = 0; i < 2; i++) {
+    await until(() => polls.size > 0, "the surface wait poll timer");
+    const due = [...polls.entries()];
+    polls.clear();
+    for (const [timer, fire] of due) { never(timer as NodeJS.Timeout); fire(); }
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.deepEqual([(await s.adapter.read(run)).phase, (await s.adapter.read(run)).surface_wait, s.requests.length, s.looks()], ["running", PERSON, asked, seen]);
   s.page.handBack();
   assert.equal((await s.settled(run)).phase, "completed");
 });

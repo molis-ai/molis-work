@@ -126,17 +126,18 @@ export const agentReviewActions = {
       sessions.add(review.run?.session_id ?? null);
     }
     if (!projectId) throw missingReview();
-    const assertCurrent = () => {
-      assertCallerCurrent(caller);
-      page?.assertCurrent();
+    const standing = caller.retainAuthority!([caller.current_action!]);
+    const assertOffered = () => {
       const holder = page ? null : ports.computerHolder?.() ?? null;
       const held = holder && sessions.has(holder.sessionId) ? holder.sessionId : null;
       if (projectId !== reviewProjectFor(ports.projectId, held, holder) || sessions.size > 1 && projectId !== ports.projectId) throw missingReview();
     };
+    const assertCurrent = () => { assertCallerCurrent(caller); page?.assertCurrent(); assertOffered(); };
     assertCurrent();
     await queue.refresh(projectId);
     assertCurrent();
-    const boundary = { submissionId: caller.user_action!.message_ref, beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent };
+    const boundary = { submissionId: caller.user_action!.message_ref, beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
+      laterSteps: { assertCurrent: () => { standing.assertCurrent(); page?.assertPageCurrent(); assertOffered(); } } };
     try {
       if ("items" in input) {
         // The door binds the transport's one-time key to the person's action, independently of the body.

@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `1cb254fd16`（2026-12-30，等人的时候能随这一跑停下，浏览器能换宽度看）
+## 当前包 · 官方 main `7b3ddaa153`（2026-12-31，认得出 DeepSeek 那种密钥）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,144,180 字节**，SHA-256 为 `60e478db77508c66471f68082808d618da6f747414bac27b0771c959463014e6`。官方提交为 `7b3ddaa1532352c73c85c5552f841f605bd74b40`，树为 `94114f96ecccedf59cb2ccb03024346f461b0c10`。用户于 2026-12-31 同意换这一次包。相对 `1cb254fd16` 多一个首父提交：
+
+- [#319](https://github.com/molis-ai/molis-prologue/pull/319)：写之前拦下的密钥格式多一种：`sk-` 后面正好 32 位小写字母和数字，两样都有。记忆和 AI 写项目文件用的是同一张表。
+
+解开两份包逐个文件比过，只有 `dist/workspace/core/secrets.js` 不同。两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 250 个 Prologue 提交。上一份 `1cb254fd16` 包（2,144,005 字节）可按 Git blob `1b72f79a5067bebb53c9b90350022c8db64d6430` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `1cb254fd16`（2026-12-30，等人的时候能随这一跑停下，浏览器能换宽度看）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,144,005 字节**，SHA-256 为 `f8ab13fab0481dad07dc0b66a7e90eaeb8cc2f28d5a3da7600209a305bc9f801`。官方提交为 `1cb254fd160de14476227ea76434493de1e4e887`，树为 `65fdc6cf2a0f74696d30f14c5fa2be11e8c5bf12`。用户于 2026-12-30 弹窗同意为 115-4 换这一次包。相对 `aa92d8fc3c` 多五个首父提交：
 

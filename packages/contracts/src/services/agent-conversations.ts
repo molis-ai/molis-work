@@ -188,6 +188,8 @@ const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_
 const write = { kind: "operation", effect: "local_write", ...own } as const;
 
 type OfSession = { session: AgentSessionRef };
+/** A local conversation, the caller's passive copies in timeline order, or both. No copy confers runtime access. */
+type ExportInput = { session?: AgentSessionRef; saved_history?: readonly string[]; format: AgentConversationExportFormat; title?: string };
 
 /** The shape `agent.conversation.done.done_action` is recognised by; `defineGoalCheckAction` writes it. */
 export const GOAL_CHECK_INPUT_TYPE = "molis.agent.goal-check.query.v1";
@@ -280,9 +282,9 @@ export const agentConversationActions = {
     capability_id: "agent.conversation.export", operation: "query",
     action: { title: "Export a conversation", description: "Write one of the caller's own conversations as a Markdown or HTML file, with every finished round and one line for each step. Keys are taken out. Command output and the model's thinking are left out.",
       kind: "query", effect: "read", scheduling: "concurrent", ...own,
-      input_schema: inputSchemaFor<OfSession & { format: AgentConversationExportFormat; title?: string }>()({ type: "object", required: ["session", "format"], properties: { session, format: { enum: [...AGENT_CONVERSATION_EXPORT_FORMATS] }, title: { type: "string" } } }),
+      input_schema: inputSchemaFor<ExportInput>()({ type: "object", required: ["format"], properties: { session, saved_history: { type: "array", items: text }, format: { enum: [...AGENT_CONVERSATION_EXPORT_FORMATS] }, title: { type: "string" } } }),
       output_schema: { type: "object", required: ["filename", "media_type", "text", "rounds", "hidden"], properties: { filename: text, media_type: { enum: ["text/markdown", "text/html"] }, text, rounds: { type: "integer", minimum: 0 }, hidden: { type: "integer", minimum: 0 } } } },
-  } as ActionDefinition<OfSession & { format: AgentConversationExportFormat; title?: string }, AgentConversationExport>,
+  } as ActionDefinition<ExportInput, AgentConversationExport>,
   ask: {
     capability_id: "agent.conversation.ask", operation: "query",
     action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included, and from the files of the folder it works in. It uses the conversation's model, changes nothing and leaves no trace in the conversation.",

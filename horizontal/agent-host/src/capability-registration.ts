@@ -134,10 +134,11 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       await own(call, session);
       return ports.agentHost(call).compactConversation(session, ports.pluginFor(call)!.plugin_id, working(await ports.authority(call)), call.invocation.signal);
     }),
-    register(actions.export, async (call, { session, format, title }) => {
+    register(actions.export, async (call, { session, saved_history = [], format, title }) => {
       if (!ports.pluginFor(call)) throw ports.denied();
-      const view = await ports.readScopedSession(call, session);
-      return exportConversation(ports.agentHost(call).adapter(session.runtime_id), view, format, title, run => ports.readableRun(call, run));
+      if (!session && !saved_history.length) throw new ActionError("actions.input_invalid", "Missing conversation", { text_key: "common.error.invalid" });
+      const local = session && { view: await ports.readScopedSession(call, session), adapter: ports.agentHost(call).adapter(session.runtime_id) };
+      return exportConversation(local, saved_history, format, title, run => ports.readableRun(call, run));
     }),
     register(actions.ask, async (call, { session, question, earlier = [], model_selection, folder_selection }) => {
       const adapter = ports.agentHost(call).adapter(session.runtime_id);

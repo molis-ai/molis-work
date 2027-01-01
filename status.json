@@ -1,17 +1,18 @@
 {
   "revision": "fc7451ce10057b3e485983e655cee08617cbd902",
-  "generatedAt": "2027-01-01T20:50:47Z",
+  "generatedAt": "2027-01-01T20:52:36Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 3,
+    "active": 4,
     "next": 2,
-    "ready": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
+      "116-5",
       "117-6",
       "118-6",
       "120-4"
@@ -23,8 +24,7 @@
     "ready": [
       "57",
       "114-4",
-      "115-7",
-      "116-5"
+      "115-7"
     ],
     "design": [],
     "check": [],
@@ -6993,19 +6993,22 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
         "4852",
         "4954",
-        "5055"
+        "5055",
+        "5098"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "5098"
+      ],
       "parts": [],
-      "who": "",
-      "note": "评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。；问题卡片里自己写的回答也学进记忆；116-5 还差本人试用签认。",
+      "who": "yijunw0212",
+      "note": "开放 PR：#5098 lane/116-5-locomo。此前评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。；问题卡片里自己写的回答也学进记忆；116-5 还差本人试用签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

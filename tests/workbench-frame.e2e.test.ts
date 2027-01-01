@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { decodePng } from "../scripts/visual/png.mjs";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
@@ -23,7 +24,7 @@ async function pressKey(b: NonNullable<Awaited<ReturnType<typeof openGoalBrowser
 }
 
 async function open(t: TestContext, width = 1440, height = 900, extra: string[] = []) {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo", ...extra] });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo", ...extra] });
   if (!b) return null;
   const api = `/projects/${b.projectId}/api/plugins/`;
   const body = Array.from({ length: 40 }, (_, at) => `Paragraph ${at + 1}: volunteers arrive an hour early and check the list, the chairs and the power.`).join("\n\n");
@@ -719,7 +720,7 @@ test("the 320px column leaves the tool strip alone and double-click restores the
 });
 
 test("narrow tools leave the browser address and discussion controls reachable", sandboxTimeout, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1180, 900);
   const url = b.origin + "/locale?lang=ja&next=" + encodeURIComponent(`/projects/${b.projectId}/`);
@@ -748,7 +749,7 @@ test("narrow tools leave the browser address and discussion controls reachable",
 });
 
 test("a tab moved to the side has room for both an existing card and a new one", sandboxTimeout, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!b) return;
   await b.setViewport(1440, 900);
   b.observePageClient(TODO, "window.uiForTest = host;");
@@ -1155,7 +1156,7 @@ test("the project home opened beside the work comes back after a reload, with ev
 });
 
 test("a plugin's page opening the project home with an id leaves no home tab, so a reload keeps the tabs", sandboxTimeout, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!b) return;
   b.observePageClient(TODO, "window.uiForTest = host;");
   const child = await pluginFrameBrowser(t, b, TODO);

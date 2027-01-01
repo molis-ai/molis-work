@@ -11,7 +11,12 @@ pub(super) enum Policy {
 
 pub(super) fn classify(namespace: &str, key: &str, team: bool) -> Policy {
     if team {
-        return Policy::Protected;
+        // A project record is editable. Guidance already carries its own revisions.
+        return if namespace == super::team_assets::CATALOG && super::team_assets::project(key) {
+            Policy::Edits
+        } else {
+            Policy::Protected
+        };
     }
     let object = |kind: &str, count| {
         serde_json::from_str::<Vec<String>>(key).is_ok_and(|parts| {

@@ -385,3 +385,28 @@ test('trash remembers the deleted body across repeated tombstones and never fall
   assert.equal(recovered.status,200);
   assert.equal((await f.db.prepare('SELECT value FROM sync_events WHERE revision=?').bind((await recovered.json()).revision).first()).value,'"deleted body"');
 });
+
+test('a reserved attachment needs live sync for every part and for completion after expiry',async t=>{
+ let active=true;
+ const f=await cloudFixture(t,{billing:(_,R)=>R.json({data:{active,seatAssigned:active,
+   entitlements:active?{syncEnabled:true,historyRetentionDays:'30',storageLimitBytes:'100000000'}:null}})});
+ await f.enable();
+ const bytes=Buffer.from('held before expiry');
+ const ref={namespace:f.namespace,digest:createHash('sha256').update(bytes).digest('hex')};
+ const url='https://sync.example.test/v1/blobs/chunk?'+new URLSearchParams({...ref,part:'0'});
+ const put=()=>f.transport(url,{method:'PUT',headers:{Authorization:'Bearer alice'},body:bytes});
+ const finish=()=>f.call('/v1/blobs/complete','alice',ref);
+ const status=async()=> (await f.call('/v1/blobs/status?'+new URLSearchParams(ref))).json();
+ assert.equal((await f.call('/v1/blobs/reserve','alice',{...ref,size:bytes.length})).status,200);
+ active=false;
+ assert.equal((await put()).status,413);
+ assert.deepEqual((await status()).parts,[]);
+ active=true;
+ assert.equal((await put()).status,200);
+ active=false;
+ assert.equal((await finish()).status,413);
+ assert.equal((await status()).ready,false);
+ active=true;
+ assert.equal((await finish()).status,200);
+ assert.equal((await status()).ready,true);
+});

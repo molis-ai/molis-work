@@ -402,3 +402,21 @@ test('P2-2④: /v1/changes/check aligns with /v1/changes on empty plugins agains
   const replay=await write('new','pre-template',0,200,[],preTemplateOp);
   assert.equal(replay.revision,pre.revision);
 });
+
+test('retained seats let a project lead revoke a grant without enabling other changes',async t=>{
+  const {state,invite,accept,change,list,write}=await fixture(t);
+  const target={userId:'new',membershipId:'m-new'};
+  await invite('new','viewer');
+  await accept('new');
+  state.active=false;
+  assert.deepEqual(await list('new'),['p']);
+  await change('new',3,'remove',{userId:'bob',membershipId:'m-bob'},403);
+  await change('bob',3,'change',{...target,role:'editor'},409);
+  await change('bob',3,'invite',{userId:'other',membershipId:'m-other',role:'viewer'},409);
+  await write('bob','another',0,409);
+  await change('bob',3,'remove',target);
+  assert.deepEqual(await list('new'),[]);
+  state.active=true;
+  assert.deepEqual(await list('new'),[]);
+  assert.deepEqual(await list('bob'),['p']);
+});

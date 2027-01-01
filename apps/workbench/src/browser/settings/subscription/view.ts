@@ -133,6 +133,9 @@ const words = {
   "fullprice": "workbench.subscription.fullprice",
   "heldusage": "workbench.subscription.heldusage",
   "loss": "workbench.subscription.loss",
+  "cloud-deletion": "workbench.subscription.cloud-deletion",
+  "capacity-full": "workbench.subscription.capacity-full",
+  "capacity-review": "workbench.subscription.capacity-review",
   "limits": "workbench.subscription.limits",
   "months": "workbench.subscription.months",
   "underday": "workbench.subscription.underday",
@@ -274,7 +277,8 @@ export function editHistory(owner: BillingSubscription["ownerKind"], days: strin
 export function capacity(sub: BillingSubscription, used?: number, names: string[] = []) {
   const rights = sub.currentPeriod?.entitlements;
   if (!rights?.syncEnabled) {
-    return `<div class="sub-metric-head"><b>${t("storage")}</b></div><div class="sub-metric-val"><strong>${t("off")}</strong></div>`;
+    return `<div class="sub-metric-head"><b>${t("storage")}</b></div><div class="sub-metric-val"><strong>${t("off")}</strong></div>
+      ${used === undefined ? "" : `<span class="sub-metric-meta">${t("storageUsed")} ${storage(used)}</span>`}`;
   }
   const total = Number(rights.storageLimitBytes);
   const history = editHistory(sub.ownerKind, rights.historyRetentionDays, true, names);
@@ -423,8 +427,19 @@ export function remainingTime(end: number, now: number, annual: boolean, zone: s
   return (annual ? months + " " + t("months") + " " : "") + tail;
 }
 
-export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: BillingSubscription, balance?: BillingBalance) {
+export function cloudLimit(plan: BillingPlan) {
+  const n = plan.entitlements?.storageLimitBytes;
+  return typeof n === "string" && /^(0|[1-9]\d*)$/u.test(n) && Number.isSafeInteger(Number(n)) ? Number(n) : undefined;
+}
+
+export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: BillingSubscription, balance?: BillingBalance, used?: number) {
   const current = sub.currentPeriod;
+  const limit = cloudLimit(plan);
+  const cloud = plan.entitlements?.syncEnabled;
+  const capacityReview = used === undefined || limit === undefined
+    ? t("capacity-review")
+    : t("storageUsed") + " " + storage(used) + " / " + storage(limit)
+      + (used >= limit ? "<br>" + t("capacity-full") : "");
   const upgrade = current && plan.tierRank > current.tierRank;
   const timing = upgrade ? t("fullPrice") : current ? t("after") + " " + date(current.endsAt, true) : t("onPay");
   const loss = upgrade && balance ? `<p><strong>${t("loss")}</strong></p>
@@ -435,8 +450,9 @@ export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: 
     <p class="sub-confirm-plan">${e(plan.name)} · ${price(plan, interval)}</p>
     <p>${timing} ${t(interval === "YEAR" ? "yearTerm" : "monthTerm")}</p>
     <p>${t("fullGrant")} · ${decimal(plan.monthlyCredits)} ${t("credits")}</p>${loss}
+    ${cloud ? `<p>${capacityReview}</p><p>${t("cloud-deletion")}</p>` : ""}
     ${!current && plan.entitlements?.syncEnabled ? `<p>${t("limits")}</p>` : ""}
-    <p>${t("pending")}</p><div class="sub-actions">${btn("cancel", "cancel")}${btn("submit", "submit", true)}</div></dialog>`;
+    <p>${t("pending")}</p><div class="sub-actions">${btn("cancel", "cancel")}${btn("submit", "submit", true, !!cloud && !current && (used === undefined || limit === undefined))}</div></dialog>`;
 }
 
 function orderBadgeClass(status: BillingOrder["status"]) {

@@ -1,8 +1,9 @@
+import { lifecycle, lifecycleNotice, observeNotice } from "./cloud.js";
 import type {
-  BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription,
+  BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription, CloudLifecycle,
 } from "./billing.js";
 import { pageSessionScope } from "../../../account-cache-key.js";
-import { btn, capacity, chooser, confirmation, creditMetric, editHistory, eligiblePlans, isRenewal, overview, planSummary, t } from "./view.js";
+import { btn, capacity, chooser, cloudLimit, confirmation, creditMetric, editHistory, eligiblePlans, isRenewal, overview, planSummary, t } from "./view.js";
 import { style } from "./style.js";
 
 import {
@@ -46,7 +47,7 @@ function createController(root: HTMLElement) {
   const space = root.closest(".settings-document")?.querySelector<HTMLElement>(".sub-space");
   const events = new AbortController();
   root.innerHTML = `<style>${style}</style><div class="sub-body">
-    <div data-home><div data-overview></div><div data-notices></div>
+    <div data-home><div data-lifecycle></div><div data-overview></div><div data-notices></div>
       <div class="sub-list"><div class="sub-shell">
         <div class="sub-bar">
           <div class="sub-tab-group">${(["ledger", "orders"] as const).map(key =>
@@ -73,6 +74,8 @@ function createController(root: HTMLElement) {
   let subAt = 0, balanceAt = 0, catalogAt = 0;
   let catalogNotice = "", notice = "";
   let usage: number | undefined;
+  let stopReminder: (() => void) | undefined;
+  let quotedUsage: number | undefined;
   let names: string[] = [];
   let plans: BillingPlan[] = [], options: BillingPlan[] = [], renewal = false, interval: BillingInterval = "MONTH";
   let quote = "";
@@ -94,6 +97,7 @@ function createController(root: HTMLElement) {
 
   function showHome() {
     quote = "";
+    quotedUsage = undefined;
     chosen = undefined;
     options = [];
     choice.replaceChildren();
@@ -111,6 +115,8 @@ function createController(root: HTMLElement) {
     scrollTop = 0;
     showHome();
     top.replaceChildren();
+    stopReminder?.();
+    find("[data-lifecycle]").replaceChildren();
     if (space) { space.hidden = true; space.textContent = ""; }
     find("[data-notices]").replaceChildren();
     history.resetList();
@@ -157,18 +163,44 @@ function createController(root: HTMLElement) {
       .map(key => `<p class="sub-notice" role="status">${t(key)}</p>`).join("");
   }
 
+  function displayLifecycle(r: Round, id: string, cloud: CloudLifecycle) {
+    const text = lifecycleNotice(cloud);
+    const target = find("[data-lifecycle]");
+    stopReminder?.();
+    target.replaceChildren();
+    if (!text) return;
+    const line = document.createElement("p");
+    line.className = "sub-notice";
+    line.setAttribute("role", "status");
+    line.textContent = text;
+    target.append(line);
+    if (cloud.noticeId && !cloud.acknowledged) {
+      stopReminder = observeNotice(line, id, cloud.noticeId, () => alive(r) && owner?.spaceId === id);
+    }
+  }
+
   async function loadStorage(r: Round, subject: Subject, subscription: BillingSubscription) {
     const id = subject.spaceId;
-    if (!id || !subscription.currentPeriod?.entitlements.syncEnabled) return;
+    if (!id) return;
     const target = find("[data-cloud]");
     r.pending++;
     try {
-      const { usedBytes } = await globalThis.molisWorkRequest<{ usedBytes?: number }>("/api/sync/quota?spaceId=" + encodeURIComponent(id),
-        { method: "GET", headers: { "x-molis-sync-space": id } });
+      const cloud = await lifecycle(id, events.signal);
+      if (!alive(r) || owner !== subject) return;
+      if (cloud) displayLifecycle(r, id, cloud);
+      // Ordinary team members can read their quota without access to administrator notices.
+      const { usedBytes } = cloud ?? (subject.ownerKind === "TENANT" && subscription.currentPeriod?.entitlements.syncEnabled
+        ? await globalThis.molisWorkRequest<{ usedBytes?: number }>("/api/sync/quota?spaceId=" + encodeURIComponent(id),
+          { method: "GET", headers: { "x-molis-sync-space": id } }) : {});
       if (alive(r) && owner === subject && target.isConnected && top.contains(target)
         && typeof usedBytes === "number" && Number.isSafeInteger(usedBytes) && usedBytes >= 0) {
         usage = usedBytes;
         target.innerHTML = capacity(subscription, usedBytes, names);
+        if (choice.querySelector("dialog[open]") && chosen?.entitlements.syncEnabled && quotedUsage !== usedBytes) {
+          showHome();
+          notice = "quoteChanged";
+          notices();
+        }
       }
     } catch {
       // Only sync knows usage. The subscription's storage limit remains visible.
@@ -208,6 +240,8 @@ function createController(root: HTMLElement) {
     r.pending--;
     if (space) { space.textContent = t(sub.ownerKind); space.hidden = false; }
     usage = undefined;
+    stopReminder?.();
+    find("[data-lifecycle]").replaceChildren();
     names = [];
     top.innerHTML = overview(sub, balance, plans, true, names);
     syncActions();
@@ -324,14 +358,17 @@ function createController(root: HTMLElement) {
 
   async function submit() {
     if (!canOrder() || !sub || !owner || !chosen || submitting || !choice.querySelector("dialog[open]")) return;
+    const reviewCloud = !sub.currentPeriod && chosen.entitlements?.syncEnabled;
+    if (reviewCloud && (quotedUsage === undefined || cloudLimit(chosen) === undefined || !owner.spaceId)) return;
     const original = round;
     const selected = chosen;
     submitting = true;
     choice.querySelector("[data-do=submit]")?.setAttribute("aria-disabled", "true");
-    const [subscription, credits, catalog] = await Promise.all([
+    const [subscription, credits, catalog, cloud] = await Promise.all([
       read<BillingSubscription>("subscriptions?fresh=1"),
       read<BillingBalance>("credits/balance?fresh=1"),
       read<{ items: BillingPlan[] }>("catalog/plans?fresh=1"),
+      reviewCloud && owner.spaceId ? lifecycle(owner.spaceId, events.signal) : undefined,
     ]);
     if (!active() || round !== original || !choice.querySelector("dialog[open]")) {
       submitting = false;
@@ -341,7 +378,7 @@ function createController(root: HTMLElement) {
     }
     const offer = "data" in catalog && Array.isArray(catalog.data?.items)
       ? catalog.data.items.find(p => p.planId === selected.planId && p.ownerKind === "USER" && p.product === "WORK") : undefined;
-    if (!quote || !offer || !("data" in subscription) || !("data" in credits) || !("data" in catalog)
+    if ((reviewCloud && cloud?.usedBytes !== quotedUsage) || !quote || !offer || !("data" in subscription) || !("data" in credits) || !("data" in catalog)
       || !sameSubject(owner, subscription) || !sameSubject(owner, credits) || !sameSubject(owner, catalog)
       || subscription.data?.product !== "WORK" || !sameOwner(owner, subscription.data)
       || credits.data?.product !== "WORK" || !sameOwner(owner, credits.data)
@@ -358,7 +395,8 @@ function createController(root: HTMLElement) {
     round = undefined;
     history.cancel();
     choice.innerHTML = `<p class="sub-empty">${t("saving")}</p>`;
-    const result = await read<BillingOrder>("orders", intent);
+    const result = await read<BillingOrder>("orders", selected.entitlements?.syncEnabled
+      ? { ...intent, cloudHistoryDisclosureAccepted: true } : intent);
     if (!current()) return;
     if (!active()) receipt = result;
     else finishOrder(result);
@@ -395,7 +433,8 @@ function createController(root: HTMLElement) {
         notice = "quoteChanged";
         return refresh(true);
       }
-      choice.insertAdjacentHTML("beforeend", confirmation(chosen, interval, sub, balance));
+      quotedUsage = usage;
+      choice.insertAdjacentHTML("beforeend", confirmation(chosen, interval, sub, balance, quotedUsage));
       const dialog = choice.querySelector("dialog")!;
       dialog.onclose = () => dialog.remove();
       syncActions();
@@ -428,6 +467,7 @@ function createController(root: HTMLElement) {
 
   function dispose() {
     detach();
+    stopReminder?.();
     events.abort();
     if (mounted.get(root)?.body === body) mounted.delete(root);
     if (body.parentNode === root) root.replaceChildren();

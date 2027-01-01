@@ -513,18 +513,18 @@ function spaceOf(ports: AssistantRoundFactPorts, projectId: PartitionId, offered
  * tools, and each knowledge action's exact identity and input so it is called without looking it up. Empty when the round may
  * not list the partition's knowledge, or its catalog is unavailable or empty.
  */
-export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string, without?: readonly string[]): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; tally?: KnowledgeTally; /** It could not be read. */ unread?: true }> {
+async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string, without?: readonly string[]): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; tally?: KnowledgeTally; /** It could not be read. */ unread?: true }> {
   const none = { text: "", pieces: [] };
   const tools = offered.filter(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.action.audiences.includes("agent"));
+  if (!tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return none;
   // PMAT-33: only read counts separately if the directory is unavailable. Zero during initial listing is inconclusive.
   const countsOnly = () => {
-    if (!offered.some(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.capability_id === knowledgeActions.list.capability_id)) return none;
     try {
       const tally = ports.knowledgeTally?.(projectId, offered, without);
       return tally?.total ? { ...none, tally } : none;
     } catch { return none; }
   };
-  if (!ports.knowledgeCatalog || !tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return countsOnly();
+  if (!ports.knowledgeCatalog) return countsOnly();
   let catalog: PreparedKnowledgeCatalog | null;
   try { catalog = await ports.knowledgeCatalog(projectId, offered, words, without); } catch { return { ...countsOnly(), unread: true }; }
   if (!catalog) return countsOnly();

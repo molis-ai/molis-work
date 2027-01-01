@@ -125,16 +125,17 @@ async function readWorkspaceEnvironment(
     beforeWrite,
   );
 }
-/** The workspace a send names, as the directory it will run in. */
-const directoryOf = async (api: Capabilities, workspaceId: unknown) => {
-  const workspace = (await projectFolders(api)).find(entry => entry.workspace_id === workspaceId);
+/** Resolve the same authorized folder and writer for the preview and the final check before queuing. */
+const directoryOf = async (a: CodingActivation, api: Capabilities, body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) => {
+  const workspace = (await projectFolders(api)).find(entry => entry.workspace_id === body.workspace_id);
   if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-  return workspace.canonical_path;
+  const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
+  return { tree, directory: tree?.canonical_path ?? workspace.canonical_path };
 };
 /** Other conversations under way that overlap what a send names: its text, and its plan's steps when it runs one. */
 const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, record: CodingSessionRecord, body: Record<string, unknown>, beforeWrite: CodingBeforeWrite, directoryOverride?: string) => {
   const { context, projectId } = a;
-  const directory = directoryOverride ?? await directoryOf(api, body.workspace_id);
+  const directory = directoryOverride ?? (await directoryOf(a, api, body, beforeWrite)).directory;
   const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
   const plan = planForExecution(context, record.session_id, body, draft, body.continue_plan_of !== undefined);
   const task = typeof body.task === "string" ? requestWords({ text: body.task, ...noticeFields(body.material_notice_offsets) }) : "";
@@ -377,11 +378,7 @@ const ROUTES: RouteMaker[] = [
           const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("coding.turn.ask-again")
             : requestWords({ text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined),
               ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
-          const workspaces = await projectFolders(api!);
-          const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
-          if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-          const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
-          const directory = tree?.canonical_path ?? workspace.canonical_path;
+          const { tree, directory } = await directoryOf(a, api!, body, beforeWrite);
           chosenEffort(body, chosenModel(execution.models, body));
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);

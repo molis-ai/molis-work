@@ -77,7 +77,8 @@ async function end({ task, command }: Ending, host: CloseHost, again = 2): Promi
   try { await molisWorkRequest(host.route("/api/mainline/tasks/command"), { body: { source: task.source, subject: task.subject, command } }); }
   catch (error) {
     if ((error as { code?: string }).code !== "mainline.task_changed") throw error;
-    const read = await readTasks(new Set([task.origin.surface]), host), row = read.tasks.find(one => one.source.provider_id === task.source.provider_id && actionSubjectKey(one.subject) === actionSubjectKey(task.subject)), now = row && endOf(row);
+    // Not read either, what is said is why it could not be ended.
+    const read = await readTasks(new Set([task.origin.surface]), host).catch(() => { throw error; }), row = read.tasks.find(one => one.source.provider_id === task.source.provider_id && actionSubjectKey(one.subject) === actionSubjectKey(task.subject)), now = row && endOf(row);
     if (!now && (row || !read.issues.length)) return;
     if (!now || !again) throw error;
     await end({ task, command: now }, host, again - 1);

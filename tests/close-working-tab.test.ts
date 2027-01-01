@@ -103,6 +103,9 @@ test("what ends it has changed while the person was asked: what is offered now e
   const over = page(t, [{ tasks: [working("a")] }, { tasks: [] }], { stop: async () => { throw changed(); } });
   await over.close(["a"]);
   assert.deepEqual([over.stopped, over.closed(), over.failed], [["a"], 1, []]);
+  const refusal = changed(), unknown = page(t, [{ tasks: [working("a")] }, new Error("offline")], { stop: async () => { throw refusal; } });
+  await unknown.close(["a"]);
+  assert.deepEqual([unknown.closed(), unknown.failed], [0, [refusal]], "with nobody to ask, it stays and says why");
 });
 
 test("of several, one that cannot be stopped keeps them all open, whichever answers first", async t => {

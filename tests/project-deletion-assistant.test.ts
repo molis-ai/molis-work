@@ -247,11 +247,11 @@ for (const failureMode of ["SUBAGENT_NOT_RUNNING", "not-applied"] as const) {
     let childWaitOpen = true;
     const withdrawnChildren: Array<[string, string]> = [];
     t.mock.method(service.delegations, "hold", async () => undefined);
-    t.mock.method(service.continuations, "view", async (w: { work_id: string }) => w.work_id === delegatedChild.work_id && childWaitOpen ? { wait: { wait_id: "w-child", state: "waiting" } } : undefined);
+    t.mock.method(service.continuations, "waits", async (w: { work_id: string }) => w.work_id === delegatedChild.work_id && childWaitOpen ? [{ session_id: "s-child", wait: { wait_id: "w-child", state: "waiting", conditions: [] } }] as never : []);
     t.mock.method(service.continuations, "withdraw", async (w: { work_id: string }, reason: string) => {
       if (w.work_id === delegatedChild.work_id) childWaitOpen = false;
       withdrawnChildren.push([w.work_id, reason]);
-      return true;
+      return [];
     });
 
     const purged = await purgeAssistantProject(home, "project-gone", { stop: id => service.closeForProjectDeletion(id) });

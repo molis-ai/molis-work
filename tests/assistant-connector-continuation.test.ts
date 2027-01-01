@@ -105,7 +105,7 @@ for (const [restart, typing] of [[false, false], [false, true], ["restart", fals
   assert.equal(model.allRequests.length, completedCalls, "replayed completion does not call a model for any purpose");
 });
 
-test("ASC-33 ASC-34: latest Send withdraws old wait; continuing setup survives restart and the continuation receives the latest request", { timeout: 70_000 }, async t => {
+test("ASC-33 ASC-34: the wait stands through a latest Send and a restart, and the continuation receives the latest request", { timeout: 70_000 }, async t => {
   let server: TestHostServer;
   let restartedHost: MolisWorkLocalHost | undefined;
   t.after(async () => { await server?.close(); await restartedHost?.close(); });
@@ -120,33 +120,32 @@ test("ASC-33 ASC-34: latest Send withdraws old wait; continuing setup survives r
     if (turn === 3) { authorization = String(toolField(body.messages, "authorization_id") ?? ""); return wait(); }
     if (turn === 4) return "等待本人接入。";
     if (turn === 5) return query(authorization);
-    if (turn === 6) return wait();
-    if (turn === 7) return "按最新要求继续等待；接好后只读状态。";
-    if (turn === 8) return query(authorization);
+    if (turn === 6) return "继续等待；接好后只读状态。";
+    if (turn === 7) return query(authorization);
     return "已只读核对接入状态。";
-  }, [openStep, [6, { name: "board-open", input: { node: "setup" } }]]), home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, [openStep]), home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "接入工作服务后保存资料", request_id: crypto.randomUUID() });
   const approve = async (review: AssistantWorkView["reviews"][number]) => home.web.post(`/api/assistant/works/${sent.work.work_id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
   const initialReview = await untilSetup(async () => (await read(home, sent.work.work_id)).reviews[0], "initial setup approval");
   await approve(initialReview);
   await untilSetup(async () => { const view = await read(home, sent.work.work_id); return view.work.state === "waiting-input" && view.rounds[0]?.phase === "completed" ? view : undefined; }, "initial wait");
   await home.web.post("/api/assistant/send", { work_id: sent.work.work_id, text: latest, request_id: crypto.randomUUID() });
-  await untilSetup(async () => { const view = await read(home, sent.work.work_id); return view.work.state === "waiting-input" && view.rounds.length === 2 && view.rounds[1]?.phase === "completed" ? view : undefined; }, "new wait under latest intent");
+  await untilSetup(async () => { const view = await read(home, sent.work.work_id); return view.work.state === "waiting-input" && view.rounds.length === 2 && view.rounds[1]?.phase === "completed" ? view : undefined; }, "the same wait under latest intent");
   assert.equal((await authorizationState(home, authorization)).status, "prepared");
-  assert.equal(model.requests.length, 9);
+  assert.equal(model.requests.length, 7);
   await home.close(); await home.host.close();
   restartedHost = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
   server = await serveTestHost(null, { home: home.home, host: restartedHost });
   const saved = await server.web.post<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", { service_id: "model-api", token: "fixture-latest-intent-secret", display_name: "Work service", setup_id: authorization });
   const done = await untilSetup(async () => { const view = await read(server, sent.work.work_id); return view.rounds.length === 3 && view.work.state === "completed" ? view : undefined; }, "latest-intent continuation");
   assert.equal(done.rounds.length, 3);
-  assert.equal(model.requests.length, 11);
-  assert.match(JSON.stringify(model.requests[9]?.messages), new RegExp(latest), "the resumed model consumes the latest accepted request from the same Session");
-  assert.equal(toolField(model.requests[10]?.messages, "connection_id"), saved.connection.connection_id);
+  assert.equal(model.requests.length, 9);
+  assert.match(JSON.stringify(model.requests[7]?.messages), new RegExp(latest), "the resumed model consumes the latest accepted request from the same Session");
+  assert.equal(toolField(model.requests[8]?.messages, "connection_id"), saved.connection.connection_id);
   assert.doesNotMatch(JSON.stringify(model.allRequests), /fixture-latest-intent-secret|fixture-loopback-model/);
   const completedCalls = model.allRequests.length;
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal((await read(server, sent.work.work_id)).rounds.length, 3);
-  assert.equal(model.requests.length, 11, "the withdrawn first wait cannot start another continuation");
-  assert.equal(model.allRequests.length, completedCalls, "the withdrawn first wait does not call a model for any purpose");
+  assert.equal(model.requests.length, 9, "one wait has it go on once");
+  assert.equal(model.allRequests.length, completedCalls, "and calls no model for any purpose after that");
 });

@@ -4,7 +4,7 @@ import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
 import { memorySettingOwner } from "@molis-ai/molis-work-service-memory";
 import { observationSettingOwner } from "@molis-ai/molis-work-service-observation";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, assistantRelatedAction, assistantThreadActions, ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantRunningActions, assistantSearchAction, assistantSettingOwner } from "@molis-ai/molis-work-service-assistant";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WAIT_ACTIONS, assistantRelatedAction, assistantThreadActions, ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantRunningActions, assistantSearchAction, assistantSettingOwner } from "@molis-ai/molis-work-service-assistant";
 import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
 import { modelSettingOwner } from "@molis-ai/molis-work-service-models";
@@ -34,7 +34,7 @@ type Identity = Pick<ActionDefinition, "capability_id">;
 export const platformActions = (): readonly Identity[] => [
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
   ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
-  ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
+  ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_WAIT_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
   ...Object.values(assistantThreadActions), ...Object.values(assistantScheduledActions), assistantRelatedAction, assistantSearchAction, ...Object.values(assistantRunningActions),
   ...Object.values(ASSISTANT_LINE_ACTIONS), ASSISTANT_TASK_TABLE_ACTION, ...Object.values(ASSISTANT_WORK_LINE_ACTIONS), ...Object.values(ASSISTANT_CONVERSATION_ACTIONS), ...Object.values(computerRecordActions),
 ];

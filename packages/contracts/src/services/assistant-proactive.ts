@@ -1,5 +1,5 @@
 import type { ActionSchema, ActionSubject } from "../platform/actions.js";
-import type { JsonSchema } from "../platform/json.js";
+import { isPositiveSafeInteger, isRecord, type JsonSchema } from "../platform/json.js";
 import type { SkillSelection } from "./agent-definitions.js";
 
 /**
@@ -30,12 +30,10 @@ export const assistantProactiveSchema: JsonSchema = {
   },
 };
 
-const counts = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
-
 export function isAssistantProactive(value: unknown): value is AssistantProactive {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 4) return false;
-  const { enabled, daily_suggestions, daily_tokens, speak_up } = value as Record<string, unknown>;
-  return typeof enabled === "boolean" && typeof speak_up === "boolean" && counts(daily_suggestions) && (daily_tokens === null || counts(daily_tokens));
+  if (!isRecord(value) || Object.keys(value).length !== 4) return false;
+  const { enabled, daily_suggestions, daily_tokens, speak_up } = value;
+  return typeof enabled === "boolean" && typeof speak_up === "boolean" && isPositiveSafeInteger(daily_suggestions) && (daily_tokens === null || isPositiveSafeInteger(daily_tokens));
 }
 
 /** Why it does not look now, in the order it is asked. */

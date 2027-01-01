@@ -662,8 +662,16 @@ test("WLN-41: a suggestion only fills the draft, and leaves once there is one", 
   await maximize(page);
   await waitFor(`${started} && shown('.talk-offers button')`);
   await shot(page, "suggestions");
+  const label = await evaluate("one('.talk-offers button').textContent.trim()");
   await click(".talk-offers button");
   await waitFor("editor.value.length > 0 && !shown('.talk-offers')");
+  const suggestion = await evaluate("editor.value"), words = "只看  北区，保留原数字";
+  await putInput(page, words);
+  await click("[data-assistant-composer] [data-composer-add]");
+  const command = `[...document.querySelectorAll('[data-assistant-composer] [data-composer-command]')].find(row => row.textContent.includes(${JSON.stringify(label)}))`;
+  await waitFor(`Boolean(${command})`);
+  await evaluate(`${command}.click()`);
+  assert.equal(await evaluate("editor.value"), words + "\n" + suggestion);
   assert.equal(await evaluate(started), true);
   assert.equal(page.model!.requests.length, 0);
   await putInput(page, "");

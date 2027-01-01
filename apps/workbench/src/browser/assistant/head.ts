@@ -259,7 +259,7 @@ export function createWorkList({
 interface Options {
   WAITING: Set<string>; ringState: (state: string) => string; display: Display;
   conversation: ReturnType<typeof createConversation>; startersFor: () => Starter[];
-  useStarter: (starter: Starter) => boolean; workLabel: (work: AssistantWork) => string;
+  useStarter: (starter: Starter) => void; workLabel: (work: AssistantWork) => string;
   readText: ReadText; askAssistant: () => void;
   setPanel: (open: boolean) => void; MAX_EVENTS: number;
   showWork: (id: string | null, about?: string | null) => Promise<void>;
@@ -371,7 +371,7 @@ export function createHead(options: Options) {
         btnEl.append(el("span", "assistant-start-title", starter.label));
         if (starter.kind) btnEl.append(el("span", "assistant-start-state", starter.kind));
         if (starter.hint) btnEl.title = starter.hint;
-        btnEl.addEventListener("click", () => { if (useStarter(starter)) input.focus(); });
+        btnEl.addEventListener("click", () => useStarter(starter));
         parts.push(btnEl);
       });
     }

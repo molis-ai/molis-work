@@ -4,7 +4,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
+import type { InboxActionEntry, InboxActionPorts } from "@molis-ai/molis-work-plugin-inbox";
 import { readInboxFrame } from "./fixtures/inbox-frame.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -173,7 +173,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
     body: JSON.stringify({ status: "in_progress" }),
   });
   assert.equal(started.status, 200);
-  const startedBody = await started.json() as { entry: { status: string; revision: number } };
+  const startedBody = await started.json() as Awaited<ReturnType<InboxActionPorts["setStatus"]>>;
   assert.equal(startedBody.entry.status, "in_progress");
   assert.deepEqual(inboxChanges(), [changedEntry], "a status change updates just this entry in its four projections");
   // On this machine the last action wins (spec slimming §5.8): no revision is sent, and a caller that still sends one has it dropped.
@@ -185,7 +185,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
     body: JSON.stringify({ status: "done" }),
   });
   assert.equal(completed.status, 200);
-  const completedBody = await completed.json() as { entry: { status: string; revision: number } };
+  const completedBody = await completed.json() as typeof startedBody;
   assert.deepEqual([completedBody.entry.status, completedBody.entry.revision], ["done", startedBody.entry.revision]);
 
   const completedAgain = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
@@ -194,8 +194,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
     body: JSON.stringify({ status: "done", expected_revision: 999 }),
   });
   assert.equal(completedAgain.status, 200);
-  const completedAgainBody = await completedAgain.json() as { entry: { revision: number } };
+  const completedAgainBody = await completedAgain.json() as typeof completedBody;
   assert.equal(completedAgainBody.entry.revision, completedBody.entry.revision);
+  assert.equal(completedAgainBody.after, undefined, "no undo for a status that did not change");
   // The status command's refresh is declared and sent by the platform after it succeeds, so the call asks its caller nothing after the
   // write (RAC-808); a repeat that changes nothing therefore refreshes the same entry once more, and only that entry.
   assert.deepEqual(inboxChanges(), [changedEntry, changedEntry, changedEntry], "completing the entry a second time refreshes only that entry again");
@@ -334,6 +335,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const working = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "in_progress" });
   const finished = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "done" });
   await assert.rejects(inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, working)), { code: "inbox.conflict" });
+  assert.equal(finished.entry.revision, completedBody.entry.revision);
+  await assert.rejects(inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, completedBody)), { code: "inbox.conflict" }, "same revision and status, different handling");
   assert.equal(await statusOf(), "done", "a later handling is kept");
   await inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, finished));
   assert.equal(await statusOf(), "in_progress");

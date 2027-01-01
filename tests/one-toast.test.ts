@@ -107,7 +107,8 @@ test("placement toast region returns to the next open modal or document.body whe
     addEventListener() {},
     elementsFromPoint: () => [],
   };
-  const window = { addEventListener() {} };
+  const window = new FakeNode("window");
+  let now = 10;
   class FakeMutationObserver {
     observe() {}
   }
@@ -115,6 +116,7 @@ test("placement toast region returns to the next open modal or document.body whe
     document,
     window,
     innerHeight: 800,
+    performance: { timeOrigin: 1000, now: () => now },
     MutationObserver: FakeMutationObserver,
     setTimeout: (fn: () => void, ms: number) => {
       const handle = setTimeout(fn, ms);
@@ -167,11 +169,21 @@ test("placement toast region returns to the next open modal or document.body whe
 
     // Re-opening dialog1 attaches a fresh close listener.
     openModals.push(dialog1);
-    card("Reopened modal toast", null, null, "done");
+    now = 30;
+    const newest = card("Reopened modal toast", null, null, "done");
     assert.equal(region.parentElement, dialog1);
     openModals.pop();
     dialog1.dispatch("close");
     assert.equal(region.parentElement, body, "reopened modal returns toast region again on close");
+
+    // The other pane's press opened the latest card before the frame delivered the press to the shell.
+    const press = (at: number) => window.dispatch("molis:surface-interaction", { type: "molis:surface-interaction", detail: at });
+    press(1020);
+    assert.equal(region.contains(nestedToast), false);
+    assert.equal(region.contains(newest), true, "a late press cannot dismiss a newer card");
+    const failed = card("Save failed", null, null, "error"), waiting = card("Confirm move", null, null, "stay");
+    press(1040);
+    assert.deepEqual([newest, failed, waiting].map(item => region.contains(item)), [false, true, true]);
   } finally {
     for (const handle of timers) clearTimeout(handle);
   }

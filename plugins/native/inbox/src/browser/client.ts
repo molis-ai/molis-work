@@ -2,7 +2,6 @@ import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, collectPages, composing, createElement as makeEl, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
@@ -470,11 +469,6 @@ export function inboxClient(host: InboxHost): void {
   let itemTab = false;
   const page: InboxPage = {
     host, root, state, q, all, rows, rowOf, shownRows: () => rows().filter(row => !row.hidden),
-    write: async (key: string, status: AttentionStatus, revision?: number) => {
-      const { entry } = await molisWorkRequest<{ entry: { revision: number; status: AttentionStatus } }>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
-        { scope, method: "POST", body: { status, ...(revision && revision > 0 ? { seen_revision: revision } : {}) } });
-      return entry;
-    },
     refreshEntries: keys => stage.refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }),
     open: (key, focus) => { stage.open(key, focus); },
     collapse: focusRow => {

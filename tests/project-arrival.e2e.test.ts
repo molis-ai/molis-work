@@ -21,7 +21,6 @@ import { markNativeWindow, NATIVE_WINDOW_MARK } from "./fixtures/native-window.j
 /** The width sweeps treat windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
 const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
   command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
-import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
 test("native navigation keeps the window buttons on the same center line as each page's controls", { timeout: 90_000 }, async t => {
@@ -131,7 +130,8 @@ async function openChooser(t: TestContext, line = keptLine()) {
     if (path === "/") await waitFor("document.querySelector('#row-personal .credit-letter')");
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
-  return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };
+  const write = async (text: string) => { await evaluate(`${input}.focus()`); await command("Input.insertText", { text }, sessionId); };
+  return { ...browser, projectId: projectId!, others, press, view, briefs, open, write, settled, homeDirectory, remember, openInHost };
 }
 
 /** The space the input speaks to; and the name in focus, which is only what the person is looking at. */
@@ -141,6 +141,7 @@ const rowIds = "[...document.querySelectorAll('.credits .credit')].map(row => ro
 const lineText = "document.querySelector('#chooser-line').textContent";
 const emptyProjectLines = [zh("workbench.project-line.begin"), zh("workbench.project-line.not-kept")];
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+const tag = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent ?? null";
 const find = "[data-global-search-open]";
 
 test("the list opens on the project last opened, says where it stands, and Enter goes in", { timeout: 90_000 }, async t => {
@@ -719,12 +720,10 @@ test("in English the list lays out cleanly too: longer words, the same room", { 
 test("UIC-14: the input keeps speaking to one space whatever is looked at, and its words go along when the person turns it to another", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, press, view, open, settled, command, sessionId, others } = chooser;
+  const { evaluate, waitFor, press, view, open, write, settled, others } = chooser;
   await view(1440);
   await open("/");
   await settled();
-  const tag = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent ?? null";
-  const write = async (text: string) => { await evaluate(`${input}.focus()`); await command("Input.insertText", { text }, sessionId); };
   assert.match(await evaluate<string>(`${input}.placeholder`), /目录交互验证/, "the first words it offers are about the project last opened");
   assert.equal(await evaluate(tag), null, "nothing is written, so nothing needs saying");
   await press("End");
@@ -810,15 +809,25 @@ test("a project list that could not be read still opens on the personal space, a
   const { evaluate, waitFor, navigate, click, view, command, sessionId, origin } = chooser;
   for (const width of [1440, 390]) {
     await view(width, 900);
-    // The page the Host sends when the catalog does not answer, shown on the real server so its scripts are the real ones.
     await navigate(() => command("Page.navigate", { url: origin + "/health" }, sessionId));
-    const html = renderMolisWorkProjectIndex([], "goals-risk-test-control-token-0123456789", { now: new Date().toISOString(), last_project_id: null, opened: {}, load_error: true });
-    await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
-    await waitFor("document.querySelector('#row-personal .credit-letter')");
+    t.mock.method(MolisWorkProjectCatalog.prototype, "listProjects", () => {
+      throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
+    }, { times: 1 });
+    await chooser.open();
     assert.deepEqual(await evaluate(rowIds), ["personal"], "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，我的工作台仍可正常使用。/);
     assert.equal(await evaluate("!!document.querySelector('#chooser-line [data-act=reload-list]')"), true, "with a way to try again");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
+    if (width === 1440) {
+      const words = "记一下周五的私人行程";
+      await chooser.write(words);
+      await waitFor(`(${tag}) === '我的工作台'`);
+      await click("#chooser-line [data-act=reload-list]");
+      await waitFor(`${shown} === '${chooser.projectId}'`);
+      assert.deepEqual(await evaluate(`[${selected}, ${tag}, ${input}.value]`), ["personal", "我的工作台", words]);
+      await aimAt(chooser, chooser.others[0]!);
+      await waitFor(`(${tag}) === 'Coding 开发沙盒' && ${input}.value === ${JSON.stringify(words)}`);
+    }
   }
   await navigate(() => click("#row-personal"));
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");

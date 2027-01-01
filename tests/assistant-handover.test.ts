@@ -720,8 +720,8 @@ test("a call-back that does not say whose words it opens with is the work's all 
   await until(async () => (await there(b, work_id))[2]!.phase === "stopped", "the call-back is stopped");
 });
 
-test("a time that handed work on says it waits for the person while the part asks for their approval, and goes on once they gave it", { timeout: 90_000 }, async t => {
-  const b = await bench(t, { assistant: [() => HAND, () => "交给它了。", () => "都好了。"], maker: [() => ({ name: "write", input: { path: "button.txt", text: "blue" } }), () => "蓝色好了。"] }), line = "nightly", text = "把按钮改成蓝色";
+test("a time that handed work on says it waits for the person while the part asks them something, and goes on once they answered", { timeout: 90_000 }, async t => {
+  const b = await bench(t, { assistant: [() => HAND, () => "交给它了。", () => "都好了。"], maker: [() => ({ name: "ask-user", input: { purpose: "person", why: "哪种蓝？" } }), () => "蓝色好了。"] }), line = "nightly", text = "把按钮改成蓝色";
   const keeper = { actor_id: "web-user", project_id: PROJECT.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: KEEPER }, permissions: ["agent:run"], host_plugin: { plugin_id: KEEPER, install_id: "keeper", declaration: { manifest: { name: "Keeper" } } }, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   const { scheduled } = b.service, card = () => until(() => b.queue.list(PROJECT.project_id, "pending")[0], "the card");
   const yes = async (more: object = {}) => { const { review_id, reference: { version } } = await card(); await b.queue.respond({ review_id, version, actor_id: "web-user", decision: "approve", ...more } as never); };
@@ -732,10 +732,10 @@ test("a time that handed work on says it waits for the person while the part ask
   // Read as whoever shows it reads it: whenever the conversation or its part says that something changed.
   const off = b.store.onChange(() => { void stands().then(state => { if (told.at(-1) !== state) told.push(state); }, () => {}); });
   t.after(off);
-  await card();
   await until(() => told.at(-1) === "waiting", "that it waits for the person");
   assert.equal(await stands(), "waiting");
-  await yes();
+  const part = (await b.read(work_id)).delegated![0]!.work_id, asked = await until(async () => { const last = (await b.read(part)).rounds.at(-1); return last?.awaiting_input[0] && { run_id: last.run_id, ...last.awaiting_input[0] }; }, "its question");
+  await b.service.outcomes.answer(part, { run_id: asked.run_id, pending_id: asked.pending_id, ...(asked.pending_revision ? { pending_revision: asked.pending_revision } : {}), text: "天蓝" } as never, { project_ref: PROJECT });
   await b.ended(work_id, 2);
   assert.equal(await stands(), "succeeded");
 });

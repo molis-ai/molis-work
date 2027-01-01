@@ -1662,6 +1662,8 @@ A person has three answers for anything an AI does: always allow, ask every time
 
 `nothing_to_undo: true` says that the call leaves everything of the person's as it was (a preview, a count, a request to read again). Do not write it on a command that keeps, changes, sends or pays for something.
 
+A command that sends to one repository says which with `to_repository`: `{ host, owner, name }` names the text fields of a send from a connected account, `{ folder }` the workspace a push goes out from. "Always allow" is then for that repository alone, and the person can give it ahead for a scheduled task ([S-push-standing](../system/security-invariants/S-push-standing.md)). A review that pushes also passes `pushes_to`, the name of the configured remote; the platform reads the address itself. `outcome: "denied"` in the ticket means that it was not done: do not ask again or do it another way.
+
 A delete that you can give back is `local_write` with `deletes: true`, its `undo`, and the `title` of what was deleted in its output. An AI in a conversation then does it without asking, and 「最近删除」 in Settings lists it with a button that calls your `undo` as the person. Keep the thing for 30 days, refuse the undo once something newer stands in its place, and take it out of every list, read, search and sync meanwhile. To plugins, outside MCP clients and work with nobody there it is a deletion like one for good.
 
 Several calls of the same action that a round makes at once are asked about on one card, each with a tick of its own; you need do nothing for it.

@@ -87,6 +87,8 @@ export class Peer<Binding> {
   #signalIds = 0;
   /** The other side's AbortSignals this side received and that have not aborted, by the other side's number. */
   readonly #signals = new Map<number, { controller: AbortController; binding?: WeakRef<Binding & object> }>();
+  /** First failure recorded by `fail()`; `#checkStub` throws it even when `asks` is empty (P2-3⑤). */
+  #failed?: { readonly error: unknown };
   /** The other side's reference each stub calls. */
   readonly #refs = new WeakMap<object, number>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
@@ -201,6 +203,7 @@ export class Peer<Binding> {
    */
   #checkStub(ref: number, asks: readonly (AbortSignal | { readonly ref: number; readonly word?: string })[]): Fn {
     return this.#hold(() => {
+      if (this.#failed) throw this.#failed.error;
       const { token, end } = this.side.scope();
       try {
         for (const ask of asks) {
@@ -297,6 +300,7 @@ export class Peer<Binding> {
 
   /** The other side is gone: every call still waiting fails with `error` and every registered listener/cleanup is released. */
   fail(error: unknown): void {
+    this.#failed ??= { error };
     for (const [id, waiting] of this.#pending) {
       this.#pending.delete(id);
       waiting.reject(error);

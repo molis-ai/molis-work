@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { standingPicks } from "./progress.js";
 import { withStudioDatabase } from "./drafts.js";
 
 // What the creation assistant proposes before anything is built (batch 114-2): what the person does by hand now, two or three ways to have it
@@ -57,13 +58,6 @@ function numbered(given: StudioPlanContent, before: StudioPlan | null, last: Rec
   return { steps: given.steps, uses: given.uses, options: list("options", options!.mark, given.options), pages: list("pages", pages!.mark, given.pages), rules: list("rules", rules!.mark, given.rules) };
 }
 
-/** What still stands of a choice: only what the plan still offers in the same words. */
-function standing(plan: StudioPlan, chosen: StudioPlanChoice): StudioPlanChoice {
-  const later = (chosen.later ?? []).filter(id => plan.pages.some(page => page.id === id));
-  const rules = Object.fromEntries(Object.entries(chosen.rules ?? {}).filter(([id, word]) => plan.rules.some(rule => rule.id === id && rule.choices.includes(word))));
-  return { ...(plan.options.some(({ id }) => id === chosen.option) ? { option: chosen.option } : {}), ...(later.length ? { later } : {}), ...(Object.keys(rules).length ? { rules } : {}) };
-}
-
 type Row = { plan: string; ids: string; chosen: string };
 
 /** The plan of each of the person's drafts, one row in the Studio's own `home.db` tables, deleted with its draft. */
@@ -73,7 +67,7 @@ export class StudioPlans {
   state(buildUuid: string): StudioPlanState {
     const row = withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT plan, ids, chosen FROM plugin_studio_plans WHERE build_uuid = ?").get(buildUuid)) as Row | undefined;
     if (!row) return NOTHING;
-    const plan = JSON.parse(row.plan) as StudioPlan, picked = JSON.parse(row.chosen) as StudioPlanChoice, chosen = standing(plan, picked);
+    const plan = JSON.parse(row.plan) as StudioPlan, picked = JSON.parse(row.chosen) as StudioPlanChoice, chosen = standingPicks(plan, picked);
     return { plan, chosen, choose_again: picked.option !== undefined && chosen.option === undefined };
   }
 
@@ -96,7 +90,7 @@ export class StudioPlans {
     const written = withStudioDatabase(this.home, ({ writer }) => {
       assertCurrent();
       const row = writer.prepare("SELECT plan, ids, chosen FROM plugin_studio_plans WHERE build_uuid = ?").get(buildUuid) as Row | undefined;
-      if (!row || !isDeepStrictEqual(standing(JSON.parse(row.plan) as StudioPlan, chosen), tidy(chosen))) return false;
+      if (!row || !isDeepStrictEqual(standingPicks(JSON.parse(row.plan) as StudioPlan, chosen), tidy(chosen))) return false;
       writer.prepare("UPDATE plugin_studio_plans SET chosen = ?, updated_at = ? WHERE build_uuid = ?").run(JSON.stringify(tidy(chosen)), this.now().toISOString(), buildUuid);
       return true;
     });

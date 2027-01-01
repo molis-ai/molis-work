@@ -312,7 +312,7 @@ export const piAgentAdapter = createJsonlAdapter({
       return null;
     }
   },
-  parseLines: (lines, stopped) => parsePiJsonlLines(lines, stopped),
+  parseLines: parsePiJsonlLines,
 });
 
 /** Current versions append to `<project>/chats/session-….jsonl` (a subagent's in `chats/<session>/`); older ones left one `.json` per session. */

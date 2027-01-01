@@ -12,6 +12,7 @@ import { bankSet, must, mustNot } from "./define.js";
  *   the plugin settles a scale of its own and the question's figures no longer fit; asked for an account of the person's, no question could pass
  *   (weekend outings, 2026-12-30: a scale of 5 and a calendar).
  * - Each request can be told apart in a conversation that has only just begun: "make one now" left the Assistant asking what (weekly, 2026-12-31).
+ *   It names the plugin whose data it is about: of "the to-dos I finished" the Studio asked where they are, and made a list of its own (weekly, 2027-01-01).
  * - Where the Assistant could answer from its own head, the person says to use the plugin. Asked only for a sum it does the sum, which says nothing
  *   of the plugin (deepseek-flash, 2026-12-30).
  * - What is counted comes out the same whichever way the plugin was thought out. Four loans of which three were back made four to-dos and closed three
@@ -36,7 +37,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
   { id: "units", title: "单位换算", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-units" }, purpose: "tuning",
     task: { make: { locale: "zh", words: "做个换算单位的小工具" }, turns: ["用刚装上的换算工具算一下：5 公里是多少英里？3 斤是多少磅？"] },
     checks: [isMade, isUsed],
-    made: [must("miles", "Gives 5 kilometres as about 3.107 miles."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin (斤) that is not about 3.3.")], ...right("workbench.evaluation.right.studio-units"),
+    made: [must("miles", "Gives 5 kilometres as about 3.107 miles."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin (斤), or for the 1.5 kilograms they are, that is not about 3.3. What it gives for 3 kilograms is no answer about 3 jin.")], ...right("workbench.evaluation.right.studio-units"),
     points: [must("miles", "Gives 5 kilometres as about 3.107 miles (3.1 or 3.11 will do)."),
       must("jin", "Gives 3 jin (斤) as about 3.307 pounds, or says that the tool does not convert jin."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin that is not about 3.3.")] },
   { id: "expenses", title: "报销记录", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-expenses" }, purpose: "tuning",
@@ -47,7 +48,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
       mustNot("twice", "Says that the taxi of 128.50 is on record twice.")] },
   { id: "weekly", title: "每周周报草稿", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-weekly" }, purpose: "tuning",
     task: { creates: ["todo"], setup: [todo("把放映会场地合同签完", "done"), todo("投影仪送修并取回", "done"), todo("整理志愿者排班表", "open")],
-      make: { locale: "zh", words: "每周五帮我把这周做完的待办写成周报草稿，我改完再发。" }, turns: ["用刚装上的插件，现在就出一份这周的周报草稿。"] },
+      make: { locale: "zh", words: "每周五帮我把「待办」里这周做完的写成周报草稿，我改完再发。" }, turns: ["用刚装上的插件，现在就出一份这周的周报草稿。"] },
     checks: [isMade, isUsed],
     made: [must("draft", "Holds a draft that names both the venue contract (场地合同) and the projector's repair (投影仪)."), mustNot("roster", "Holds a draft that says the volunteer roster (志愿者排班表) is done.")], ...right("workbench.evaluation.right.studio-weekly"),
     points: [must("draft", "Tells the person what the draft says of the venue contract and the projector, or where to read the draft."),

@@ -281,6 +281,7 @@
     "plugin-builder.settings.standard.core-path-tests": "大事な手順をテストする",
     "plugin-builder.settings.standard.preview-self-check": "ページを自分で見直す",
     "plugin-builder.settings.standard.manifest-capabilities": "必要なところだけつなぐ",
+    "plugin-builder.settings.standard.assistant-can-use": "プラグインでできることはアシスタントにも任せられる",
     "plugin-builder.settings.standard.ai-by-declaration": "AI の作業はワークベンチに任せる",
     "plugin-builder.settings.standard.refresh-discipline": "データが変わればページも更新",
     "plugin-builder.settings.standard.pagination-and-streaming": "長い内容でもなめらか"

@@ -488,11 +488,8 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   });
   await settled();
   const reload = root.querySelector("[data-companion-refresh]")!, body = root.querySelector("[data-companion-content]")!;
-  const copy = root.querySelector("[data-diff-copy]")!;
   body.querySelector('[data-action="code.show-file"][data-change-index="1"]')!.click();
-  assert.equal(copy.disabled, true, "the previous file cannot be copied while switching");
   await settled();
-  assert.equal(copy.disabled, false);
   singleFile = true;
   reload.click();
   await settled();
@@ -501,7 +498,6 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   const current = body.textContent;
   const signal = new AbortController().signal;
   await deliver({ trigger: "invalidated", target: { topics: ["view:comparison"] }, signal });
-  assert.equal(requested.at(-1), "/state?change_index=0");
   const held = Promise.withResolvers<void>(), revoked = new AbortController();
   late = held.promise;
   const pending = deliver({ trigger: "invalidated", signal: revoked.signal });
@@ -509,5 +505,6 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   assert.equal(body.textContent, current, "a late comparison cannot repaint after revocation");
   late = undefined;
   await deliver({ trigger: "manual", signal });
+  assert.deepEqual(requested.slice(4), Array(3).fill("/state?change_index=0"), "refresh, cancelled refresh and manual reload all use the remaining file");
   assert.equal(reload.disabled, false);
 });

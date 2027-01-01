@@ -37,7 +37,7 @@ import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
-export interface ArrangementMessage { text: string; request_id: string; purpose?: boolean }
+export type ArrangementMessage = { text: string; request_id: string; purpose?: boolean };
 
 export interface ContextOnboardingPorts {
   withCatalog: LocalWebCatalogRunner;

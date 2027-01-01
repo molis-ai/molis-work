@@ -36,7 +36,7 @@ import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readKeptPackage } from "./plugin-package.js";
-import { controlPackageInProject, settleInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage, resolveProjectInstallReference } from "./project-plugin-ports.js";
+import { controlPackageInProject, settleInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage, resolveProjectInstallReference, trialOverInProjects } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
@@ -218,6 +218,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       forget: (projectId, record, what, check) => settleInProject(source, projectId, record, runtime => runtime.forgetEarlier(record.install_id, record, what, check)),
       empty: (record, manifest, check) => clearEarlier(home, record, manifest, check),
     },
+    trialOver: pluginId => trialOverInProjects(source, pluginId),
     reloadInstalled: async (projectId, pluginId, everywhere) => {
       await reloadInstalledPackageInProject(source, projectId, pluginId);
       // One project that cannot start it again does not keep the others on what they held before.

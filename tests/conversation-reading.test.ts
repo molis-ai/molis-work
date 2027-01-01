@@ -76,7 +76,7 @@ test("C-05 names, words and notes that come from people and services are text in
 test("the board shows the parts and the same turns at both ends in every language, on the product's tokens only", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
     const board = withBoardText(locale, () => renderPrimitiveCatalog({ page: "platform" }));
-    for (const id of ["process-line", "made-list", "unsettled", "outcomes", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
+    for (const id of ["process-line", "made-list", "turn-end", "unsettled", "outcomes", "material-list", "reading-turns", "reading-turns-coding"]) assert.equal(board.split(`data-primitive="${id}"`).length, 2, `${locale}: ${id} once`);
     const section = board.slice(board.indexOf('id="conversation-reading"'), board.indexOf('id="generated-connection"'));
     assert.ok(section.length > 20_000 && !/workbench\.catalog-|common\.reading\./.test(section) && !UNAVAILABLE_WORDS.some(words => section.includes(words)), `${locale}: a missing word`);
   }
@@ -103,7 +103,7 @@ test("CUI-26: only outstanding execution failures take precedence over the model
     turn([step("stop", "stopped", { matters: true })], { phase: "stopped" }),
     turn([], { checks: [{ name: "old", mark: "stale", attention: true }, { name: "pending", mark: "verify" }] }),
     // The person's own checks say what they found or held back; the reply is where the model answers to it.
-    turn([step("save", "failed", { matters: true, held: true })], { checks: [{ name: "rules", mark: "failed", own: true }] }),
+    turn([step("save", "failed", { matters: true, held: true })], { checks: [{ name: "rules", mark: "failed", told: true }] }),
   ]) assert.equal(folded(given), false, JSON.stringify(given));
 }));
 

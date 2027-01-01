@@ -1498,6 +1498,7 @@
     "workbench.catalog-reading.title": "会話表示コンポーネント",
     "workbench.catalog-reading.specimen-process": "経過行：実行中、判断待ち、終了後に展開（拒否はエラー表示にしません）",
     "workbench.catalog-reading.specimen-made": "成果行：作成、更新、変更表示、削除済み／変更行数／チェック結果",
+    "workbench.catalog-reading.specimen-turn-end": "ターンの締め：問題がなければ 1 行だけ。残りがあれば先に示し、ボタンは 1 つ",
     "workbench.catalog-reading.specimen-unsettled": "要確認バー：結果未確認、確認中、実行済み、未実行",
     "workbench.catalog-reading.specimen-materials": "資料一覧：ここで作成、添付済み（同名の別バージョン）、関連付けのみ",
     "workbench.catalog-reading.live": "単体テストを実行しています",

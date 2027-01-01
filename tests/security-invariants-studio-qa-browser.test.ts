@@ -143,7 +143,7 @@ function handle(msg) {
   }
   if (msg.method === "Target.attachToTarget") { send({ id: msg.id, result: { sessionId: "s-" + targetSeq } }); return; }
   if (msg.method === "Runtime.evaluate") {
-    send({ id: msg.id, result: { result: { value: { ready: true, error: "", said: "" } } } });
+    send({ id: msg.id, result: { result: { value: { ready: true, error: "", said: "", told: [] } } } });
     return;
   }
   send({ id: msg.id, result: {} });

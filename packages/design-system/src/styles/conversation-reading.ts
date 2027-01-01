@@ -15,11 +15,40 @@ const STACKED = (row: string): string => `
     .mw-made__row${row} > .mw-state-ring ~ small { padding-left: 26px; }`;
 
 /**
+ * Files or commands, one a row, with what each came to in a column of its own and what is behind it under it (`renderEndList`): under a turn's answer,
+ * and in a step's record. Names carry the row; numbers and results stay quiet, and only what went wrong has a colour.
+ */
+export const DONE_LIST_STYLES = `
+  .mw-did, .mw-did > li { margin: 0; padding: 0; list-style: none; }
+  .mw-did { min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .mw-did__row { display: flex; align-items: baseline; gap: 0 24px; box-sizing: border-box; width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 4px 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; }
+  .mw-did__what { min-width: 0; overflow-wrap: anywhere; }
+  .mw-did__what > b { color: var(--ink); font-weight: 400; }
+  .mw-did__what[data-code] > b { font: 12px/20px var(--font-mono, ui-monospace, monospace); }
+  .mw-did__what > small { margin-inline-start: 10px; font-size: 12px; }
+  .mw-did__value { flex: none; margin-inline-start: auto; font-size: 12px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mw-did__value[data-failed] { color: var(--red); }
+  button.mw-did__row { cursor: pointer; }
+  button.mw-did__row:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  button.mw-did__row b { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 4px; }
+  button.mw-did__row:is(:hover, [aria-expanded="true"]) b { text-decoration-color: var(--line-strong); }
+  .mw-did__behind { min-width: 0; padding: 2px 0 12px; }
+  .mw-did__behind[hidden] { display: none; }
+  .mw-did__behind > .mw-process__tail { margin: 0; padding: 2px 0 2px 16px; border-inline-start: 1px solid var(--line-strong); color: var(--ink-soft); font: 12px/1.7 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 0; background: none; }
+  @media (pointer: coarse) { button.mw-did__row { min-height: 44px; align-items: center; } button.mw-did__row b { text-decoration-color: var(--line-strong); } }
+  @media (prefers-reduced-motion: no-preference) {
+    .mw-did__behind:not([hidden]) { animation: mw-did-in var(--dur-move) var(--ease-quint); }
+    button.mw-did__row b { transition: text-decoration-color var(--dur-hover) var(--ease-quint); }
+  }
+  @keyframes mw-did-in { from { opacity: 0; translate: 0 6px; } }
+`;
+
+/**
  * How one turn of a conversation reads (docs/design/conversation-reading/README.md, decision 120). The markup is `ui/reading.ts` in the
  * plugin SDK. The Assistant, Coding and the component board share both. Each part answers to its own width, not the window's: the same
  * turn is read in a floating panel, a whole page and a split pane.
  */
-export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLES.turns + `
+export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLES.turns + DONE_LIST_STYLES + `
   /* How it went: one line that keeps its place from the first step to the end. */
   .mw-process { container-type: inline-size; min-width: 0; }
   .mw-process__line { display: flex; align-items: flex-start; gap: 0 6px; box-sizing: border-box; width: fit-content; max-width: calc(100% + 6px); min-height: 28px; margin-left: -6px; padding: 4px 8px 4px 6px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }
@@ -97,6 +126,34 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   @container (max-width: 560px) {${STACKED(".mw-made__row--counted")}
   }
 
+  /* How it came out (115-7): what is left in two lines each, then one quiet line of words. Weight, alignment and room set them apart; the one colour is the dot and the word of what went wrong. */
+  .mw-turn-end { min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .mw-turn-end__left, .mw-turn-end__left > li { margin: 0; padding: 0; list-style: none; }
+  .mw-turn-end__left { display: grid; gap: 12px; padding-top: 4px; }
+  .mw-turn-end__left > .mw-turn-end__item { position: relative; min-width: 0; padding-inline-start: 20px; }
+  .mw-turn-end__item::before { content: ""; position: absolute; inset-inline-start: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .mw-turn-end__item[data-failed]::before { background: var(--red); }
+  :is(.mw-turn-end__name, .mw-turn-end__fact) { min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
+  button:is(.mw-turn-end__name, .mw-turn-end__fact) { cursor: pointer; }
+  button:is(.mw-turn-end__name, .mw-turn-end__fact):focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  button:is(.mw-turn-end__name, .mw-turn-end__fact) > :first-child { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 4px; }
+  button:is(.mw-turn-end__name, .mw-turn-end__fact):is(:hover, [aria-expanded="true"]) > :first-child { text-decoration-color: var(--line-strong); }
+  .mw-turn-end__name { display: grid; width: 100%; }
+  .mw-turn-end__name > b { color: var(--ink); font-weight: 560; }
+  .mw-turn-end__name > small { font-size: 12px; line-height: 18px; }
+  .mw-turn-end__act, .mw-turn-end__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .mw-turn-end__act { margin: 14px 0 6px 20px; }
+  .mw-turn-end__acts { margin-top: 8px; }
+  .mw-turn-end__line { display: flex; flex-wrap: wrap; gap: 0 22px; }
+  .mw-turn-end__left + .mw-turn-end__line { margin-top: 10px; }
+  .mw-turn-end__line > .mw-turn-end__fact { display: inline-flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 7px; box-sizing: border-box; min-height: 28px; padding-block: 4px; font-variant-numeric: tabular-nums; }
+  button.mw-turn-end__fact:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
+  .mw-turn-end .mw-did__behind > p { margin: 0; max-width: 60ch; }
+  .mw-turn-end__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-inline-start: -8px; }
+  * + .mw-turn-end__foot { margin-top: 6px; }
+  .mw-turn-end__foot > .mw-btn--ghost { border-color: transparent; background: none; box-shadow: none; color: var(--muted); font-weight: 400; }
+  .mw-turn-end__foot > .mw-btn--ghost:hover { background: var(--nav-hover); color: var(--ink); }
+
   /* Not known yet: it stays in the open until it is. */
   .mw-unsettled { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; box-sizing: border-box; margin-top: 2px; padding: 4px 8px 4px 14px; border-radius: 12px; background: var(--amber-soft); color: var(--ink); font-size: 13px; line-height: 20px; }
   .mw-unsettled > .mw-state-ring { flex: none; }
@@ -132,8 +189,12 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
     summary.mw-process__line, [data-reading-original] > summary, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
     button.mw-made__name { min-height: 44px; }
     .mw-made__acts > .mw-btn--icon-only { min-width: 44px; }
+    :is(button.mw-turn-end__name, .mw-turn-end__line > button.mw-turn-end__fact, .mw-turn-end .mw-btn) { min-height: 44px; }
+    button.mw-turn-end__name { align-content: center; }
+    button:is(.mw-turn-end__name, .mw-turn-end__fact) > :first-child { text-decoration-color: var(--line-strong); }
   }
   @media (prefers-reduced-motion: no-preference) {
     .mw-process__line > i > svg:not(.mw-state-ring) { transition: transform var(--dur-hover) var(--ease-quint); }
+    button:is(.mw-turn-end__name, .mw-turn-end__fact) > :first-child { transition: text-decoration-color var(--dur-hover) var(--ease-quint); }
   }
 `;

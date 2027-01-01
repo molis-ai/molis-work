@@ -79,13 +79,13 @@ export function trialPreview(source: PluginTrialSource | undefined, prior: Plugi
     if (!prior.trial) return undefined;
     assertTrialMayJoin(prior.trial, where.project_id);
     if (prior.package_digest === where.digest) return undefined;
-    return sameTrialSource(prior.trial.source, source) ? { state: "goes_on", renews: consent?.stands(prior.plugin_id, prior.trial.source) === true } : { state: "ends" };
-  }
-  if (!source) return undefined;
+    if (!sameTrialSource(prior.trial.source, source)) return { state: "ends" };
+  } else if (!source) return undefined;
+  // One that runs as one for the whole Home runs in every project, whichever version of it does.
   if (where.project_id !== PERSONAL_SPACE_PROJECT_ID || where.runtime_scope !== "project") {
     throw pluginErrors.trial_only("A plugin is tried in the personal space only", { key: "workbench.plugin-trial.error.personal-only" });
   }
-  return { state: "starts", renews: true };
+  return prior?.trial ? { state: "goes_on", renews: consent?.stands(prior.plugin_id, prior.trial.source) === true } : { state: "starts", renews: true };
 }
 
 /** One thing a version asks for that the installed one did not. */

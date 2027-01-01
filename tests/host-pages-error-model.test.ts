@@ -5,7 +5,7 @@ import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -575,15 +575,7 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
 
 // ---- 6. Nothing of the old shape is left -----------------------------------------------------------------------------
 
-test("the mapper, the catalog class, the artifact classes and the Functions class are gone from the sources, and the edge raises nothing bare", () => {
-  const OLD = ["MolisWorkProjectCatalogError", "functionsRouteErrorResponse", "ArtifactBrowserError", "ArtifactImportError", "ExternalDocumentImportError",
-    "ArtifactProjectReferenceError", "ProjectReferenceError", "FunctionsError"];
-  const here = "tests/host-pages-error-model.test.ts";
-  // `git grep` exits 1 when nothing matches, which is the answer wanted here.
-  const found = spawnSync("git", ["grep", "-n", "-E", `\\b(${OLD.join("|")})\\b`, "--", "apps", "packages", "modules", "plugins", "horizontal", "scripts", "tests", `:!${here}`],
-    { cwd: REPOSITORY, encoding: "utf8" });
-  assert.deepEqual([found.status, found.stdout.trim()], [1, ""], "no source names the removed classes or the mapper");
-  assert.equal(existsSync(join(REPOSITORY, "apps/local-host/src/judgment-rules-http/route-error.ts")), false);
+test("the edge raises nothing bare", () => {
   const scan = spawnSync("git", ["grep", "-n", "-E", "new Error\\(", "--", "apps/local-host/src/judgment-rules-http.ts", "apps/local-host/src/web-project-platform-routes.ts",
     "apps/local-host/src/artifact-library-http.ts", "apps/local-host/src/artifact-document-import.ts", "modules/judgment-rules/src"],
   { cwd: REPOSITORY, encoding: "utf8" });

@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { a, b, check, checkDraft, chrome, field, fileRows, idle, restore, send, submitTwice, write } from "./fixtures/assistant-pending.js";
+import { a, b, check, checkDraft, chrome, field, fileRows, home, idle, restore, send, submitTwice, write } from "./fixtures/assistant-pending.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 
 for (const fault of ["Request", "Response", "truncated JSON", "missing receipt", "missing submission", "damaged conflict", "empty error object"] as const) test(`CUI-18: dropped ${fault} while editing, changing receivers and checking A with B selected`, { timeout: 90_000 }, async t => {
   const stage = fault === "Request" ? "Request" : "Response";
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const id = await seedWork(browser, "本周"), other = await seedWork(browser, "无关工作");
   await openWork(browser, id);
   const posts: AssistantSendInput[] = [];
@@ -86,7 +86,7 @@ for (const fault of ["Request", "Response", "truncated JSON", "missing receipt",
 });
 
 test("CUI-18: a refresh restores the check for A and never posts or clears B", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const id = await seedWork(browser, "未核对的回执");
   await openWork(browser, id);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -124,7 +124,7 @@ test("CUI-18: a refresh restores the check for A and never posts or clears B", {
 });
 
 for (const optional of [false, true]) test(`CUI-18: a receipt respects the next selection (${optional ? "added" : "removed"} again)`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, [], {}, home); if (!browser) return;
   const id = await seedWork(browser, "核对周报"), picked = "[data-strip-key=selection]";
   await openWork(browser, id);
   const choose = async () => {
@@ -167,7 +167,7 @@ for (const optional of [false, true]) test(`CUI-18: a receipt respects the next 
 });
 
 test("CUI-18: a page selection is retained only by its originating draft", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const browser = await sendBrowser(t, true, ["pages"], {}, home); if (!browser) return;
   const first = await seedWork(browser, "同项目甲"), second = await seedWork(browser, "同项目乙");
   const context = "document.querySelector('[data-assistant-context-strip]:not([hidden])')?.textContent";
   await openWork(browser, first);
@@ -189,7 +189,7 @@ test("CUI-18: a page selection is retained only by its originating draft", { tim
 });
 
 for (const edited of [false, true]) test(`CUI-18: a confirmed opening after reload clears only its exact edit (retyped: ${edited})`, { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome);
+  const browser = await sendBrowser(t, true, [], {}, home);
   if (!browser) return;
   const { waitFor, evaluate } = browser;
   let barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
@@ -231,7 +231,7 @@ for (const edited of [false, true]) test(`CUI-18: a confirmed opening after relo
 });
 
 test("CUI-18: a personal conversation viewed from another project saves, sends and checks in its original partition", { timeout: 90_000 }, async t => {
-  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  const browser = await sendBrowser(t, true, ["pages"], {}, home);
   if (!browser) return;
   const id = await seedWork(browser, "个人工作", "personal");
   const { evaluate, waitFor, click, command, sessionId } = browser;

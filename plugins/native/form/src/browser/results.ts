@@ -3,7 +3,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
-import { formPath, make, markTrial, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
+import { formPath, formTitle, make, markTrial, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage } from "./status.js";
 
 const uiText = globalThis.t;
 
@@ -64,7 +64,10 @@ const buildFields = (container: Element, questions: readonly FormQuestion[]) => 
     const isGroup = question.type === "singleChoice" || question.type === "multiChoice" || question.type === "rating";
     const title = document.createElement(isGroup ? "span" : "label");
     title.id = "form-question-" + crypto.randomUUID();
-    title.textContent = question.required ? uiText.text("form.question.title-required", { title: question.title }) : question.title;
+    title.textContent = question.title;
+    const required = question.required ? uiText.text("form.question.required") : uiText.text("form.question.optional");
+    title.append(make("span", "form-requirement", question.type === "multiChoice"
+      ? globalThis.format.list.text([uiText.text("form.question.several"), required]) : required));
     const role = question.type === "singleChoice" || question.type === "rating" ? "radiogroup" : "group";
     field.setAttribute("role", role);
     field.setAttribute("aria-labelledby", title.id);
@@ -109,6 +112,19 @@ export const collectAnswers = (container: Element) => {
 export const missingRequired = (questions: readonly FormQuestion[], answers: Record<string, string>) =>
   questions.find((question) => question.required && !String(answers[question.id] || "").trim());
 
+export const answerProgress = (node: HTMLElement, answers: Record<string, string>) => {
+  const values = Object.values(answers);
+  const text = uiText.text("form.fill.progress", { done: values.filter(value => value.trim()).length, total: values.length });
+  if (node.textContent !== text) node.textContent = text;
+};
+
+export const focusAnswer = (fields: HTMLElement, question: FormQuestion) => {
+  const field = [...fields.querySelectorAll<HTMLElement>("[data-answer-id]")].find(node => node.dataset.answerId === question.id);
+  if (!field) return;
+  field.scrollIntoView({ block: "nearest" });
+  (field.querySelector<HTMLElement>("input") ?? field).focus();
+};
+
 // Compare as the store does. Keep the original answers for display and submission.
 const answerKey = (answers: Record<string, string>) =>
   JSON.stringify(answers, (_, value: unknown) => typeof value === "string" ? value.trim() : value);
@@ -136,11 +152,14 @@ export const answerSheet = (page: FormPage, record: FormRecord, fields: HTMLElem
 
 export const renderPreview = (page: FormPage, record: FormRecord) => {
   page.previewEl.replaceChildren();
+  page.one("[data-form-preview-title]")!.textContent = formTitle(record);
+  page.one("[data-form-preview-description]")!.textContent = record.description;
   const empty = !record.questions.length;
   const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
   if (submitBtn) submitBtn.hidden = empty;
   if (empty) page.previewEl.append(make("p", "form-preview-empty", uiText.text("form.preview.empty")));
   else page.trial = answerSheet(page, record, page.previewEl, "preview");
+  answerProgress(page.one("[data-form-progress]")!, collectAnswers(page.previewEl));
 };
 
 // --- Results & imports ---
@@ -181,7 +200,8 @@ const optionBars = (caption: string, total: string, rows: readonly Tally[], answ
 /** One question's answers: how many chose each option and what share that is, the average of a rating, or the latest words for a text. */
 const questionStat = (question: ResultQuestion, index: number, groups: Statistics["answers"], texts: string[]) => {
   const card = make("article", "form-stat");
-  const caption = (index + 1) + ". " + (question.title || uiText.text("form.result.untitled-question"));
+  const caption = question.title || uiText.text("form.result.untitled-question");
+  card.dataset.number = String(index + 1).padStart(2, "0");
   const answered = groups.reduce((sum, group) => sum + group.count, 0);
   const total = uiText.text("form.result.answered", { count: answered });
   if (!answered || !(usesOptions(question.type) || question.type === "rating")) {
@@ -190,6 +210,17 @@ const questionStat = (question: ResultQuestion, index: number, groups: Statistic
       const list = make("ul", "form-stat-texts");
       for (const text of texts) list.append(make("li", "", text));
       card.append(list);
+      if (texts.length > 2) {
+        const toggle = make("button", "mw-btn mw-btn--link mw-btn--sm", uiText.text("form.result.expand"));
+        toggle.type = "button";
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.onclick = () => {
+          const open = list.classList.toggle("is-expanded");
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.textContent = open ? uiText.text("form.result.collapse") : uiText.text("form.result.expand");
+        };
+        card.append(toggle);
+      }
     }
     return card;
   }
@@ -213,9 +244,11 @@ const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
   const { statsEl } = page;
   statsEl.replaceChildren();
   const stats = page.statistics;
+  const origin = page.one("[data-form-sources]")!;
+  origin.textContent = "";
   if (!stats?.sources.length) return;
   const sources = stats.sources.map(({ source, count }) => uiText.text("form.result.source-count", { source: sourceLabel(source), count }));
-  statsEl.append(make("p", "form-stats-origin", globalThis.format.list.text(sources)));
+  origin.textContent = globalThis.format.list.text(sources);
   const columns = new Map<string, { question: ResultQuestion; groups: Statistics["answers"]; texts: string[] }>();
   for (const question of questions) columns.set(answerColumn(question), { question, groups: [], texts: [] });
   for (const group of stats.answers) {
@@ -231,26 +264,54 @@ const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
   [...columns.values()].forEach(({ question, groups, texts }, index) => statsEl.append(questionStat(question, index, groups, texts)));
 };
 
-const submissionCard = (submission: FormSubmissionRecord, index: number) => {
+const submissionCard = (submission: FormSubmissionRecord) => {
   const card = make("article", "form-result");
-  const head = document.createElement("strong");
-  head.textContent = submission.submitted_at
-    ? uiText.text("form.result.dated-response", { number: index + 1, date: dateArg(submission.submitted_at, "datetime-with-seconds") })
-    : uiText.text("form.result.numbered-response", { number: index + 1 });
-  card.append(head);
-  const questions = new Map(submission.questions.map(question => [question.id, question]));
-  Object.entries(submission.answers || {}).forEach(([questionId, answer]) => {
+  for (const question of submission.questions) {
+    const answer = submission.answers[question.id];
     const row = document.createElement("p");
-    const question = questions.get(questionId);
-    const label = make("span", "", question?.title || questionId);
+    const label = make("span", "", question.title || uiText.text("form.result.untitled-question"));
     const value = document.createElement("span");
     label.translate = false;
     value.translate = false;
-    value.textContent = !answer ? "—" : question?.type === "multiChoice" ? globalThis.format.list.text(answer.split("\n")) : answer;
+    value.textContent = !answer ? "—" : question.type === "multiChoice" ? globalThis.format.list.text(answer.split("\n")) : answer;
     row.append(label, value);
     card.append(row);
-  });
+  }
   return card;
+};
+
+/** Browse the snapshot the respondent saw. Only one answer sheet is mounted, even after several pages. */
+export const showReport = (page: FormPage, individual: boolean) => {
+  const row = page.submissions[page.resultIndex];
+  const each = individual && !!row;
+  page.statsEl.hidden = each;
+  page.one("[data-form-individual]")!.hidden = !each;
+  page.one("[data-form-results-more]")!.hidden = each || page.resultCursor === null;
+  page.bench.querySelectorAll<HTMLElement>("[data-form-report]").forEach(button => {
+    const active = button.dataset.formReport === (each ? "each" : "stats");
+    button.classList.toggle("is-current", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  page.resultListEl.replaceChildren();
+  if (!row || !each) return;
+  page.one<HTMLButtonElement>("[data-form-previous]")!.disabled = page.resultIndex === 0;
+  page.one<HTMLButtonElement>("[data-form-next]")!.disabled = page.resultIndex + 1 >= page.submissions.length && page.resultCursor === null;
+  page.one("[data-form-position]")!.textContent = uiText.text("form.result.position", { index: page.resultIndex + 1, total: page.resultTotal });
+  const source = sourceLabel(row.source);
+  page.one("[data-form-submitted]")!.textContent = row.submitted_at
+    ? uiText.text("form.result.dated-response", { source, date: dateArg(row.submitted_at, "datetime-with-seconds") }) : source;
+  page.resultListEl.append(submissionCard(row));
+};
+
+/** The pager owns its disabled state at either end. Only fetching another page needs a wait on the arrow. */
+export const moveResponse = async (page: FormPage, step: number) => {
+  const seq = page.resultsSeq, index = page.resultIndex;
+  if (step > 0 && index + 1 === page.submissions.length && page.resultCursor !== null) {
+    await page.work.press(page.one<HTMLButtonElement>("[data-form-next]"), () => page.work.track(() => loadResults(page, true)));
+  }
+  if (page.resultsSeq !== seq || page.resultIndex !== index || !page.statsEl.hidden || !page.submissions[index + step]) return;
+  page.resultIndex += step;
+  showReport(page, true);
 };
 
 export const loadResults = (page: FormPage, more = false, signal = page.host.scope.signal): Promise<void> => {
@@ -278,6 +339,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     }
     if (stale()) return;
     errorLine.hidden = retry.hidden = true;
+    const selected = page.statsEl.hidden ? page.submissions[page.resultIndex]?.id : undefined;
     if (more) {
       const rows = new Map(page.submissions.map(row => [row.id, row]));
       for (const row of payload.items) rows.set(row.id, row);
@@ -288,19 +350,18 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
       page.statistics = payload.analysis.statistics;
     }
     page.resultCursor = payload.next_cursor;
-    const top = page.workspace.scrollTop, count = payload.analysis.submission_count;
+    page.resultIndex = selected ? Math.max(0, page.submissions.findIndex(row => row.id === selected)) : 0;
+    const count = page.resultTotal = payload.analysis.submission_count;
+    const pane = page.one("[data-form-pane=results]")!, top = pane.scrollTop;
     if (count > 0) page.bench.removeAttribute("data-stage-new");
     page.summaryEl.textContent = count ? uiText.text("form.result.count", { count }) : uiText.text("form.result.none");
     page.one("[data-form-result-empty]")!.hidden = count > 0;
     page.one("[data-form-result-each]")!.hidden = count === 0;
     page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv]").forEach(button => { button.hidden = count === 0; });
     if (!more) void page.tables?.load(count, signal).catch(error => failed(error, uiText.text("form.table.read-failed")));
-    const cards = document.createDocumentFragment();
-    page.submissions.forEach((row, index) => cards.append(submissionCard(row, index)));
-    page.resultListEl.replaceChildren(cards);
-    page.one<HTMLButtonElement>("[data-form-results-more]")!.hidden = page.resultCursor === null;
     renderStats(page, page.sel!.questions);
-    page.workspace.scrollTop = top;
+    showReport(page, !!selected);
+    pane.scrollTop = top;
   });
   page.resultRead = read.catch(() => { /* Keep later refreshes and retries available. */ });
   return read;
@@ -312,7 +373,10 @@ export const submitPreview = (page: FormPage) => {
   if (!trial || !sel) return;
   const answers = collectAnswers(page.previewEl);
   const missing = missingRequired(trial.questions, answers);
-  if (missing) return showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required");
+  if (missing) {
+    focusAnswer(page.previewEl, missing);
+    return showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required");
+  }
   // Even an optional blank answer is a choice that a pending refresh must keep.
   markTrial(page);
   const current = () => page.trial === trial && !page.host.scope.signal.aborted;

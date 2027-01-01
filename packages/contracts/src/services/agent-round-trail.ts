@@ -261,7 +261,7 @@ export function roundChecks(run: WriteRun): RoundChecks {
   const broke = brokenGuards(run.checks?.runs ?? []);
   const clear = !failed.length && !broke.length && !passed?.stale && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
   return { edited: pathsOf(writes), failed, ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear,
-    none: writes.length > 0 && !own.length && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
+    none: writes.length > 0 && own.every(one => one.run.origin === "platform") && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
 
 type OwnRun = { readonly kind: "own"; readonly run: AgentCheckRun };
@@ -280,7 +280,8 @@ const inOrder = (steps: readonly Placed<WorkStep>[]) => [...steps].sort((a, b) =
 function stepsOf(run: WriteRun): Placed<WorkStep>[] {
   const calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
   const own = (run.checks?.runs ?? []).filter(one => one.when === "after-changes" && one.state !== "running")
-    .map((one): Placed<WorkStep> => ({ step: { kind: "own", run: one }, index: one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity }));
+    // What the language server found is told of by itself, and is none of the person's checks.
+    .filter(one => one.origin !== "platform").map((one): Placed<WorkStep> => ({ step: { kind: "own", run: one }, index: one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity }));
   const refused = run.activity.flatMap((item, index): Placed<WorkStep>[] => item.activity_kind === "command" && item.ended_by === "person-declined" ? [{ step: { kind: "refused", command: item.target }, index }] : []);
   // Of one place, what was done comes before the check that looked at it.
   return inOrder([...placedOf(run), ...refused, ...own]);

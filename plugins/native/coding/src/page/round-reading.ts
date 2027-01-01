@@ -3,7 +3,7 @@ import { readTurn, renderTurn, type ReadingCheck, type ReadingOutcome, type Read
 import { checkReasonText, dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
-import { checkWords, endWords, ownCheckLines, ownCheckName, uncheckedLines } from "../round-checks.js";
+import { checkTitle, checkWords, endWords, ownCheckLines, ownCheckName, uncheckedLines } from "../round-checks.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /**
@@ -168,9 +168,9 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
 
   /** One run of a check of the person's among the steps. What it found went back to the model, so one that did not pass is read, not acted on. */
   const checkStep = (one: AgentCheckRun): ReadingStep => {
-    const name = ownCheckName({ name: one.display_name, state: one.state === "stopped-step" ? "failed" : one.state, run: one }), output = one.state === "passed" ? "" : (one.output ?? "").trim(), all = output.split("\n");
+    const name = ownCheckName({ state: one.state === "stopped-step" ? "failed" : one.state, run: one }), output = one.state === "passed" ? "" : (one.output ?? "").trim(), all = output.split("\n");
     return { id: `check:${one.run_id}`, icon: "clipboard", outcome: one.state === "running" ? "running" : one.state === "not-run" ? one.reason === "cancelled" || one.reason === "turned-off" ? "stopped" : "failed" : "done",
-      words: { name: one.display_name, doing: name, done: name }, shown: true,
+      words: { name: checkTitle(one), doing: name, done: name }, shown: true,
       // One that came to nothing did not run, and is no read that failed: its own row says so.
       ...(one.state === "not-run" ? { matters: true } : { tally: { key: "own-check", thing: one.check_id, ran: true as const, say: (count: number) => uiText.text("coding.checks.tally", { count }) } }), same: `check:${one.check_id}:${one.pace === "file" ? one.files[0] ?? "" : ""}`,
       ...(one.state === "failed" ? { unpassed: one.exit_code === undefined ? uiText.text("coding.checks.failed-short") : endWords(one.exit_code) } : {}), ...(one.state === "not-run" ? { reason: checkReasonText(one.reason) } : {}),
@@ -282,7 +282,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       const output = context.passive || !check || check.state === "passed" ? "" : (check.run.output ?? "").trim();
       const fix = kind === "failed" && context.goesOn ? [{ variant: "secondary" as const, label: uiText.text("coding.checks.fix"), attrs: { "data-coding-fix-check": key, "data-coding-fix-run": run.ref.run_id } }] : [];
       return { name, meta, own: true, ...OWN_MARK[kind], ...(output ? { changes: { id: `own-output:${run.ref.run_id}@${key}`, label: uiText.text("coding.review.output"), closeLabel: uiText.text("coding.review.hide-output"), html: shownText(output) } } : {}),
-        ...(context.passive ? {} : { actions: [...fix, check ? open(check.run.check_id) : setting] }), ...rowKey(run, `own-check:${key}`) };
+        ...(context.passive ? {} : { actions: [...fix, ...(!check ? [setting] : check.run.origin === "platform" ? [] : [open(check.run.check_id)])] }), ...rowKey(run, `own-check:${key}`) };
     });
     const unlooked = uncheckedLines(run.checks).map(({ key, name, meta }): MwMadeRow => ({ name, meta, mark: "idle", ...(context.passive ? {} : { actions: [setting] }), ...rowKey(run, `own-check:${key}`) }));
     const offer = rerun || none && context.goesOn ? {

@@ -180,6 +180,10 @@ export const CODING_STYLES = `
 .coding-tasks .mw-task-line__name { grid-column:2; grid-row:1; white-space:normal; font-weight:var(--weight-control); overflow-wrap:anywhere; }
 .coding-tasks .mw-task-mark { margin-block-start:3px; }
 .coding-tasks .mw-task-line__more { grid-area:1/3; padding:3px 0; opacity:1; }
+.coding-tasks .mw-task-line[data-step] { padding-block:12px; }
+.coding-tasks .mw-task-line__close { grid-area:1/3; }
+.coding-tasks .mw-step-words { grid-column:2; grid-row:1; }
+.coding-plan-step > .mw-task-line[data-step] { padding-inline-start:24px; }
 .coding-tasks :is(.mw-task-line__by,.mw-task-line__note) { grid-column:2/-1; max-width:none; margin:0; padding:0; white-space:normal; }
 .coding-tasks .mw-task-line[data-phase] { grid-template-columns:minmax(0,1fr) auto; align-items:baseline; font-size:16px; }
 .coding-tasks .mw-task-line[data-phase] .mw-task-line__name { grid-column:1; font-weight:var(--weight-title); }

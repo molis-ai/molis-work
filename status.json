@@ -1,6 +1,6 @@
 {
-  "revision": "e13aff59afdc28847ca0f5ad3954470deb0c9d0d",
-  "generatedAt": "2027-01-01T10:10:48Z",
+  "revision": "e23b233e8896e31a4df2728096c1f6ca78b4eded",
+  "generatedAt": "2027-01-01T10:27:28Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -7254,8 +7254,8 @@
       "batch": "118",
       "title": "连续两期场景实操和新一期接续",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -9197,7 +9197,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e13aff59afdc28847ca0f5ad3954470deb0c9d0d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e23b233e8896e31a4df2728096c1f6ca78b4eded/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10206,14 +10206,6 @@
       "title": "空项目发第一句话，宽窄窗口都先给建议，沿用已选的模板"
     },
     {
-      "number": 4994,
-      "title": "重新登记助理跟进时只列一次，复核和取消只读对应的一条"
-    },
-    {
-      "number": 4995,
-      "title": "长对话重画时，只在最后一条回答下查找最近一次发言"
-    },
-    {
       "number": 4996,
       "title": "合同测试共用类型检查，旧名核对只读一次源码"
     },
@@ -10304,6 +10296,18 @@
     {
       "number": 5018,
       "title": "中途让帮手保留现稿时，去掉额外的撤销指令"
+    },
+    {
+      "number": 5019,
+      "title": "新建项目移除邮箱后，刷新不再选回"
+    },
+    {
+      "number": 5020,
+      "title": "测试：同一个 Home 停下再打开时，等后一个 Host 关好才删目录"
+    },
+    {
+      "number": 5021,
+      "title": "在项目对话里逐项选择模板内容，确认时看清是否继续原任务"
     }
   ]
 }

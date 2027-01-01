@@ -147,7 +147,8 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   const folder = await mkdtemp(join(tmpdir(), "molis-jot-files-")), files = ["预算表.csv", "场地照片.txt"].map(name => join(folder, name));
   t.after(() => rm(folder, { recursive: true, force: true }));
   for (const file of files) await writeFile(file, "x");
-  await evaluate(`{ const send = window.fetch; window.fetch = (input, init) => String(input?.url ?? input).includes("/api/platform/shelf/items")
+  await evaluate(`{ const send = window.fetch; window.fetch = (input, init) =>
+    ["/api/platform/shelf/items", "/api/settings/project-plugins"].includes(new URL(input?.url ?? input, location.href).pathname)
     ? Promise.resolve(new Response(JSON.stringify({ error: { code: "e2e.failed", message: "e2e" } }), { status: 500, headers: { "content-type": "application/json" } })) : send(input, init); }`);
   const { root } = await command<{ root: { nodeId: number } }>("DOM.getDocument", { depth: 0 }, sessionId);
   const { nodeId } = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-jot-pick]" }, sessionId);
@@ -155,8 +156,17 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await waitFor("document.querySelector('[data-jot-note]').textContent.startsWith('未能添加到置物架：预算表.csv、场地照片.txt。')");
   assert.equal(await evaluate(`${CARDS}.some(words => words.includes('Shelf'))`), false);
 
+  // The overview can name the saved task even when the separate settings list is unavailable.
+  await click("[data-personal-tasks] > summary");
+  const task = "document.querySelector('[data-personal-tasks-body] a')";
+  await waitFor(`${task}?.checkVisibility()`);
+  assert.equal(await evaluate(`${task}.textContent`), "我的工作台 · 周四前给王总回电话");
+  const link = new URL(await evaluate<string>(`${task}.href`));
+  assert.equal(link.origin + link.pathname, browser.origin + "/projects/personal/");
+  assert.deepEqual(Object.fromEntries(link.searchParams), { openPlugin: TODO, openItem: todos()[0]!.id });
+
   // The to-dos' own page has it, and the next visit remembers where the last one went.
-  await go(`/projects/personal/?openPlugin=${TODO}`);
+  await go(link.pathname + link.search);
   const stage = await pluginFrameBrowser(t, browser, TODO);
   await stage.waitFor("document.querySelector('[data-todo-view=unscheduled]')?.checkVisibility() && document.querySelector('[data-todo-loading]').hidden");
   await stage.click("[data-todo-view=unscheduled]");

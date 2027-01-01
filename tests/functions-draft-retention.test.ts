@@ -55,6 +55,12 @@ window.__handle = async (method, path, body) => {
     records[created.id] = created;
     return { status: 200, body: { function: created } };
   }
+  const remove = path.match(/^\\/api\\/functions\\/([^/]+)\\/delete$/);
+  if (method === "POST" && remove && records[remove[1]]) {
+    const deleted = records[remove[1]];
+    delete records[remove[1]];
+    return { status: 200, body: { function: deleted } };
+  }
   const preview = path.match(/^\\/api\\/functions\\/([^/]+)\\/preview$/);
   if (method === "POST" && preview) {
     const id = decodeURIComponent(preview[1]);
@@ -172,14 +178,13 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   });
   const browser = await ChromeHarness.start(directory, { executable: chrome, commandTimeoutMs: 8_000 });
   harness = browser;
-  const command = (method: string, params: Record<string, unknown> = {}, sessionId?: string) => browser.command<any>(method, params, sessionId);
-  const { targetId } = await command("Target.createTarget", { url: origin });
-  const { sessionId } = await command("Target.attachToTarget", { targetId, flatten: true });
-  const evaluate = async <T>(expression: string): Promise<T> => {
-    const result = await command("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
-    assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
-    return result.result.value as T;
-  };
+  const { targetId } = await browser.command<{ targetId: string }>("Target.createTarget", { url: origin });
+  const page = await browser.page(targetId);
+  const evaluate = <T = unknown>(expression: string) => page.evaluate<T>(expression);
+  const read = () => evaluate<{
+    name: string; key: string; instructions: string; note: string; noteHidden: boolean;
+    posts: { name?: string; input?: string; primitive?: string }[];
+  }>("window.__read()");
   const waitFor = async (expression: string) => {
     const started = Date.now();
     while (Date.now() - started < 5_000) {
@@ -202,23 +207,26 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   })()`), {
     label: "读取笔记 · 项目笔记", ref: { capability_id: "notes.read", provider_id: "notes-install" }, disabled: false,
   }, "the saved recommendation selects the provider's action without a version suffix");
+  // The next list read brings in another person's edit. A failed save must keep this editor intact.
+  await evaluate(`records["fn-2"].name = "改过的另一条"; document.querySelector("[data-functions-name]").focus()`);
   assert.equal(await evaluate("window.__type('name', '')"), "");
   await waitFor(saveSettled("", "workbench.client-records.not-saved-fix-issue-retry") + " && !document.querySelector('[data-functions-note]').hidden");
-  const kept = await evaluate<any>("window.__read()");
+  await waitFor(`document.querySelector('[data-function-id="fn-2"]').textContent.includes('改过的另一条')`);
+  assert.equal(await evaluate("document.activeElement.matches('[data-functions-name]')"), true);
+  const kept = await read();
   assert.equal(kept.name, "");
   assert.equal(kept.key, "old_key");
   assert.equal(kept.instructions, "旧说明");
   assert.match(kept.note, /名称/);
-  assert.equal(kept.posts.at(-1).name, "");
+  assert.equal(kept.posts.at(-1)!.name, "");
 
   assert.equal(await evaluate("window.__type('name', '修好了')"), "修好了");
   await waitFor(saveSettled("修好了", "workbench.client-records.saved"));
-  const fixed = await evaluate<any>("window.__read()");
+  const fixed = await read();
   assert.equal(fixed.name, "修好了");
-  assert.equal(fixed.posts.at(-1).name, "修好了");
+  assert.equal(fixed.posts.at(-1)!.name, "修好了");
   assert.equal(fixed.noteHidden, true);
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  const read = () => evaluate<any>("window.__read()");
   await evaluate("(() => { window.__previewDelay = new Promise((resolve) => { window.__releasePreview = resolve; }); return true; })()");
   await evaluate("(() => { const input = document.querySelector('[data-functions-preview-input]'); input.value = '一段不计费的试跑'; return input.value; })()");
   await evaluate(`(() => {
@@ -229,17 +237,17 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   // Both presses ran their handlers when they were dispatched: once the first trial is out, a second would be out with it.
   await waitFor("window.__posts.some((post) => post.body?.input === '一段不计费的试跑') && document.querySelector('[data-functions-preview]').disabled");
   const duringPreview = await read();
-  assert.equal(duringPreview.posts.filter((post: { input?: string }) => post.input === "一段不计费的试跑").length, 1);
+  assert.equal(duringPreview.posts.filter(post => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), true);
   await evaluate("window.__releasePreview()");
   // The trial is over once its button is free again (the handler's finally).
   await waitFor("!document.querySelector('[data-functions-preview]').disabled");
   const previewed = await read();
-  assert.equal(previewed.posts.filter((post: { input?: string }) => post.input === "一段不计费的试跑").length, 1);
+  assert.equal(previewed.posts.filter(post => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), false);
 
   // Start the independent in-flight-save scenario with fresh fixture data.
-  await command("Page.reload", {}, sessionId);
+  await page.command("Page.reload");
   await waitFor("window.__booted === true && window.__posts.length === 0 && document.querySelector('[data-function-id=\"fn-1\"]')");
   const beforeRace = (await read()).posts.length;
   await evaluate("window.__armDelay()");
@@ -251,7 +259,7 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   assert.ok(racing.posts.length > beforeRace);
   assert.equal(await evaluate("window.__clickRow('fn-2')"), "A草稿");
   await evaluate("window.__release()");
-  await sleep(400);
+  await waitFor(opened("fn-2", "另一条"));
   const switched = await read();
   assert.equal(switched.name, "另一条");
   assert.equal(switched.instructions, "另一说明");
@@ -265,7 +273,15 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   await waitFor(opened("fn-2", "另一条"));
   assert.deepEqual(await evaluate(kindsShown), []);
 
+  // Changes visible only on the server must reach the list on create, return and delete without losing its scroll.
+  const ruleList = "document.querySelector('[data-functions=directory]')";
+  await evaluate(`${ruleList}.style.cssText = 'height: 40px; overflow: auto'; ${ruleList}.scrollTop = 12`);
+  const refreshed = async (name: string) => {
+    await waitFor(`document.querySelector('[data-function-id="fn-1"]').textContent.includes(${JSON.stringify(name)})`);
+    assert.equal(await evaluate(`${ruleList}.scrollTop`), 12);
+  };
   for (const primitive of ["noul", "score", "choice"] as const) {
+    await evaluate(`records["fn-1"].name = "新增 ${primitive}"`);
     assert.equal(await evaluate("window.__openCreate()"), true);
     const before = (await read()).posts.length;
     await evaluate(`window.__shortcut(${JSON.stringify(primitive)})`);
@@ -273,10 +289,18 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
     await waitFor(`window.__posts.length > ${before} && window.__posts.at(-1).body.primitive === ${JSON.stringify(primitive)}
       && !document.querySelector('[data-functions-create-dialog]').open && document.querySelector('[data-functions-name]').value === ${JSON.stringify(primitive)}
       && ![...document.querySelectorAll('[data-functions-create-form] button')].some((button) => button.disabled)`);
+    await refreshed("新增 " + primitive);
     const created = await read();
-    assert.equal(created.posts.at(-1).primitive, primitive);
+    assert.equal(created.posts.at(-1)!.primitive, primitive);
     assert.ok(created.posts.length > before);
   }
+  await evaluate(`records["fn-1"].name = "返回"; document.querySelector("[data-functions-back]").click()`);
+  await refreshed("返回");
+  await evaluate("window.__clickRow('fn-2')");
+  await waitFor(opened("fn-2", "另一条"));
+  await evaluate(`records["fn-1"].name = "删除"; document.querySelector("[data-functions-delete]").click()`);
+  await refreshed("删除");
+  assert.equal(await evaluate(`document.querySelector('[data-function-id="fn-2"]') === null`), true);
   assert.equal(await evaluate("window.__openCreate()"), true);
   const blocked = (await read()).posts.length;
   await evaluate("window.__shortcutDisabled()");

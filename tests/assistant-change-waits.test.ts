@@ -40,7 +40,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     s.calls += 1;
     if (s.fails) throw new Error("no connection");
     if (s.unusable) return { kept: "no answer" };
-    if (s.refuses && (material + Object.values(questions).map(one => one.instructions).join("")).includes(s.refused)) throw new ActionError(s.refuses, "refused", { text_key: "common.error.upstream" });
+    if (s.refuses && (material + Object.values(questions).map(one => one.instructions).join("")).includes(s.refused)) throw Object.assign(new Error("refused"), { code: s.refuses });
     const things = JSON.parse(material) as Asked["things"], put = Object.entries(questions).map(([name, { instructions }]) => ({ name, ...JSON.parse(instructions.slice(instructions.lastIndexOf("\n") + 1)) as { waits_for: string; among: string[] } }));
     instructions.push(...Object.values(questions).map(one => one.instructions));
     asked.push({ questions: put.map(({ waits_for, among }) => ({ waits_for, among })), things });
@@ -168,8 +168,10 @@ test("120-4 one thing the model will not be asked about keeps back none of the o
   for (let i = 0; i < 5; i += 1) r.write(`n${i}`, i === 1 ? "违禁" : i === 4 ? "报价" : "别的");
   await r.pass(3);
   assert.equal(r.records.get(id)!.answer?.object.subject.id, "n4");
-  const { declined, pending, problem } = r.records.get(other)!;
-  assert.deepEqual([declined.map(({ title, unsure }) => [title, unsure ?? false]).sort(), pending, problem], [[["N0", false], ["N1", true], ["N2", false], ["N3", false], ["N4", false]], [], undefined]);
+  const stands = () => { const { declined, pending, problem } = r.records.get(other)!; return [declined.map(({ title, unsure }) => [title, unsure ?? false]).sort(), pending.map(({ subject }) => subject.id), problem]; };
+  assert.deepEqual(stands(), [[["N0", false], ["N2", false], ["N3", false], ["N4", false]], ["n1"], "failed"]);
+  await r.pass(40);
+  assert.deepEqual(stands(), [[["N0", false], ["N1", true], ["N2", false], ["N3", false], ["N4", false]], [], undefined], "asked about once more, and then left to the person");
   // Refused alone and with nothing judged beside it, it may be how the model is set up: it is kept, and asked about after the others.
   const calls = r.asked.length;
   r.s.refuses = "model_provider.request_refused"; r.write("alone", "违禁"); await r.pass(40);
@@ -179,7 +181,7 @@ test("120-4 one thing the model will not be asked about keeps back none of the o
 });
 
 test("120-4 while a model gives no usable answer, or refuses all it is asked, nothing that came is lost and only a few requests are made; what it refuses keeps back nothing for long", async t => {
-  for (const broken of [{ unusable: true }, { refuses: "model_provider.request_refused", refused: "" }] as const) {
+  for (const broken of [{ unusable: true }, { refuses: "model_provider.request_refused", refused: "" }, { refuses: "agent.inference.empty", refused: "" }] as const) {
     const r = await rig(t), id = await r.watch({ waits_for: "报价", kind: "note" });
     Object.assign(r.s, broken);
     for (let i = 0; i < 100; i += 1) r.write(`n${i}`, i === 57 ? "报价" : "别的");

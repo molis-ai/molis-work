@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply, type ModelWire } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // 104-1b: the writing assistant's action items are the model's structured list (decision 90, the person's 12-15 choice), and an answer
@@ -18,18 +18,6 @@ async function writingFixture(t: TestContext, answer: (request: ModelWire) => st
   const ask = (command: NonNullable<(typeof pagesActions.ai)["__types__"]>["input"]["command"]) => bound.invoke(pagesActions.ai, { id: document.id, command, text: "Draft the brief, then invite the readers." });
   return { requests: model.requests, ask };
 }
-
-const cut = (text: string) => {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
-};
 
 test("Pages action items come back as the model's list, each item as written, and only actions asks for a structure", async t => {
   const items = ["Draft the brief", "  1. Invite the readers by Friday  "];
@@ -51,7 +39,7 @@ test("Pages keeps an action-items answer that is not a list whole, marked, with 
 });
 
 test("Pages marks a writing answer cut short at the output limit and keeps what came back", async t => {
-  const f = await writingFixture(t, request => cut(request.tools ? '{"items":["Draft the brief","Invi' : "The brief first, then the rea"));
+  const f = await writingFixture(t, request => truncatedReply(request.tools ? '{"items":["Draft the brief","Invi' : "The brief first, then the rea"));
   const summary = await f.ask("summarize");
   assert.deepEqual([summary.text, summary.truncated], ["The brief first, then the rea", true]);
   const listed = await f.ask("actions");

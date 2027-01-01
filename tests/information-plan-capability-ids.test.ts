@@ -4,7 +4,7 @@ import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedInformationPlanAction, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // BL-b44-information-plan-to-feed (was T-014 RAC-1181): the information plan is Feed's own action. It reads Inbox by capability id, never by
@@ -55,24 +55,11 @@ test("B9 Feed information plans use the Host's structured model output", async t
   });
 });
 
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 test("104-1b Feed keeps an unusable answer whole and marks whether it was cut short at the output limit", async t => {
   const home = await openTestHome(t, { host: { completeText: undefined } });
   const raw = '  {"message":"Keep  these updates","action":\r\n{"kind":"configure_filter","name":"发布  ';
   let truncated = false;
-  const model = await recordingTextModel(t, home.home, () => truncated ? cut(raw) : raw, home.withCatalog);
+  const model = await recordingTextModel(t, home.home, () => truncated ? truncatedReply(raw) : raw, home.withCatalog);
   const { project_id, reference } = await home.createProject("Feed plan", ["feed", "inbox"].map(builtinPluginUuid));
   const client = bindActionClient(home.host.actionClient(reference), () => ({ actor_id: "owner", project_id, audience: "user", locale: "en",
     principal: { kind: "human", entry: "workbench" }, permissions: feedInformationPlanAction.action.permissions }));

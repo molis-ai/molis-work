@@ -6,7 +6,7 @@ import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plu
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { partitionInstallation, person } from "./fixtures/home-runtime.js";
@@ -19,18 +19,6 @@ const input = { request_id: "pages-save", request_hash: "original", title: "Work
   inputs: [{ entry_plugin_uuid: builtinPluginUuid("inbox"), entry_id: "entry", item_id: "item", revision: 1,
     title: "Notes", body: "Original  notes\nSecond line", url: null, source_label: "Inbox", captured_at: "initial", provenance: [] }] };
 
-function draftReply(text: string, truncated: boolean) {
-  const events = [
-    { type: "message_start", message: { id: "draft", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: truncated ? "max_tokens" : "end_turn" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 async function failedSave(t: test.TestContext, { viaInbox = false, truncated = false } = {}) {
   const f = await openTestHome(t, { host: { completeText: undefined } });
   const calls: string[] = [];
@@ -41,7 +29,7 @@ async function failedSave(t: test.TestContext, { viaInbox = false, truncated = f
       // Saving a document can also schedule a separate knowledge card on the same model.
       if (isKnowledgeOrganize(request.body)) return cogniaScriptedResponse({ name: "submit_answer", input: JSON.parse(organizedCardFor(request.body)) });
       calls.push(name);
-      return draftReply(`Answer ${calls.length} from ${name}`, truncated);
+      return cogniaModelResponse(`Answer ${calls.length} from ${name}`, 10, truncated ? "max_tokens" : "end_turn");
     });
     await seedConfiguredModels(f.home, [{ provider_id: "pages-fixture", model_id: "fixture-model" }], new URL(url).origin, f.withCatalog);
   };

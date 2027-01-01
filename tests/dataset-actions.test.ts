@@ -26,7 +26,7 @@ import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPage
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply } from "./fixtures/recording-text-model.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -372,19 +372,6 @@ test("B-D2: an AI column name of any length is the model's answer and is added; 
   assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
 });
 
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 async function modelTable(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
@@ -398,7 +385,7 @@ async function modelTable(t: test.TestContext, answer: Parameters<typeof recordi
 
 for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an invalid column reply on ${stop} without adding a column or retrying`, async t => {
   const raw = '  {"name":"予定  日\n<未完> 🟢\n';
-  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? cut(raw) : raw);
+  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? truncatedReply(raw) : raw);
   await assert.rejects(bound.invoke(actions.generateAi, { id: dataset.id, prompt: "Project deadline" }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "dataset.invalid");
@@ -878,7 +865,7 @@ test("P1-68: save failure does not trap the user on back, switch, new or delete"
 test("P1-91: Dataset client renders truncated AI reply via showFailure with its diagnostic callId", { timeout: 45_000 }, async t => {
   const raw = JSON.stringify({ name: "截止" });
   const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  const f = await mountDatasetClient(t, { modelAnswer: () => cut(raw), acceptLanguage: "zh" });
+  const f = await mountDatasetClient(t, { modelAnswer: () => truncatedReply(raw), acceptLanguage: "zh" });
   const titleInput = f.bench.querySelector("[data-dataset-title]")!;
   f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");

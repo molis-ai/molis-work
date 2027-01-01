@@ -1262,7 +1262,7 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
 
 test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes editor even if data-stage-new clears mid-flight", { timeout: 45_000 }, async t => {
   let createdId = "";
-  let editBeforeList = false;
+  let beforeOpen: "edit" | "snapshot" | undefined;
   let clearStageNewOnDelete = false;
   const f = await mountDatasetClient(t, {
     intercept: async (url, init, next) => {
@@ -1270,10 +1270,12 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
       const result = await next();
       if (init.method === "POST" && path.endsWith("/datasets")) {
         createdId = (result as { dataset: { id: string } }).dataset.id;
-        if (editBeforeList) {
+        if (beforeOpen) {
           const store = openDatasetStore(f.testHome.home, f.project.project_id);
-          try { store.edit(createdId, { read_version: store.get(createdId)!.version, title: "协作者已编辑" }); }
-          finally { store.close(); }
+          try {
+            if (beforeOpen === "snapshot") store.saveVersion(createdId, "协作者的快照");
+            else store.edit(createdId, { read_version: store.get(createdId)!.version, title: "协作者已编辑" });
+          } finally { store.close(); }
         }
       }
       if (init.method === "POST" && path.endsWith("/delete") && clearStageNewOnDelete) {
@@ -1289,10 +1291,16 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   const discardBtn = () => f.bench.querySelector("[data-dataset-delete][data-stage-discard-new]")!;
   const idle = () => f.bench.getAttribute("aria-busy") === "false";
 
-  // 1. Create a brand-new table -> bench gets data-stage-new; an external edit bumps its version -> discard-new returns 409 and removes data-stage-new.
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && createdId !== "", "new table opens with data-stage-new");
-  const firstId = createdId;
+  const create = async (other?: typeof beforeOpen) => {
+    beforeOpen = other;
+    createdId = "";
+    f.bench.querySelector("[data-dataset-new]")!.click();
+    await f.wait(() => idle() && !workspace.hidden && createdId !== "", "new table opens");
+    assert.equal(f.bench.hasAttribute("data-stage-new"), !other, "another person edited or kept this table");
+    return createdId;
+  };
+
+  const firstId = await create();
   const external = openDatasetStore(f.testHome.home, f.project.project_id);
   try {
     const fresh = external.get(firstId)!;
@@ -1312,10 +1320,7 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   await f.wait(() => confirmBox.open, "discard confirm after conflict");
   confirmBox.close("ok");
   await f.wait(() => idle() && workspace.hidden, "back to list");
-  createdId = "";
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && f.bench.hasAttribute("data-stage-new") && createdId !== "", "second new table opens");
-  const secondId = createdId;
+  const secondId = await create();
   clearStageNewOnDelete = true;
   discardBtn().click();
   await f.wait(() => confirmBox.open, "second discard confirm opens");
@@ -1323,10 +1328,6 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   await f.wait(() => idle() && workspace.hidden, "delete closes editor even when data-stage-new cleared mid-flight");
   assert.equal(f.bench.querySelector(`[data-dataset-id="${secondId}"]`), null);
 
-  editBeforeList = true;
-  createdId = "";
-  f.bench.querySelector("[data-dataset-new]")!.click();
-  await f.wait(() => idle() && !workspace.hidden && createdId !== "", "an externally edited new table opens");
-  assert.equal(f.bench.hasAttribute("data-stage-new"), false);
-  assert.equal(f.readStored(createdId).title, "协作者已编辑");
+  assert.equal(f.readStored(await create("edit")).title, "协作者已编辑");
+  await create("snapshot");
 });

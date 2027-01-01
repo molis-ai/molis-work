@@ -2,6 +2,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -202,3 +203,15 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     });
   }
 }
+
+test("a Home served again after a stop keeps its directory until the last Host on it has closed, and one that fails to close leaves no other open", async t => {
+  const hooks: (() => unknown)[] = [], scope = { after: (hook: () => unknown) => { hooks.push(hook); } } as unknown as TestContext, stood: boolean[] = [];
+  const first = await serveHomeRuntime(scope);
+  await first.host.close();
+  const again = await serveHomeRuntime(scope, { homeDirectory: first.home }), { host } = again, close = host.close.bind(host);
+  t.mock.method(host, "close", () => { stood.push(existsSync(first.home)); return close(); });
+  t.mock.method(first.host, "close", () => Promise.reject(new Error("the first would not close")));
+  // As Node runs a test's hooks: in the order they were registered, and none after one that failed.
+  await assert.rejects(async () => { for (const hook of hooks) await hook(); }, /the first would not close/u);
+  assert.deepEqual([stood, first.host.lifecycle(), host.lifecycle(), first.server.listening, again.server.listening, existsSync(first.home)], [[true], "closed", "closed", false, false, false]);
+});

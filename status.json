@@ -1,6 +1,6 @@
 {
-  "revision": "32d1ccc2c25869d6c7405447d91968c6cd27fd2a",
-  "generatedAt": "2027-01-01T15:05:56Z",
+  "revision": "3e09b41e5ae33edd0f54967e1efd97002ddb175d",
+  "generatedAt": "2027-01-01T15:29:57Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9211,7 +9211,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/32d1ccc2c25869d6c7405447d91968c6cd27fd2a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3e09b41e5ae33edd0f54967e1efd97002ddb175d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10228,20 +10228,12 @@
       "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
     },
     {
-      "number": 5030,
-      "title": "刷新失败时保留正在看的内容，并说明没更新"
-    },
-    {
       "number": 5031,
       "title": "57 · 关掉对话的最后一个标签前，AI 还在做事就先问"
     },
     {
       "number": 5033,
       "title": "57 · 三处页面不再定时读，有变化才读"
-    },
-    {
-      "number": 5035,
-      "title": "一张卡一起答几处修改：请求答完后，后面几处照样按本人的答复做"
     },
     {
       "number": 5046,
@@ -10278,6 +10270,10 @@
     {
       "number": 5059,
       "title": "修复数据表编辑区偏离窗口中间、顶栏被撑高，main 的栏宽用例回绿"
+    },
+    {
+      "number": 5062,
+      "title": "置物架删除失败时在列表上方说明原因，不再改掉正在看的内容"
     }
   ]
 }

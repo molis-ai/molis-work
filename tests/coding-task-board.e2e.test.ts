@@ -205,8 +205,9 @@ test("words being written for a step are still there when the AI starts that ste
   await page.wait(TASK_COLUMN_SHOWN);
   await side.waitFor(`${draft}?.checkVisibility()`, 30_000);
   assert.equal(await side.evaluate(`${draft}.value`), "Write the guide for customers  today");
-  await side.evaluate(`${draft}.form.requestSubmit()`);
-  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers  today'))`, 30_000);
+  await side.evaluate(`(()=>{const area=${draft};area.form.requestSubmit();area.value="Send the draft";area.dispatchEvent(new InputEvent('input',{bubbles:true}));})()`);
+  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers  today')) && ${tasks}.querySelector('.mw-step-said:not([data-problem])')`, 30_000);
+  assert.equal(await side.evaluate(`${draft}.value`), "Send the draft");
 });
 
 for (const narrow of [false, true]) test("a step whose reply the person stopped is said to stand still, and the board lets the AI go on from there, narrow=" + narrow, { timeout: 120_000 }, async t => {

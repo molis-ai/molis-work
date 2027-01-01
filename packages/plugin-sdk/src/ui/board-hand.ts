@@ -17,6 +17,8 @@ export interface BoardHand {
   at?: string;
   /** The words being written there, kept for when their form is drawn anew: a step that turned out to have begun, a connection cut meanwhile. */
   words?: string;
+  /** A rename can arrive before the board shows the replacement row. */
+  renamed?: string;
   said?: { readonly text: string; readonly problem?: true };
   /** The step the last change was about: what came of it, and the way to go on, stand right under it. `NEW_STEP`, or one that is over by now: after the last step. */
   on?: string;
@@ -150,11 +152,17 @@ const toWords = (place: HTMLElement) => typeof matchMedia === "function" && matc
 export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly AgentBoardTask[] | undefined, now: BoardNow): void {
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
-  if (hand.at === undefined || hand.busy || tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
+  if (hand.at === undefined || hand.busy) return;
+  if (hand.renamed && tasks?.some(task => task.id === hand.renamed)) {
+    hand.at = hand.renamed;
+    delete hand.renamed;
+  }
+  if (tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
   const area = place.querySelector<HTMLTextAreaElement>(FIELD);
   if (area && (hand.at === NEW_STEP || (area.value.trim() && area.value !== area.defaultValue))) hand.words = area.value;
   if (!tasks) return;
   if (hand.words === undefined) { delete hand.at; return; }
+  delete hand.renamed;
   hand.at = hand.on = NEW_STEP;
   hand.said = { text: t.text("common.board.overtaken"), problem: true };
   if (area === document.activeElement) queueMicrotask(() => toNewStep(place));
@@ -208,7 +216,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     if (hand.busy) return;
     const held = place.contains(document.activeElement), left = change.kind === "remove" ? above(change.node) : undefined;
     // As the person made it: another round may be under way by the time the answer is here.
-    const shown = hand.now?.round ?? "";
+    const shown = hand.now?.round ?? "", at = hand.at, area = field?.querySelector("textarea");
     hand.busy = true;
     delete hand.said;
     about(change.kind === "add" ? NEW_STEP : change.node);
@@ -216,27 +224,35 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       const { node, told } = await does.change(change);
       // Other words make it another step, in the same place.
       if (change.kind !== "add") about(change.kind === "remove" ? left : node);
-      if (field) {
-        const area = field.querySelector("textarea")!;
-        area.value = "";
-        globalThis.window?.molisFit?.(area);
+      if (hand.at === at && change.kind !== "order" && change.kind !== "assign") {
+        // A rename returns the replacement step. Subsequent edits belong to it.
+        if (area && "title" in change && area.value !== change.title) {
+          hand.words = area.value;
+          if (change.kind === "rename") hand.renamed = node;
+        } else {
+          if (area) { area.value = ""; globalThis.window?.molisFit?.(area); }
+          if (change.kind !== "add") delete hand.at;
+          delete hand.words;
+          delete hand.renamed;
+        }
       }
-      // A step whose order or hand changed stays open for the next change; the line for a new step stays for the next one.
-      if (change.kind !== "add" && change.kind !== "order" && change.kind !== "assign") delete hand.at;
-      delete hand.words;
       hand.said = { text: t.text(told ? "common.board.told" : "common.board.saved") };
       if (told) delete hand.over; else hand.over = shown;
     } catch (error) {
       refuse(error);
       // What the person wrote is kept, whatever went wrong. Where the step had begun meanwhile it can still be asked for as a new one.
-      if (change.kind === "rename") hand.words = change.title;
-      if ((error as { code?: unknown }).code === "agent.board_step_started") { hand.at = NEW_STEP; about(NEW_STEP); }
+      if (hand.at !== at) return;
+      if (area) hand.words = area.value;
+      if ((error as { code?: unknown }).code === "agent.board_step_started") { delete hand.renamed; hand.at = NEW_STEP; about(NEW_STEP); }
     } finally {
       delete hand.busy;
-      const was = stood();
+      const was = stood(), editing = area && area === document.activeElement && hand.words !== undefined;
       does.redraw();
       carry(was);
-      if (hand.at === NEW_STEP) toNewStep(place); else if (held && hand.at === undefined) land();
+      if (editing) {
+        const next = place.querySelector<HTMLTextAreaElement>(FIELD);
+        if (next && next !== area) { next.focus({ preventScroll: true }); next.setSelectionRange(area.selectionStart, area.selectionEnd); }
+      } else if (hand.at === NEW_STEP && (at === NEW_STEP || hand.words !== undefined)) toNewStep(place); else if (held && hand.at === undefined) land();
       // The choice was drawn anew with what holds now: the keyboard stays on it.
       else if (held && (change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
     }
@@ -255,6 +271,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     const left = hand.at, held = place.contains(document.activeElement);
     if (at === undefined) delete hand.at; else hand.at = at;
     delete hand.words;
+    delete hand.renamed;
     delete hand.said;
     const was = stood();
     does.redraw();
@@ -290,7 +307,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       const form = part(event, "[data-step-words], [data-step-new]") as HTMLFormElement | null, title = form?.querySelector("textarea")?.value ?? "";
       if (!form) return;
       event.preventDefault();
-      if (title.trim()) void send(form.hasAttribute("data-step-new") ? { kind: "add", title } : { kind: "rename", node: stepOf(form), title }, form);
+      if (title.trim()) void send(form.hasAttribute("data-step-new") ? { kind: "add", title } : { kind: "rename", node: hand.renamed ?? stepOf(form), title }, form);
     },
     /** Enter sends the words, Shift+Enter breaks the line, Escape puts the changes away. */
     keydown(event: KeyboardEvent): boolean {

@@ -129,7 +129,13 @@ function take(hand: BoardHand, answer: (change: AgentBoardChange) => Promise<{ n
   return { sent, goneOn: () => goneOn,
     click: (target: Part) => part.click(event(target)),
     press: async (name: string, stepChange = "") => { const heard = part.click(event(new Part([name], { dataset: { task: "write", step: "write", stepChange } }))); await setImmediate(); return heard; },
-    write: async (names: string[], value: string) => { part.submit(event(new Part([...names, "textarea"], { value, dataset: { step: "write" } }))); await setImmediate(); },
+    write: async (names: string[], value: string, next?: string) => {
+      const field = new Part([...names, "textarea"], { value, dataset: { step: hand.at ?? "write" } });
+      part.submit(event(field));
+      if (next !== undefined) field.value = next;
+      await setImmediate();
+      return field.value;
+    },
     choose: async (name: "order" | "who", value: string, step = "write") => { part.click(event(new Part([`[data-step-${name}]`], { dataset: { step, ...(name === "order" ? { stepOrder: value } : { stepWho: value }) } }))); await setImmediate(); } };
 }
 
@@ -173,6 +179,18 @@ test("words the board would not take, for whatever reason, are still in the step
   await at.write(["[data-step-words]"], "写给客户看的说明");
   assert.deepEqual({ ...hand }, { at: "write", on: "write", words: "写给客户看的说明", said: { text: "连不上", problem: true } });
   assert.match(board(hand), /data-step-words=""[^>]*><textarea[^>]*>写给客户看的说明<\/textarea>/);
+});
+
+test("a reply only clears the words sent, leaving the next edit ready to submit", async () => {
+  const hand: BoardHand = { at: "write" }, at = take(hand, async () => ({ node: "revised", told: true }));
+  const first = "写说明", next = "写说明，附上图";
+  assert.equal(await at.write(["[data-step-words]"], first, next), next);
+  const place = { querySelector: () => null } as unknown as HTMLElement;
+  keepHand(place, hand, tasks, {});
+  keepHand(place, hand, [task("revised", "queued", { changeable: true })], {});
+  assert.deepEqual([hand.at, hand.words], ["revised", next]);
+  assert.equal(await at.write(["[data-step-words]"], next), "");
+  assert.deepEqual(at.sent, [{ kind: "rename", node: "write", title: first }, { kind: "rename", node: "revised", title: next }]);
 });
 
 test("what came of a change stands under the step it was about, not after the last one", async () => {

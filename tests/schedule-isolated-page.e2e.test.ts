@@ -12,6 +12,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 const chrome = sharedGoalChrome(), SCHEDULE = builtinPluginUuid("schedule");
 const act = (name: string) => `[data-schedule-act="${name}"]`, row = (id: string) => `[data-schedule-row="${id}"]`;
@@ -437,6 +438,25 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await say("  看看报名  ");
   await child.waitFor("document.querySelector('[data-schedule-form]')", 20_000);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value"), "  看看报名  ");
+  // Supply the missing timing. Holding Enter asks once. A manual choice made before the next reply wins.
+  await child.click(".sch-repeat > summary");
+  const hint = await page.text("[data-rec-said]");
+  const readTiming = (text: string, chooseMonth = false) => child.evaluate(`(() => {
+    const input = document.querySelector('[data-rec-say]');
+    input.value = ${JSON.stringify(text)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const repeat of [false, true, false]) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true }));
+    if (${chooseMonth}) document.querySelector('[data-rec=unit][data-value=month]').click();
+  })()`);
+  answer = { rule: { unit: "day", every: 1 }, time: null, unclear: null };
+  await readTiming("每天看一次报名");
+  await child.waitFor("document.querySelector('[data-rec=unit][data-value=day][aria-pressed=true]')", 20_000);
+  assert.equal(asked.filter(text => text.includes("每天看一次报名")).length, 1);
+  answer = { rule: { unit: "week", every: 1, weekdays: [3] }, time: null, unclear: null };
+  await readTiming("每周三看报名", true);
+  await untilPasses(() => assert.equal(asked.filter(text => text.includes("每周三看报名")).length, 1), { timeout: 20_000 });
+  assert.equal(await page.text("[data-rec-said]"), hint);
+  assert.equal(await child.evaluate("document.querySelector('[data-rec=unit][aria-pressed=true]').dataset.value"), "month");
   // Leaving asks first; the line still has the words the next time.
   await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("danger");

@@ -17,8 +17,11 @@ const fold = (value: string) => value.replace(/[A-Z]/gu, letter => letter.toLowe
 const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count date datetime format glob hex if ifnull iif instr julianday last_insert_rowid length like likelihood likely lower ltrim max min mod nullif octet_length printf quote random randomblob replace round rtrim sign soundex sqlite_version strftime substr substring sum time timediff total total_changes trim typeof unhex unicode unixepoch unlikely upper zeroblob group_concat string_agg avg ' +
   'json json_array json_array_length json_error_position json_extract json_insert json_object json_patch json_pretty json_quote json_remove json_replace json_set json_type json_valid json_group_array json_group_object jsonb jsonb_array jsonb_extract jsonb_insert jsonb_object jsonb_patch jsonb_remove jsonb_replace jsonb_set jsonb_group_array jsonb_group_object -> ->>').split(' '));
 
-/** SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. */
-export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map()): PluginSqlExecution {
+/**
+ * SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. `closed`: why a statement does not get to
+ * one of `tables` now, by its folded name, all the same. It is asked with the text that goes there: the statement, or the declared trigger it sets off.
+ */
+export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), closed?: (table: string, sql: string) => Error | undefined): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
     throw new ActionError('actions.service_unavailable', 'SQLite statement authorization requires Node 24.10 or later', { text_key: 'common.error.unavailable' });
   }
@@ -56,11 +59,13 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
     const {schema, schemaOrigins, jsonTables, trusted} = mainSchema();
     // Attached and temporary schemas carry their own numbers and can come and go, so they are read for every statement.
     const unambiguous = unambiguousMainTables(db, schema);
+    let refused: Error | undefined;
     const authorize: Authorizer = (action, first, second, database, origin) => {
       const denied = codes.SQLITE_DENY!, allowed = codes.SQLITE_OK!;
       // Only the exact baseline trigger checked above may reach the platform journal; package-created views/triggers do not inherit it.
       if (origin && schemaOrigins.has(fold(origin)) && !trusted.has(fold(origin)) && !businessTriggers.has(origin)) return denied;
       const technical = origin !== null && trusted.has(fold(origin));
+      if (!technical && first && own.has(fold(first)) && (refused ??= closed?.(fold(first), origin && businessTriggers.get(origin) || sql))) return denied;
       if (action === codes.SQLITE_SELECT) return allowed;
       if (action === codes.SQLITE_FUNCTION) return second && safeFunctions.has(fold(second)) ? allowed : denied;
       if (action === codes.SQLITE_READ) {
@@ -76,6 +81,7 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
     };
     active = true;
     try { db.setAuthorizer(authorize); return execute(); }
+    catch (error) { throw refused ?? error; }
     finally { try { db.setAuthorizer(null); } finally { active = false; } }
   };
 }

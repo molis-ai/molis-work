@@ -25,7 +25,7 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
 } = {}) {
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: space ? "project" : "", existing: !!space }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
-  const applied: Record<string, unknown>[] = [], saved = new Map<string, string>();
+  const selections: boolean[] = [], applied: Record<string, unknown>[] = [], saved = new Map<string, string>();
   let missed = "";
   const project = space ? "?project=project" : "";
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
@@ -33,7 +33,7 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
     if (path === "/api/onboarding/context" + project) return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
     if (path === "/api/onboarding/context/round/space?project=project" && space) return space();
     if (path.endsWith("/library")) return { packs: PACKS };
-    if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
+    if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; selections.push(host.previewed!); return host; }
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
     if (path.endsWith("/folder")) { if (picked) host = { ...host, code_folder: picked }; return { code_folder: picked || null }; }
     if (path.endsWith("/reopen")) return host = { ...host, phase: "selecting" };
@@ -82,7 +82,7 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
   };
   const opened = open(), { flow, selection, page } = opened;
   return {
-    ...opened, previews, applied, said, open,
+    ...opened, previews, selections, applied, said, open,
     miss(path: string) { missed = path; },
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
@@ -235,7 +235,9 @@ test("118-3 going back from a scene to one's own words leaves the scene behind, 
   const round = openRound(t), { flow, page, selection } = round;
   await flow.load();
   round.bring("files", "笔记.md");
-  await flow.choosePack(ASKS); await flow.answer(); await flow.onward();
+  await flow.choosePack(ASKS); await flow.answer();
+  assert.deepEqual(round.selections, [false, true], "one save for the scene, one for the answer with its materials");
+  await flow.onward();
   assert.deepEqual([page.at, round.kept().phase, round.kept().pick?.scene_id], ["plan", "arranging", ASKS]);
   await flow.back(); selection.journey!.wish = "帮我办一场放映会"; await flow.begin();
   assert.deepEqual([round.said, selection.journey!.pick, page.at], [["帮我办一场放映会"], undefined, "talk"]);
@@ -251,7 +253,9 @@ test("118-3 going back from a scene to one's own words leaves the scene behind, 
 test("118-3 a scene picked while an older plan is still being filled in asks its question all the same", async t => {
   const round = openRound(t), { flow, page, selection } = round;
   await flow.load();
-  round.bring("files", "笔记.md"); selection.journey!.wish = "办放映会"; await flow.begin(); await flow.onward();
+  round.bring("files", "笔记.md"); selection.journey!.wish = "办放映会"; await flow.begin();
+  assert.deepEqual([round.selections, round.kept().wish], [[true], "办放映会"]);
+  await flow.onward();
   await round.proposes(draft("screening"));
   await flow.back(); await flow.choosePack(ASKS);
   assert.deepEqual([page.at, flow.asking()?.questions.length], ["talk", 1]);
@@ -287,7 +291,9 @@ test("118-3 a folder brought as material is not where the code goes, and the pla
   const round = openRound(t), { flow, page } = round;
   await flow.load();
   round.bring("directory", "放映站/index.html");
-  await flow.choosePack(CODE); await flow.onward();
+  await flow.choosePack(CODE);
+  assert.deepEqual([round.selections, round.kept().pick?.scene_id], [[true], CODE]);
+  await flow.onward();
   assert.deepEqual([page.at, codeGoes(round)], ["plan", USUAL]);
 });
 

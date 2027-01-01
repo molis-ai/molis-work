@@ -168,6 +168,8 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   // The to-dos' own page has it, and the next visit remembers where the last one went.
   await go(link.pathname + link.search);
   const stage = await pluginFrameBrowser(t, browser, TODO);
+  await stage.waitFor("document.querySelector('[data-todo-field=title]')?.checkVisibility() && document.querySelector('[data-todo-field=title]').value === '周四前给王总回电话'");
+  await stage.click("[data-todo-back]");
   await stage.waitFor("document.querySelector('[data-todo-view=unscheduled]')?.checkVisibility() && document.querySelector('[data-todo-loading]').hidden");
   await stage.click("[data-todo-view=unscheduled]");
   await stage.waitFor("document.querySelector('[data-todo-rows]').textContent.includes('周四前给王总回电话')");

@@ -1,6 +1,6 @@
 import { actionSubjectKey as keyOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderButton, renderMaterialList, type MwMaterialRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMaterialTitle } from "./attachments.js";
@@ -71,9 +71,11 @@ export function createConversationMaterials({ island, thread, session, readText,
     for (const { round, material, index } of seen.values()) {
       const object = material.object && view.objects.find(one => keyOf(one.subject) === keyOf(material.object!));
       if (material.object) attached.add(keyOf(material.object));
-      if (object) { given.push(objectRow(object, conversation.materialWhere(round, index), round, "given")); continue; }
-      const name = titleOf(material as AssistantMaterial), read = conversation.readBack(material, name, round.run_id);
-      given.push({ row: { icon: conversation.materialGlyph(material) as PluginIconName, name, meta: material.expired ? readText("workbench.assistant-side-context.no-longer-valid") : conversation.materialWhere(round, index), ...(read ? { open: {} } : {}), turn: turnOf(round) }, ...(read ? { press: () => read() } : {}) });
+      const entry = object && objectRow(object, conversation.materialWhere(round, index), round, "given");
+      // As on the message, a cited attachment is the edition given to that turn.
+      if (entry && (!entry.row.open || !material.citation)) { given.push(entry); continue; }
+      const name = titleOf(material), read = conversation.readBack(material, name, round.run_id);
+      given.push({ row: entry?.row ?? { icon: conversation.materialGlyph(material) as PluginIconName, name, meta: material.expired ? readText("workbench.assistant-side-context.no-longer-valid") : conversation.materialWhere(round, index), ...(read ? { open: {} } : {}), turn: turnOf(round) }, ...(read ? { press: () => read() } : {}) });
     }
     for (const object of view.objects) if ((object.relation === "origin" || object.relation === "material") && !attached.has(keyOf(object.subject)) && !results.some(one => keyOf(one.subject) === keyOf(object.subject)))
       linked.push(objectRow(object, readText(object.relation === "origin" ? "workbench.assistant-reading.started-here" : view.earlier_rounds ? "workbench.assistant-reading.earlier-turn" : "workbench.assistant-reading.not-used"), undefined, "given"));

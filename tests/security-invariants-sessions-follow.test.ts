@@ -7,12 +7,14 @@ import test, { type TestContext } from "node:test";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { SessionsService, identifySessionDirectory, type CodexThreadReadResponse, type SessionNewsRead, type SessionsPorts } from "@molis-ai/molis-work-service-sessions";
+import { SESSIONS_TOLD_AFTER_MS, SessionsService, identifySessionDirectory, type CodexThreadReadResponse, type SessionNewsRead, type SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import { newsOfWhole, readLineNews } from "../horizontal/sessions/dist/adapters/shared.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "web", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const START = Date.parse("2026-12-30T06:00:00Z");
+/** The pages have been told of what changed by now. */
+const told = () => new Promise(done => setTimeout(done, SESSIONS_TOLD_AFTER_MS + 50));
 
 /** A Home with one project whose folder is `web`, Claude Code open to reading, and a clock the test moves. */
 async function setup(t: TestContext, ports: (base: SessionsPorts) => Partial<SessionsPorts> = () => ({}), sources = ["claude-code"]) {
@@ -608,8 +610,8 @@ test("the pages hear of each look at a followed project, also when nothing is ne
 test("the pages hear of anything they show of a project's sessions, once however many it was: also one that comes to a stop, gets a name or leaves without a word that is new", async t => {
   let thread = { id: "thread", title: "Check", cwd: "/tmp", updated_at: "2026-12-30T05:00:00Z", activity: "running" as "running" | "idle", parent_thread_id: null };
   const s = await setup(t, () => ({ protocols: { codexThreadList: async () => ({ threads: [thread], next_cursor: null }), codexThreadRead: async () => ({ entries: [], activity: thread.activity, reached: "start" as const }) } }), ["codex"]);
-  const { session_key } = await s.row("thread"), changed: string[] = [], turn = () => new Promise(done => setImmediate(done));
-  const filed = (project_id: string) => s.service().attributionSet({ session_key, decision: { kind: "project", project_id } }, PERSON), since = async () => { await turn(); return changed.splice(0); };
+  const { session_key } = await s.row("thread"), changed: string[] = [];
+  const filed = (project_id: string) => s.service().attributionSet({ session_key, decision: { kind: "project", project_id } }, PERSON), since = async () => { await told(); return changed.splice(0); };
   await filed("web");
   s.service().follows.onChanged(project => { changed.push(project); });
   await s.follow(); await s.round(); await since();
@@ -626,4 +628,63 @@ test("the pages hear of anything they show of a project's sessions, once however
   assert.deepEqual(await since(), ["web"]);
   await s.service().follows.set({ following: true }, PERSON);
   assert.deepEqual([...new Set(await since())], ["web"]);
+});
+
+test("one round that finds something new in many sessions tells the pages once", async t => {
+  const s = await setup(t), names = ["one", "two", "three", "four", "five"], changed: string[] = [];
+  for (const name of names) await s.said(name, "Before");
+  await s.find(); await s.follow(); await s.round(); await told();
+  s.service().follows.onChanged(project => { changed.push(project); });
+  s.later(60_000);
+  for (const name of names) await s.said(name, "New");
+  await s.round(); await told();
+  assert.deepEqual([s.heard.filter(({ added }) => added).length, changed], [names.length, ["web"]]);
+});
+
+test("P2-7①: piAgentAdapter forwards alone=true in readNews so a trailing toolResult never leaves unread stuck", async t => {
+  const s = await setup(t, undefined, ["pi-agent"]);
+  const piDir = path.join(s.user, ".pi", "agent", "sessions", "proj");
+  await mkdir(piDir, { recursive: true });
+  const piFile = path.join(piDir, "20261230_pi-sess-1.jsonl");
+  let tickMs = START;
+  const appendPi = async (records: readonly Record<string, unknown>[]) => {
+    const body = records.map(record => `${JSON.stringify({ timestamp: new Date(tickMs).toISOString(), ...record })}\n`).join("");
+    await appendFile(piFile, body);
+    await utimes(piFile, tickMs / 1000, tickMs / 1000);
+  };
+
+  await appendPi([
+    { type: "session", id: "pi-sess-1", cwd: s.folder },
+    { message: { role: "user", content: "Run check" } },
+  ]);
+  await s.find();
+  tickMs += 60_000;
+  s.later(60_000);
+  await s.follow();
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false]);
+
+  // Assistant replies with text and a toolCall -> 1 unread message.
+  tickMs += 60_000;
+  await appendPi([
+    { message: { role: "assistant", content: [{ type: "text", text: "Checking repository" }, { type: "toolCall", id: "tc-1", name: "bash", arguments: { cmd: "ls" } }] } },
+  ]);
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [1, true]);
+
+  // Later tick appends a standalone trailing toolResult line: with alone=true it emits no synthetic entry and does not move last_position past the paired history entry.
+  tickMs += 60_000;
+  await appendPi([
+    { message: { role: "toolResult", toolCallId: "tc-1", toolName: "bash", isError: false, content: "README.md" } },
+  ]);
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [1, true], "standalone toolResult must not add a new message");
+
+  const { session_key } = await s.row("pi-sess-1");
+  const history = await s.service().historyRead({ session_key }, PERSON);
+  const last = history.entries.at(-1)!;
+  await s.service().follows.seen({ session_key, position: last.position }, PERSON);
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false], "seen() with history's last position clears unread after trailing toolResult");
+
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false], "unread stays cleared on subsequent check");
 });

@@ -546,6 +546,17 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
 }
 
 /**
+ * Where the object a declared `result_subject` names stands now, in its owner's word, and whether it is there only since this call. Left out where the
+ * action does not say.
+ */
+export function actionResultStanding(action: Pick<ActionDefinition["action"], "subject_kinds" | "result_subject" | "intake">, output: unknown): { readonly state?: string; readonly made?: true } {
+  const declared = action.result_subject;
+  if (!declared) return {};
+  const state = declared.state && actionDotPathValue(output, declared.state), made = declared.made || action.intake !== undefined && action.intake.item_kind === actionResultKind(action);
+  return { ...(typeof state === "string" && state ? { state } : {}), ...(made ? { made } : {}) };
+}
+
+/**
  * The object a call's input names, by what the action declares (`input_subject`, else `id`). It says what was asked for, whether or not the call
  * ran. An action about several kinds of object, or none, names nothing here, and neither does a creation.
  */

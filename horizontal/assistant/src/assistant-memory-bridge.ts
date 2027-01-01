@@ -245,7 +245,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
       throw memoryErrors.forbidden("Work or authority changed during memory write", { key: "workbench.assistant.error.memory-stopped" });
     if (forming) {
       if (work.session_id && input.memory.conversation(input.actorId, work.session_id).incognito)
-        throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
+        throw memoryErrors.off("Incognito mode prevents adding long-term memories", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
       const prefs = prefsIn(input, here);
       if (!prefs.enabled) throw memoryErrors.off("Memory disabled in this scope", { key: "workbench.assistant.error.memory-off" });
       if (!formationAllowed(prefsIn(input, MEMORY_EVERYWHERE), prefs)) {
@@ -281,8 +281,10 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
     signal.throwIfAborted();
     if (selectSources) {
       available = await input.spoken();
-      sources = selectSources(available);
-      for (const source of sources) sourceIds.add(source.event_id);
+      const chosen = selectSources(available);
+      // Taking back a message stops this also where the message itself is left out for its key.
+      for (const source of chosen) sourceIds.add(source.event_id);
+      sources = await input.memory.withoutKeys(input.caller, chosen);
       bound = true;
       if ([...withdrawals].some(eventId => sourceIds.has(eventId))) cancelSource();
       withdrawals.clear();

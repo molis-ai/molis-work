@@ -183,6 +183,13 @@ for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: p
   await press("[data-deck-page=next]");
   await press("[data-deck-card]:not([hidden]) [data-deck-choice=skip]");
   await press("[data-deck-choice=later]");
+  if (lookup === "saved") {
+    const changed = rows[0]!;
+    changed.request = { ...changed.request, reference: { ...changed.request.reference, version: "updated" }, document: command({ args: ["test", "web"] }) };
+    await page.evaluate(`draw(${JSON.stringify(htmlFor([...rows, hostOperation]))})`);
+    assert.equal(await page.evaluate("active()?.dataset.agentReviewItem"), "install");
+    await press("[data-deck-choice=later]");
+  }
   assert.equal(await page.evaluate("posts.length"),0);
   assert.ok((await page.evaluate<string>("deck('run-a').querySelector('[data-deck-summary]').textContent")).includes(note.trim()));
   await press("[data-deck-submit]");

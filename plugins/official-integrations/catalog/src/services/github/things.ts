@@ -1,0 +1,172 @@
+import type { ActionAccount } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { IntegrationProviderItem, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginMessageDeclaration, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorMessage } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { isRecord, objectSchema, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { accountFetch } from "../../account-fetch.js";
+import { closed, readPost } from "../../catalog-entry.js";
+import { str, stringSchema as text } from "../action-helpers.js";
+import { classifyGithubLiveError, GithubLiveError, throwGithubResponseError, unsentRequest } from "./provider.js";
+import { answer, at, counted, COUNTS, graphql, type Json, lower, number, problems, refusal, rows, said, yes } from "./pull-actions.js";
+
+/**
+ * What of GitHub can be waited for beside the person's notifications (S-97): where one pull request, its checks or one issue stands, and the latest release of a repository.
+ * Each is asked about by its name alone: `owner/repository#12`, for checks also `owner/repository@branch` or a commit, and `owner/repository` for releases.
+ */
+type Kind = "github_pull" | "github_checks" | "github_issue" | "github_release";
+/** What is not public is shown only to an account that may read the repository, and GitHub says "not found" otherwise. */
+const PRIVATE = { private_scopes: ["repo"] } as const;
+export const THINGS = [
+  { kind: "github_pull", target: true, states: ["open", "merged", "closed"], ...PRIVATE },
+  { kind: "github_checks", target: true, states: ["none", "running", "passed", "failed"], ...PRIVATE },
+  { kind: "github_issue", target: true, states: ["open", "closed"], ...PRIVATE },
+  { kind: "github_release", target: true, ...PRIVATE },
+] as const satisfies readonly (PluginMessageDeclaration & { readonly kind: Kind })[];
+
+const NAME = /^(?<owner>[\w.-]+)\/(?<repository>[\w.-]+)(?:#(?<number>[1-9]\d{0,9})|@(?<ref>[^\s@]{1,250}))?$/u;
+/** The thing of that name as a query asks for it; none where a kind has no such name. */
+function asked(kind: Kind, name: string): Record<string, string | number | boolean> | undefined {
+  const { owner, repository, number: n, ref } = NAME.exec(name)?.groups ?? {};
+  if (!owner || !repository) return undefined;
+  const of = { owner, repository };
+  if (kind === "github_release") return n || ref ? undefined : of;
+  if (kind === "github_checks") return n || ref ? { ...of, number: Number(n ?? 0), ref: ref ?? "", pull: !!n } : undefined;
+  return n ? { ...of, number: Number(n) } : undefined;
+}
+
+const PULL = "number title url state isDraft updatedAt";
+const CHECKS = (fields: string) => `repository(owner:$owner,name:$repository){
+ pullRequest(number:$number)@include(if:$pull){title url updatedAt commits(last:1){nodes{commit{...Checks}}}} object(expression:$ref)@skip(if:$pull){...Checks}}}
+fragment Checks on Commit{oid messageHeadline url committedDate statusCheckRollup{contexts(first:100){${COUNTS}${fields}}}}`;
+const OF = "$owner:String!,$repository:String!", OF_CHECKS = `${OF},$number:Int!,$ref:String!,$pull:Boolean!`;
+const RELEASES = "releases(first:10,orderBy:{field:CREATED_AT,direction:DESC}){nodes{tagName name url publishedAt isDraft isPrerelease";
+/** Where it stands, and nothing of what is in it. */
+const NOW: Record<Kind, string> = {
+  github_pull: `query PullNow(${OF},$number:Int!){repository(owner:$owner,name:$repository){pullRequest(number:$number){${PULL}}}}`,
+  github_checks: `query ChecksNow(${OF_CHECKS}){${CHECKS("")}`,
+  github_issue: `query IssueNow(${OF},$number:Int!){repository(owner:$owner,name:$repository){issue(number:$number){number title url state updatedAt}}}`,
+  github_release: `query ReleaseNow(${OF}){repository(owner:$owner,name:$repository){${RELEASES}}}}}`,
+};
+const API = "https://api.github.com/graphql", string = { type: "string" } as const, integer = { type: "integer" } as const;
+const VARIABLES: Record<Kind, Parameters<typeof closed>[0]> = { github_pull: { owner: string, repository: string, number: integer }, github_issue: { owner: string, repository: string, number: integer },
+  github_checks: { owner: string, repository: string, number: integer, ref: string, pull: { type: "boolean" } }, github_release: { owner: string, repository: string } };
+export const thingReads: readonly SourceReadPost[] = THINGS.map(({ kind }) => readPost(API, { query: NOW[kind] }, { variables: closed(VARIABLES[kind]) }));
+
+/** GitHub answers a name that leads nowhere with nothing, or with an error that says so. */
+const why = (reply: unknown) => problems(reply).length ? refusal(reply) : "not_found";
+
+interface Now { readonly title: string; readonly url: string; readonly at: string | null; readonly state?: string; readonly revision: string }
+/** Of its checks one word: failed as soon as one failed, passed once all there are have ended, and told anew for each commit. */
+function checksNow(repository: unknown): (Now & { readonly commit: Json; readonly counts: ReturnType<typeof counted> }) | undefined {
+  const pull = at(repository, "pullRequest"), commit = isRecord(pull) ? at(rows(pull, "commits")[0], "commit") : at(repository, "object"), oid = said(commit, "oid");
+  if (!isRecord(commit) || !oid) return undefined;
+  const counts = counted(at(commit, "statusCheckRollup", "contexts")), state = counts.failed ? "failed" : counts.running ? "running" : counts.total ? "passed" : "none";
+  return { title: said(pull, "title") ?? said(commit, "messageHeadline") ?? oid, url: said(pull, "url") ?? said(commit, "url") ?? "", at: said(pull, "updatedAt") ?? said(commit, "committedDate"), state, revision: `${oid}:${state}`, commit, counts };
+}
+const latestRelease = (repository: unknown): Json | undefined => rows(repository, "releases").find(release => !yes(release, "isDraft"));
+const NO_RELEASE = "none";
+/** Nothing where there is no such thing, or the account is not shown it. */
+function standsNow(kind: Kind, name: string, repository: unknown): Now | undefined {
+  if (!isRecord(repository)) return undefined;
+  if (kind === "github_checks") return checksNow(repository);
+  if (kind === "github_release") {
+    const release = latestRelease(repository), tag = said(release, "tagName");
+    return { title: said(release, "name") ?? tag ?? name, url: said(release, "url") ?? "", at: said(release, "publishedAt"), revision: tag ?? NO_RELEASE };
+  }
+  const thing = at(repository, kind === "github_pull" ? "pullRequest" : "issue"), revision = said(thing, "updatedAt");
+  return revision ? { title: said(thing, "title") ?? name, url: said(thing, "url") ?? "", at: revision, state: lower(thing, "state"), revision } : undefined;
+}
+
+/** Tells where the one thing stands each time that is another than it was, and that it is gone. */
+export function createGithubThings(config: Readonly<Record<string, unknown>>): IntegrationProviderPort {
+  const kind = THINGS.find(one => one.kind === config.kind)?.kind, name = String(config.target ?? ""), variables = kind && asked(kind, name);
+  return {
+    type: "github",
+    async health() { return { ok: true, status: "connected", message: "" }; },
+    async sync({ cursor }, control) {
+      const before = isRecord(cursor) && typeof cursor.mark === "string" ? cursor.mark : undefined, now = new Date();
+      try {
+        if (!kind || !variables) throw new GithubLiveError("configuration");
+        let response: Response;
+        try { response = await accountFetch(control)(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query: NOW[kind], variables }), redirect: "error" }); }
+        catch (error) { throw unsentRequest(error); }
+        if (!response.ok) throwGithubResponseError(response, now);
+        const reply: unknown = await response.json().catch(() => { throw new GithubLiveError("provider", response.status); });
+        const stands = standsNow(kind, name, at(reply, "data", "repository")), missing = stands ? undefined : why(reply);
+        if (missing === "rate_limited") throw new GithubLiveError("rate_limited", response.status, undefined, new Date(now.getTime() + 5 * 60_000).toISOString());
+        if (missing === "forbidden") throw new GithubLiveError("needs_auth", response.status);
+        if (missing === "upstream") throw new GithubLiveError("provider", response.status);
+        const mark = stands?.revision ?? "gone", told = mark === before || kind === "github_release" && mark === NO_RELEASE;
+        const message: ConnectorMessage = { kind, id: name, revision: mark, ...(stands ? stands.state ? { state: stands.state } : {} : { what: "gone" }) };
+        return { ok: true, mode: "live", cursor: { mark }, items: told ? [] : [{ externalId: `${kind}:${name}`, title: stands?.title ?? name, summary: "", url: stands?.url ?? "", occurredAt: stands?.at ?? now.toISOString(), message } as IntegrationProviderItem] };
+      } catch (error) { return classifyGithubLiveError(error); }
+    },
+  };
+}
+
+const PEOPLE = "author{login}", SAID = `body createdAt ${PEOPLE}`;
+const LAST = 30;
+/** One message as a model reads it: when, who, and then their words as they wrote them. */
+const line = (row: Json, verdict = ""): string => `- ${said(row, "createdAt") ?? said(row, "submittedAt") ?? "?"} ${said(row, "author", "login") ?? "somebody"}${verdict}: ${said(row, "body") ?? "(no words)"}`;
+/** The latest of a list, oldest first, with how many came before them. */
+function listed(title: string, thing: unknown, list: string, each: (row: Json) => string = row => line(row)): string[] {
+  const shown = rows(thing, list), before = number(thing, list, "totalCount") - shown.length;
+  return shown.length ? [`${title}${before > 0 ? ` (the latest ${shown.length}; ${before} earlier ones are not here)` : ""}:\n${shown.map(each).join("\n")}`] : [];
+}
+type Said = { readonly title: string; readonly content: string; readonly revision: string };
+const parts = (...of: readonly (string | readonly string[] | null)[]): string => of.flat().filter((one): one is string => !!one).join("\n\n");
+
+/** The reader of one of these kinds: one fixed query, and its answer as text. */
+const reader = (kind: Kind, id: string, title: string, description: string, key: string, query: string, tell: (repository: Json, name: string) => Said | undefined) => serviceSubject(id, kind, {
+  title, description, title_text: { key }, description_text: { key: `${key}.help` }, account: graphql(query, Object.keys(VARIABLES[kind])) as ActionAccount & { send?: never },
+}, async (name, { request, refuse }: ServiceCall) => {
+  const variables = asked(kind, name);
+  if (!variables) return refuse("not_found");
+  const { data } = await request("/graphql", { parameters: variables, response: answer }), repository = at(data, "data", "repository");
+  return isRecord(repository) && tell(repository, name) || refuse(why(data));
+});
+
+const pullReader = reader("github_pull", "github.pull.context", "GitHub · Read a pull request as text", "Read what one pull request says now: its state, reviews and comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.", "github.pull.context",
+  `query PullText(${OF},$number:Int!){repository(owner:$owner,name:$repository){pullRequest(number:$number){${PULL} body ${PEOPLE} reviewDecision reviews(last:${LAST}){totalCount nodes{state body submittedAt ${PEOPLE}}}
+ comments(last:${LAST}){totalCount nodes{${SAID}}} reviewThreads(last:${LAST}){totalCount nodes{isResolved path comments(last:10){totalCount nodes{${SAID}}}}}}}}`, (repository, name) => {
+    const pull = at(repository, "pullRequest"), now = standsNow("github_pull", name, repository);
+    return now && { title: now.title, revision: now.revision, content: parts(`Pull request ${name}: ${now.title}`, `State: ${now.state}${yes(pull, "isDraft") ? ", a draft" : ""}. Review: ${said(pull, "reviewDecision")?.toLowerCase().replaceAll("_", " ") ?? "none asked for"}. By ${said(pull, "author", "login") ?? "somebody"}.`, said(pull, "body"),
+      listed("Reviews", pull, "reviews", row => line(row, ` (${lower(row, "state").replaceAll("_", " ")})`)), listed("Comments", pull, "comments"),
+      listed("Comments on the code", pull, "reviewThreads", thread => `${said(thread, "path") ?? "?"}${yes(thread, "isResolved") ? " (resolved)" : ""}\n${rows(thread, "comments").map(row => line(row)).join("\n")}`)) };
+  });
+const issueReader = reader("github_issue", "github.issue.context", "GitHub · Read an issue as text", "Read what one issue says now: its state, who it is assigned to and its comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.", "github.issue.context",
+  `query IssueText(${OF},$number:Int!){repository(owner:$owner,name:$repository){issue(number:$number){number title url state updatedAt body ${PEOPLE} assignees(first:20){nodes{login}} comments(last:${LAST}){totalCount nodes{${SAID}}}}}}`, (repository, name) => {
+    const issue = at(repository, "issue"), now = standsNow("github_issue", name, repository), assigned = rows(issue, "assignees").flatMap(one => said(one, "login") ?? []);
+    return now && { title: now.title, revision: now.revision, content: parts(`Issue ${name}: ${now.title}`, `State: ${now.state}. Assigned to ${assigned.join(", ") || "nobody"}. By ${said(issue, "author", "login") ?? "somebody"}.`, said(issue, "body"), listed("Comments", issue, "comments")) };
+  });
+const checksReader = reader("github_checks", "github.checks.context", "GitHub · Read the checks of a commit as text", "Read where the checks stand as one: none, running, passed or failed, and each of them. The subject id is <account>:<owner>/<repository>#<number> for the latest commit of a pull request, or <account>:<owner>/<repository>@<branch or commit>, with the connection id of the GitHub account.", "github.checks.context",
+  `query ChecksText(${OF_CHECKS}){${CHECKS(" totalCount nodes{__typename ...on CheckRun{name status conclusion title} ...on StatusContext{context state description}}")}`, (repository, name) => {
+    const now = checksNow(repository);
+    if (!now) return undefined;
+    const { passed, failed, running, skipped, total } = now.counts;
+    return { title: now.title, revision: now.revision, content: parts(`Checks of ${name}: ${now.state}`, `Commit ${said(now.commit, "oid")}. ${total} checks: ${passed} passed, ${failed} failed, ${running} running, ${skipped} skipped.`,
+      listed("Checks", at(now.commit, "statusCheckRollup"), "contexts", row => `- ${said(row, "name") ?? said(row, "context") ?? "?"}: ${(said(row, "conclusion") ?? said(row, "state") ?? said(row, "status") ?? "?").toLowerCase()}${said(row, "title") ?? said(row, "description") ? ` (${said(row, "title") ?? said(row, "description")})` : ""}`)) };
+  });
+const releaseReader = reader("github_release", "github.release.context", "GitHub · Read the latest release as text", "Read the latest release of a repository: its version and its notes. Its subject id is <account>:<owner>/<repository>, with the connection id of the GitHub account.", "github.release.context",
+  `query ReleaseText(${OF}){repository(owner:$owner,name:$repository){${RELEASES} description}}}}`, (repository, name) => {
+    const now = standsNow("github_release", name, repository)!, release = latestRelease(repository);
+    return { title: release ? now.title : name, revision: now.revision, content: release ? parts(`The latest release of ${name}: ${said(release, "tagName")}${yes(release, "isPrerelease") ? " (a pre-release)" : ""}, published ${now.at}`, said(release, "description")) : `${name} has released nothing yet.` };
+  });
+
+const THREAD = objectSchema({ id: str, reason: text, updated_at: str, subject: objectSchema({ title: str, type: text, latest_comment_url: { type: ["string", "null"] } }, ["title", "type"]), repository: objectSchema({ full_name: str }) });
+const GITHUB_API = "https://api.github.com";
+const notificationReader = serviceSubject("github.notification.context", "github_notification", {
+  title: "GitHub · Read a notification as text", description: "Read one notification of the account: what it is about, why the person gets it (such as review_requested, mention or assign) and the latest comment there. Its subject id is <account>:<id of the notification>, with the connection id of the GitHub account.",
+  title_text: { key: "github.notification.context" }, description_text: { key: "github.notification.context.help" }, account: { service_id: "github", methods: ["oauth", "token"] },
+}, async (name, { request, refuse }) => {
+  if (!/^\d{1,20}$/u.test(name)) return refuse("not_found");
+  const headers = { accept: "application/vnd.github+json" }, { data: { reason, updated_at, subject, repository } } = await request(`/notifications/threads/${name}`, { headers, response: THREAD });
+  const from = subject.latest_comment_url, path = typeof from === "string" && from.startsWith(`${GITHUB_API}/repos/`) ? from.slice(GITHUB_API.length) : undefined;
+  const latest = path === undefined ? undefined : await request(path, { headers, response: objectSchema({ body: { type: ["string", "null"] }, user: { anyOf: [objectSchema({ login: text }), { type: "null" }] } }, []) })
+    // What is private is not shown to an account that may only read notifications.
+    .catch((error: unknown) => { if (error instanceof ActionError && (error.kind === "not_found" || error.kind === "forbidden")) return null; throw error; });
+  return { title: `${repository.full_name} · ${subject.title}`, revision: updated_at, content: parts(`${subject.type} in ${repository.full_name}: ${subject.title}`, `Why it was sent: ${reason}`,
+    latest === null ? "What was written there cannot be read with this account." : latest?.data.body ? `The latest there, by ${latest.data.user?.login ?? "somebody"}:\n${latest.data.body}` : null) };
+});
+export const thingReaders = [notificationReader, pullReader, checksReader, issueReader, releaseReader];

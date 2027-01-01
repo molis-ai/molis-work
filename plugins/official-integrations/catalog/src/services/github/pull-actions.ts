@@ -9,21 +9,21 @@ export const flag = { type: "boolean" } as const;
 const optional = nullableSchema(str);
 const repo = { owner: segment, repository: segment };
 const which = { ...repo, number: { type: "integer", minimum: 1 } } as const;
-const graphql = (query: string, parameters: readonly string[]) => ({ service_id: "github", methods: ["oauth", "token"], post: { path: "/graphql", parameters, graphql: query } }) as const;
+export const graphql = (query: string, parameters: readonly string[]) => ({ service_id: "github", methods: ["oauth", "token"], post: { path: "/graphql", parameters, graphql: query } }) as const;
 
-type Json = Readonly<Record<string, unknown>>;
+export type Json = Readonly<Record<string, unknown>>;
 /** A nested value of an answer, or undefined. GitHub leaves out what the account may not read, so every step may be missing. */
-const at = (value: unknown, ...path: readonly string[]): unknown => path.reduce<unknown>((now, key) => isRecord(now) ? now[key] : undefined, value);
-const rows = (value: unknown, ...path: readonly string[]): readonly Json[] => { const found = at(value, ...path, "nodes"); return Array.isArray(found) ? found.filter(isRecord) : []; };
-const said = (value: unknown, ...path: readonly string[]): string | null => { const found = at(value, ...path); return typeof found === "string" && found !== "" ? found : null; };
-const number = (value: unknown, ...path: readonly string[]): number => { const found = at(value, ...path); return typeof found === "number" ? found : 0; };
-const yes = (value: unknown, ...path: readonly string[]): boolean => at(value, ...path) === true;
-const lower = (value: unknown, ...path: readonly string[]): string => (said(value, ...path) ?? "unknown").toLowerCase();
+export const at = (value: unknown, ...path: readonly string[]): unknown => path.reduce<unknown>((now, key) => isRecord(now) ? now[key] : undefined, value);
+export const rows = (value: unknown, ...path: readonly string[]): readonly Json[] => { const found = at(value, ...path, "nodes"); return Array.isArray(found) ? found.filter(isRecord) : []; };
+export const said = (value: unknown, ...path: readonly string[]): string | null => { const found = at(value, ...path); return typeof found === "string" && found !== "" ? found : null; };
+export const number = (value: unknown, ...path: readonly string[]): number => { const found = at(value, ...path); return typeof found === "number" ? found : 0; };
+export const yes = (value: unknown, ...path: readonly string[]): boolean => at(value, ...path) === true;
+export const lower = (value: unknown, ...path: readonly string[]): string => (said(value, ...path) ?? "unknown").toLowerCase();
 
 /** GraphQL answers 200 with `errors` beside whatever could be read, or alone when nothing was. */
-const answer = objectSchema({ data: nullableSchema(objectSchema({})), errors: arraySchema(objectSchema({})) }, []);
-const problems = (reply: unknown): readonly Json[] => { const found = at(reply, "errors"); return Array.isArray(found) ? found.filter(isRecord) : []; };
-const refusal = (reply: unknown): "not_found" | "forbidden" | "rate_limited" | "upstream" => {
+export const answer = objectSchema({ data: nullableSchema(objectSchema({})), errors: arraySchema(objectSchema({})) }, []);
+export const problems = (reply: unknown): readonly Json[] => { const found = at(reply, "errors"); return Array.isArray(found) ? found.filter(isRecord) : []; };
+export const refusal = (reply: unknown): "not_found" | "forbidden" | "rate_limited" | "upstream" => {
   const kinds = problems(reply).map(problem => said(problem, "type"));
   return kinds.includes("RATE_LIMITED") ? "rate_limited" : kinds.includes("NOT_FOUND") ? "not_found" : kinds.some(kind => kind === "FORBIDDEN" || kind === "INSUFFICIENT_SCOPES") ? "forbidden" : "upstream";
 };
@@ -43,9 +43,9 @@ const summary = {
 
 const SUMMARY = `id number title url isDraft state updatedAt mergedAt viewerDidAuthor author{login} headRefName headRefOid baseRefName isCrossRepository
  mergeable mergeStateStatus reviewDecision viewerLatestReviewRequest{id} viewerLatestReview{commit{oid}} reviewThreads(first:100){nodes{isResolved}}`;
-const COUNTS = "checkRunCountsByState{count state} statusContextCountsByState{count state}";
+export const COUNTS = "checkRunCountsByState{count state} statusContextCountsByState{count state}";
 
-function counted(contexts: unknown) {
+export function counted(contexts: unknown) {
   const counts = { total: 0, passed: 0, failed: 0, running: 0, skipped: 0 };
   for (const kind of ["checkRunCountsByState", "statusContextCountsByState"]) {
     const found = at(contexts, kind);

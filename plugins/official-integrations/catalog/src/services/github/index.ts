@@ -3,6 +3,7 @@ import { cliMethods } from "../../cli-methods.js";
 import githubActions from "./actions.js";
 import { githubAccountPresentation, githubConnectionGuide, githubConnectionLinks, githubWhoami } from "./provider.js";
 import { researchSource } from "./research-library.js";
+import { createGithubThings, thingReads, THINGS } from "./things.js";
 import type {
   IntegrationProviderPort,
   PluginAccountReader,
@@ -75,7 +76,8 @@ export const githubIntegrationManifest = {
     capabilities: [{ label: { key: "github.repository.library" }, fulfillment: "live" }],
   }],
   integrations: [
-    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" } },
+    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" }, messages: [{ kind: "github_notification", scopes: ["notifications"] }] },
+    { integration_id: "github-things", kind: "source", service_id: "github", only_messages: true, messages: THINGS, read_methods: ["GET", "HEAD", "POST"], read_posts: thingReads },
     { integration_id: "research-library", kind: "source", service_id: "github-repositories", setup: {
       fields: [
         { key: "repository", label: { key: "github.repository.name" }, default: "molis-ai/research-library" },
@@ -109,7 +111,7 @@ export function createGithubIntegrationPlugin(input: {
             return input.providerFor(binding);
           },
           presentAccount: (cursor, label) => githubAccountPresentation(cursor, label),
-        }) },
+        }), "github-things": pollingSource({ manifest, now: input.now, createProvider(binding) { context.requireGrant("network:github.com"); return createGithubThings(binding.config); } }) },
       };
     },
   });

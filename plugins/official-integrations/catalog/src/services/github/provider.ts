@@ -105,6 +105,9 @@ interface GithubNotificationCursor {
   /** Next GitHub notifications page to fetch when a previous pull checkpointed mid-walk. */
   next_page?: number;
   last_provider_updated_at?: string;
+  /** What who waits was told of (`told`, lately, each as it stood then), and until when: GitHub lists every unread notification again once one of them changed. */
+  told_until?: string;
+  told?: string[];
   poll_interval_seconds: number;
   next_poll_at: string;
   synced_at: string;
@@ -233,7 +236,7 @@ export function createGithubProvider(opts?: {
   };
 }
 
-class GithubLiveError extends Error {
+export class GithubLiveError extends Error {
   constructor(
     readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration",
     readonly status?: number,
@@ -246,13 +249,13 @@ class GithubLiveError extends Error {
 }
 
 /** A request that brought no answer: the platform kept it back, or the network did. */
-function unsentRequest(error: unknown): GithubLiveError {
+export function unsentRequest(error: unknown): GithubLiveError {
   const refused = hostRefusal(error);
   return refused === "reconnect" ? new GithubLiveError("needs_auth", undefined, catalogAction("catalog.error.reconnect"))
     : new GithubLiveError(refused ? "configuration" : "network");
 }
 
-function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncResult, { ok: false }> {
+export function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncResult, { ok: false }> {
   if (e instanceof GithubLiveError) {
     if (e.kind === "needs_auth") {
       return {
@@ -309,7 +312,7 @@ function retryAfterAt(response: Response, at: Date): string {
   return new Date(Math.max(...candidates)).toISOString();
 }
 
-function throwGithubResponseError(response: Response, at: Date): never {
+export function throwGithubResponseError(response: Response, at: Date): never {
   if (response.status === 401) throw new GithubLiveError("needs_auth", response.status);
   if (
     response.status === 429
@@ -413,6 +416,8 @@ function githubCursor(value: unknown): GithubNotificationCursor | null {
     ...(typeof cursor.pending_last_modified === "string" ? { pending_last_modified: cursor.pending_last_modified } : {}),
     ...(Number.isSafeInteger(cursor.next_page) && Number(cursor.next_page) >= 2 ? { next_page: Number(cursor.next_page) } : {}),
     ...(typeof cursor.last_provider_updated_at === "string" ? { last_provider_updated_at: cursor.last_provider_updated_at } : {}),
+    ...(typeof cursor.told_until === "string" ? { told_until: cursor.told_until } : {}),
+    ...(Array.isArray(cursor.told) ? { told: cursor.told.filter((one): one is string => typeof one === "string") } : {}),
     poll_interval_seconds: Number.isInteger(cursor.poll_interval_seconds) && Number(cursor.poll_interval_seconds) > 0
       ? Number(cursor.poll_interval_seconds)
       : 60,
@@ -501,7 +506,9 @@ async function liveSyncNotifications(
   const lastModified = nextPage === undefined ? (walkLastModified ?? previous?.last_modified) : previous?.last_modified;
   const pendingLastModified = nextPage !== undefined ? walkLastModified : undefined;
   const providerTime = latestProviderTime(items, previous?.last_provider_updated_at);
-  return { items, cursor: {
+  const told = tellsNew(items, previous);
+  return { items: told.items, cursor: {
+    ...(nextPage === undefined ? providerTime ? { told_until: providerTime } : {} : previous?.told_until ? { told_until: previous.told_until } : {}), told: told.told,
     v: 1, provider: "github", mode: "live", granted_scopes: previous?.granted_scopes ?? [],
     authorization_kind: previous?.authorization_kind ?? "unknown",
     poll_interval_seconds: pollSeconds,
@@ -536,6 +543,22 @@ function nextNotificationPage(link: string | null, current: number): number | nu
   return next;
 }
 
+/** One that GitHub dates a little back may come later than another: for so long back it is known by itself whether it was told. */
+const TOLD_MS = 60 * 60_000, TOLD_MOST = 500;
+/** Says of each that is new, or changed, since the cursor that it is so. */
+function tellsNew(items: readonly IntegrationProviderItem[], previous: GithubNotificationCursor | null): { items: IntegrationProviderItem[]; told: string[] } {
+  const known = new Set(previous?.told), from = previous?.told_until === undefined ? Number.NEGATIVE_INFINITY : Date.parse(previous.told_until) - TOLD_MS, fresh: string[] = [];
+  const said = items.map(item => {
+    const id = item.externalId.slice(NOTIFICATION.length), revision = item.occurredAt!, mark = `${id}@${revision}`;
+    if (Date.parse(revision) < from || known.has(mark)) return item;
+    fresh.push(mark);
+    return { ...item, message: { kind: "github_notification", id, what: "made" as const, revision } };
+  });
+  const at = (mark: string) => Date.parse(mark.slice(mark.indexOf("@") + 1)), marks = [...fresh, ...known], newest = Math.max(...marks.map(at));
+  return { items: said, told: marks.filter(mark => at(mark) >= newest - TOLD_MS).slice(0, TOLD_MOST) };
+}
+
+const NOTIFICATION = "github-notification-";
 function notificationItems(raw: unknown[], syncedAt: string, status: number): IntegrationProviderItem[] {
   return raw.map((value): IntegrationProviderItem => {
     if (!isRecord(value)) {
@@ -569,7 +592,7 @@ function notificationItems(raw: unknown[], syncedAt: string, status: number): In
       ? "high" as const
       : GITHUB_ATTENTION_REASONS.has(reason) ? "medium" as const : "low" as const;
     return {
-      externalId: `github-notification-${threadId}`,
+      externalId: `${NOTIFICATION}${threadId}`,
       title: `${repositoryName} · ${subjectTitle}`,
       summary: `${subjectType} · ${reason} · ${repositoryName}`,
       body: `Repository: ${repositoryName}\nReason: ${reason}\nSubject type: ${subjectType}\nUnread: ${notification.unread === false ? "no" : "yes"}`,

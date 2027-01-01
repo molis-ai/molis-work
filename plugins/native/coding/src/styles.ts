@@ -774,7 +774,8 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-surface-place { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 16px; }
 .coding-surface-place[hidden] { display:none; }
 
-/* The pictures a round took of pages, under its reply. */
+/* The pictures a round took of pages, under its reply. What follows a reply moves up to it by a margin below zero: the room under each keeps it off them. */
+[data-taken-views] { margin-bottom:24px; }
 [data-taken-pictures] { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 24px; }
 
 

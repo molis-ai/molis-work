@@ -267,6 +267,13 @@ test("S-42 the script a command names is kept from an AI however the command com
     ['bash -c"./scripts/check.sh"', ["scripts/check.sh"]],
     ["node -r./scripts/hook.js -e 1", ["scripts/hook.js"]],
     ["awk -fscripts/check.awk", ["scripts/check.awk"]],
+    // P1-5: bundled shell `-o`/`-O`, `env -S` flags, and pwsh non-POSIX options (S-42/C-06).
+    ['bash -oc errexit "./scripts/check.sh"', ["scripts/check.sh"]],
+    ['bash -oe errexit "./scripts/check.sh"', ["scripts/check.sh"]],
+    ['bash -oe errexit -c "./scripts/check.sh"', ["scripts/check.sh"]],
+    ['env -S \'-u FOO bash scripts/check.sh\'', ["scripts/check.sh"]],
+    ['env -S \'-i bash scripts/check.sh\'', ["scripts/check.sh"]],
+    ['pwsh -NoProfile -File scripts/check.sh', ["scripts/check.sh"]],
   ] as const) assert.deepEqual(locked(command), [...scripts], command);
   assert.deepEqual([looseScripts("make -f hooks/guard.sh", round.project), looseScripts("pnpm exec eslint src/main.ts", round.project), looseScripts("bash hooks/guard.sh", round.project)], [["hooks/guard.sh"], [], []], "one that might be run and is not kept is named to the person");
   assert.deepEqual([looseScripts("pnpm --filter web exec tsx scripts/check.ts", round.project), looseScripts("cd tools && make -f lint.sh", round.project)], [["scripts/check.ts"], ["tools/lint.sh"]], "so is one of a folder the command does not say, or goes to");
@@ -414,12 +421,21 @@ test("S-42 a file's name that would end up in code is refused where the check is
     "(( {file} ))",
     "echo $(( {file} + 1 ))",
     'let "{file}+1"',
-    "[[ -v {file} ]]"]) assert.equal(says(command), true, command);
+    "[[ -v {file} ]]",
+    // P1-5: bundled `-oc`/`-oe`, `env -S` inner flags, and `${CLAUDE_FILE_PATHS}` inside single-quoted `env -S` (S-42/C-06).
+    'bash -oc errexit "echo {file}"',
+    'bash -oe errexit -c "echo {file}"',
+    "find . -name {file} -exec bash -oc errexit 'echo {}' \\;",
+    'env -S \'-u FOO /bin/sh -c "echo {file}"\'',
+    'env -S \'-i /bin/sh -c "echo {file}"\'',
+    'env -S \'node -e "${CLAUDE_FILE_PATHS}"\'',
+    'env -S \'python3 -c "${CLAUDE_FILE_PATHS}"\'']) assert.equal(says(command), true, command);
   for (const command of ["eslint {file}", "echo \"looking at {file}\"", "bash check.sh {file}", "bash -c 'wc -c \"$1\"' _ {file}", "bash -c 'wc -c \"$CLAUDE_FILE_PATHS\"'", "cat {file} | node scripts/check.mjs", "node --test {file}", "python3 -m pytest {file}",
     "eslint {file} && node -v", "python3 - {file} <<'PY'\nprint(1)\nPY", "[ -x \"$(command -v node)\" ] && eslint {file}", "eval \"$(fnm env)\"; eslint {file}", "bash -c \"cd $HOME && true\"; eslint {file}", "f={file}; eslint \"$f\"", "printf %s {file} | xargs sh -c 'wc \"$@\"' _", "pnpm exec eslint -c config.js {file}", "eslint {file} | node scripts/report.mjs",
     "awk '{print $1}' {file}", "awk -v f={file} 'BEGIN{print f}'", "awk -f lines.awk {file}", "sed -n 1p {file}", "sed -i -e 's/a/b/' {file}", "cat {file} | php -l", "cat {file} | bash -n", "echo {file} | xargs node --check", "docker run --rm node eslint {file}", "eslint --parser node {file}",
     "grep bash -c {file}", "max=500; awk \"END{exit NR>$max}\" {file}", "sed \"s/VERSION/$VERSION/\" {file}", "perl -ne 'print if /x/' {file}",
-    "[[ -f {file} ]]", "[[ {file} == *.ts ]]", "awk -fscripts/check.awk {file}", "sh -c -e 'wc -c \"$1\"' _ {file}"]) assert.equal(says(command), false, command);
+    "[[ -f {file} ]]", "[[ {file} == *.ts ]]", "awk -fscripts/check.awk {file}", "sh -c -e 'wc -c \"$1\"' _ {file}",
+    "bash -oe errexit check.sh {file}", 'env -S \'node -e "console.log(1)"\' {file}', "env -S 'bash -c '\\''wc -c \"$CLAUDE_FILE_PATHS\"'\\'''"]) assert.equal(says(command), false, command);
   const file = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "bash -c 'wc -c {file}'" }] }] } });
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [write("a$(touch pwned).js", "1;\n", "w1"), say("done")] });
   await assert.rejects(round.change({ save: { ...MARK, pace: "file", command: "bash -c 'wc -c {file}'" }, shared: false }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.file-in-code");

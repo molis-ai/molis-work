@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { AgentCheckRun, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { createLandedLook, isProtectedWorkspacePath, symbolReplies } from "@molis-ai/molis-work-service-agent-host/testing";
 import { createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
 import { languageServersFrom } from "@molis-ai/molis-work-service-code-intelligence/testing";
+import { LIMIT } from "./fixtures/after-write-round.ts";
 import { asideReply } from "./fixtures/background-calls.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -18,13 +20,21 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 // error, and a line `NEEDS x` one while no open file has a line `HAS x`.
 
 const fake = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
+const typescript = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/typescript-lsp-server.mjs");
+const TYPESCRIPT = [{ extensions: [".ts"], command: process.execPath, args: [typescript], languageId: "typescript" }];
 const SERVERS = [{ extensions: [".go"], command: process.execPath, args: [fake], languageId: "go" }];
 
-function folder(t: TestContext) {
+function folder(t: TestContext, env: Record<string, string> = {}, entries: readonly object[] = SERVERS) {
   const root = mkdtempSync(join(tmpdir(), "molis-landed-"));
   mkdirSync(join(root, "src"));
-  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: name => name, servers: languageServersFrom({ servers: SERVERS }), rootPath: root });
-  t.after(async () => { await intelligence.close(); rmSync(root, { recursive: true, force: true }); });
+  const log = join(root, "server.log");
+  env = { ...env, FAKE_LSP_LOG: log };
+  Object.assign(process.env, env);
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: name => name, servers: languageServersFrom({ servers: entries }), rootPath: root });
+  t.after(async () => {
+    await intelligence.close(); rmSync(root, { recursive: true, force: true });
+    for (const key of Object.keys(env)) delete process.env[key];
+  });
   const disk = new Map<string, string>();
   /** A write as the round makes it: looked at before it is made, then made. */
   const write = async (path: string, text: string) => {
@@ -33,7 +43,9 @@ function folder(t: TestContext) {
     writeFileSync(join(root, path), checked.text);
     return checked.checks.diagnostics;
   };
-  return { root, intelligence, write, had(path: string, text: string) { disk.set(path, text); writeFileSync(join(root, path), text); } };
+  /** How often the server has answered this so far. */
+  const asked = (method: string) => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(line => line === method).length : 0;
+  return { root, intelligence, write, asked, had(path: string, text: string) { disk.set(path, text); writeFileSync(join(root, path), text); } };
 }
 const found = (files: Awaited<ReturnType<ReturnType<typeof createCodeIntelligence>["checkLanded"]>>) =>
   files?.map(({ path, diagnostics }) => [path, diagnostics.state === "errors" ? diagnostics.errors.map(one => `${one.line} ${one.text}`) : diagnostics.state]);
@@ -47,6 +59,91 @@ test("what one file lacked while it was written is no error once the other one i
   // By its second write a file has the error of the first: it is still one of this round's.
   assert.equal((await write("src/b.go", "HAS b\nBAD new\nmore\n")).state, "clean");
   assert.deepEqual(found(await intelligence.checkLanded()), [["src/a.go", "clean"], ["src/b.go", ["2 bad line"]]]);
+});
+
+test("an error one change brings to another file is the round's own, in whichever order the two were written; what was wrong before is not", async t => {
+  const greet = (extra: string) => `export function greet(name: string${extra}): string { return name; }\n`;
+  const calls = (...args: readonly string[]) => `import { greet } from "./b";\nconst old: number = "was wrong";\n${args.map(one => `greet(${one});`).join("\n")}\nexport { old };\n`;
+  for (const order of [["b", "a"], ["a", "b"]] as const) {
+    const { intelligence, write, had } = folder(t, {}, TYPESCRIPT);
+    had("src/b.ts", greet("")); had("src/a.ts", calls('"x"', '"y"', '"z"'));
+    const change = { b: () => write("src/b.ts", greet(", loud: boolean")), a: () => write("src/a.ts", calls('"x", true', '"y", true', '"z"')) };
+    for (const one of order) await change[one]();
+    const files = new Map(found(await intelligence.checkLanded())?.map(([name, what]) => [name, what]));
+    assert.deepEqual([files.get("src/b.ts"), files.get("src/a.ts")], ["clean", ["5 Expected 2 arguments, but got 1."]], order.join());
+    await write("src/a.ts", calls('"x", true', '"y", true', '"z", false'));
+    assert.deepEqual(found(await intelligence.checkLanded())?.map(([, what]) => what), ["clean", "clean"]);
+  }
+});
+
+test("many files are asked about one at a time: a server that answers slowly is not cut off, and neither the next write nor a lookup waits for all of them", { timeout: 60_000 }, async t => {
+  const { root, intelligence, write, asked } = folder(t, { FAKE_LSP_PULL: "1", FAKE_LSP_SLOW: "100" });
+  // The first one written is the last one asked about, past the time one answer may take.
+  for (let at = 0; at < 45; at++) await write(`src/f${at}.go`, at ? "fine\n" : "BAD first\n");
+  const all = found(await intelligence.checkLanded())!;
+  assert.deepEqual([all.length, all[0]], [45, ["src/f0.go", ["1 bad line"]]]);
+  /** What the server had been asked of the look by the time the other answer came. */
+  const meanwhile = async (work: () => Promise<unknown>) => { const from = asked("textDocument/diagnostic"); await work(); return asked("textDocument/diagnostic") - from; };
+  let look = intelligence.checkLanded();
+  writeFileSync(join(root, "src/other.go"), "fine\n");
+  assert.ok(await meanwhile(() => intelligence.symbolIndex({ args: { path: "src/other.go" } } as never)) < 10);
+  assert.equal(found(await look)?.length, 45, "the look began again after the lookup");
+  look = intelligence.checkLanded();
+  assert.ok(await meanwhile(async () => assert.equal((await write("src/next.go", "BAD next\n")).state, "errors")) < 10);
+  assert.equal(await look, undefined);
+});
+
+test("a lookup goes by the files as they are, also while a look shows the server what they were", { timeout: 60_000 }, async t => {
+  const { root, intelligence, write, had } = folder(t, { TS_LSP_SLOW: "300" }, TYPESCRIPT);
+  had("src/b.ts", "export const greet = 1;\n"); had("src/a.ts", "export const a = 1;\n");
+  writeFileSync(join(root, "src/c.ts"), "import { greet } from \"./b\";\nexport const c = greet;\n");
+  await write("src/b.ts", "// one\n// two\n// three\nexport const greet = 1;\n"); await write("src/a.ts", "export const a = 2;\n");
+  const where = async () => /definition: ([^"\s]+)/.exec(await intelligence.symbolIndex({ args: { path: "src/c.ts", symbol: "greet" } } as never))?.[1];
+  assert.equal(await where(), "src/b.ts:4:14");
+  const look = intelligence.checkLanded();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(await where(), "src/b.ts:4:14");
+  assert.deepEqual(found(await look)?.map(([, what]) => what), ["clean", "clean"]);
+});
+
+test("a look goes by what a command has changed since a lookup, and by a written file that is gone", { timeout: 60_000 }, async t => {
+  const { root, intelligence, write, had } = folder(t, {}, TYPESCRIPT), call = (args: string) => `import { greet } from "./b";\ngreet(${args});\n`;
+  had("src/b.ts", "export const greet = (name: string) => name;\n"); had("src/a.ts", call('"x"'));
+  await intelligence.symbolIndex({ args: { path: "src/b.ts", symbol: "greet" } } as never);
+  writeFileSync(join(root, "src/b.ts"), "export const greet = (name: string, loud: boolean) => [name, loud];\n");
+  await write("src/a.ts", call('"x", true'));
+  assert.deepEqual(found(await intelligence.checkLanded()), [["src/a.ts", "clean"]], "not by what the lookup was shown");
+  const moved = folder(t, {}, TYPESCRIPT);
+  moved.had("src/b.ts", "export const greet = (name: string) => name;\n"); moved.had("src/a.ts", call('"x"'));
+  await moved.write("src/b.ts", "export const greet = (name: string) => name + 1;\n");
+  renameSync(join(moved.root, "src/b.ts"), join(moved.root, "src/k.ts"));
+  await moved.write("src/a.ts", call('"y"'));
+  assert.deepEqual(found(await moved.intelligence.checkLanded()), [["src/a.ts", ["1 Cannot find module './b' or its corresponding type declarations."]]]);
+});
+
+test("a file the server takes too long over keeps nothing of the others from being told, now or the next time", { timeout: 90_000 }, async t => {
+  const { intelligence, write, had } = folder(t, { FAKE_LSP_PULL: "1" });
+  had("src/light.go", "fine\n"); had("src/heavy.go", "SLOW 4600\n");
+  await write("src/light.go", "fine\nBAD light\n"); await write("src/new.go", "BAD new\n"); await write("src/heavy.go", "SLOW 4600\nmore\n");
+  const told = [["src/light.go", ["2 bad line"]], ["src/new.go", ["1 bad line"]], ["src/heavy.go", "unchecked"]];
+  assert.deepEqual(found(await intelligence.checkLanded()), told);
+  assert.deepEqual(found(await intelligence.checkLanded()), told);
+});
+
+test("files past what a server may hold open count as not looked at; a look starts no server, and goes by the one the next write started", { timeout: 60_000 }, async t => {
+  const { intelligence, write } = folder(t, { FAKE_LSP_PULL: "1" });
+  for (let at = 0; at < 65; at++) await write(`src/f${at}.go`, at ? "fine\n" : "BAD first\n");
+  assert.deepEqual(found(await intelligence.checkLanded())![0], ["src/f0.go", "unchecked"], "not one that nothing was found in");
+  // Written again it is among the newest, and still told against what was there before the round.
+  await write("src/f0.go", "BAD first\nmore\n");
+  assert.deepEqual(found(await intelligence.checkLanded())!.at(-1), ["src/f0.go", ["1 bad line"]]);
+  const gone = folder(t, { FAKE_LSP_PULL: "1", FAKE_LSP_EXIT: "DIE" });
+  await gone.write("src/a.go", "BAD a\n");
+  // It dies of a write that is never made.
+  await gone.intelligence.checkWrite({ path: "src/b.go", before: undefined, after: "DIE\n" });
+  assert.deepEqual([found(await gone.intelligence.checkLanded()), gone.asked("initialize")], [[["src/a.go", "unchecked"]], 1]);
+  await gone.write("src/c.go", "fine\n");
+  assert.deepEqual([found(await gone.intelligence.checkLanded()), gone.asked("initialize")], [[["src/a.go", ["1 bad line"]], ["src/c.go", "clean"]], 2]);
 });
 
 test("a file taken away, or made a link that leads out of the folder, is not looked at; the next write ends a look and waits for none", async t => {
@@ -69,7 +166,7 @@ test("a look says something only once there is an error, then also that it is go
   const runs: AgentCheckRun[] = [], told: string[][] = [];
   let next: Found | undefined = clean;
   const look = createLandedLook({ lookOf: () => async () => next, record: async run => { runs.push(run); }, tell: async facts => { told.push(facts.errors.map(one => `${one.line} ${one.text}`)); } }, "s");
-  const land = async (what: Found | undefined) => { next = what; look.landed("call"); return look.settled(); };
+  const land = async (what: Found | undefined) => { next = what; look.landed("call"); look.look(); return look.settled(); };
   assert.equal(await land(clean), false);
   assert.equal(await land(silent), false);
   assert.deepEqual([runs, told], [[], []], "nothing was wrong so far, and a server that says nothing is no news");
@@ -87,29 +184,48 @@ test("a look that a write cut short is made before the round may end, and one of
   let looks = 0;
   const error = [{ path: "a.go", diagnostics: { state: "errors" as const, source: "gopls", more: 0, errors: [{ line: 1, text: "x", code: "" }] } }];
   const look = createLandedLook({ lookOf: () => async () => ++looks === 1 ? undefined : looks === 2 ? error : waits.promise.then(() => error), record: async () => {}, tell: async facts => { told.push(facts); } }, "s");
-  look.landed("call");
+  look.landed("call"); look.look();
   assert.equal(await look.settled(), true);
   assert.deepEqual([looks, told.length], [2, 1]);
-  look.landed("call"); look.close(); waits.resolve(undefined);
+  look.landed("call"); look.look(); look.close(); waits.resolve(undefined);
   await look.settled();
   assert.equal(told.length, 1);
 });
 
-/** A round of Coding on the real Host, its model a script. `slow`: how long a step takes, for what goes on beside it to be read at the next. */
-async function round(t: TestContext, script: (string | { name: string; input: object; slow?: true })[], files: Record<string, string> = {}) {
+test("what a reply changed while the one before was being looked at is looked at too, once nothing of it changes files any more", async () => {
+  const first = Promise.withResolvers<[]>(), runs: AgentCheckRun[] = [];
+  let looks = 0;
+  const error = [{ path: "a.go", diagnostics: { state: "errors" as const, source: "gopls", more: 0, errors: [{ line: 1, text: "x", code: "" }] } }];
+  const look = createLandedLook({ lookOf: () => async () => ++looks === 1 ? first.promise : error, record: async run => { runs.push(run); }, tell: async () => {} }, "s");
+  look.landed("one"); look.look();
+  look.landed("two");
+  first.resolve([]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(looks, 1, "the person's checks of the second still run");
+  look.look();
+  await look.settled();
+  assert.deepEqual([looks, runs.map(run => run.call_id)], [2, ["two"]]);
+});
+
+/** A round of Coding on the real Host, its model a script. `looked`: it answers once the record has this many results of the look, which goes on beside it. */
+async function round(t: TestContext, script: (string | { name: string; input: object; looked?: number })[], files: Record<string, string> = {}, before?: (f: Awaited<ReturnType<typeof codingProductHost>>) => Promise<void>) {
+  let seen: () => Promise<number> = async () => 0;
   const f = await codingProductHost(t, async request => {
     const aside = asideReply(JSON.stringify(request));
     if (aside) return cogniaModelResponse(aside);
     const step = script.shift() ?? "Nothing left.";
     if (typeof step === "string") return cogniaModelResponse(step);
-    if (step.slow) await new Promise(resolve => setTimeout(resolve, 1_500));
+    for (const end = Date.now() + 20_000; await seen() < (step.looked ?? 0); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < end, "the look came to a result");
     return cogniaScriptedResponse({ name: step.name, input: step.input });
   }, { memoryExtractAside: true, languageServers: SERVERS });
   for (const [path, text] of Object.entries(files)) await writeFile(join(f.directory, path), text);
+  await before?.(f);
   const project = f.project.project_id, api = `/api/plugins/${CODING_PLUGIN_ID}`;
   const { body: { session } } = await f.call<{ session: { session_id: string } }>(project, `${api}/sessions`, {});
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${api}/sessions/${session.session_id}/runs`, { task: "Write them.", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body));
+  const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  seen = async () => (await adapter.read(started.body.run.ref)).checks?.runs.length ?? 0;
   const view = await f.ended(started.body.run.ref);
   assert.equal(view.phase, "completed", view.stop_reason);
   return { view, script, heard: f.requests.map(request => JSON.stringify(request.messages)) };
@@ -120,7 +236,7 @@ const times = (text: string, what: string) => text.split(what).length - 1;
 const NOTE = "the language server of this folder has looked again";
 
 test("the model goes on while what it wrote is looked at, hears of the error once, and the record says when it is gone", { timeout: 90_000 }, async t => {
-  const { view, script, heard } = await round(t, [write("a.go", "BAD one\n"), { name: "read", input: { path: "a.go" }, slow: true }, write("a.go", "good\n"), "Fixed.", "Fixed. Nothing was run on it."]);
+  const { view, script, heard } = await round(t, [write("a.go", "BAD one\n"), { name: "read", input: { path: "a.go" }, looked: 1 }, write("a.go", "good\n"), "Fixed.", "Fixed. Nothing was run on it."]);
   assert.equal(script.length, 0);
   assert.ok(!heard[1]!.includes(NOTE), "the next step waited for nothing");
   const note = heard.findIndex(one => one.includes(NOTE));
@@ -138,4 +254,13 @@ test("a round that is done right after a change does not end before it has heard
   assert.ok(said.includes("new.go") && !said.slice(0, said.indexOf("You are about to end")).includes("old.go"), said);
   assert.deepEqual(looked(view), [["platform", "failed", ["old.go", "new.go"]]]);
   assert.equal(view.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "It is a word of the format, and no error.");
+});
+
+test("a check of the person's that mends what was written is waited for: nothing is told of an error that is gone", { timeout: 90_000, skip: LIMIT.skip }, async t => {
+  const { view, script, heard } = await round(t, [write("a.go", "BAD one\n"), { name: "read", input: { path: "a.go" } }, "Done."], {}, async f => {
+    await f.web.post(`/projects/${f.project.project_id}/api/agent/checks`, { save: { display_name: "Mend", when: "after-changes", pace: "file", command: "sed -i.bak s/BAD/fine/ {file} && rm {file}.bak" }, shared: false });
+  });
+  assert.equal(script.length, 0);
+  assert.deepEqual(looked(view), [["own", "passed", ["a.go"]]]);
+  assert.ok(heard.every(one => !one.includes(NOTE)));
 });

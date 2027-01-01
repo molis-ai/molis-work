@@ -199,7 +199,7 @@ export class AgentWorks {
           this.#stood.delete(now.id); this.#stood.set(now.id, key);
           if (this.#stood.size > 1000) this.#stood.delete(this.#stood.keys().next().value!);
           for (const go of this.#waiting.get(now.id) ?? []) go();
-          if (now.plugin_id) partitionObjectsChanged(this.ports.homeDirectory, now.project_id, now.plugin_id, [now.id, now.request_id].map(id => ({ kind: AGENT_WORK_KIND, id })), undefined, { gone: state === "gone" });
+          if (now.plugin_id) partitionObjectsChanged(this.ports.homeDirectory, now.project_id, now.plugin_id, [now.id, now.request_id].map(id => ({ kind: AGENT_WORK_KIND, id })), undefined, { gone: state === "gone", state });
         } while (this.#checking.get(row.id));
         this.#failures.worked(row.id);
       } catch (error) { this.#failures.failed(row.id, error); } finally { this.#checking.delete(row.id); }

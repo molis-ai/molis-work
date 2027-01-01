@@ -32,7 +32,7 @@ export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECT
 export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagePart, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
-export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, actionSubjectKey, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export { actionInputRevision, actionInputSubject, actionResultKind, actionResultStanding, actionResultSubject, actionSubjectKey, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, receivesText, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
@@ -229,6 +229,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * person's approval of exactly that call. It means nothing on any other caller, and nothing the action goes on to call carries it.
    */
   readonly asks_person?: true;
+  /**
+   * Host only: on a call a plugin delegated for an Agent (`delegated_by` + `delegated_audience === "agent"`), true only when that
+   * originating Agent round had `asks_person: true` and was not set off by itself (`!wasSetOffByItself`). Never set from input, and
+   * never carried across further nested calls (`ONE_CALL`, S-irreversible-callers).
+   */
+  readonly delegated_asks_person?: true;
   /**
    * Host only: what this call answers is put before a model, though it is made with the person's own access or by a plugin (the Host gathering
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
@@ -636,8 +642,12 @@ export interface ActionMetadata {
    * or offers to open it. With an `input_subject` beside it, the command is still about that
    * object and only its answer is none to keep: a delete leaves nothing to open. A command that changes several objects at once says `false` as
    * well and names each where it writes (`services.ui.invalidate`, `subjects`).
+   *
+   * `state` is the path to where the object stands now, in the owner's own word for it (`done`, `closed`): whatever waits for the object is told it
+   * (`ObjectChange`). A word, never a sentence or anything the person wrote. `made`: the object is there only since this call, new or put back after it
+   * was deleted; an `intake` of this kind says so already.
    */
-  readonly result_subject?: { readonly kind?: string; readonly id: string; readonly revision?: string } | false;
+  readonly result_subject?: { readonly kind?: string; readonly id: string; readonly revision?: string; readonly state?: string; readonly made?: true } | false;
   /**
    * A command that deletes the very object it is asked to: the one its `input_subject` names, or `id` in its input. Whatever waits for that
    * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.
@@ -806,6 +816,9 @@ export type ActionAvailability = { readonly available: true } | {
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
+/** An undo that changes something here and nothing else: it sends nothing out, deletes nothing for good and runs no program. */
+export const undoesHere = (view: { readonly action: { readonly effect?: unknown } }): boolean =>
+  view.action.effect === "read" || view.action.effect === "local_write";
 /** What only the person, or an AI in a conversation of theirs, does without having been let: sending out, and deleting even where it can be got back. */
 export const takesAway = (action: Pick<ActionMetadata, "effect" | "deletes">): boolean => isIrreversible(action.effect) || action.deletes === true;
 /**

@@ -30,15 +30,17 @@ function listed(errors: readonly StandingError[]): readonly StandingError[] {
 }
 
 export function createLandedLook(deps: LandedLookDeps, session: string) {
-  /** `owed`: what is on disk has not been looked at to the end; `shown`: the round's record has a result of it, which each later one replaces. */
-  let going: Promise<void> | undefined, owed = false, shown = false, over = false, call: string | undefined, tells = 0;
+  /** `replies`: how many have changed something, and `seen`, how many of them have been looked at to the end; `shown`: the record has a result, which each later one replaces. */
+  let going: Promise<void> | undefined, replies = 0, seen = 0, shown = false, over = false, call: string | undefined, tells = 0;
   const told = new Set<string>();
-  const start = (look: CodeIntelligence["checkLanded"]) => {
-    owed = true;
-    const at = new Date().toISOString(), from = Date.now();
+  const start = () => {
+    const look = deps.lookOf(session);
+    if (!look || over) return;
+    const at = new Date().toISOString(), from = Date.now(), of = replies;
     const mine: Promise<void> = going = look().then(async found => {
-      if (!found || over || going !== mine) return;
-      owed = false;
+      // What a later reply has changed since is not in it.
+      if (!found || over || going !== mine || replies !== of) return;
+      seen = of;
       const errors = found.flatMap(({ path, diagnostics }) => diagnostics.state === "errors" ? diagnostics.errors.map(one => ({ path, ...one })) : []);
       // A server that says nothing of a file is no news to a round it has found nothing wrong in so far: the card of that change says so already.
       if (!errors.length && !shown) return;
@@ -59,18 +61,15 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
     }).catch(() => undefined);
   };
   return {
-    /** A reply changed files, or ran a command that may have. */
-    landed(callId: string) {
-      const look = deps.lookOf(session);
-      if (!look) return;
-      call = callId;
-      start(look);
-    },
+    /** A reply changed files, or ran a command that may have: what it left is still to be looked at. */
+    landed(callId: string) { call = callId; replies += 1; },
+    /** Nothing of that reply changes files any more, the person's own checks of it neither: a formatter of theirs may mend what was wrong. */
+    look() { if (seen < replies) start(); },
     /** Waits for the look at what the round wrote last, and makes it where a write that came to nothing cut it short. Whether it told the model anything just now. */
     async settled(): Promise<boolean> {
-      const before = tells, look = deps.lookOf(session);
+      const before = tells;
       await going;
-      if (owed && look) { start(look); await going; }
+      if (seen < replies) { start(); await going; }
       return tells > before;
     },
     close() { over = true; },

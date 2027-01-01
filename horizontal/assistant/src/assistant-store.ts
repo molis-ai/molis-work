@@ -12,12 +12,13 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { createFollowUpRecords, type FollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, type openHomeBlockDatabase, type PartitionLibrary, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, homeTransaction, type openHomeBlockDatabase, type PartitionLibrary, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { AssistantRelations, type OpenRelationsLedger } from "./assistant-relations.js";
 import { createAssistantSearch, type AssistantSearchIndex } from "./assistant-search.js";
 import { ProactiveGate } from "./assistant-proactive.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
+import { dropWorks } from "./assistant-work-rows.js";
 import type { AssistantCardChoice, AssistantWorkCard, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
@@ -53,7 +54,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   /** Whom the person chose, as they set that time, to do what has to be changed (`AgentDelegation.chosen`). It holds while nobody has gone on there. */
   scheduled_to?: AgentChosenTaker;
   /** Its round hands in with a command of that plugin, which is given what comes of it only while nothing of this was taken back: the permissions it had, and the projects ticked for the personal space. */
-  hands_in?: { readonly permissions: readonly string[]; readonly ticks: readonly string[]; /** What each of `opened_with.plugins` read by of these. */ readonly shared?: readonly string[]; /** The plugin was turned off meanwhile, or another it is for was: what comes of it is not theirs any more, also once it is on again. */ readonly over?: true };
+  hands_in?: { readonly permissions: readonly string[]; readonly ticks: readonly string[]; /** Personal-space `space:*` denies present when the round began, so newly unticked projects fail `stillReadsBy` after restart. */ readonly denies?: readonly string[]; /** What each of `opened_with.plugins` read by of these. */ readonly shared?: readonly string[]; /** The plugin was turned off meanwhile, or another it is for was: what comes of it is not theirs any more, also once it is on again. */ readonly over?: true };
   /** That plugin's own kinds for how what it asked for ends: the first round, and those the Host goes on with from it. What the person starts there afterwards is told as in any conversation. */
   told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>> & { /** What of the plugin's own a press on it opens, instead of this conversation. */ readonly open?: { readonly id: string; readonly title: string } };
   /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
@@ -772,6 +773,13 @@ export class AssistantStore extends AssistantStoreEntries {
     this.notices.settle({ work_id: workId }, "over");
     // The pages listing works hear it as they heard its creation (they no longer poll the list).
     if (gone) this.removing(workId);
+  }
+
+  /** A work nobody needs any more goes for good, its rounds too, which `discard` never drops. What it used stays in the daily count. */
+  forget(work: StoredWork, why: string): void {
+    homeTransaction(this.db, () => dropWorks(this.db, this.relations, [work], why), "Assistant works");
+    this.notices.settle({ work_id: work.work_id }, "over");
+    this.removing(work.work_id);
   }
 
   /** Every round of this person's works started since then, newest first, with the work it belongs to. */

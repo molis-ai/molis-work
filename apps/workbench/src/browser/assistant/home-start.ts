@@ -1,4 +1,3 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -38,13 +37,13 @@ interface Options {
  */
 export function createHomeStart({ island, panel, session, signal, say, maximized }: Options) {
   const workspace = island.closest<HTMLElement>("[data-workspace]");
-  if (!workspace || document.body.classList.contains("arrival-page")) return { paint() {} };
+  if (!workspace || document.body.classList.contains("arrival-page")) return () => false;
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
   const hello = el("div", "home-hello"), name = el("h2", ""), offers = el("div", "home-offers"), why = el("p", "home-offer-why");
   hello.append(name); offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.home.start.ways")); why.setAttribute("aria-live", "polite");
   const wide = matchMedia("(min-width: 761px)");
   let on = false, queued = false, settled = false, shown = "", moving: Animation[] = [];
-  let packs: Pack[] = [], packsOf = "", opening = false;
+  let packs: Pack[] = [], packsOf = "", suggestSetup: Promise<boolean> | undefined, opening = false;
   /** The page has said what it holds at least once: before that, nothing here can tell an empty project from one not read yet. */
   let read = false;
   /** Opened from the list just now: the input is seen going to its place, as the list's own leaving was seen. A page opened any other way finds it there. */
@@ -52,12 +51,11 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
 
   const page = () => workspace.querySelector<HTMLElement>('[data-work-surface="home"]');
   const starts = () => [...page()?.querySelectorAll<HTMLElement>('[data-home-group="start"] .home-start__row') ?? []];
-  /** Nothing is on the page and nothing has been said: it is a project's own page, alone in front. */
-  const standing = () => {
-    const home = page(), body = document.body;
-    return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && wide.matches && starts().length && body.dataset.desktopSurface === "home" && body.dataset.projectId !== PERSONAL_SPACE_PROJECT_ID
-      && !maximized() && panel.hidden && !session.curId && !session.curEvent
-      && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]"));
+  // Where the box fits changes with the window. What the first message is for does not.
+  const emptyProject = () => {
+    const home = page(), { desktopSurface, projectReadOnly } = document.body.dataset;
+    return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && home.querySelector("[data-empty-project]")
+      && desktopSurface === "home" && projectReadOnly !== "true" && !session.curId && !session.curEvent);
   };
   /** At rest the line says nothing: the page's own help stands where it always does. */
   const rest = () => { why.replaceChildren(); };
@@ -90,13 +88,15 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   /** The setups this computer carries for a project, read once for the project in front. Unread, the page's own row still leads to them. */
   const readPacks = () => {
     const project = document.body.dataset.projectId ?? "";
-    if (!project || packsOf === project) return;
+    if (!project) return false;
+    if (packsOf === project) return suggestSetup;
     packsOf = project; packs = [];
-    void molisWorkRequest<BlueprintLibraryResult>("/projects/" + encodeURIComponent(project) + "/api/blueprints/library", { signal }).then(result => {
-      if (packsOf !== project) return;
+    return suggestSetup = molisWorkRequest<BlueprintLibraryResult>("/projects/" + encodeURIComponent(project) + "/api/blueprints/library", { signal }).then(result => {
+      if (packsOf !== project) return false;
       packs = result.packs.filter(pack => pack.source.kind === "package" && pack.place !== "personal" && !pack.in_use).slice(0, NAMED);
       ask();
-    }, () => { /* The row that opens the page stays. */ });
+      return !result.packs.some(pack => pack.in_use);
+    }, () => true); // A missing list of templates does not waive review of the first task.
   };
   const paintOffers = () => {
     const rows = starts(), signature = [...rows.map(row => row.textContent), ...packs.map(pack => sceneIdOf(pack.source))].join("\n");
@@ -136,7 +136,8 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   const paint = () => {
     queued = false;
     if (signal.aborted) return;
-    const next = standing();
+    const next = wide.matches && !maximized() && panel.hidden && emptyProject()
+      && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]");
     // While the window is still opening, the bar's pieces are moving into place (craft-bar-in), and what is fixed inside a moving piece is
     // held to it, not to the window: the input goes to the middle once they stand, from where it then is.
     if (next && !on) {
@@ -163,7 +164,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     if (changes.some(({ attributeName, target }) => attributeName !== "hidden" || target === panel ||
       (target instanceof HTMLElement && (target.dataset.workSurface === "home" || target.contains(page()))))) ask();
   });
-  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
+  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title", "data-project-read-only"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
   watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive", "hidden"] });
   document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });
@@ -175,5 +176,5 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     document.body.removeAttribute("data-home-start");
   }, { once: true });
   ask();
-  return { paint: ask };
+  return () => emptyProject() && readPacks();
 }

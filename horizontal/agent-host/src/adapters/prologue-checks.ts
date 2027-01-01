@@ -40,7 +40,7 @@ interface Place {
   readonly session: string;
   /** None: outside a round, by the person's own hand or at a conversation's end. */
   readonly run?: string;
-  /** The conversation has the person see every change, and is asked about every check too (`S-assistant-round-folder`). */
+  /** What works there was handed to the Assistant by a plugin: the person sees every change, and is asked about every check too (`S-assistant-round-folder`). */
   readonly each?: true;
   /** The round that handed this one its work: what this one changed while checks wait to be seen is asked about there. */
   readonly parent?: { readonly session_id: string; readonly run_id: string };
@@ -199,6 +199,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     if (held.over) return held.over;
     const run = held.over = recordOf(held, over);
     await write(held, run);
+    if (held.batch?.held.every(one => one.over) && held.place.run) rounds.get(held.place.run)?.landed?.look();
     return run;
   };
 
@@ -375,7 +376,13 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const landedLook = ({ session, run }: Place) => createLandedLook({ lookOf: id => state.landedLooks.get(id), record: one => writeDown({ session, run }, one),
     tell: facts => tell(run, ERRORS_STAND, facts, { this_round: true }) }, session);
 
-  const resolver = (given: { readonly beforeDispatch?: () => void | Promise<void> }): ResolveBatchChecks => async (about: BatchCheckContext) => {
+  const resolver = (given: { readonly beforeDispatch?: () => void | Promise<void> }): ResolveBatchChecks => async about => {
+    const checks = await resolve(given, about);
+    // With none of the person's to wait for, what the reply left is looked at now.
+    if (!("length" in checks && checks.length) && about.run) rounds.get(about.run.id)?.landed?.look();
+    return checks;
+  };
+  const resolve = async (given: { readonly beforeDispatch?: () => void | Promise<void> }, about: BatchCheckContext): ReturnType<ResolveBatchChecks> => {
     const session = about.session?.id, run = about.run?.id;
     if (!session || !run) return [];
     const memo = memory(run), select = state.activeRuns.get(run)?.selectPrompt;

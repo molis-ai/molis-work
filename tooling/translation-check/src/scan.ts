@@ -782,25 +782,80 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   return names;
 }
 const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
-/** Follow the indexed type to the UI namespace. A property name alone says nothing about its owner. */
-function sdkUiType(type: ts.TypeNode, readModule: ReadModule, seen = new Set<ts.TypeNode>()): boolean {
-  if (seen.has(type)) return false;
-  seen.add(type);
-  if (ts.isParenthesizedTypeNode(type)) return sdkUiType(type.type, readModule, seen);
-  if (ts.isImportTypeNode(type)) return type.isTypeOf && !type.qualifier && ts.isLiteralTypeNode(type.argument)
-    && ts.isStringLiteral(type.argument.literal) && type.argument.literal.text === SDK_UI;
-  if (ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName)) {
-    const name = type.exprName.text;
-    return type.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)
-      && node.moduleSpecifier.text === SDK_UI && node.importClause?.namedBindings && ts.isNamespaceImport(node.importClause.namedBindings)
-      && node.importClause.namedBindings.name.text === name);
+/** Walk each intersection arm with the member being indexed. A Pick of icons says nothing about a local t. */
+function sdkUiType(type: ts.TypeNode, member: string, readModule: ReadModule): boolean {
+  type Query = "sdk" | "field" | "key";
+  type Argument = { type: ts.TypeNode; scope: Scope; seen: ReadonlySet<ts.TypeNode> };
+  type Scope = ReadonlyMap<string, Argument>;
+  const anyMatch = (choices: (boolean | undefined)[]) => choices.includes(true) ? true : choices.includes(undefined) ? undefined : false;
+  function hasField(members: ts.NodeArray<ts.TypeElement>) {
+    return anyMatch(members.map(field => {
+      if (ts.isIndexSignatureDeclaration(field)) return field.parameters[0]?.type?.kind === ts.SyntaxKind.StringKeyword ? true : undefined;
+      if (!field.name) return false;
+      const name = nameOf(field.name);
+      return name === null ? undefined : name === member;
+    }));
   }
-  if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
-  const alias = declaration(type.typeName, readModule);
-  if (alias) return ts.isTypeAliasDeclaration(alias) && sdkUiType(alias.type, readModule, seen);
-  // These TypeScript utilities keep the origin of the properties that can still be indexed.
-  return ["Pick", "Omit", "Readonly", "Partial", "Required"].includes(type.typeName.text)
-    && !!type.typeArguments?.[0] && sdkUiType(type.typeArguments[0], readModule, seen);
+  // A type argument (including an entire intersection) belongs to its caller. A default belongs to the alias.
+  function visit(node: ts.TypeNode, query: Query, scope: Scope, seen: ReadonlySet<ts.TypeNode>, inPart = false): boolean | undefined {
+    if (seen.has(node)) return;
+    const next = new Set(seen).add(node);
+    const check = (child: ts.TypeNode) => visit(child, query, scope, next, inPart);
+    if (ts.isParenthesizedTypeNode(node)) return check(node.type);
+    if (ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node)) {
+      const name = ts.isTypeReferenceNode(node) ? node.typeName : node.expression;
+      if (!ts.isIdentifier(name)) return;
+      const argument = scope.get(name.text);
+      if (argument) return visit(argument.type, query, argument.scope, argument.seen, inPart);
+      const alias = declaration(name, readModule);
+      if (alias && (ts.isTypeAliasDeclaration(alias) || ts.isInterfaceDeclaration(alias))) {
+        const params = new Map<string, Argument>();
+        alias.typeParameters?.forEach((param, i) => {
+          const arg = node.typeArguments?.[i];
+          if (arg) params.set(param.name.text, { type: arg, scope, seen: next });
+          else if (param.default) params.set(param.name.text, { type: param.default, scope: new Map(params), seen: next });
+        });
+        if (ts.isTypeAliasDeclaration(alias)) return visit(alias.type, query, params, next, inPart);
+        if (query !== "field") return;
+        const bases = alias.heritageClauses?.flatMap(clause => clause.types.map(base => visit(base, "field", params, next))) ?? [];
+        return anyMatch([hasField(alias.members), ...bases]);
+      }
+      if (alias || query === "key") return;
+      const utility = name.text, [base, keys] = node.typeArguments ?? [];
+      if (!base || !["Pick", "Omit", "Readonly", "Partial", "Required"].includes(utility)) return;
+      // An indexed member of a single port must come from that port. Only a choice between sources needs proof of membership.
+      if (keys && (inPart || query === "field")) {
+        const chosen = visit(keys, "key", scope, next);
+        if (chosen === undefined) return;
+        if (chosen !== (utility === "Pick")) return false;
+      }
+      return check(base);
+    }
+    if (query === "key") {
+      if (ts.isLiteralTypeNode(node)) return nameOf(node.literal) === member;
+      if (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.KeyOfKeyword) return visit(node.type, "field", scope, next);
+      if (ts.isUnionTypeNode(node)) return anyMatch(node.types.map(check));
+      return;
+    }
+    if (ts.isIntersectionTypeNode(node)) return anyMatch(node.types.map(part => visit(part, query, scope, next, true)));
+    if (query === "field" && ts.isTypeLiteralNode(node)) return hasField(node.members);
+    let specifier: string | undefined;
+    if (ts.isImportTypeNode(node) && node.isTypeOf && !node.qualifier && ts.isLiteralTypeNode(node.argument)
+      && ts.isStringLiteral(node.argument.literal)) specifier = node.argument.literal.text;
+    if (ts.isTypeQueryNode(node) && ts.isIdentifier(node.exprName)) {
+      for (const statement of node.getSourceFile().statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+        const binding = statement.importClause?.namedBindings;
+        if (binding && ts.isNamespaceImport(binding) && binding.name.text === node.exprName.text) specifier = statement.moduleSpecifier.text;
+      }
+    }
+    if (!specifier) return;
+    if (specifier === SDK_UI) return true;
+    if (query !== "field") return false;
+    const source = readModule(node.getSourceFile().fileName, specifier);
+    return source ? !!exportingModule(source, member, readModule) : undefined;
+  }
+  return visit(type, "sdk", new Map(), new Set()) === true;
 }
 /** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
 const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadModule) => source.statements.some(node => {
@@ -812,7 +867,7 @@ const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadMo
   }
   return ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name: own, type }) => nameOf(own) === name && !!type
     && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal)
-    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, readModule));
+    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, type.indexType.literal.text, readModule));
 });
 /** The names under which a file has the SDK's translator from a neighbour instead of from the SDK. */
 function handedOnTranslators(source: ts.SourceFile, readModule?: ReadModule) {

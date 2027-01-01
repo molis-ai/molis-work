@@ -80,6 +80,16 @@ export async function handleTeamWorkbench(req: IncomingMessage, res: ServerRespo
       const body=await readLocalWebBody(req,520000);
       if (body.teamId!==current.teamId || body.member!==member || body.workbenchEpoch!==current.workbenchEpoch) throw teamPolicyDenied();
       if (current.readOnly) throw teamReadOnlyError();
+      if (body.action==="discard") {
+        const {item,operationId}=body;
+        if (typeof item!=="string" || !/^[a-zA-Z0-9_-]{1,96}$/u.test(item) ||
+            typeof operationId!=="string" || !/^[a-zA-Z0-9_-]{1,96}$/u.test(operationId))
+          throw new ActionError("actions.input_invalid","Invalid work product",{text_key:"common.error.invalid"});
+        const existing=files.get("pending",item);
+        if (existing && existing.operationId===operationId) discardPending(home,identity,existing,check);
+        finish({discarded:true});
+        return;
+      }
       if (body.action!=="save") {finish(await send({},body));return;}
       const row=product(body);
       if (row.item.startsWith("native_")) throw teamPolicyDenied();

@@ -323,6 +323,7 @@
     "plugin-builder.settings.standard.core-path-tests": "Test the steps that matter most",
     "plugin-builder.settings.standard.preview-self-check": "Look over its own pages first",
     "plugin-builder.settings.standard.manifest-capabilities": "Connect only where it helps",
+    "plugin-builder.settings.standard.assistant-can-use": "Let the Assistant do what you can do with the plugin",
     "plugin-builder.settings.standard.ai-by-declaration": "Let the workbench run what AI does",
     "plugin-builder.settings.standard.refresh-discipline": "Pages update when data changes",
     "plugin-builder.settings.standard.pagination-and-streaming": "Handle long content smoothly"

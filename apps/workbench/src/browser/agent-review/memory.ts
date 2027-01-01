@@ -1,7 +1,7 @@
 import type { DeckChoice } from "./decisions.js";
 
 /** An answer is kept with the version of the card it was given to: another version asks again. */
-export interface SavedChoice { readonly version: string; readonly choice: DeckChoice }
+export interface SavedChoice { readonly version: string; readonly choice: DeckChoice | null; readonly leftOut: readonly string[] }
 type Card = { readonly review_id: string; readonly version: string };
 
 /**
@@ -22,7 +22,7 @@ export function reviewMemory(route: (path: string) => string) {
   };
   const save = (key: string, value: unknown) => {
     drafts.set(key, value);
-    try { if (value) sessionStorage.setItem(key, JSON.stringify(value)); else sessionStorage.removeItem(key); } catch { /* The draft stays for this page only. */ }
+    try { if (value) sessionStorage.setItem(key, JSON.stringify(value)); else sessionStorage.removeItem(key); return true; } catch { return false; }
   };
   const choiceKey = (id: string) => "molis-review-choice:" + list() + ":" + id;
   const folderKey = (id: string) => "molis-review-folder:" + list() + ":" + id;
@@ -35,7 +35,14 @@ export function reviewMemory(route: (path: string) => string) {
       try { if (text) sessionStorage.setItem(noteKey(id), text); else sessionStorage.removeItem(noteKey(id)); } catch { /* The note stays for this page only. */ }
     },
     choice: (id: string) => read<SavedChoice>(choiceKey(id)),
-    saveChoice: (id: string, value: SavedChoice | null) => save(choiceKey(id), value),
+    clearChoice: (id: string) => save(choiceKey(id), null),
+    saveChoice(id: string, version: string, choice: DeckChoice | null, leftOut?: readonly string[]) {
+      const key = choiceKey(id), previous = read<SavedChoice>(key);
+      leftOut ??= previous?.version === version ? previous.leftOut : [];
+      const value = choice || leftOut.length ? { version, choice, leftOut } : null;
+      // At quota, the previous answer may allow more than the person now wants.
+      if (!save(key, value) && value) try { sessionStorage.removeItem(key); } catch { /* Storage is unavailable. */ }
+    },
     folder: (id: string) => read<string>(folderKey(id)),
     saveFolder: (id: string, value: string | null) => save(folderKey(id), value),
     /** The submission this answer went out with while nobody knows whether it was saved. */

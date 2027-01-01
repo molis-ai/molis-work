@@ -15,7 +15,6 @@ type Stored = { partition: string; edit?: string; page?: string; id: string; sub
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
   workspace_id?: string; hand_to?: AssistantSendInput["hand_to"]; edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
-  initialMethod?: () => Promise<AssistantMaterial | null>;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
   context?: AssistantSendInput["context"];
   /** The matter this new conversation belongs to, when it is not the one in hand. */
@@ -34,6 +33,7 @@ type Receipt = { state: "unknown" | "not-sent" } | { state: "sent"; result: Assi
 type Result = { consumed: false } | (AssistantSendResult & { consumed: boolean });
 
 interface Options {
+  initialMethod(project: string): Promise<AssistantMaterial | null>;
   /** The box is this conversation's from now on, before anything of it has been read: what is sent next must be what it shows. */
   entered: () => void;
   /** Saying something new leaves the card they were brought to: their words land at the newest. */
@@ -262,7 +262,9 @@ export function createSend(options: Options) {
     session.problem = null; setPanel(true);
     if (drafted) { leaveCard(); conversation.pending.start(intent.body.submission_id, intent.body.request_id, text, here); if (conversation.nearBottom()) conversation.scrollOwner()?.pin(); }
     try {
-      if (!again && extra.initialMethod) intent.initialMethod = await extra.initialMethod();
+      // The destination and all materials, including methods chosen with /, belong to this send.
+      if (!again && drafted && !body.work_id && !body.work_item_id && !body.for_event && body.scope && body.scope === session.project?.id
+        && !body.materials.length) intent.initialMethod = await options.initialMethod(body.scope);
       if (extra.before) { const revision = await extra.before; if (!extra.projectOnce) intent.body.draft_revision = revision; }
     } catch (error) {
       conversation.pending.settle(intent.body.submission_id); intent.doneWhen?.back(); throw beforeSendFailure(error, readText);

@@ -3,11 +3,14 @@
 // line containing BAD, and formats by removing trailing spaces — the whole document, or only the lines of a range. Before it
 // answers the handshake it asks the client for its configuration and waits for the answer, as real servers do.
 // A line `NEEDS x` is an error (E2) while no open document has a line `HAS x`: one file can be right only once another is there.
-// FAKE_LSP_PULL=1 also offers pull diagnostics; FAKE_LSP_NO_FORMAT=1 offers no formatting; FAKE_LSP_FORMAT_ERROR=1 fails it.
+// FAKE_LSP_PULL=1 also offers pull diagnostics, FAKE_LSP_SLOW=<ms> each answer taking that long, one after another, unless it was called off; a line `SLOW <ms>` makes it so for its own file. FAKE_LSP_LOG=<file>: what it answered; FAKE_LSP_NO_FORMAT=1 offers no formatting; FAKE_LSP_FORMAT_ERROR=1 fails it. FAKE_LSP_EXIT=<word>: it dies of a text with that word.
+
+import { appendFileSync } from "node:fs";
 
 let buffer = Buffer.alloc(0);
 const docs = new Map();
-let nextId = 1000, pendingInit;
+let nextId = 1000, pendingInit, line = Promise.resolve();
+const calledOff = new Set();
 
 const send = (message) => {
   const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message }), "utf8");
@@ -30,8 +33,10 @@ const publish = ({ uri, version }, text, previous) => {
 const trimmed = (lines, from, to) => lines.flatMap((line, index) => index >= from && index <= to && /[ ]+$/.test(line)
   ? [{ range: { start: { line: index, character: line.replace(/[ ]+$/, "").length }, end: { line: index, character: line.length } }, newText: "" }] : []);
 
+const log = (line) => { if (process.env.FAKE_LSP_LOG) appendFileSync(process.env.FAKE_LSP_LOG, line + "\n"); };
 const answer = (message) => {
   const { id, method, params } = message;
+  if (method === "initialize" || method === "textDocument/documentSymbol") log(method);
   if (id !== undefined && method === undefined) {
     if (pendingInit && message.id === pendingInit.asked) { const respond = pendingInit.respond; pendingInit = undefined; respond(); }
     return;
@@ -51,6 +56,7 @@ const answer = (message) => {
     if (method.endsWith("didOpen") && previous) return;
     const text = method.endsWith("didOpen") ? document.text : params.contentChanges.at(-1).text;
     docs.set(document.uri, { text, version: document.version });
+    if (process.env.FAKE_LSP_EXIT && text.includes(process.env.FAKE_LSP_EXIT)) process.exit(1);
     publish(document, text, previous?.version);
     for (const [uri, held] of docs) if (uri !== document.uri && held.text.includes("NEEDS ")) publish({ uri, version: held.version }, held.text);
     return;
@@ -65,7 +71,12 @@ const answer = (message) => {
     send({ id, result: { success: true, body } });
     return;
   }
-  if (method === "textDocument/diagnostic") { send({ id, result: { kind: "full", items: errors(docs.get(params.textDocument.uri)?.text ?? "") } }); return; }
+  if (method === "$/cancelRequest") { calledOff.add(params.id); return; }
+  if (method === "textDocument/diagnostic") {
+    const say = () => { log(method); send({ id, result: { kind: "full", items: errors(text) } }); }, text = docs.get(params.textDocument.uri)?.text ?? "", slow = /^SLOW (\d+)/m.exec(text)?.[1] ?? process.env.FAKE_LSP_SLOW;
+    if (slow) line = line.then(() => calledOff.has(id) ? undefined : new Promise(resolve => setTimeout(() => { say(); resolve(); }, Number(slow)))); else say();
+    return;
+  }
   if (method === "textDocument/formatting" || method === "textDocument/rangeFormatting") {
     if (process.env.FAKE_LSP_FORMAT_ERROR) {
       send({ id, error: { code: -32603, message: "rustfmt.toml: unknown key `max_widht`" } });

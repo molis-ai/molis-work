@@ -16,7 +16,7 @@ import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import {
   CheckCauseError, abortReason, checkLandedFiles, checkProposedWrite, fileUri, startLanguageServer,
-  type ErrorsBefore, type LanguageServerSpec, type LspClient, type ServerCapabilities,
+  type LandedText, type LanguageServerSpec, type LspClient, type ServerCapabilities,
 } from "./lsp-client.js";
 import {
   EXACT_VERSION, PACKAGE_NAME, codeIntelligenceReadiness, ensureTool, installStartNotice,
@@ -48,7 +48,7 @@ export interface SymbolCall {
   readonly afterDispatch?: (collect: () => Promise<string>) => void;
 }
 
-/** What the server finds in one file as it is on disk, without the errors it had before this round first changed it. */
+/** What the server finds in one file as it is on disk, without the errors it had before this round changed any. */
 export interface LandedFile { readonly path: string; readonly diagnostics: AgentWriteChecks["diagnostics"] }
 
 export interface CodeIntelligence {
@@ -58,7 +58,7 @@ export interface CodeIntelligence {
   checkWrite(input: { readonly path: string; readonly before: string | undefined; readonly after: string }): ReturnType<typeof checkProposedWrite>;
   /**
    * The files this round has written, looked at together once they are on disk: while they were being written, one could not know of the others
-   * (115-7). Those whose errors before the round are not known are left out. Undefined: another write began meanwhile, so this says nothing any more.
+   * (115-7). Undefined: another write began meanwhile, so this says nothing any more.
    */
   checkLanded(): Promise<readonly LandedFile[] | undefined>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
@@ -85,6 +85,8 @@ export const BUILTIN_LANGUAGE_SERVERS: readonly LanguageServerSpec[] = [
 const MAX_TEXT_CHARS = 2_000_000;
 // A round reads a bounded number of files: handing the model an unbounded cache would hold whole trees in memory.
 const MAX_OPEN_DOCUMENTS = 64;
+/** How long a look at written files waits for the lookups it stopped for. */
+const LOOKUP_WAIT_MS = 15_000;
 
 /**
  * Validate what a configuration file says about language servers. **Wrong entries are refused, not skipped**: a typo in a
@@ -437,9 +439,18 @@ export function createCodeIntelligence(input: {
   };
   const withDocument = <T>(file: string, operation: () => Promise<T>) => withDocuments([file], operation);
 
-  /** Each file this round has written, as the call named it, with the errors it had before the first of those writes. */
-  const written = new Map<string, { readonly path: string; readonly had: ErrorsBefore }>();
-  let landing: AbortController | undefined;
+  /** Each file this round has written, the newest last: as the call named it, and what a look needs to know of it. */
+  const written = new Map<string, Omit<LandedText, "text" | "server"> & { readonly path: string; readonly server: Awaited<ReturnType<typeof clientFor>> }>();
+  /** The look under way and when it has let go of its files; how many looks and writes there have been, for one before the newest says nothing any more. */
+  let landing: AbortController | undefined, landed: Promise<unknown> = Promise.resolve(), looks = 0, writes = 0;
+  const lookups = new Set<Promise<unknown>>();
+  /** A lookup goes by the files as they are. A look at written files shows the server older ones too, so it stops for a lookup and begins again after it. */
+  const lookup = <T>(work: () => Promise<T>): Promise<T> => {
+    landing?.abort();
+    const current: Promise<T> = landed.then(work).finally(() => lookups.delete(current));
+    lookups.add(current);
+    return current;
+  };
 
   const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
@@ -453,7 +464,7 @@ export function createCodeIntelligence(input: {
     const key = `${resolved.command}\u0000${(resolved.args ?? []).join("\u0000")}`;
     const ensured = ensureClient(key, resolved, found.spec);
     const client = callSignal ? await waitWithSignal(ensured, callSignal) : await ensured;
-    return { client, languageId: found.languageId, name: path.basename(resolved.command), capabilities: abilities.get(client) ?? {} };
+    return { key, client, languageId: found.languageId, name: path.basename(resolved.command), capabilities: abilities.get(client) ?? {} };
   };
 
   const open = async (absolute: string, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
@@ -474,11 +485,11 @@ export function createCodeIntelligence(input: {
     if (input.protectedPath(requested)) throw new Error(say("outside"));
     const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say, input.protectedPath);
     const notice = call.afterDispatch ? installStartNotice() : undefined;
-    const result = withDocument(absolute, async () => {
+    const result = lookup(() => withDocument(absolute, async () => {
       call.signal?.throwIfAborted();
       const { client, text } = await open(absolute, call.signal, notice?.notify);
       return querySymbols(client, text, absolute, realRoot, requested, symbol, call.args, say, call.signal);
-    }).catch(error => translateSymbolError(error, absolute, call.signal, closed, say));
+    })).catch(error => translateSymbolError(error, absolute, call.signal, closed, say));
     if (!call.afterDispatch || !notice) return result;
     // Once npm has been dispatched, the round owns the child. The SDK can collect the lookup after the
     // dispatch receipt closes, with the same caller/round cancellation as a locally installed server.
@@ -488,39 +499,63 @@ export function createCodeIntelligence(input: {
     return "";
   };
 
+  /** One look at the files this round has written, all of them held meanwhile. */
+  const lookAtWritten = (signal: AbortSignal): Promise<readonly LandedFile[]> => {
+    // A server is not handed more than a round may hold open.
+    const all = [...written.values()], known = all.slice(-MAX_OPEN_DOCUMENTS), left = all.slice(0, -MAX_OPEN_DOCUMENTS);
+    return withDocuments(known.map(one => one.absolute), async () => {
+      // What lookups left open is as it was then, and a command may have changed it since.
+      for (const file of [...texts.keys()]) closeDocument(file);
+      const files = await Promise.all(known.map(async one => {
+        // Asked again: a command may have put a link in its place, or taken it away.
+        const there = await insideRootForWrite(input.rootPath, one.path, input.protectedPath).catch(() => undefined);
+        const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
+        // By the same program as it runs now: the next write may have started it again. A look starts none.
+        const client = clients.get(one.server.key), server = client?.alive ? { ...one.server, client, capabilities: abilities.get(client) ?? {} } : undefined;
+        return { one, landed: { ...one, text: text === undefined || text.length > MAX_TEXT_CHARS ? undefined : text, server } as LandedText };
+      }));
+      signal.throwIfAborted();
+      try {
+        const found = await checkLandedFiles(files.map(({ landed }) => landed), { closeDocument, signal });
+        return [...left.map(({ path: name }): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "incomplete", reason: "more files were written than are looked at together" } })),
+          ...files.flatMap(({ one, landed }, at): LandedFile[] => landed.text === undefined ? [] : [{ path: one.path, diagnostics: found[at]! }])];
+      } finally {
+        // What a file had before the round does not change: it is asked for once, even by a look that is cut short.
+        for (const { one, landed } of files) { if (landed.had) one.had = landed.had; if (landed.missed) one.missed = true; }
+      }
+    });
+  };
+
   return {
     symbolIndex,
     readiness: () => codeIntelligenceReadiness({ servers: input.servers, rootPath: input.rootPath, findProgram: input.findProgram,
       ...(input.tools === undefined ? {} : { tools: { root: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) } }) }),
     checkWrite: async ({ path: requested, before, after }) => {
       // The next write waits for no look at the ones before it: they are looked at again together with it.
+      writes += 1;
       landing?.abort();
       const absolute = await insideRootForWrite(input.rootPath, requested, input.protectedPath);
-      const { had, ...checked } = await withDocument(absolute, () => checkProposedWrite({ clientFor, closeDocument }, { absolute, before, after }));
-      if (!written.has(absolute)) written.set(absolute, { path: requested, had });
+      let server: Awaited<ReturnType<typeof clientFor>> | undefined;
+      const checked = await withDocument(absolute, () => checkProposedWrite({ clientFor: async file => server = await clientFor(file), closeDocument }, { absolute, before, after }));
+      const first = written.get(absolute), at = server ?? first?.server;
+      written.delete(absolute);
+      if (at) written.set(absolute, { absolute, path: path.posix.normalize(requested), server: at, before: first ? first.before : before, ...(first?.had ? { had: first.had } : {}), ...(first?.missed ? { missed: true } : {}) });
       return checked;
     },
     async checkLanded() {
       landing?.abort();
-      const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
-      // The newest: a server is not handed more than a round may hold open.
-      const known = [...written].flatMap(([absolute, { path: requested, had }]) => had ? [{ absolute, requested, had }] : []).slice(-MAX_OPEN_DOCUMENTS);
-      try {
-        return await withDocuments(known.map(one => one.absolute), async () => {
-          const files = (await Promise.all(known.map(async one => {
-            // Asked again: a command may have put a link in its place, or taken it away.
-            const there = await insideRootForWrite(input.rootPath, one.requested, input.protectedPath).catch(() => undefined);
-            const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
-            return text === undefined || text.length > MAX_TEXT_CHARS ? [] : [{ ...one, text }];
-          }))).flat();
-          signal.throwIfAborted();
-          const found = await checkLandedFiles({ clientFor: file => clientFor(file, signal), closeDocument }, files, signal);
-          return files.map((one, at) => ({ path: one.requested, diagnostics: found[at]! }));
-        });
-      } catch (error) {
-        if (signal.aborted) return undefined;
-        throw error;
-      } finally { if (landing === mine) landing = undefined; }
+      const from = writes, turn = ++looks, over = () => lifetime.signal.aborted || writes !== from || looks !== turn;
+      for (;;) {
+        // A lookup that goes on for long is no reason to keep a round from ending.
+        for (const until = performance.now() + LOOKUP_WAIT_MS; lookups.size && !over() && performance.now() < until;) await Promise.race([Promise.allSettled(lookups), new Promise(resolve => setTimeout(resolve, LOOKUP_WAIT_MS).unref())]);
+        if (lookups.size || over()) return undefined;
+        const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
+        const current = lookAtWritten(signal);
+        landed = current.catch(() => undefined);
+        try { return await current; }
+        catch (error) { if (!signal.aborted) throw error; if (over()) return undefined; }
+        finally { if (landing === mine) landing = undefined; }
+      }
     },
     async close() {
       closed = true;

@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "1cb254fd160de14476227ea76434493de1e4e887",
+    "commit": "7b3ddaa1532352c73c85c5552f841f605bd74b40",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 1cb254fd16 (Prologue PRs #314 to #318, tree 65fdc6cf2a0f74696d30f14c5fa2be11e8c5bf12), after #313. A tool-before hook may wait for the person: the stop of the run ends that wait at once and the tool does not run; a browser page can be laid out at another width, which voids what was seen before; and a model told that the person has the interface looks once more, which is where an App waits (#318). A helper keeps the attempt it was given when its work goes on early (#315), the task that goes on takes only that attempt's report (#316), and a cancelled helper gives its step back to whom it was sent by, also after a restart (#317). #314 only changes tests."
+    "note": "Official main commit 7b3ddaa153 (Prologue PR #319, tree 94114f96ecccedf59cb2ccb03024346f461b0c10), after #318. The fixed key shapes that are refused before anything is stored or written take one more: `sk-` and exactly 32 lowercase letters and digits, with both in it, as DeepSeek's keys are. Nothing else in the package changed."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2144005,
-    "sha256": "f8ab13fab0481dad07dc0b66a7e90eaeb8cc2f28d5a3da7600209a305bc9f801",
-    "integrity": "sha512-wh5NjU01cEhvHFvve30aBVed9BjJ3QUsLDulk0RmZfyPFXkXQ2XUaBLI8itISMSHRH9WsjtwcW3NQn+zyBEWzg=="
+    "bytes": 2144180,
+    "sha256": "60e478db77508c66471f68082808d618da6f747414bac27b0771c959463014e6",
+    "integrity": "sha512-KnWK9iqTO8f1qOpUQ19T9InbKPEbxsE8GGhndCxCxXtCzEaRY5eklkPxQB99T6TXRpY+E/8yuPWbN7Jn/Vnt5w=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 1cb254fd160de14476227ea76434493de1e4e887 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 7b3ddaa1532352c73c85c5552f841f605bd74b40 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-30",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2144005 bytes)."
+    "packedOn": "2026-12-31",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2144180 bytes)."
   }
 }

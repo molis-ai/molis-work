@@ -117,7 +117,7 @@ const codexAdapter: ExternalSessionSourceAdapter = {
       known ? { position: known } : "since" in from ? from : undefined);
     const index = known ? entries.findIndex(({ position }) => position === known) : -1, lost = Boolean(known) && index < 0;
     return {
-      cursor: entries.at(-1)?.position ?? "", lost: lost || reached === "limit", over: activity === "unknown" ? null : activity === "idle",
+      cursor: entries.at(-1)?.position ?? null, lost: lost || reached === "limit", over: activity === "unknown" ? null : activity === "idle",
       added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !("since" in from) || at !== null && at > from.since)
         .map(({ position, role, at, message_id }) => ({ position, role, at, message_id: message_id ?? null })),
     };

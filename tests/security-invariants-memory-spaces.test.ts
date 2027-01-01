@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentMemoryCaller } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryConsumer, MemoryForgetting, MemoryPageResponse, MemorySpaces, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryCaller, MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
+import { bindableSpaces, defaultPrefs, switchesOf, type BroughtCategories, type MemoryCaller, type MemoryCardsPort, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
+import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
-import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { recallEveryCard } from "./fixtures/recall-every-card.js";
@@ -338,4 +340,125 @@ test("P1-4 crash recovery recordMissed records character_id so assertStands enfo
   assert.equal(widened?.kind, "spaces");
   assert.equal(widened?.character_id, null);
   for (const who of [aiMina, aiLeo, baseAi]) service.assertStands(who, [kept.memory_id]);
+});
+
+test("P1-15 plugin experience/fact on everywhere cards stays locked to current project across write, learnFromWork, candidate accept, and runtime promote", { timeout: 60_000 }, async t => {
+  const CARD = `${TABLES}/work/everywhere-notes`;
+  const brought: BroughtCategories[] = [{
+    provider_id: TABLES, name: "表格",
+    categories: [{
+      category_id: "work", suggests_everywhere: false,
+      shown: { name: "工作", keeps: "工作记录", open_when: "干活时" },
+      model: { keeps: "Work notes", open_when: "When working" },
+      cards: [{
+        card_id: "everywhere-notes", suggests_everywhere: true,
+        shown: { name: "通用笔记", keeps: "通用规则与经验", open_when: "打开时" },
+        model: { keeps: "General notes", open_when: "Always" },
+      }],
+    }],
+  }];
+  const cards: MemoryCardsPort = { brought: () => brought, opens: () => "usual", closed: () => false };
+  const originals = originalMemorySources(["project-a", "project-b"]), extraction = scriptedMemoryExtraction();
+  const f = await memoryServiceHome(t, {
+    projects: ["project-a", "project-b", PERSONAL], cards, sources: originals.port, generate: extraction.generate,
+    access: { crosses: () => false, projects: () => ["project-a", "project-b"] },
+  });
+  const service = await f.open();
+  await service.changeCards(person(), { action: "edit", id: CARD, everywhere: true });
+  const pluginA = reader("project-a", "agent", TABLES), assistantA = reader("project-a", "assistant");
+
+  // 1. Direct write on an everywhere:true card: plugin experience/fact stay in ["project-a"], plugin preference/convention and Assistant experience/fact widen to ["*"].
+  const pluginExp = await service.write(pluginA, { text: "插件经验：导出分页", said: "插件经验：导出分页", kind: "experience", card_id: CARD }, { originals: ["插件经验：导出分页"] });
+  const pluginFact = await service.write(pluginA, { text: "插件事实：表名叫 orders", said: "插件事实：表名叫 orders", kind: "fact", card_id: CARD }, { originals: ["插件事实：表名叫 orders"] });
+  const pluginPref = await service.write(pluginA, { text: "插件偏好：列宽紧凑", said: "插件偏好：列宽紧凑", kind: "preference", card_id: CARD }, { originals: ["插件偏好：列宽紧凑"] });
+  const asstExp = await service.write(assistantA, { text: "助理经验：先看日志", said: "助理经验：先看日志", kind: "experience", card_id: CARD }, { originals: ["助理经验：先看日志"] });
+  assert.deepEqual(pluginExp.memory!.spaces, ["project-a"], "plugin experience on everywhere card must stay in project-a");
+  assert.deepEqual(pluginFact.memory!.spaces, ["project-a"], "plugin fact on everywhere card must stay in project-a");
+  assert.deepEqual(pluginPref.memory!.spaces, ["*"], "plugin preference on everywhere card still widens to ['*']");
+  assert.deepEqual(asstExp.memory!.spaces, ["*"], "Assistant experience on everywhere card still widens to ['*']");
+  // Plugin AI in project-a reads its own experience back, while project-b does not see it.
+  const pluginReadA = (await service.list(pluginA, { card_id: CARD })).items.map(i => i.text);
+  const readB = (await service.list(reader("project-b", "assistant"), { card_id: CARD })).items.map(i => i.text);
+  assert.ok(pluginReadA.includes("插件经验：导出分页") && pluginReadA.includes("插件事实：表名叫 orders"));
+  assert.ok(!readB.includes("插件经验：导出分页") && !readB.includes("插件事实：表名叫 orders"));
+
+  // 2. learnFromWork auto-write (offer) on an everywhere:true card keeps plugin experience in ["project-a"].
+  const autoQuote = "测试缓存清理以后再跑";
+  extraction.set([{ kind: "experience", basis: "explicit", text: autoQuote, quote: autoQuote, card: "通用笔记" }]);
+  const autoLearned = await service.learnFromWork(pluginA, { said: [autoQuote], sources: [originals.add("auto-exp", autoQuote)] });
+  assert.equal(autoLearned.learned[0]?.outcome, "written");
+  const autoMem = (await service.list(person())).items.find(i => i.text === autoQuote)!;
+  assert.deepEqual(autoMem.spaces, ["project-a"], "plugin auto-formed experience on everywhere card stays in project-a");
+
+  // 3. Held candidates from plugin callers (custom plugin scene, common-scene plugin, and for_plugin Assistant) on everywhere:true card stay in ["project-a"] on accept, and candidateView strips from_plugin.
+  savePrefs(service, person("project-a"), "project", { auto: false });
+  const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const candQuote = "联调环境要先起队列";
+  extraction.set([{ kind: "experience", basis: "explicit", text: candQuote, quote: candQuote, card: "通用笔记" }]);
+  const held = await service.learnFromWork({ ...reader("project-a", "agent", CODING), current_scene: "coding" }, { said: [candQuote], sources: [originals.add("cand-exp", candQuote)] });
+  assert.equal(held.learned[0]?.outcome, "candidate");
+  const accepted = await service.accept(person(), held.learned[0]!.candidate_id!);
+  assert.deepEqual(accepted.memory!.spaces, ["project-a"], "accepting plugin-scene experience on everywhere card must not widen to ['*']");
+
+  const commonQuote = "大表导出前先关自动汇总";
+  extraction.set([{ kind: "experience", basis: "explicit", text: commonQuote, quote: commonQuote, card: "通用笔记" }]);
+  const heldCommon = await service.learnFromWork(pluginA, { said: [commonQuote], sources: [originals.add("cand-common-exp", commonQuote)] });
+  assert.equal(heldCommon.learned[0]?.outcome, "candidate");
+  const listedCommon = (await service.candidates(person())).find(c => c.candidate_id === heldCommon.learned[0]!.candidate_id!);
+  assert.ok(listedCommon && !("from_plugin" in listedCommon), "candidateView strips internal from_plugin marker");
+  const acceptedCommon = await service.accept(person(), heldCommon.learned[0]!.candidate_id!);
+  assert.deepEqual(acceptedCommon.memory!.spaces, ["project-a"], "accepting common-scene plugin experience on everywhere card must not widen to ['*']");
+
+  const forPluginFact = await service.propose({ ...assistantA, for_plugin: TABLES, operation_id: "for-plugin-fact" }, { text: "表格插件只读视图叫 v_orders", kind: "fact", basis: "explicit", why: "提过", from: "work", card_id: CARD });
+  assert.ok(!("from_plugin" in forPluginFact), "propose candidateView strips internal from_plugin marker");
+  const acceptedForPlugin = await service.accept(person(), forPluginFact.candidate_id);
+  assert.deepEqual(acceptedForPlugin.memory!.spaces, ["project-a"], "accepting for_plugin Assistant fact on everywhere card must not widen to ['*']");
+
+  // 4. memoryRuntimePolicy enforces pluginReadsKind on operation === "promote" for non-person plugin callers.
+  const prefs = { personal: defaultPrefs(), project: defaultPrefs() };
+  const policy = memoryRuntimePolicy(() => ({
+    skipped: () => [], alive: () => true, forgettingPhase: () => service.forgettingPhase(),
+    prefsIn: space => prefs[switchesOf(space).scope],
+    cards: () => ({ access: () => "usual", inFull: false }),
+    lastKnown: () => ({ spaces: [] }),
+    bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (_a, scope) => prefs[scope], access: { mayUse: () => true, crosses: () => false, projects: () => ["project-a"] }, gives: () => true }, automatic),
+    projectExists: async id => id === "project-a", deletingProject: () => undefined,
+  }));
+  const pluginCaller: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "plugin", current_scene: "common", plugin_id: TABLES, purpose: "task", spaces: ["*", "project-a"] };
+  const promoteReq = { appId: "io.molis.work", action: "approve", operation: "promote", origin: "app", context: { consumer: "plugin", currentScene: "common", purpose: "task" }, scopes: [STORE] } as never;
+  const promoteWith = (kind: string, spaces: string[]) => policy.authorize(pluginCaller, promoteReq, undefined, { meta: { kind, namespace: TABLES, applies_when: { spaces } } } as never);
+  assert.equal((await promoteWith("experience", ["*"])).allowed, false, "plugin promote of experience into ['*'] is denied");
+  assert.equal((await promoteWith("fact", ["*"])).allowed, false, "plugin promote of fact into ['*'] is denied");
+  assert.equal((await promoteWith("experience", ["project-a"])).allowed, true, "plugin promote of experience into own project is allowed");
+  assert.equal((await promoteWith("preference", ["*"])).allowed, true, "plugin promote of preference into ['*'] is allowed");
+
+  // P1-C: Assistant acting `for_plugin` (no `plugin_id`) is also constrained by `reachesPlugin` on both `save` and `promote`.
+  const forPluginCaller: AgentMemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", for_plugin: TABLES, purpose: "task", spaces: ["*", "project-a"] };
+  const asstOp = (operation: "save" | "promote", kind: string, spaces: string[]) => policy.authorize(
+    forPluginCaller,
+    { appId: "io.molis.work", action: operation === "promote" ? "approve" : "write", operation, origin: "app", context: { consumer: "assistant", currentScene: "assistant", purpose: "task" }, scopes: [STORE] } as never,
+    undefined,
+    { meta: { kind, applies_when: { spaces } } } as never,
+  );
+  for (const op of ["save", "promote"] as const) {
+    for (const kind of ["fact", "experience"] as const) {
+      assert.equal((await asstOp(op, kind, ["*"])).allowed, false, `for_plugin ${op} of ${kind} into ['*'] is denied`);
+      assert.equal((await asstOp(op, kind, [PERSONAL])).allowed, false, `for_plugin ${op} of ${kind} into [personal] is denied`);
+      assert.equal((await asstOp(op, kind, ["project-a"])).allowed, true, `for_plugin ${op} of ${kind} into own project is allowed`);
+    }
+    assert.equal((await asstOp(op, "preference", ["*"])).allowed, true, `for_plugin ${op} of preference into ['*'] is allowed`);
+  }
+});
+
+test("P2-8① namesBy omits naming records for a memory while hidden in the forgetting take-back window", { timeout: 60_000 }, async t => {
+  const f = await home(t);
+  const pref = await f.keep("标题先写模块名", ["project-a"], "preference");
+  f.service.noteName(person("project-a"), { by: "assistant", project_id: "project-a", kind: "work", id: "w-1", name: "登录页周报" }, [pref.memory_id]);
+  assert.equal(f.service.namesBy(LOCAL_PERSON_ACTOR_ID, pref.memory_id).length, 1);
+
+  const receipt = await f.service.forget({ ...person("project-a"), operation_id: "forget-name-hide" }, [pref.memory_id]);
+  assert.deepEqual(f.service.namesBy(LOCAL_PERSON_ACTOR_ID, pref.memory_id), [], "forgotten memory in take-back window returns no naming records");
+
+  f.service.takeBack(person("project-a"), receipt.forget_id);
+  assert.equal(f.service.namesBy(LOCAL_PERSON_ACTOR_ID, pref.memory_id).length, 1, "taking back forgetting restores naming records");
 });

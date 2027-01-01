@@ -164,4 +164,14 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   assert.doesNotMatch(html, /id="molis-work-data"/u);
   const initialIndex = html.indexOf("data-plugin-initial");
   assert.ok(initialIndex >= 0 && initialIndex < html.indexOf("/assets/molis-work-workbench.js"));
+
+  const goal_id = goal.goal_id;
+  await command.invoke(goalsActions.archive, { goal_id, archived: true, reason: "Keep for reference", idempotency_key: randomUUID() });
+  for (const trashed of [true, false]) {
+    await command.invoke(goalsActions.trash, { goal_id, trashed, reason: "Sort past projects", idempotency_key: randomUUID() });
+    const { collection, selected } = await actions.invoke(goalsActions.stage, { collection: trashed ? "trash" : "archive", goal_id });
+    assert.equal(selected?.goal_id, goal_id);
+    assert.deepEqual([collection.goals, collection.archived_goals, collection.trashed_goals].map(list => list.some(item => item.goal.goal_id === goal_id)),
+      [false, !trashed, trashed], "restoring a trashed archive returns it to the archive only");
+  }
 });

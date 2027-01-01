@@ -122,6 +122,21 @@ test("114-3a switch spaces, enable a required plugin and install only where conf
   await browser.click("[data-install-confirm]");
   await browser.waitFor("document.querySelector('[data-plugin-trust-preview]').hidden");
   assert.equal((await members(projectId)).includes(PACKAGE_PLUGIN_ID), true);
+
+  // Both spaces already have this version. Done just closes, even after switching spaces.
+  await pickFile(bundle);
+  const installed = "document.querySelector('.plugin-trust-review .plugin-trust-facts') && !document.querySelector('[data-install-confirm]')";
+  await browser.waitFor(installed);
+  await change(PERSONAL_SPACE_PROJECT_ID);
+  await browser.waitFor(installed);
+  assert.deepEqual(await browser.evaluate(`(() => {
+    const { molisWorkRequest: request, molisToast: toast } = window, effects = [];
+    window.molisWorkRequest = Object.assign((path, options) => { effects.push(path); return request(path, options); }, request);
+    window.molisToast = message => effects.push(message);
+    try { document.querySelector('.plugin-trust-review .plugin-trust-actions button').click(); }
+    finally { Object.assign(window, { molisWorkRequest: request, molisToast: toast }); }
+    return [document.querySelector('[data-plugin-trust-preview]').hidden, effects];
+  })()`), [true, []]);
 });
 
 test("114-3a a plugin page can hand off a package, while the space picker and final choice stay in Settings", sandboxTimeout, async t => {

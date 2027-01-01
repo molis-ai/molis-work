@@ -65,7 +65,7 @@ test("Qwen Code: the person's words, the steps and a subagent's record are told 
       { native_id: "agent-explore-7f", title: "look around", directory: "/work/demo", last_activity_at: at(8), forked_from_native_id: "q-1", subagent: true },
       { native_id: "q-1", title: "One command", directory: "/work/demo", last_activity_at: at(7), forked_from_native_id: null, subagent: undefined },
     ]);
-    assert.deepEqual(await qwen.said("q-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step run_shell_command ok: {"command":"echo hi"}\nhi', "you: and be brief", "you: look at @README.md please", "note: [附件未读取]", "you: go on"]);
+    assert.deepEqual(await qwen.said("q-1"), ["you: please run one command", "tool: I will run one command first.", 'tool_step run_shell_command ok: {"command":"echo hi"}\nhi', "you: and be brief", "you: look at @README.md please", "note: [Attachment not read]", "you: go on"]);
     const first = await qwen.news("q-1");
     await appendFile(file, lines({ uuid: "h", ...about, timestamp: at(9), type: "assistant", message: { role: "model", parts: [{ text: "Done." }] } }));
     const next = await qwen.news("q-1", { cursor: first.cursor });

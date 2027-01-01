@@ -50,7 +50,7 @@ import {
   type ResolvedDerivedSnapshot,
   type SessionsCaller,
 } from "./runtime-view.js";
-import { readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
+import { readFollowCounts, readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 export interface ActiveSessionOperationTarget {
   readonly entry_id: ExternalToolId | null;
@@ -177,11 +177,16 @@ function readableSources(store: SessionsStore, ports: SessionsPorts, { dirMap, w
   return { sources, linkedDirectories };
 }
 
-/** Every session that may be read and is filed in the project; those in none for `null`. */
-export function filedSessions(project_id: string | null, store: SessionsStore, ports: SessionsPorts): Promise<StoredExternalSessionRow[]> {
+export function followCounts(project_id: string, store: SessionsStore, ports: SessionsPorts) {
+  return ports.projects.read(snapshot => readFollowCounts(store.db, snapshot,
+    readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), project_id));
+}
+
+/** Every session that may be read and is filed in the project. */
+export function filedSessions(project_id: string, store: SessionsStore, ports: SessionsPorts): Promise<StoredExternalSessionRow[]> {
   return ports.projects.read(snapshot => readSessionPage(store.db, snapshot, {
-    ...readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), person: true, project: project_id,
-    view: project_id === null ? "unfiled" : "project", entries: [], needle: "", position: null, limit: Number.MAX_SAFE_INTEGER - 1,
+    ...readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), project: project_id,
+    view: "project", entries: [], needle: "", position: null, limit: Number.MAX_SAFE_INTEGER - 1,
   }).sessions);
 }
 
@@ -226,7 +231,7 @@ export async function runSessionList(
     const freshSourceRows = isPerson ? store.sources() : sourceRows;
     const { sources: allowed, linkedDirectories } = readableSources(store, ports, { dirMap, workspaces }, needle);
     const result = readSessionPage(store.db, snapshot, {
-      sources: allowed, linkedDirectories, person: isPerson, project: caller.project_id,
+      sources: allowed, linkedDirectories, project: caller.project_id,
       view: input.view, entries: [...entryFilter ?? []], needle: needle ?? "", position, limit,
     });
     const decisions = { get: (key: string) => store.decisions.getAttributionDecision(key) ?? undefined };
@@ -309,8 +314,10 @@ export async function runHistoryRead(
   store: SessionsStore,
   ports: SessionsPorts,
   activeOps?: ActiveSessionOperations,
+  options?: { readonly forceOther?: boolean; readonly beforeRead?: (signal: AbortSignal) => Promise<void> },
 ): Promise<ExternalSessionHistoryOutput> {
   const isPerson = isPersonalCaller(caller);
+  const redact = !isPerson || options?.forceOther === true;
   if (!isPerson && !caller.project_id) throw projectRequired();
   const limit = clampLimit(input.limit, EXTERNAL_SESSION_HISTORY_DEFAULT, EXTERNAL_SESSION_HISTORY_MAX);
   const precheck = await precheckHistoryRead(input, caller, isPerson, store, ports);
@@ -330,9 +337,14 @@ export async function runHistoryRead(
     if (!isPerson && permitScopeKey && store.decisions.revocationCount(permitScopeKey, capability.sessionsRead) !== precheck.permitRevocations) {
       throw errors.scope_changed("Project AI read permission changed during the session read", { key: "workbench.sessions.error.ai-permission-changed" });
     }
+    if (options?.beforeRead) {
+      await options.beforeRead(signal);
+      if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
+      signal.throwIfAborted();
+    }
     let readOut: Awaited<ReturnType<NonNullable<ExternalSessionSourceAdapter["readHistory"]>>>;
     try {
-      readOut = await precheck.adapter.readHistory!(adapterContext, precheck.session.native_id, { from: input.from, limit, query: input.query, reader: isPerson ? "person" : "other" }, signal);
+      readOut = await precheck.adapter.readHistory!(adapterContext, precheck.session.native_id, { from: input.from, limit, query: input.query, reader: redact ? "other" : "person" }, signal);
     } catch (error) {
       if (tracked?.revocationSignal.aborted) throw tracked.revocationSignal.reason;
       rethrowAdapterError(error, precheck.session.entry_id, precheck.session.location_key, store, ports, signal);
@@ -368,7 +380,7 @@ export async function runHistoryRead(
       }
       return {
         session_key: liveSession.session_key, session: isPerson ? row : toRowSummary(row),
-        entries: isPerson ? readOut.entries : readOut.entries.map(entry => ({ ...entry, text: redactSecrets(entry.text) })),
+        entries: redact ? readOut.entries.map(entry => ({ ...entry, text: redactSecrets(entry.text) })) : readOut.entries,
         older_cursor: readOut.older_cursor, newer_cursor: readOut.newer_cursor, matches: readOut.matches,
         search: readOut.search, read_state: readOut.read_state, stopped: readOut.stopped, activity: readOut.activity, trust: "untrusted",
       };

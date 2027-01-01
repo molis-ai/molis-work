@@ -69,6 +69,20 @@ export const pluginReadsKind = (kind: MemoryFormalKind | string | undefined, spa
   kind === "preference" || kind === "convention" || (kind === "fact" || kind === "experience") && here !== PERSONAL_SPACE_PROJECT_ID && spaces.includes(here);
 
 /**
+ * Where a memory filed on a card is used: `card.everywhere` widens it to `["*"]`, except plugin-originated writes
+ * whose kind a plugin cannot read back from `["*"]` stay locked to `[here]` (S-memory-spaces, decision 139 ④).
+ */
+export function cardMemorySpaces(
+  caller: { readonly person?: boolean; readonly consumer?: string; readonly plugin_id?: string | null; readonly for_plugin?: string },
+  kind: MemoryFormalKind | string | undefined,
+  here: string,
+  everywhere: boolean,
+): MemorySpaces {
+  const fromPlugin = !caller.person && (reachesPlugin(caller) || caller.consumer === "plugin");
+  return everywhere && (!fromPlugin || pluginReadsKind(kind, [MEMORY_EVERYWHERE], here)) ? [MEMORY_EVERYWHERE] : [here];
+}
+
+/**
  * Whether a reader's call may be handed this memory once its spaces allow it: a plugin's own memories are read by that plugin alone, and
  * what a card lets through is `access` (谁会翻), as any AI is given when no card says otherwise.
  */

@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import type {
@@ -641,7 +642,7 @@ function bindSearchPaletteEvents(s: SearchState) {
 
 function handleSearchPaletteKeyboard(s: SearchState, event: KeyboardEvent) {
   // While an input method is composing, the arrows, Enter and Esc are its own.
-  if (event.isComposing || event.keyCode === 229) return false;
+  if (composing(event)) return false;
   const meta = event.metaKey || event.ctrlKey;
   const shortcut = meta && !event.shiftKey && !event.altKey && event.key.toLowerCase();
   if (

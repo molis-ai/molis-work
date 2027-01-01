@@ -193,6 +193,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
+  state.laterSteps.drop(started.run.ref.id);
   void deps.folderChecks?.roundEnded(started.run.ref.id).catch(() => undefined);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   // While the Host closes nothing more is settled: it is as it starts again.

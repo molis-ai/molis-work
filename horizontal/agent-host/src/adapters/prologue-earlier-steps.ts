@@ -103,8 +103,14 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
     };
     const isLiveResource = async (ref: ExactRef<"resource">): Promise<boolean> => {
       if (deps.runtime.resources.inspect(ref) === undefined) return false;
-      const life = await deps.runtime.resources.lifeOf?.(ref)?.catch(() => undefined);
-      return life === undefined || life.state === "live";
+      const lifeOf = deps.runtime.resources.lifeOf;
+      if (!lifeOf) return true;
+      try {
+        const life = await lifeOf(ref);
+        return life?.state === "live";
+      } catch {
+        return false;
+      }
     };
 
     const ended = await session.terminalRuns();
@@ -112,9 +118,9 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
     const currentAt = runId === undefined ? allRounds.length - 1 : allRounds.indexOf(runId);
     const rounds = currentAt >= 0 ? allRounds.slice(0, currentAt + 1) : allRounds, last = rounds.length;
     // Restrict readable rounds to the current turn's contiguous isolation boundary (role, Character, folder, MCP assets).
-    let floor = 0;
     const currentRunId = rounds.at(-1);
     const currentAttempt = currentRunId ? await attemptOf(currentRunId, true) : undefined;
+    let floor = rounds.length;
     if (currentAttempt) {
       const currentBoundary = boundaryKey(currentAttempt);
       floor = rounds.length - 1;

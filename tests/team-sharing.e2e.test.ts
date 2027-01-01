@@ -223,7 +223,7 @@ test("member saves a draft, owner inspects only after confirmation and loses the
     bundle:true,write:false,format:"iife",globalName:"Desk"});
   const messages=JSON.parse(await readFile(new URL("../../resources/locales/zh.json",source),"utf8")).messages;
   const calls:string[]=[];
-  let saved:Record<string, unknown>|undefined;
+  let saved:Record<string, unknown>|undefined, pendingMode:"doc"|"att"|"none"="doc";
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url!,"http://localhost");
     if(url.pathname==="/panel.js"){res.setHeader("Content-Type","text/javascript");res.end(bundle.outputFiles[0]!.text);return;}
@@ -233,7 +233,15 @@ test("member saves a draft, owner inspects only after confirmation and loses the
         <script src="/panel.js"></script><script>
         Desk.installTextForTest({locale:"zh",packs:[{format_version:1,owner:"workbench",locale:"zh",messages:${JSON.stringify(messages)}}]});
         globalThis.t=Desk.t;globalThis.format={date:s=>s,number:String};
-        globalThis.molisWorkRequest=async(url,init)=>(await fetch(url,{...init,body:JSON.stringify(init.body)})).json();
+        let lists=0, saves=0, failList;
+        globalThis.molisWorkRequest=async(url,init)=>{
+          if(init.body?.action==="save")saves++;
+          if(url.includes("action=list") && ++lists<=2){
+            if(lists===1)await new Promise(resolve=>{failList=resolve;});
+            throw new Error("list offline");
+          }
+          return (await fetch(url,{...init,body:JSON.stringify(init.body)})).json();
+        };
         Desk.bindMyWorkbench(document.body);
         document.querySelector("aside").append(Desk.teamWorkbenchManagement("team",{teamId:"team",role:"OWNER",membershipId:"boss",workbenchEpoch:0},new AbortController().signal));
         </script></body>`);return;
@@ -245,12 +253,15 @@ test("member saves a draft, owner inspects only after confirmation and loses the
     if(url.pathname!=="/api/team-workbench"){res.writeHead(204);res.end();return;}
     if(req.method==="POST"){
       let body="";for await(const chunk of req)body+=chunk;
-      saved=JSON.parse(body);res.end(JSON.stringify({accepted:true}));return;
+      saved=JSON.parse(body);
+      if(saved?.replaces)pendingMode="att";
+      if(saved?.action==="discard"){pendingMode="none";res.end(JSON.stringify({discarded:true}));return;}
+      res.end(JSON.stringify({accepted:true}));return;
     }
     const action=url.searchParams.get("action");
     if(url.searchParams.get("desk"))calls.push(action!);
-    const rows=action==="pending"?[{item:"local",operationId:"unsent",title:"Pending draft",kind:"document",revision:0,content:"unsent"}]:
-      saved?[{...saved,revision:1,updated:10000}]:[];
+    const rows=action==="pending"?(pendingMode==="att"?[{item:"att-1",operationId:"op-att",title:"Pending file",kind:"attachment",revision:0,content:JSON.stringify({type:"text/plain",bytes:"cmF3"})}]:pendingMode==="doc"?[{item:"local",operationId:"unsent",title:"Pending draft",kind:"document",revision:0,content:"unsent"}]:[]):
+      saved&&saved.action!=="discard"?[{...saved,revision:1,updated:10000}]:[];
     res.end(JSON.stringify(action==="index"?{member:"boss",owner:true,desks:[{id:"desk",name:"林晓",total:1,updated:10000}],recipients:[],pending:[],notices:[]}: {rows}));
   }).listen(0,"127.0.0.1");
   await once(server,"listening");
@@ -267,9 +278,17 @@ test("member saves a draft, owner inspects only after confirmation and loses the
     await page.click("[data-my-workbench] .desk-panel > div > button");
     await page.wait("!!document.querySelector('textarea')");
     await page.evaluate("document.querySelector('textarea').value='changed';document.querySelector('textarea').dispatchEvent(new Event('input'))");
+    await page.evaluate("failList()");
+    const retry=`[...document.querySelectorAll('[data-my-workbench] button')].find(b=>b.textContent===t.text('common.control.retry'))`;
+    assert.equal(await page.evaluate(`!!${retry}`),false);
     assert.equal(await page.evaluate("document.querySelector('.desk-actions button:nth-child(2)').disabled"),true);
     await page.click("[data-my-workbench] button.mw-btn--primary");
+    await page.wait(`!!${retry}`);
+    const status=await page.evaluate<string>("document.querySelector('[data-my-workbench] [role=status]').textContent");
+    assert.ok(status.includes(messages["workbench.desk.saved"]) && status.includes(messages["workbench.desk.failed"]));
+    await page.evaluate(`${retry}.click()`);
     await page.wait("!!document.querySelector('[data-my-workbench] .desk-entry')");
+    assert.equal(await page.evaluate("saves"),1);
     assert.equal(saved?.content,"changed");
     assert.deepEqual(saved?.replaces,{item:"local",operationId:"unsent"});
     await page.click("[data-my-workbench] .desk-actions button");
@@ -294,6 +313,22 @@ test("member saves a draft, owner inspects only after confirmation and loses the
     await page.wait("document.querySelector('aside .desk-body')?.textContent==='团队草稿'");
     assert.deepEqual(calls,["list","read"]);
     assert.equal(await page.evaluate("document.querySelector('aside textarea')===null"),true);
+    // P2-4①: offline-queued pending attachment offers Discard alongside Retry.
+    await page.wait("[...document.querySelectorAll('[data-my-workbench] .desk-panel > div > button')].some(b=>b.textContent==='Pending file')");
+    await page.evaluate("[...document.querySelectorAll('[data-my-workbench] .desk-panel > div > button')].find(b=>b.textContent==='Pending file').click()");
+    await page.wait("document.querySelectorAll('[data-my-workbench] .desk-actions button').length===2");
+    assert.deepEqual(
+      await page.evaluate("[...document.querySelectorAll('[data-my-workbench] .desk-actions button')].map(b=>b.textContent)"),
+      [messages["workbench.desk.retry"], messages["common.control.delete"]],
+    );
+    await page.click("[data-my-workbench] .desk-actions button:nth-child(2)");
+    await page.wait("!!document.querySelector('dialog[open]')");
+    await page.click("dialog button[type=submit]");
+    await page.wait("!document.querySelector('dialog[open]') && ![...document.querySelectorAll('[data-my-workbench] button')].some(b=>b.textContent==='Pending file')");
+    assert.equal(saved?.action, "discard");
+    assert.equal(saved?.item, "att-1");
+    assert.equal(saved?.operationId, "op-att");
+
     await page.evaluate("window.dispatchEvent(new Event('offline'))");
     await page.wait("!document.querySelector('aside .desk-body')");
   }finally{await browser.close();}

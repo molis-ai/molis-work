@@ -47,6 +47,9 @@ export const SCENE_WORD = {
   no_revert: "workbench.scene.no_revert",
 } as const;
 
+export const unfinishedSceneStep = (step?: BlueprintApplyStep | UndoStep) => !step || ["not_started", "pending_verification", "failed", "needs_install", "needs_connection"].includes(step.state)
+  || (step.state === "skipped" && step.reason === "owner_unavailable");
+
 type Words = (key: string, args?: Record<string, string | number>) => string;
 
 /** Only the scene document needs these presentations. */
@@ -266,13 +269,11 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
   }
   function renderResults() {
     heading(main, words("workbench.scene.results"));
-    const unfinished = (step?: BlueprintApplyStep | UndoStep) => !step || ["not_started", "pending_verification", "failed", "needs_install", "needs_connection"].includes(step.state)
-      || (step.state === "skipped" && step.reason === "owner_unavailable");
     const hasUndo = Boolean(undo || undone.size);
     let retry = false;
     for (const [index, part] of parts.entries()) {
       const step = hasUndo ? undone.get(part.part_id) : applied.get(part.part_id);
-      const row = node("details"); row.open = unfinished(step); retry ||= row.open;
+      const row = node("details"); row.open = unfinishedSceneStep(step); retry ||= row.open;
       const stepState = step?.state === "applied" && step.current ? step.current : step?.state ?? "not_started";
       // The owner may be offline or its new installation may no longer name the original setting.
       const title = part.title && "owner" in part.title && part.title.owner !== "workbench" && part.title.fallback === undefined

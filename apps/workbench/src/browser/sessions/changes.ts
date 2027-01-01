@@ -23,12 +23,13 @@ export function formatActivityTime(iso: string | null | undefined): string {
 export const lookedAt = (iso: string): string => new Date(iso).toDateString() === new Date().toDateString() 
   ? globalThis.format.date(iso, "time") : formatActivityTime(iso);
 
-export function watchSessionChanges(signal: AbortSignal | undefined, projectId: string, recheck: () => void, clear: (scope: boolean) => void) {
+export function watchSessionChanges(signal: AbortSignal | undefined, projectId: string, recheck: (online?: boolean) => void, clear: (scope: boolean) => void) {
   channel?.addEventListener("message", event => {
     const change: SessionChange = event.data;
     if (change === "scope") clear(true);
     else if (change?.kind === "permit" && change.projectId === projectId) clear(false);
   }, { signal });
-  window.addEventListener("focus", recheck, { signal });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) recheck(); }, { signal });
+  window.addEventListener("focus", () => recheck(false), { signal });
+  window.addEventListener("online", () => recheck(true), { signal });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) recheck(false); }, { signal });
 }

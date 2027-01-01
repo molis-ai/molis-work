@@ -42,9 +42,11 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   await mkdir(project);
   for (const [path, body] of Object.entries(setup.files ?? {})) { await mkdir(dirname(join(project, path)), { recursive: true }); await writeFile(join(project, path), body); }
   let steps = 0;
+  /** What the round that hands it out sent its model, one request after another. */
+  const heard: string[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), { tools = [] } = JSON.parse(raw) as { tools?: { name: string }[] };
-    if (tools.some(tool => tool.name === "dispatch-subagent")) { if (!raw.includes("tool_result")) return answer("", { name: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes", ...(setup.background ? { background: true } : {}) } }); await setup.mainDone; return answer("Handed out."); }
+    if (tools.some(tool => tool.name === "dispatch-subagent")) { heard.push(raw); if (!raw.includes("tool_result")) return answer("", { name: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes", ...(setup.background ? { background: true } : {}) } }); await setup.mainDone; return answer("Handed out."); }
     steps += 1;
     return steps === 1 ? answer("", setup.step ?? { name: "write", input: { path: "a.txt", text: "1\n" } }) : answer("Done.");
   });
@@ -61,6 +63,7 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   const session = await adapter.createSession({ ...owner, title: "Notes" }), folder = { workspace_id: "app", canonical_path: project };
   const manifest = { ...codingAgentManifest, roles: [{ role_id: "builder", name: "Builder", execution: "operate" as const, host_tools: ["read-file", "write", "run-command", "dispatch-subagent", "await-subagents"] }], subagents: undefined };
   const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [project], directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true, ...(setup.each ? { review_each_change: true as const } : {}) }, ...(setup.authority ? { revocationSignal: setup.authority } : {}) };
-  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: "Hand out the notes.", ...(setup.longest ? { budget: { max_duration_ms: setup.longest } } : {}) }, authority);
-  return { project, queue, adapter, checks, at, ref, session, helper: async () => (await adapter.subagents!.list(ref))[0] };
+  const start = (task: string) => host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task, ...(setup.longest ? { budget: { max_duration_ms: setup.longest } } : {}) }, authority);
+  const { ref } = await start("Hand out the notes.");
+  return { project, queue, adapter, checks, at, ref, session, heard, /** Another round of the same conversation. */ next: async (task: string) => (await start(task)).ref, helper: async () => (await adapter.subagents!.list(ref))[0] };
 }

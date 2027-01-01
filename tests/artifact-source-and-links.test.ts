@@ -1,9 +1,10 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { rename, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase, molisWorkHostProjectReference, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -75,6 +76,18 @@ test("a pinned document shows when the original changed or was deleted, and whic
   assert.ok(linked.includes(`${goalLink("V1", v1)}<span>交付物</span>`), "the Goal that hands it in");
   assert.ok(linked.includes(`${goalLink("PLATFORM", platform)}<span>输入</span>`), "the Goal that takes it as input");
   assert.ok(!linked.includes(`/projects/${DEMO_PROJECT_ID}/goals/`), "no row is a Goals address");
+
+  // Goals' own library cannot be read for a while: the page says that links are missing, and trying again finds them readable.
+  const library = partitionPluginScope(served.home, DEMO_PROJECT_ID, builtinPluginUuid("goals"), builtinPluginUuid("goals")).libraryPath();
+  await rename(library, library + ".aside");
+  await writeFile(library, "not a database ".repeat(100));
+  try {
+    assert.match(await detail(pinned.version_uuid), /data-artifact-reference-source="ledger"[\s\S]*部分引用未能加载。[\s\S]*data-artifact-reference-retry/);
+    assert.match(await detail(pinned.version_uuid, "ledger"), /部分引用未能加载。/);
+  } finally { await rename(library + ".aside", library); }
+  const again = await detail(pinned.version_uuid, "ledger");
+  assert.doesNotMatch(again, /部分引用未能加载/);
+  assert.ok(again.includes(goalLink("V1", v1)));
 
   // A document whose text links to this version is listed too (五.1), and opens in Pages; links to another version are not.
   const next = (await post(`/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}/pin`, {})).artifact as { version_uuid: string };

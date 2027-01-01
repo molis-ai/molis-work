@@ -192,6 +192,12 @@ test("font sizes stay on the type scale", () => {
   }
 });
 
+test("inbox-only rules stay out of the shared workbench stylesheet", () => {
+  for (const [name, css] of sheetsWithPlugins()) {
+    assert.doesNotMatch(css, /\[data-inbox-workbench\]/, `${name}: Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
+  }
+});
+
 test("hover, pressed and selected use the shared washes, and floating layers keep tokens", () => {
   const workbench = renderMolisWorkWorkbenchStylesheet();
   assert.match(workbench, /accent-color: var\(--action\)/);

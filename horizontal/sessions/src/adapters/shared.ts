@@ -494,7 +494,7 @@ export async function readLineNews(
   const since = "since" in from ? from.since : "", mark = markOf(lines) ?? known;
   const over = overOf ? lines.reduce<boolean | null>((last, line) => overOf(line) ?? last, lost ? null : known?.over ?? null) : null;
   return {
-    cursor: JSON.stringify(mark && { at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }), lost, over: over || null,
+    cursor: mark ? JSON.stringify({ at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }) : null, lost, over: over || null,
     added: lost ? [] : lines.flatMap(entriesOf).filter(({ at }) => !since || at !== null && at > since),
   };
 }
@@ -505,7 +505,7 @@ export function newsOfWhole(entries: readonly ExternalSessionEntry[], from: { cu
   const first = entries[0] && sha256Json(entries[0].text), index = known ? entries.findIndex(({ position }) => position === known.last) : -1;
   const lost = known !== null && (first !== known.first || index < 0), since = "since" in from ? from.since : "";
   return {
-    cursor: JSON.stringify(first ? { first, last: entries.at(-1)!.position } : null), lost, over: null,
+    cursor: first ? JSON.stringify({ first, last: entries.at(-1)!.position }) : null, lost, over: null,
     added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !since || at !== null && at > since).map(({ position, role, at }) => ({ position, role, at, message_id: null })),
   };
 }

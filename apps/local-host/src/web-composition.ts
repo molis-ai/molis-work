@@ -26,6 +26,7 @@ import { onPartitionReminder } from "./partition-plugin-scope.js";
 import { bringBackWhenDue } from "./notifications/http.js";
 import { tellReminder, withPersonNotices } from "./notifications/person-notices.js";
 import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -208,6 +209,11 @@ export function createWebStorageResources(options: {
   const browserHost = lazyBrowserHost(home, options.listening, () => homeBrowser(home));
   resources.push(["browser", () => browserHost.current()?.close()]);
   const sites = new BrowserSiteDecisions(home), drivers = new WeakMap<BrowserPage, HostSurfaceDriver>();
+  const unregisterBrowserDeletion = projectDeletedRegistrar(home).register({
+    id: "browser", label: null, alive: () => localHost.lifecycle() === "running",
+    clear: projectId => browserHost.current()?.closeProject(projectId, page => drivers.get(page)?.close()),
+  });
+  resources.push(["browser-deletion", unregisterBrowserDeletion]);
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost), options.endComputerRound);
   resources.push(["computer", () => computer.close()]);
   const voice = installVoiceInput(localHost, home, options.voiceHelper);

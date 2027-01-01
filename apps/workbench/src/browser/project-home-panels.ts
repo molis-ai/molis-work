@@ -137,9 +137,10 @@ export function bindPersonalTasks(root: HTMLElement): () => void {
 
 interface StartHost {
   root: HTMLElement;
-  read<Output>(suffix: string, body: unknown, signal?: AbortSignal): Promise<Output>;
+  read<Output>(suffix: string, body: unknown, signal?: AbortSignal, readOnly?: boolean): Promise<Output>;
   navigationFrom(): (result: unknown) => boolean;
-  receipt(message: string): void;
+  /** A word, or with `failed` the failure itself, which says what happened. */
+  receipt(message: unknown, failed?: boolean): void;
   close(): void;
 }
 type StartResult = { kind: "stage" | "settings" | "peek" | "enabled" } | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] };
@@ -194,10 +195,11 @@ export function mountStartEntries(host: StartHost) {
     const navigate = host.navigationFrom(), request = clicking = new AbortController();
     host.close();
     try {
-      const result = await host.read<StartResult>("/click", control, request.signal);
+      // A form only opens, so losing its answer leaves nothing to check; creating one may have gone through.
+      const result = await host.read<StartResult>("/click", control, request.signal, control.target.kind === "form");
       if (result.kind === "stage" && !navigate(result)) host.receipt(homeWord("workbench.home.navigation-failed"));
       else if (result.kind === "invoked" && !(result.stage && navigate(result.stage))) host.receipt(homeWord(result.retry_open ? "workbench.home.open-failed" : "workbench.home.created"));
-    } catch { host.receipt(homeWord("workbench.home.navigation-failed")); }
+    } catch (error) { host.receipt(error, true); }
     finally { if (clicking === request) clicking = null; }
   }
   root.addEventListener("click", event => {

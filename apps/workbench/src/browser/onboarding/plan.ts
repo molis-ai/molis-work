@@ -4,13 +4,14 @@ import { chip, editable, errorLine, esc, layer, layerHead, layerRow, miniWorkben
 import { folderName, stateCard, type AskHost } from "./ask.js";
 import { historyOf } from "./talk.js";
 import { codeRootFile } from "@molis-ai/molis-work-contracts/services/materials";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { failureText, type Choices } from "./state.js";
 import { skillName } from "../../setup-parts.js";
 
 /** How far the person's yes has come: the scene part by part, then what they brought, then ready to go in. */
 export interface Adopting {
   /** `stopped`: its project is made and the scene is not all there; `failed`: the scene is, and the materials are not. */
-  state: "idle" | "scene" | "stopped" | "materials" | "done" | "failed" | "undone";
+  state: "idle" | "scene" | "unconfirmed" | "stopped" | "materials" | "done" | "failed" | "undone";
   steps: ReadonlyMap<string, BlueprintApplyStep>;
   /** The person did not want to wait, and goes in as soon as what was started can go on by itself. */
   leaving?: true;
@@ -171,7 +172,8 @@ function notTaken({ selection }: PlanHost): string[] {
 }
 
 export function planView(host: PlanHost): Step {
-  const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state, leaving } = host.adopting(), before = state === "idle" ? historyOf(host) : "", failure = errorLine(page.error ? failureText(page.error) : "");
+  const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state, leaving } = host.adopting(), before = state === "idle" ? historyOf(host) : "";
+  const failure = page.error && !(state === "unconfirmed" && stepOf(page.error) === "check_result" && !statusOf(page.error)) ? errorLine(failureText(page.error)) : "";
   if (!preview && state !== "idle") return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? "workbench.arrange.adopt.stopped" : "workbench.arrange.adopt.setting")), state === "failed" ? journey.error ?? "" : say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave"), failure),
     actions: state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : "" };
   if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say(page.error ? "workbench.arrange.plan.failed" : "workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
@@ -182,16 +184,18 @@ export function planView(host: PlanHost): Step {
       actions: (unsettled ? secondary(say("workbench.arrange.talk.again"), "undo-tidy") : "") + primary(say("workbench.arrange.adopt.back"), "land") };
   }
   const tidy = page.tidy, short = state === "done" ? shortfalls(host, preview) : [], busy = state === "scene" || state === "materials";
-  const heading = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy" : "workbench.arrange.plan.here") : state === "failed" ? say("workbench.arrange.adopt.stopped") : state === "stopped" ? say("workbench.arrange.adopt.part-way") : busy ? say(tidy ? "workbench.arrange.adopt.changing" : "workbench.arrange.adopt.setting")
+  const interrupted = state === "stopped" || state === "unconfirmed";
+  const heading = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy" : "workbench.arrange.plan.here") : state === "failed" ? say("workbench.arrange.adopt.stopped") : interrupted ? say("workbench.arrange.adopt.part-way") : busy ? say(tidy ? "workbench.arrange.adopt.changing" : "workbench.arrange.adopt.setting")
     : tidy ? say(short.length ? "workbench.arrange.adopt.tidied-mostly" : "workbench.arrange.adopt.tidied") : say(short.length ? "workbench.arrange.adopt.mostly" : "workbench.arrange.adopt.ready-plain");
-  const sub = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy-sub" : "workbench.arrange.plan.press") : state === "failed" ? journey.error ?? "" : state === "stopped" ? say("workbench.arrange.adopt.part-way-sub") : busy ? say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave")
+  const sub = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy-sub" : "workbench.arrange.plan.press") : state === "failed" ? journey.error ?? "" : state === "unconfirmed" ? say("workbench.arrange.adopt.unconfirmed") : state === "stopped" ? say("workbench.arrange.adopt.part-way-sub") : busy ? say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave")
     : tidy ? say("workbench.arrange.adopt.tidied-sub") : !short.length && host.firstTask().trim() ? say("workbench.arrange.adopt.ready") : "";
-  const body = (tidy ? tidyText(host, preview) : planText(host, preview)) + (state === "idle" ? "" : ticks(ticksOf(host, preview))) + (short.length ? `<p class="ob-quiet">${short.map(esc).join("<br>")}</p>` : "") + failure
+  const progress = state === "idle" || state === "unconfirmed" ? null : ticksOf(host, preview);
+  const body = (tidy ? tidyText(host, preview) : planText(host, preview)) + (progress ? ticks(progress) : "") + (short.length ? `<p class="ob-quiet">${short.map(esc).join("<br>")}</p>` : "") + failure
     + (state === "idle" ? whatLayer(host, preview) + (draftsOf(host).length ? todosLayer(host) : "") + (selection.picked().some(source => source.issues?.length) ? unreadLayer(host) : "") : "");
   const names = partsOf(preview, "plugin").filter(part => possible(part) && !part.proposal.put_away && !host.choices.left.has(part.part_id)).map(part => named(host, part, part.proposal.name)), roles = partsOf(preview, "role").filter(part => possible(part) && !host.choices.left.has(part.part_id)).map(part => named(host, part, part.proposal.template.title));
-  const lit = state === "idle" ? undefined : ticksOf(host, preview).filter(tick => tick.state === "done").length + (state === "done" ? 4 : 0);
+  const lit = !progress ? undefined : progress.filter(tick => tick.state === "done").length + (state === "done" ? 4 : 0);
   const actions = state === "done" ? (tidy ? secondary(say("workbench.arrange.adopt.undo"), "undo-tidy") : "") + primary(say(tidy ? "workbench.arrange.adopt.back" : short.length ? "workbench.arrange.adopt.enter-anyway" : "workbench.arrange.adopt.enter"), "land")
-    : state === "failed" || state === "stopped" ? primary(say("workbench.arrange.talk.again"), "adopt") : primary(say(tidy ? "workbench.arrange.plan.tidy-go" : "workbench.arrange.plan.go"), "adopt", { disabled: busy || !chosenParts(preview, host.choices).length && !selection.picked().length });
+    : state === "failed" || interrupted ? primary(say("workbench.arrange.talk.again"), "adopt") : primary(say(tidy ? "workbench.arrange.plan.tidy-go" : "workbench.arrange.plan.go"), "adopt", { disabled: busy || !chosenParts(preview, host.choices).length && !selection.picked().length });
   return { id: "plan", view: state === "idle" ? "plan" : "adopting", back: state === "idle", deco: !tidy, left: before + spoken(esc(heading), sub, body),
     right: tidy ? beforeAndAfter(host, preview) : miniWorkbench({ tabs: names, title: host.personal() ? say("workbench.arrange.plan.personal") : host.title(), roles, input: host.firstTask(), ...(lit === undefined ? {} : { lit }), ready: state === "done" && !short.length }), actions };
 }

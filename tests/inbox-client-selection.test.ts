@@ -440,7 +440,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     };
 
     return {
-      list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls,
+      doc, list, rows, bar, batchCount, doneBtn, clearBtn, toasts, reflowCalls,
       refreshCalls: () => refreshCalls,
       unmount() { alive = false; controller.abort(); },
       clickTarget,
@@ -469,11 +469,14 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     const motion = Promise.withResolvers<void>();
     const m = mountInteractive({ still: false });
     m.list.animations = [{ finished: motion.promise }];
+    m.doc.activeElement = m.rows[0]!.mark;
     m.clickTarget(m.list, m.rows[0]!.mark);
     await drain();
+    m.doc.activeElement = new FakeEl(); // The person moved to the search box during the tick.
     t.mock.timers.tick(320);
     await drain();
     assert.equal(m.reflowCalls.length, 1);
+    assert.equal(m.rows[1]!.mark.focused, 0, "the row sliding away must not take back focus");
     m.unmount();
     motion.resolve();
     await drain();

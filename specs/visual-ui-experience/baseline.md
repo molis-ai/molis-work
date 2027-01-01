@@ -47,9 +47,10 @@
 
 ## 原始证据与复现
 
-测量脚本：[http-baseline.mjs](../../scripts/visual/http-baseline.mjs)。完整样本 `evidence/http-04.json`、`http-05.json`、`http-06.json` 已移出当前工作树，可从 Git 历史 `a45ddf09fc` 取回（`git show a45ddf09fc:specs/visual-ui-experience/evidence/http-04.json`）。原始文件保留响应头/响应体耗时、状态码、字节、环境、数据规模及进程统计；不输出控制令牌或真实数据。
+测量脚本：`scripts/visual/http-baseline.mjs`（已随 `#4745` 移除，可从 Git 历史 `d898184b17~1` 取回）。完整样本 `evidence/http-04.json`、`http-05.json`、`http-06.json` 已移出当前工作树，可从 Git 历史 `a45ddf09fc` 取回（`git show a45ddf09fc:specs/visual-ui-experience/evidence/http-04.json`）。原始文件保留响应头/响应体耗时、状态码、字节、环境、数据规模及进程统计；不输出控制令牌或真实数据。
 
 ```sh
+# 历史采样命令（scripts/visual/http-baseline.mjs 已随 #4745 移除，需从 Git 历史 d898184b17~1 取回）
 pnpm install --frozen-lockfile --offline
 pnpm build
 node scripts/visual/http-baseline.mjs /tmp/molis-visual-http-repeat-1.json
@@ -133,7 +134,7 @@ node scripts/run-tests.mjs tests/workbench-asset-cache.test.ts tests/catalog-rea
 
 Event Timing 的时长以 8 ms 为粒度。三次运行各自的中位数：回退 72、64、72 ms，本分支 40、32、40 ms。
 
-**测量范围**。上一版浏览器基线在打开切换器后只等两帧就量入口位置，打开动效中有的按下落在入口旁边。现用的 `scripts/visual/browser-baseline.mjs` 等有限时长的动效结束，核对入口中心的实际命中元素，点击后等待目标页面可见且就绪。复测用这个入口，遮挡或切换超时不能记为有效样本。十月留档的 `click-path.mjs` 只等动效结束，按预定插件名记录上一次点击的时长。历史样本没有记录实际接收元素和切换结果，无法逐行核实。上一节的“72 ms”来自每次都等表面就绪的进入场景。
+**测量范围**。上一版浏览器基线在打开切换器后只等两帧就量入口位置，打开动效中有的按下落在入口旁边。当时改用的 `scripts/visual/browser-baseline.mjs`（已随 `#4745` 移除，可从 Git 历史 `d898184b17~1` 取回）等有限时长的动效结束，核对入口中心的实际命中元素，点击后等待目标页面可见且就绪。复测用这个入口，遮挡或切换超时不能记为有效样本。十月留档的 `click-path.mjs` 只等动效结束，按预定插件名记录上一次点击的时长。历史样本没有记录实际接收元素和切换结果，无法逐行核实。上一节的“72 ms”来自每次都等表面就绪的进入场景。
 
 **仍未处理**（下一片或交给对应片）：
 

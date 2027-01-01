@@ -398,6 +398,7 @@ test("a plugin page cannot send or answer with a one-round folder or invoke work
   }
   assert.equal((await f.request("/api/assistant/folders", { headers })).status, 403);
   assert.equal((await f.request(work + "/handoff", { headers })).status, 403);
+  assert.equal((await f.request(`${work}/changes?run=${sent.run_id}&files=1`, { headers })).status, 403, "what a round wrote is for the person in the workbench");
   // The default folder comes with the person's own send only: a page cannot start a round that has it.
   assert.equal((await f.web.get<AssistantWorkView>(f.prefix + work)).rounds[0]?.folder?.default, true);
   assert.equal((await f.request("/api/assistant/send", { method: "POST", body: { request_id: "send-default", text: "Read it" }, headers })).status, 403);

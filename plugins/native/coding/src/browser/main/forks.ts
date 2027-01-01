@@ -19,6 +19,9 @@ const besideKey = (page: Page, id: string) => `molis-coding-fork-beside:${page.r
 /** There is something to branch off: a round that is over, or what this conversation itself was given. */
 export const canFork = ({ s }: Page): boolean => Boolean(s.runtimeSessionId) && (s.allRuns.some(run => isTerminalAgentPhase(run.phase)) || Boolean(s.lastData?.forked_from?.rounds));
 
+/** A passive conversation can be downloaded even on a device where it has no running session. */
+export const canExport = (page: Page): boolean => canFork(page) || Boolean(page.s.lastData?.saved_history?.total);
+
 /** Opened right beside what it is of, a branch says its earlier rounds in one line: they stand next to it. */
 function openBeside(page: Page, session: SessionRecord): void {
   writeStoredText(besideKey(page, session.session_id), "1", "session");

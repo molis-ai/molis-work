@@ -64,7 +64,7 @@ interface Interpreter { readonly takes?: readonly string[]; readonly loads?: rea
 const INTERPRETERS: Readonly<Record<string, Interpreter>> = (() => {
   // A shell takes its short options in one word, so `-lc` and `-ec` give it a command as `-c` does.
   // Floor (Decision 90, S-42/C-06): shell/interpreter option shapes identify code-bearing arguments so `{file}` and script paths cannot slip past option bundling or glued values.
-  const shell = { takes: ["-o", "+o", "-O", "+O"], loads: ["--rcfile", "--init-file"], code: /^-[A-Za-z]*c[A-Za-z]*$/u, glued: /^-[A-Za-z]*c(.+)$/su, only: /^-[A-Za-z]*n[A-Za-z]*$/u };
+  const shell = { loads: ["--rcfile", "--init-file"], code: /^-[A-Za-z]*c[A-Za-z]*$/u, glued: /^-[A-Za-z]*c(.+)$/su, only: /^-[A-Za-z]*n[A-Za-z]*$/u };
   const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig", "-P", "--project"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["--eval", "--print"], code: /^-(?:pe|e|p)$/u, glued: /^-(?:pe|e|p)(.+)$/su, looks: ["--test", "--check", "-c"] };
   const python = { takes: ["-W", "-X"], inline: ["-m"], code: /^-[A-Za-z]*c$/u, glued: /^-[A-Za-z]*c(.+)$/su };
   const perl = { takes: ["-I", "-M"], code: /^-(?![IMmr])[A-Za-z0-9]*[eE]$/u, glued: /^-(?![IMmr])[A-Za-z0-9]*[eE](.+)$/su, only: /^-[TWvw]*c[TWvw]*$/u };
@@ -186,21 +186,22 @@ function shellCommands(command: string): Simple[] {
 /** Splits an `env -S` / `--split-string` argument into words following GNU/BSD env quoting and escape rules. */
 function splitEnvString(word: Word): Word[] {
   const source = word.text, keepLive = word.live.length > 0, out: Word[] = [];
-  let token: string | undefined, quote: string | undefined;
-  const add = (text: string) => { token = (token ?? "") + text; };
-  const flush = () => { if (token !== undefined) { out.push({ text: token, live: keepLive ? token : "" }); token = undefined; } };
+  let token: { text: string; live: string } | undefined, quote: string | undefined;
+  const add = (text: string, live = text) => { token ??= { text: "", live: "" }; token.text += text; token.live += live; };
+  const flush = () => { if (token !== undefined) { out.push(token); token = undefined; } };
   for (let at = 0; at < source.length; at += 1) {
     const char = source[at]!;
-    if (quote === "'") { if (char === "'") quote = undefined; else add(char); continue; }
+    if (quote === "'") { if (char === "'") quote = undefined; else add(char, keepLive ? char : ""); continue; }
     if (char === "\\") {
       const next = source[at + 1];
       if (next === undefined) break;
-      add(next === "_" ? " " : next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "\r" : next);
+      const escaped = next === "_" ? " " : next === "n" ? "\n" : next === "t" ? "\t" : next === "r" ? "\r" : next;
+      add(escaped, keepLive ? escaped : "");
       at += 1;
       continue;
     }
     if (quote === "\"") { if (char === "\"") quote = undefined; else add(char); continue; }
-    if (char === "'" || char === "\"") { quote = char; add(""); }
+    if (char === "'" || char === "\"") { quote = char; add("", ""); }
     else if (char === "#" && token === undefined) break;
     else if (/\s/u.test(char)) flush();
     else add(char);
@@ -273,7 +274,7 @@ function started(words: readonly Word[]): Started {
         if (split) {
           if (split.value && envSplits < 8) {
             envSplits += 1;
-            nextRest = [...splitEnvString(split.value), ...args.slice(split.next + 1)];
+            nextRest = [{ text: "env", live: "" }, ...splitEnvString(split.value), ...args.slice(split.next + 1)];
             break;
           }
           i = split.next;
@@ -339,7 +340,7 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
         if (shell) {
           if (code?.test(word)) {
             takesCommand = true;
-            if (/^[-+][A-Za-z]*[oO]$/u.test(word)) at += 1;
+            at += shellOptionArgs(name, word);
             continue;
           }
           const glued = gluedCode(runs, arg);
@@ -348,12 +349,13 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
           if (code?.test(word) || gluedCode(runs, arg)) break;
         }
         if (inline.includes(option)) break;
-        if (looks.includes(word) || only?.test(word)) { looked = true; continue; }
+        if (looks.includes(word) || only?.test(word)) { looked = true; at += shellOptionArgs(name, word); continue; }
         const loaded = optionValue(args, at, loads);
         if (loaded) { at = loaded.next; if (loaded.value !== undefined && isPlace(loaded.value.text)) see(loaded.value.text); continue; }
         const taken = optionValue(args, at, takes);
         if (taken) { at = taken.next; continue; }
-        if (shell && /^[-+][A-Za-z]*[oO]$/u.test(word)) { at += 1; continue; }
+        const extra = shellOptionArgs(name, word);
+        if (extra) { at += extra; continue; }
         if (HERES.has(word)) break;
         if (word === FROM || word.startsWith("-") || word.startsWith("+")) continue;
       }
@@ -370,6 +372,9 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
 }
 
 const isShell = (name: string) => name.endsWith("sh") && Object.hasOwn(INTERPRETERS, name);
+const POSIX_SHELLS: ReadonlySet<string> = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
+/** Number of following option-name words a POSIX shell short-option cluster consumes (`-o`/`+o`/`-O`/`+O` take separate words, never glued letters). */
+const shellOptionArgs = (name: string, word: string): number => POSIX_SHELLS.has(name) && /^[-+][A-Za-z]+$/u.test(word) ? (word.match(/[oO]/gu)?.length ?? 0) : 0;
 
 /** Stands for the file's name wherever the outer shell would put it. */
 const NAMED = "\0file";
@@ -482,7 +487,7 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
           if (shell) {
             if (code?.test(text)) {
               takesCommand = true;
-              if (/^[-+][A-Za-z]*[oO]$/u.test(text)) at += 1;
+              at += shellOptionArgs(known.name, text);
               continue;
             }
             const glued = gluedCode(known, arg);
@@ -500,7 +505,8 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
           if (loaded) { hasLoad = true; at = loaded.next; if (loaded.value && carries(loaded.value)) return true; continue; }
           const taken = optionValue(args, at, takes);
           if (taken) { at = taken.next; continue; }
-          if (shell && /^[-+][A-Za-z]*[oO]$/u.test(text)) { at += 1; continue; }
+          const extra = shellOptionArgs(known.name, text);
+          if (extra) { at += extra; continue; }
           if (text === FROM || HERES.has(text)) { at += 1; continue; }
           if (text.startsWith("-") || text.startsWith("+")) { if (carries(arg)) return true; continue; }
         }

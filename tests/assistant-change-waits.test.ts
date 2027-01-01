@@ -17,7 +17,7 @@ const START = Date.parse("2027-01-04T01:00:00.000Z");
 const provider = (plugin_id: string) => ({ provider_id: plugin_id, plugin_id, kind: "plugin", title: plugin_id });
 const lists = (plugin_id: string, kind: string, watchable = true) => ({ capability_id: `${kind}.list`, operation: "query", provider: provider(plugin_id), availability: { available: true },
   action: { search_source: { kinds: [{ kind, title: kind, surface: kind, ...(watchable ? { watchable } : {}) }] } } }) as unknown as ActionView;
-const reader = (plugin_id: string, kind: string) => ({ capability_id: `${kind}.read`, operation: "query", provider: provider(plugin_id), availability: { available: true },
+const reader = (plugin_id: string, kind: string, available = true) => ({ capability_id: `${kind}.read`, operation: "query", provider: provider(plugin_id), availability: { available },
   action: { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, subject_kinds: [kind] } }) as unknown as ActionView;
 
 type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string }> };
@@ -33,12 +33,14 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
   const instructions: string[] = []; let began = START;
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", unknown: false, off: new Set<string>(), kept: new Set<string>(), reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
+    s.calls += 1;
     if (s.fails) throw new Error("no connection");
-    if (s.refuses && material.includes("违禁")) throw new ActionError(s.refuses, "refused", { text_key: "common.error.upstream" });
+    if (s.unusable) return { kept: "no answer" };
+    if (s.refuses && (material + Object.values(questions).map(one => one.instructions).join("")).includes(s.refused)) throw new ActionError(s.refuses, "refused", { text_key: "common.error.upstream" });
     const things = JSON.parse(material) as Asked["things"], put = Object.entries(questions).map(([name, { instructions }]) => ({ name, ...JSON.parse(instructions.slice(instructions.lastIndexOf("\n") + 1)) as { waits_for: string; among: string[] } }));
     instructions.push(...Object.values(questions).map(one => one.instructions));
     asked.push({ questions: put.map(({ waits_for, among }) => ({ waits_for, among })), things });
@@ -54,7 +56,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, attach: one => { platform = one; return () => undefined; } },
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined,
-      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].filter(([kind]) => !s.off.has(kind!)).map(([kind, plugin]) => reader(plugin!, kind!)),
+      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
         invoke: async (_reference, input) => {
           s.reads += 1;
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
@@ -148,7 +150,6 @@ test("120-4 without a model, when the call fails or while a plugin does not run,
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], [undefined, 1], "whether it still waits could not be told");
   r.s.unknown = false; await r.pass(10);
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.asked.length], ["no_model", 1, 0]);
-  assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.asked.length], ["no_model", 1, 0]);
   r.s.model = true; r.s.fails = true; await r.pass(10);
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], ["failed", 1]);
   r.s.fails = false; r.s.off.add("note"); await r.pass(10);
@@ -169,12 +170,34 @@ test("120-4 one thing the model will not be asked about keeps back none of the o
   assert.equal(r.records.get(id)!.answer?.object.subject.id, "n4");
   const { declined, pending, problem } = r.records.get(other)!;
   assert.deepEqual([declined.map(({ title, unsure }) => [title, unsure ?? false]).sort(), pending, problem], [[["N0", false], ["N1", true], ["N2", false], ["N3", false], ["N4", false]], [], undefined]);
-  // Refused for how the model may be set up: what cannot be told apart from that is kept, and not given up as looked at.
+  // Refused alone and with nothing judged beside it, it may be how the model is set up: it is kept, and asked about after the others.
   const calls = r.asked.length;
   r.s.refuses = "model_provider.request_refused"; r.write("alone", "违禁"); await r.pass(40);
   assert.deepEqual([r.records.get(other)!.problem, r.records.get(other)!.pending.length, r.asked.length], ["failed", 1, calls]);
   r.write("beside", "别的"); await r.pass(40);
   assert.deepEqual([r.records.get(other)!.pending, r.records.get(other)!.declined.slice(-2).map(({ title, unsure }) => [title, unsure ?? false])], [[], [["BESIDE", false], ["ALONE", true]]]);
+});
+
+test("120-4 while a model gives no usable answer, or refuses all it is asked, nothing that came is lost and only a few requests are made; what it refuses keeps back nothing for long", async t => {
+  for (const broken of [{ unusable: true }, { refuses: "model_provider.request_refused", refused: "" }] as const) {
+    const r = await rig(t), id = await r.watch({ waits_for: "报价", kind: "note" });
+    Object.assign(r.s, broken);
+    for (let i = 0; i < 100; i += 1) r.write(`n${i}`, i === 57 ? "报价" : "别的");
+    await r.pass(3);
+    assert.ok(r.s.calls <= 12, `${r.s.calls} requests in one look`);
+    assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.records.get(id)!.declined], ["failed", 100, []]);
+    for (let i = 0; i < 16; i += 1) { r.write(`more${i}`, "别的"); await r.pass(15); }
+    assert.ok(r.s.calls <= 84, `${r.s.calls} requests in four hours`);
+    Object.assign(r.s, { unusable: false, refuses: "" }); await r.pass(60);
+    assert.equal(r.records.get(id)!.answer?.object.subject.id, "n57");
+  }
+  // Three it refuses stand before the one that is waited for, and another thing waited for in words it refuses as well.
+  const r = await rig(t), words = await r.watch({ waits_for: "违禁的那份", kind: "note" }), id = await r.watch({ waits_for: "报价", kind: "note" });
+  r.s.refuses = "model_provider.content_refused";
+  for (let i = 0; i < 8; i += 1) r.write(`n${i}`, i < 3 ? "违禁" : i === 6 ? "报价" : "别的");
+  await r.pass(3); await r.pass(10);
+  assert.equal(r.records.get(id)!.answer?.object.subject.id, "n6", "the refused ones are asked about last the next time");
+  assert.deepEqual([r.records.get(words)!.problem, r.records.get(words)!.pending.length, r.records.get(words)!.declined], ["failed", 8, []], "its own words are refused, and not what came");
 });
 
 test("120-4 a version that was read before this round began is where the watch begins, and after a no half an hour passes also beside what cannot be read", async t => {
@@ -234,9 +257,13 @@ test("C-09 120-4 what nobody waits for any more is let go of and costs nothing, 
   r.s.before = () => { r.s.off.add("note"); r.s.before = undefined; };
   r.write("d", "合同"); await r.pass(3); await r.quiet();
   assert.deepEqual([r.asked.length, r.records.get(closed)!.answer], [2, undefined], "what may not be read any more is not sent to a model");
+  // Nor is anything noted of it where its reading was taken back while the model was out, and the answer was no.
+  r.s.off.clear(); r.s.during = () => { r.s.off.add("note"); r.s.during = undefined; };
+  r.write("e", "别的"); r.rename("e", "私事"); await r.pass(40);
+  assert.deepEqual([r.asked.length, r.records.get(closed)!.pending.length, r.records.get(closed)!.declined], [3, 2, []]);
   // What is kept from AI is nothing that came.
-  r.s.off.clear(); r.s.kept.add("d"); await r.pass(40);
-  assert.deepEqual([r.asked.length, r.records.get(closed)!.pending, r.records.get(closed)!.answer], [2, [], undefined]);
+  r.s.off.clear(); r.s.kept.add("d").add("e"); await r.pass(40);
+  assert.deepEqual([r.asked.length, r.records.get(closed)!.pending, r.records.get(closed)!.declined, r.records.get(closed)!.answer], [3, [], [], undefined]);
 });
 
 test("120-4 what cannot be watched is refused, so that nobody waits for what will never be told", async t => {

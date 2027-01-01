@@ -305,8 +305,10 @@ export function installList(page: TodoPage): void {
   };
   page.renderList = () => page.settled(drawRows);
   let lastQuery = "", loadedSize = 0, nextPage: Promise<void> | undefined;
-  const readList = async (target?: string, signal?: AbortSignal, more = false) => {
-    const seq = ++state.listSeq, view = target ?? state.view, archived = view === "archived";
+  // A search or refresh can overtake a tab change. Use the requested tab, but keep actions tied to the rows on screen.
+  let switching: string | undefined;
+  const readList = async (target = switching, signal?: AbortSignal, more = false) => {
+    const view = target ?? state.view, archived = view === "archived";
     const showView = () => {
       if (target !== undefined) state.picked.clear();
       state.view = view;
@@ -318,6 +320,8 @@ export function installList(page: TodoPage): void {
       el.rowsEl.hidden = view === "review";
     };
     if (view === "review") {
+      ++state.listSeq;
+      switching = undefined;
       showView();
       page.$("[data-todo-more]").hidden = true;
       el.empty.hidden = el.loading.hidden = el.summary.hidden = el.batchBar.hidden = true;
@@ -330,7 +334,12 @@ export function installList(page: TodoPage): void {
     const query = params.toString(), sameView = query === lastQuery;
     if (more) { if (!sameView || state.listCursor === null) return; params.set("cursor", state.listCursor); }
     else if (sameView && loadedSize) params.set("page_size", String(loadedSize));
-    const [payload, closed] = await Promise.all([page.request<ListPayload>("GET", `/items?${params}`, undefined, signal), state.closed && view === "all" && !state.query ? readClosed(signal) : null]);
+    const seq = ++state.listSeq;
+    switching = target;
+    const [payload, closed] = await Promise.all([
+      page.request<ListPayload>("GET", `/items?${params}`, undefined, signal),
+      state.closed && view === "all" && !state.query ? readClosed(signal) : null,
+    ]).finally(() => { if (seq === state.listSeq) switching = undefined; });
     if (seq !== state.listSeq || signal?.aborted) return;
     const items = more ? [...new Map([...state.items, ...payload.items].map(item => [item.id, item])).values()] : [...payload.items];
     const people = new Map([...(more ? state.people : []), ...payload.people.map(person => [person.key, person] as const)]);

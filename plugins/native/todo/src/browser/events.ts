@@ -13,9 +13,9 @@ async function openRecord(page: TodoPage, id: string): Promise<boolean> {
   if (id.startsWith("batch:")) {
     if (!await page.closeDetail()) return false;
     state.focusBatch = id.slice(6);
-    state.view = "review";
+    const loading = page.load("review");
     page.publishContext();
-    await page.load();
+    await loading;
     page.publishContext();
     return true;
   }

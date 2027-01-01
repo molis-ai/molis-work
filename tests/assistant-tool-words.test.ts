@@ -14,6 +14,7 @@ import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/inter
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
 import { presentChecks, roundDiagnostics } from "../horizontal/assistant/dist/assistant-present.js";
 import { presentActivity } from "../horizontal/assistant/dist/assistant-service.js";
+import { readRoundFiles } from "../horizontal/assistant/dist/assistant-round-projection.js";
 import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { roundMaterialId } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -364,8 +365,17 @@ test("the files a round wrote in its folder are one row under the answer, each n
     assert.match(plain(two), /已更新 signup\.js和limits\.js 网站 查看改动/);
     assert.ok(two.includes("files:r-1@3"), "opened again after another write, it is read again");
     assert.match(plain(after(["a", "b", "c", "d"].map(name => wrote(name, `src/${name}.js`)), "网站")), /a\.js、b\.js和c\.js 等 4 个文件/);
+    assert.match(plain(after([wrote("1", "src/index.ts"), wrote("2", "test/index.ts"), wrote("3", "./src/index.ts")], "网站")), /已更新 src\/index\.ts和test\/index\.ts 网站/, "two of one name, and one file written two ways");
     assert.doesNotMatch(after([wrote("1", "src/signup.js")]), /查看改动/, "a round that had no folder of its own has nothing to read them from");
   });
+});
+
+test("what a round did to its files is read from the writes that were made: those in a row are one, what somebody else did in between is not the round's, and a record that cannot be read is no empty one", async () => {
+  const edit = (review_id: string, target_path: string, before_text: string | null, after_text: string, more: object = {}) => ({ review_id, run: { session_id: "s", run_id: "r" }, document: { kind: "text-edit", target_path, exists: before_text !== null, before_text, after_text }, ...more });
+  const rows = [edit("1", "a.js", null, "1"), edit("2", "a.js", "1", "2"), edit("3", "a.js", "theirs", "3"), edit("4", "b.js", "b", "c"), edit("5", "c.js", "x", "y"), edit("6", "d.js", "x", "y", { run: { session_id: "s", run_id: "earlier" } })];
+  const host = { reviews: { refresh: async () => {}, list: () => rows, receipt: (id: string) => ({ effect_settled: id !== "5" }) } }, work = { session_id: "s", scope: { project_id: "p" } };
+  assert.deepEqual((await readRoundFiles(host as never, work as never, "r")).changes, [{ name: "a.js", before: "", after: "2" }, { name: "a.js", before: "theirs", after: "3" }, { name: "b.js", before: "b", after: "c" }]);
+  await assert.rejects(readRoundFiles({ reviews: { ...host.reviews, refresh: async () => { throw new Error("unreadable"); } } } as never, work as never, "r"), /unreadable/);
 });
 
 test("CUI-26: checking a command or a window is not another execution or a desktop action", () => {

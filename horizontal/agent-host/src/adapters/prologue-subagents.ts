@@ -247,7 +247,7 @@ function subagentConversation(
         if (input.kind === "stop") {
           hooks.stopping?.(current.run.id);
           // Told ahead of the end, so the round that sent it reads both together.
-          if (control.by_person && !["completed", "failed", "cancelled"].includes(current.state)) await hooks.stoppedByPerson?.(current);
+          if (control.by_person && current.state === "running") await hooks.stoppedByPerson?.(current);
           await runtime.subagents.cancel(current.ref);
           return { state: "applied", run: input.child_run };
         }

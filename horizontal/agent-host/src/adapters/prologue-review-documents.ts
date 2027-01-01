@@ -194,12 +194,14 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const grants = review.grants === undefined ? undefined : commandGrants(review.grants);
     if (grants === null) throw agentErrors.review_unreadable("Cannot read additional command access", { key: "workbench.agent-review.unreadable" });
     const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined;
-    const directory = attempt?.frozen.directory?.canonical_path;
+    const directories = attempt?.frozen.directories, directory = attempt?.frozen.directory?.canonical_path;
     // What a decision on this command allows comes from the plan the runtime published, as published (105-1a).
     const plan = { executable: review.executable, argv: review.argv, cwd: review.cwd, envAllowlist: review.envAllowlist,
       background: review.background === true, outlivesRun: review.outlivesRun === true, ...(directory ? { workspacePath: directory } : {}) };
     // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
-    const mayKeep = Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && deps.runtime.capabilities.sandbox === "present");
+    // Nor for one in a round whose every change is the person's to see: the person's checks are asked each time there too, whatever the tier
+    // (S-assistant-round-folder).
+    const mayKeep = Boolean(directory && attempt?.frozen.directory?.realpath_verified && !directories?.review_each_change && run?.stop && run.usePolicy && deps.runtime.capabilities.sandbox === "present");
     // One of the person's checks answers to the switch they turned it on with, and to nothing else (S-42).
     const checked = await deps.folderChecks.review(review, mayKeep), check = checked?.check;
     const permission = permit && index ? checked?.permission ?? commandPermission(index.owner, { ...plan, timeoutMs: review.timeoutMs, escalate: review.escalate,
@@ -236,7 +238,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     // (user 2026-12-15): later rounds read it as instructions, so what goes into it is the person's to see first. One-way tightening on the
     // runtime's own list of those names (decision 90).
     const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
-    permit(folderWritePermission(index.owner, folder, directories.read_write.includes(folder) && !instructionFile(review.path)
+    permit(folderWritePermission(index.owner, folder, !directories.review_each_change && directories.read_write.includes(folder) && !instructionFile(review.path)
       && Boolean(run?.stop && run.usePolicy)));
   }
   // The check before review of exactly this text, when the round's hook made one (prologue-write-checks.ts).
@@ -256,7 +258,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
    * another site inside it is asked about as that site is: the sign-ins there are the person's.
    */
   const localPage = async (owner: { project_id: string; plugin_id: string }, directories: RunDirectories, run: ActiveRun, action: string, review: SurfaceReview): Promise<SurfaceAnswer | undefined> => {
-    if (!directories || owner.plugin_id === ASSISTANT_PLUGIN_ID || !run.stop || !run.usePolicy) return undefined;
+    if (!directories || directories.review_each_change || owner.plugin_id === ASSISTANT_PLUGIN_ID || !run.stop || !run.usePolicy) return undefined;
     const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
     if (!directories.read_write.includes(folder) || action !== "navigate" && await review.showsOtherSites()) return undefined;
     const permission = localPagePermission(owner);

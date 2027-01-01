@@ -173,7 +173,7 @@ export function createTurnActs(options: Options) {
       if (!current || what !== "files" && !made) return "";
       const query = new URLSearchParams(made ? { run: run!, kind: made.subject.kind, id: made.subject.id } : { run: run!, files: "1" });
       const read = await api<AssistantChanges>(workApiPath(current.work_id, "/changes?" + query), "GET", undefined, undefined, signal);
-      return read.changes.map(change => (read.changes.length > 1 ? `<p class="assistant-change-name">${escapeHtml(change.name)}</p>` : "") + difference(change)).join("");
+      return read.changes.map(change => (read.changes.length > 1 || what === "files" ? `<p class="assistant-change-name">${escapeHtml(change.name)}</p>` : "") + difference(change)).join("");
     },
     words: { loading: readText("workbench.assistant-tabs.loading"),
       failed: error => molisWorkRequest.text(error, readText("workbench.assistant-reading.changes-failed")), empty: readText("workbench.assistant-reading.no-changes") },

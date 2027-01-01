@@ -10,7 +10,6 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { PERSON } from "./after-write-round.ts";
 import { declaredPrompts } from "./agent-prompts.js";
 import { sameProjectBoards } from "./board-permission.js";
-import { openedOn } from "./no-sandbox.js";
 import { codingPrompts } from "./shipped-prompts.js";
 import { testPermissionService } from "./test-permissions.js";
 
@@ -27,8 +26,8 @@ const answer = (said: string, tool?: { readonly name: string; readonly input: un
 
 /** A conversation whose only round hands one sub-task out, which writes one file. */
 export async function handedOut(t: TestContext, setup: { readonly checks?: readonly AgentCheckInput[]; readonly files?: Readonly<Record<string, string>>;
-  /** The computer has no command sandbox: every check is asked about each time. */
-  readonly unsandboxed?: true;
+  /** The conversation has the person see every change. */
+  readonly each?: true;
   /** Sent to the background: the round goes on without it, and `mainDone` holds the round's own last reply back. */
   readonly background?: true; readonly mainDone?: Promise<void>;
   /** What the sub-task does instead of writing its file. */
@@ -52,9 +51,9 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
     return steps === 1 ? answer("", setup.step ?? { name: "write", input: { path: "a.txt", text: "1\n" } }) : answer("Done.");
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), here = async (_project: string, path: string) => path === project;
-  const adapter = await openedOn(setup.unsandboxed, consent => createPrologueNodeAdapter({ ...consent, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2f6d5b0c-2f0e-4a08-9a52-1f3b3f6f2d11", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2f6d5b0c-2f0e-4a08-9a52-1f3b3f6f2d11", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     checks: { workspaceAt: async (of, path) => await here(of, path) ? "app" : undefined, ...(setup.listing ? { folderState: async () => { await setup.listing!(); return new Map<string, string>(); } } : {}), foldersOf: async () => [{ workspace_id: "app", canonical_path: project }], holdWorkspaceDirectory: async (of, path) => await here(of, path) ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 48_000 }), resolveCredential: () => "test-only" }));
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 48_000 }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const at = { project_id: "b", workspace_id: "app", folder: project, read_only: false }, checks = adapter.checks!;
   for (const save of setup.checks ?? []) await checks.change(at, PERSON, { save, shared: false });
@@ -63,7 +62,8 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   host.register(adapter);
   const session = await adapter.createSession({ ...owner, title: "Notes" }), folder = { workspace_id: "app", canonical_path: project };
   const manifest = { ...codingAgentManifest, roles: [{ role_id: "builder", name: "Builder", execution: "operate" as const, host_tools: ["read-file", "write", "run-command", "dispatch-subagent", "await-subagents"] }], subagents: undefined };
-  const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [project], directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true }, ...(setup.authority ? { revocationSignal: setup.authority } : {}) };
-  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: "Hand out the notes.", ...(setup.longest ? { budget: { max_duration_ms: setup.longest } } : {}) }, authority);
-  return { project, queue, adapter, checks, at, ref, session, heard, helper: async () => (await adapter.subagents!.list(ref))[0] };
+  const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [project], directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true, ...(setup.each ? { review_each_change: true as const } : {}) }, ...(setup.authority ? { revocationSignal: setup.authority } : {}) };
+  const start = (task: string) => host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task, ...(setup.longest ? { budget: { max_duration_ms: setup.longest } } : {}) }, authority);
+  const { ref } = await start("Hand out the notes.");
+  return { project, queue, adapter, checks, at, ref, session, heard, /** Another round of the same conversation. */ next: async (task: string) => (await start(task)).ref, helper: async () => (await adapter.subagents!.list(ref))[0] };
 }

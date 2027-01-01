@@ -11,7 +11,6 @@ import { promptDispatch } from "../../horizontal/agent-host/dist/model-dispatch.
 import { folderState, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentReviewQueue, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./board-permission.js";
-import { openedOn } from "./no-sandbox.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./test-permissions.js";
 
@@ -44,8 +43,8 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   readonly restarted?: true;
   /** Waited for whenever the folder is gone through. */
   readonly listing?: () => Promise<void>;
-  /** The computer has no command sandbox: every check is asked about each time. */
-  readonly unsandboxed?: true;
+  /** The conversation has the person see every change, as the Assistant's do. */
+  readonly each?: true;
   /** The round's own check before anything leaves for it (its plugin instance, its Character), as the Host gives it to `start`; absent, nothing is checked. */
   readonly beforeDispatch?: () => void | Promise<void> }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "after-write-"))), project = join(root, "project");
@@ -77,10 +76,10 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   let listed = 0;
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: setup.tier === "efficient" ? [] : ["board"] }) });
   let authorized = true, failing = 0;
-  const open = (queue: AgentReviewQueue) => openedOn(setup.unsandboxed, consent => createPrologueNodeAdapter({ ...consent, permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const open = (queue: AgentReviewQueue) => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
     checks: { foldersOf: async () => [{ workspace_id: "app", canonical_path: project }, ...(setup.inner ? [{ workspace_id: "inner", canonical_path: join(project, setup.inner) }] : [])],
-      workspaceAt: async (projectId, path) => { if (failing > 0) { failing -= 1; throw new Error("database is locked"); } return authorized && (projectId === OWNER.project_id || projectId === NEIGHBOUR) && path === project ? "app" : undefined; }, folderState: async folder => { listed += 1; await setup.listing?.(); return folderState(folder); } } }));
+      workspaceAt: async (projectId, path) => { if (failing > 0) { failing -= 1; throw new Error("database is locked"); } return authorized && (projectId === OWNER.project_id || projectId === NEIGHBOUR) && path === project ? "app" : undefined; }, folderState: async folder => { listed += 1; await setup.listing?.(); return folderState(folder); } } });
   const at = { project_id: OWNER.project_id, workspace_id: "app", folder: project, read_only: false };
   if (setup.restarted) {
     const before = await open(new AgentReviewQueue({ permissions: queue.permissions })), desk = before.checks!;
@@ -94,6 +93,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   const change = (what: AgentChecksChange) => adapter.checks!.change(at, PERSON, what);
   if (!setup.restarted) for (const check of setup.checks ?? []) await change({ save: check, shared: false });
   const directory = { canonical_path: project, realpath_verified: true };
+  const directories = setup.each ? { directories: { review_each_change: true as const, directories_revision: "r1", default: "app", read_write: ["app"], read: [], execution: { kind: "folder" as const, workspace_id: "app" } } } : {};
   const session = await adapter.createSession({ ...OWNER, title: "after-write checks" });
   /** The text of the tool result the model got back for this call, in the request that followed it. */
   const result = (callId: string): string | undefined => {
@@ -132,7 +132,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
     start: (tools: readonly string[] = ["read-file", "write"], turns?: number, in_session = session, queued?: "carry") => {
       const dispatch = promptDispatch(prompts, OWNER.plugin_id);
       return adapter.start({ ...OWNER, directory, session: in_session, task: "Write the files.", role_id: "writer",
-        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools] }, ...(turns ? { budget: { max_turns: turns } } : {}), ...(queued ? { queued } : {}) },
+        role: { role_id: "writer", execution: "text-edit", prompts: [], host_tools: [...tools], ...directories }, ...(turns ? { budget: { max_turns: turns } } : {}), ...(queued ? { queued } : {}) },
       { beforeDispatch: modelDispatch(() => setup.beforeDispatch?.(), dispatch.sent, dispatch.select) });
     },
     /** The next review not yet answered, of this kind. */

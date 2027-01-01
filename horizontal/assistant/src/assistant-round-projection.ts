@@ -288,16 +288,17 @@ export async function readRoundChanges(actions: PersonActions, made: Pick<Stored
   return { changes: changes.filter(change => change.before !== change.after) };
 }
 
-/** What a round left of each file it wrote, from the Host's own record of every write that was made: the edits of one file shown as one. */
+/** What a round did to each file it wrote, from the Host's own record of every write that was made: edits of one file that follow on from one another shown as one. */
 export async function readRoundFiles(host: AgentHost, work: StoredWork, run_id: string): Promise<AssistantChanges> {
-  await host.reviews.refresh(ownerOf(work)).catch(() => undefined);
-  const files = new Map<string, AssistantChanges["changes"][number]>();
+  await host.reviews.refresh(ownerOf(work));
+  const files = new Map<string, AssistantChanges["changes"]>();
   for (const { review_id, run, document } of host.reviews.list(ownerOf(work), "approved")) {
     if (document.kind !== "text-edit" || run?.run_id !== run_id || run.session_id !== work.session_id || !host.reviews.receipt(review_id)?.effect_settled) continue;
     const { target_path: name, before_text, after_text: after } = document;
-    files.set(name, { name, before: files.get(name)?.before ?? before_text ?? "", after });
+    const before = before_text ?? "", edits = files.get(name) ?? [], last = edits.at(-1);
+    if (last && last.after === before) last.after = after; else files.set(name, [...edits, { name, before, after }]);
   }
-  return { changes: [...files.values()].filter(change => change.before !== change.after) };
+  return { changes: [...files.values()].flat().filter(change => change.before !== change.after) };
 }
 
 /** What an owner answered after the round had stopped waiting stands on the step that asked. A call id the round used twice names neither. */

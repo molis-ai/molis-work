@@ -314,6 +314,46 @@ test("a sub-task with no file tools is not said to share the folder, and goes on
   assert.notEqual(went.state, "not-applied", JSON.stringify(went));
 });
 
+test("work a plugin handed over asks about each change until the person speaks there", { timeout: 90_000 }, async t => {
+  const PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336", home = await openTestHome(t), { project_id, reference } = await home.createProject("Cinema", [PLUGIN]), path = `/projects/${project_id}/api/assistant/works/`;
+  await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 || turn === 3 ? { name: "write", input: { path: `${turn}.html`, text: "<h1>Cinema</h1>" } } : "Done.", home.withCatalog);
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "plugin", principal: { kind: "human", entry: "workbench" }, delegated_by: PLUGIN, host_plugin: { plugin_id: PLUGIN },
+    permissions: ["agent:run"], beforeEffect: async () => {}, assert_authority_current: () => {} } as unknown as ActionExecutionContext;
+  const { work_id } = await hostedPlaceOf.get(home.home)!.start({ plugin_id: PLUGIN, request_id: randomUUID(), title: "Site", task: "Start the site", materials: [] }, reference, caller);
+  const handed = await settledAt(home, path + work_id)(1), [review] = handed.reviews, folder = (await home.web.get<ProjectDirectories>(`/projects/${project_id}/api/project-settings/directories`)).directories[0]!.canonical_path;
+  assert.deepEqual([handed.work.state, handed.reviews.length, await readdir(folder)], ["waiting-review", 1, []], "the plugin's words change nothing by themselves");
+  await home.web.post(`${path}${work_id}/reviews/${review!.review_id}`, { decision: "approve", version: review!.version });
+  await settledAt(home, path + work_id)(1, "completed");
+  await home.web.post(`/projects/${project_id}/api/assistant/send`, { work_id, text: "And the second page", request_id: randomUUID() });
+  const theirs = await settledAt(home, path + work_id)(2);
+  assert.deepEqual([theirs.work.state, theirs.reviews.length, (await readdir(folder)).sort()], ["completed", 0, ["1.html", "3.html"]]);
+});
+
+test("the round that sent a sub-task hears that the person stopped it in the workbench", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`;
+  let dispatched = false, asked = false, over = () => {};
+  const held = new Promise<void>(resolve => { over = resolve; });
+  t.after(() => over());
+  const heard: string[] = [];
+  await connectorAssistantModel(t, home.home, async body => {
+    const raw = JSON.stringify(body);
+    if (raw.includes("CHILD_TASK") && !raw.includes("Sub-tasks you can hand out")) { asked = true; await held; return "A sentence."; }
+    heard.push(raw);
+    if (dispatched) return "Done.";
+    dispatched = true;
+    return { name: "delegate-work", input: { subagent: { instruction: "CHILD_TASK: draft one sentence.", tools: [], idempotencyKey: "child-1" } } };
+  }, home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Have it drafted", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
+  const child = await untilSetup(async () => { const tasks = (await home.web.get<AssistantWorkView>(path)).sdk_subtasks, one = tasks && "children" in tasks ? tasks.children[0] : undefined; return asked && one?.state === "running" ? one : undefined; }, "the sub-task at work");
+  const stopped = await home.web.post<{ state: string }>(`${path}/subtasks/${encodeURIComponent(JSON.stringify([child.parent_run.run_id, child.subagent_id]))}`, { command: { kind: "stop", child_run: child.child_run, request_id: randomUUID() } });
+  assert.equal(stopped.state, "applied", JSON.stringify(stopped));
+  await settledAt(home, path)(1, "completed");
+  const said = "The person themselves stopped the subtasks";
+  // The round may have been over before the stop: then the next one hears of it.
+  if (!heard.some(raw => raw.includes(said))) { await home.web.post(api + "/assistant/send", { work_id: sent.work.work_id, text: "What is left?", request_id: randomUUID() }); await settledAt(home, path)(2, "completed"); }
+  assert.ok(heard.at(-1)!.includes(said));
+});
+
 test("a conversation that only waits for an answer does not hold the folder it could change; a change it asked for does", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, { adapter } = await owner(home);
   const [own] = (await home.web.get<ProjectDirectories>(api + "/project-settings/directories")).directories, idle = () => adapter.assertDirectoriesIdle!([own!.canonical_path]);

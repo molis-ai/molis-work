@@ -207,7 +207,7 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
 export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirectories["execution"] | undefined): RunDirectories | undefined {
   const folders = authority.directories;
-  return place && folders ? { directories_revision: folders.revision, default: folders.default.workspace_id,
+  return place && folders ? { ...(folders.review_each_change ? { review_each_change: true as const } : {}), directories_revision: folders.revision, default: folders.default.workspace_id,
     read_write: folders.folders.filter(item => item.access === "read_write").map(item => item.workspace_id),
     read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }

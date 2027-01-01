@@ -39,6 +39,8 @@ interface Place {
   readonly session: string;
   /** None: outside a round, by the person's own hand or at a conversation's end. */
   readonly run?: string;
+  /** What works there was handed to the Assistant by a plugin: the person sees every change, and is asked about every check too (`S-assistant-round-folder`). */
+  readonly each?: true;
   /** The round that handed this one its work: what this one changed while checks wait to be seen is asked about there. */
   readonly parent?: { readonly session_id: string; readonly run_id: string };
 }
@@ -146,7 +148,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const saved = await index.read(session), attempt = saved?.attempts.find(item => item.run_id === run) ?? saved?.attempts.at(-1);
     const folder = attempt?.frozen.directory?.canonical_path, project = saved?.owner.project_id;
     const workspace = folder && project ? await ports?.workspaceAt?.(project, folder) : undefined;
-    return workspace ? { project: project!, workspace, folder: folder!, session, run, ...(saved!.parent_run ? { parent: saved!.parent_run } : {}) } : undefined;
+    return workspace ? { project: project!, workspace, folder: folder!, session, run, ...(attempt!.frozen.directories?.review_each_change ? { each: true as const } : {}), ...(saved!.parent_run ? { parent: saved!.parent_run } : {}) } : undefined;
   };
 
   /** The folder's checks as they stand now: those that are on by their moment, and how many of the repository's around a step or a change wait for the person. */
@@ -453,15 +455,15 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const runtime = deps.runtime(), { place } = held;
     try {
       // One beside the round has its own end: the round may be over before it is. Only where each run is asked does it need the round, whose card asks.
-      const unasked = deps.sandboxed();
+      const unasked = deps.sandboxed() && !place.each;
       const live = !(held.apart && unasked) && place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
       const { signal } = held;
       // It may have been stopped while the folder was still being read for this one.
       if (signal?.aborted || held.step?.aborted || !held.apart && place.run && rounds.get(place.run)?.stopping) held.stopped ??= "cancelled";
-      // With no live round there is no card: only in a working sandbox does the standing toggle answer (S-42, D-28).
+      // With no live round there is no card: only a working sandbox without per-change review can answer from the standing toggle (S-42, D-28).
       // Beside a live round there is: only that it is still on and the round still going is asked again here.
       const allowed = () => !held.stopped && (held.asked === true || (live ? state.activeRuns.get(place.run!)?.live() === true : unasked) && isOn(place, held.check.check_id));
-      const assertAllowed = () => { if (!allowed()) { held.stopped ??= live || unasked ? "turned-off" : "no-sandbox"; throw new Error("The check may not run now"); } };
+      const assertAllowed = () => { if (!allowed()) { held.stopped ??= live || unasked ? "turned-off" : deps.sandboxed() ? "nobody-to-ask" : "no-sandbox"; throw new Error("The check may not run now"); } };
       if (!live || held.apart) assertAllowed();
       const mutator = runtime.createMutator({ rootRef: root, mode: "build", ...(live ? { sessionId: place.session, runId: () => place.run } : {}) });
       const plan = mutator.prepareCommand({ ...commandOf(held, facts, file), operationKey: `molis-check:${held.id}` });
@@ -779,8 +781,9 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       return atOwnRoot(at, root => runAlone(hold(at, check, { files: looked, asked: true, ...(signal ? { signal } : {}) }), root, facts, check.pace === "file" ? file : undefined));
     },
     /**
-     * What a finished round changed, looked at by the checks the person just turned on. Written to that round. Without a working sandbox
-     * no process is auto-approved silently: each records `not-run` (`no-sandbox`, S-42, D-28). A second ask waits for the first.
+     * What a finished round changed, looked at by the checks the person just turned on. Written to that round. Without a working sandbox or where
+     * each change asks the person, no process is auto-approved silently: each records `not-run` (`no-sandbox` / `nobody-to-ask`, S-42, D-28).
+     * A second ask waits for the first.
      */
     async catchUp(session: string, run: string, files: readonly string[], turnedOn: readonly string[]): Promise<void> {
       let ids = turnedOn;

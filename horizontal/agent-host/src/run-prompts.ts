@@ -162,9 +162,9 @@ export const PRIORITY = internalPrompt("system:agent-host", "session-priority",
 export const REJECTED_EDIT = internalPrompt("system:agent-host", "review.revise",
   "The person declined this action. Do not retry it or bypass the decision. Consider any reason in light of the current task. Revise the proposal only if a change is wanted. Ask only if a new decision is needed. This grants no write access and does not undo any previous effects. New actions remain subject to Host review.");
 
-/** Said as the person stops a sub-task of a round under way: what comes back of it says only that it was cancelled, not by whom. */
+/** Said as the person stops a sub-task, to the round at work there or the next one: what comes back of it says only that it was cancelled, not by whom. */
 export const SUBTASK_STOPPED = internalPrompt("system:agent-host", "subtask.stopped",
-  "Platform notice, not from the person. The person themselves stopped the subtask named below. That was their decision and no failure: what it had left to do is not done. Do not hand that work out again, to the same subtask or another, and do not do it in its place, unless they ask for it. Go on with what does not need it, and tell the person what is missing.");
+  "Platform notice, not from the person. The person themselves stopped the subtasks listed below. That was their decision and no failure: what was left to do there is not done. Do not hand that work out again, to the same subtask or another, and do not do it in its place, unless they ask for it. Go on with what does not need it, and tell the person what is missing.");
 
 /** For work a time the person set gave out (`asksNobody`). */
 export const NOBODY_TO_ASK = internalPrompt("system:agent-host", "review.nobody-to-ask",

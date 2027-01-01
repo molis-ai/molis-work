@@ -413,10 +413,11 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
       stopping: run => sayStopping(run),
-      // The round at work where it was sent from, which may be a later one than sent it. One that ends without reading it leaves it to the next.
-      stoppedByPerson: async ({ ref, parentSession, parentRun }) => {
-        const active = deps.state.activeRuns.get(deps.state.liveSessions.get(parentSession.id) ?? parentRun.id);
-        if (active?.live() && active.selectPrompt) await active.steer(hostNote(SUBTASK_STOPPED, { source: "subtask-stopped", subagent: ref.id }), SUBTASK_STOPPED, { note: { notice: "host-note" } }).catch(() => undefined);
+      // The round at work where it was sent from hears of it now, which may be a later one than sent it; with none, the next one as it opens.
+      stoppedByPerson: async ({ ref, key, parentSession, parentRun }) => {
+        const subtasks = [{ subagent: ref.id, key }], active = deps.state.activeRuns.get(deps.state.liveSessions.get(parentSession.id) ?? parentRun.id);
+        if (active?.live() && active.selectPrompt && await active.steer(hostNote(SUBTASK_STOPPED, { source: "subtasks-stopped", subtasks }), SUBTASK_STOPPED, { note: { notice: "host-note" } }).then(() => true, () => false)) return;
+        if (await deps.index.read(parentSession.id)) await deps.index.update(parentSession.id, saved => { saved.stopped_subtasks = [...saved.stopped_subtasks ?? [], ...subtasks]; });
       },
       waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
@@ -435,6 +436,12 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
     });
   return {
     ...port,
+    async stoppedByPerson(session) {
+      const kept = (await deps.index.read(session))?.stopped_subtasks ?? [], children = kept.length ? deps.runtime.subagents.list() : [];
+      const subtasks = kept.filter(({ subagent }) => children.find(child => child.ref.id === subagent)?.state === "cancelled");
+      if (!subtasks.length) return undefined;
+      return { subtasks, told: async () => { await deps.index.update(session, saved => { saved.stopped_subtasks = saved.stopped_subtasks?.filter(({ subagent }) => !kept.some(one => one.subagent === subagent)); }); } };
+    },
     async admission(parent, child) {
       const index = await deps.index.read(parent.session_id);
       const attempt = index?.attempts.find(one => one.run_id === parent.run_id && !one.refused);

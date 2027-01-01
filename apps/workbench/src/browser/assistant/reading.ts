@@ -224,7 +224,9 @@ function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<stri
 const FILES_NAMED = 3;
 /** The files the round wrote in its folder, in one row: they were changed without asking, so what was done to them is a press away. */
 function filesRow(round: Round, wrote: readonly AssistantActivity[]): MwMadeRow[] {
-  const names = [...new Set(wrote.map(item => item.target))].map(path => path.slice(path.lastIndexOf("/") + 1)), some = globalThis.format.list.text(names.slice(0, FILES_NAMED)), id = `files:${round.run_id}`;
+  const paths = [...new Set(wrote.map(({ target }) => target.replace(/^(?:\.\/)+/u, "")))], last = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+  // Two of one name are told apart by where they are.
+  const names = paths.map(path => paths.some(other => other !== path && last(other) === last(path)) ? path : last(path)), some = globalThis.format.list.text(names.slice(0, FILES_NAMED)), id = `files:${round.run_id}`;
   if (!round.folder || !names.length) return [];
   return [{ verb: madeVerb("updated"), icon: "code", name: names.length > FILES_NAMED ? say("workbench.assistant-reading.files-more", { names: some, n: names.length }) : some, meta: round.folder.name,
     changes: { id: `${id}@${wrote.length}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") }, attrs: { "data-reading-key": id } }];

@@ -15,7 +15,7 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { dispatchAssistantRound, dispatchToExecutor } from "./assistant-dispatch-rounds.js";
 import { assistantErrors, assistantFailure, savedFailure } from "./assistant-errors.js";
 import type { MethodHandoff } from "./assistant-external-sessions.js";
-import { chosenAt, onlyRead } from "./assistant-hosted.js";
+import { asksEach, chosenAt, onlyRead } from "./assistant-hosted.js";
 import type { SendIntent } from "./assistant-inputs.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
@@ -218,6 +218,8 @@ export class AssistantDispatch {
       if (!held) return { ...intent, no_folder: chosen ? { workspace_id: chosen.workspace_id, name: chosen.name } : { default: true } };
     }
     // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.
+    // What a plugin had it do is not in the person's words: until they speak there, nothing is changed without them (S-agent-works).
+    if (work.handed_by && writtenBy && !rounds.some(round => !round.written_by)) held = asksEach(held);
     const { folder } = held, before = [from?.folder, rounds.filter(round => round.folder).at(-1)?.folder].find(one => one && one.workspace_id !== folder.workspace_id);
     return { ...intent, folder: before ? { ...held, folder: { ...folder, before: before.name } } : held };
   }

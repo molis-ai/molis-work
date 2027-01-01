@@ -256,6 +256,8 @@ export interface AgentSubagentsCapability {
    * A delta only changes the open child's content, not the list of children. */
   subscribe?(run: AgentRunRef, changed: (kind?: "delta") => void): Promise<() => void>;
   command?(run: AgentRunRef, subagentId: string, input: AgentSubagentCommand, control: AgentSubagentControl): Promise<AgentSubagentRequestResult>;
+  /** The sub-tasks of this conversation the person stopped while no round of it was at work and that were not gone on with since: told to its next round, once. */
+  stoppedByPerson?(session_id: string): Promise<{ readonly subtasks: readonly { readonly subagent: string; readonly key: string }[]; told(): Promise<void> } | undefined>;
   /** Read the original request, including after its target attempt ended; never retries. */
   checkRequest?(run: AgentRunRef, subagentId: string, requestId: string, actorId: string): Promise<AgentSubagentRequestResult>;
 }

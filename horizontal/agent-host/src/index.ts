@@ -288,6 +288,8 @@ export interface AgentStartAuthority {
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
+    /** Even a writable directory needs the person's decision on each proposed change, and on each run of a check of theirs: what works there was not started in their own words. */
+    review_each_change?: true;
   };
   /** The Host's own worktrees of the default directory, verified now: the only other places a round may work in. */
   worktrees?(): Promise<readonly AgentHostWorktree[]>;

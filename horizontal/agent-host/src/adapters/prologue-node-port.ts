@@ -465,6 +465,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
  * that has not settled yet (such a change is no longer an open wait, and the SDK lists it only once its outcome is unknown).
  */
 async function onlyAsksThePerson(runtime: Runtime, session: string, run: string): Promise<boolean> {
+  // What it started in the background goes on while it asks.
+  if (runtime.background.list({ session }).some(task => task.state === "running")) return false;
   const waits = await runtime.effects.pendings.readByOrigin({ session, run });
   const asks = (wait: typeof waits[number]) => wait.kind === "text" || wait.kind === "questionnaire";
   return waits.some(wait => wait.state === "open" && asks(wait)) && waits.every(wait => asks(wait) || wait.state !== "open"
@@ -473,8 +475,8 @@ async function onlyAsksThePerson(runtime: Runtime, session: string, run: string)
 
 /**
  * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round that only
- * waits for the person's answer to a question does not hold the project's folder it works in: it writes nothing until they answer, and the runtime
- * has it read again a file that changed meanwhile. It does hold a worktree of its own, which may be removed with the merge.
+ * waits for the person's answer to a question, with no command of it running, does not hold the project's folder it works in: it writes nothing until
+ * they answer, and the runtime has it read again a file that changed meanwhile. It does hold a worktree of its own, which may be removed with the merge.
  */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
   // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping

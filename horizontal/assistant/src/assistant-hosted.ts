@@ -35,6 +35,12 @@ export interface HostedPorts {
 /** The project's default folder, held for the round; none when the project has none the Assistant may read, or a plugin given what comes of it may not read the project's files, or they are left alone for it (decision 127). */
 export type HoldFolder = (project: string, given?: GivenWith) => SendIntent["folder"];
 
+/** The same folder for work a plugin handed over: each change, and each run of a check of the person's, waits for them. */
+export const asksEach = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => {
+  const { directories } = held.authority;
+  return directories ? { ...held, authority: { ...held.authority, directories: { ...directories, review_each_change: true } } } : held;
+};
+
 /** The same folder for a round that only reads. */
 export const onlyRead = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => ({ ...held, folder: { ...held.folder, access: "read" }, directory: { ...held.directory, read_only: true },
   authority: { folder_for_round_only: true, readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id }, ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } });

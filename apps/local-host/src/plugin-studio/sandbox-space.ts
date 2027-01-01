@@ -17,6 +17,7 @@ import { pluginTextOwner, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioSandboxKept } from "@molis-ai/molis-work-plugin-studio";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
+import { watchServices } from "../extension-host/host-adapters.js";
 import type { PluginPlatformHome } from "../home-side.js";
 import { installedLocalePacks } from "../installed-code-definition.js";
 import type { HostActionClient } from "../local-host-project-line.js";
@@ -124,7 +125,8 @@ export class SandboxSpace {
   readonly #actions = new ActionService(undefined, { pluginPermits: actionPermission(() => this.#permissions.service) });
   /** As the Host's own clients find an action: a plugin's availability runs in its worker, so a lookup waits for it. */
   readonly #client: HostActionClient = {
-    discover: caller => { this.#lacked = true; return this.#actions.discoverAsync(caller); }, discoverOne: async (caller, reference) => this.#here(await this.#actions.discoverOneAsync(caller, reference)),
+    // Asked for its own, it is told of all there are. Of what others offer, the list is short.
+    discover: caller => { if (caller.allowed_actions === undefined) this.#lacked.add("actions"); return this.#actions.discoverAsync(caller); }, discoverOne: async (caller, reference) => this.#here(await this.#actions.discoverOneAsync(caller, reference)),
     resolveForCall: async (caller, reference) => this.#here(await this.#actions.lookupOneAsync(caller, reference, "call")), invoke: (caller, reference, input) => this.#actions.invoke(caller, reference, input),
   };
   readonly #storage: PartitionPrivateStorage;
@@ -132,7 +134,7 @@ export class SandboxSpace {
   readonly #beside: PluginManifest[] = [];
   readonly #releases: Array<() => void> = [];
   #active = true;
-  #lacked = false;
+  readonly #lacked = new Set<string>();
 
   constructor(private readonly options: SandboxSpaceOptions) {
     const { copyOf, data } = options;
@@ -190,9 +192,12 @@ export class SandboxSpace {
     }));
   }
 
-  /** Whether a plugin here looked, since this was last asked, for what others offer and did not find it, or asked for the list of it, which is short of what the person's own space has. */
-  lacked(): boolean { const said = this.#lacked; this.#lacked = false; return said; }
-  #here<T>(found: T | undefined): T | undefined { if (found === undefined) this.#lacked = true; return found; }
+  /**
+   * What a plugin here looked for since this was last asked and did not find, though the person's own space may have it: a service by its name (on a copy
+   * alone), `actions` for what other plugins and the platform offer, `""` for a look at which services there are.
+   */
+  lacked(): readonly string[] { const said = [...this.#lacked]; this.#lacked.clear(); return said; }
+  #here<T>(found: T | undefined): T | undefined { if (found === undefined) this.#lacked.add("actions"); return found; }
 
   /** One action, run as whoever tests the draft: `manifest` is that of the plugin whose action it is. */
   call(manifest: PluginManifest, call: { readonly capability_id: string; readonly input: unknown }, locale: string | null, signal?: AbortSignal): Promise<unknown> {
@@ -349,6 +354,7 @@ export class SandboxSpace {
       services.database = database.client;
       member.releases.push(() => database.close());
     }
+    if (this.options.copyOf) watchServices(services, name => { this.#lacked.add(name); });
     return services;
   }
 

@@ -12,7 +12,7 @@ export const STUDIO_REHEARSAL_STOPS = ["start-failed", "rows-left", "row-came-ba
 export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-gone", "entry-came-back", "old-table-written", "columns-undone",
   "row-refused", "reminder-refused", "import-refused", "import-forgotten", "no-way-back"] as const;
 /** What the platform could not find out, or not whole. */
-export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "installed-unreadable", "installed-does-not-start", "start-untold", "deletion-untold", "files-left-out"] as const;
+export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "import-untold", "installed-unreadable", "installed-does-not-start", "start-untold", "deletion-untold", "files-left-out"] as const;
 /** What is said for whoever wants to know and holds up nothing: a read the installed version does not answer either (S-plugin-trial). */
 export const STUDIO_REHEARSAL_NOTES = ["read-unanswered"] as const;
 export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number] | typeof STUDIO_REHEARSAL_UNTOLD[number] | typeof STUDIO_REHEARSAL_NOTES[number];

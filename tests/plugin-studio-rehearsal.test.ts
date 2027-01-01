@@ -135,27 +135,43 @@ test("a list that grows at each start and names no entry cannot be compared, and
 });
 
 test("what a read wants of another plugin, of a service or of this computer is not on a copy, so nothing is taken to be as it was by what it says there", { timeout: 300_000 }, async t => {
-  const reads = (times: number, total = "1"): Money => ({
-    permissions: ["actions:invoke", "materials:read"], declared: { requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }] },
-    actions: [...["money.split", "money.shared", "money.one", "money.total"].map(id => declaredAction(id, { query: true, permissions: ["money:read"], scheduling: "concurrent" })), declaredAction("money.papers", { query: true, permissions: ["money:read", "materials:read"], scheduling: "concurrent" })],
-    more: `{ capability_id: "money.split", async handle() { const { people } = await services.actions.dependencies.invoke({ capability_id: "signin.list" }, {}); return { part: ${times} * people.length }; } },
-      { capability_id: "money.shared", async handle() { const people = await services.actions.dependencies.invoke({ capability_id: "signin.list" }, {}).then((one: any) => one.people, () => []); return { parts: people.map((name: string) => ({ name, part: ${times} })) }; } },
-      { capability_id: "money.papers", async handle() { return { readable: services.materials ? ${times} : 0 }; } },
-      { capability_id: "money.one", handle(_caller: any, { id }: any) { return { title: id.trim() }; } },
-      { capability_id: "money.total", async handle() { return { total: ${total} }; } },` });
-  const h = await using(t, reads(1)), { ok, alike, problems, spaces } = await h.next(reads(100));
-  // What it says without is the same in both. Only the last is the plugin's own doing, as it is in the person's own space.
-  assert.deepEqual([ok, alike, problems.map(({ code }) => code), spaces[0]!.findings], [true, false, ["read-not-compared"],
-    [{ code: "read-unanswered", capability_id: "money.one", kind: "internal" }, ...["money.split", "money.shared", "money.papers"].map(capability_id => ({ code: "read-not-compared", capability_id }))]]);
+  const SIGN_IN = `{ capability_id: "signin.list" }`, declares = (id: string, permissions: readonly string[] = [], action: object = {}) => { const one = declaredAction(id, { query: true, permissions: ["money:read", ...permissions], scheduling: "concurrent" }); return { ...one, action: { ...one.action, ...action } }; };
+  const peer = { required_actions: [{ capability_id: "signin.list" }] }, reads = (times: number, { total = "1", own = "1" } = {}): Money => ({
+    permissions: ["actions:invoke", "materials:read", "materials:fetch", "model:invoke"], declared: { requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }] },
+    actions: [...["split", "shared", "ready", "everyone", "plugins", "quiet", "which", "one", "total", "own"].map(id => declares(`money.${id}`)), declares("money.papers", ["materials:read"]), declares("money.needs", [], peer), declares("money.behind", [], { required_actions: [{ capability_id: "money.needs" }] }),
+      declares("money.advice", ["model:invoke"]), declares("money.rate", ["materials:fetch"])],
+    more: Object.entries({
+      split: `const { people } = await services.actions.dependencies.invoke(${SIGN_IN}, {}); return { part: ${times} * people.length };`,
+      shared: `const people = await services.actions.dependencies.invoke(${SIGN_IN}, {}).then((one: any) => one.people, () => []); return { parts: people.map((name: string) => ({ name, part: ${times} })) };`,
+      ready: `return { ready: ${times} * Number(services.actions.availability(${SIGN_IN}).available) };`, everyone: `return { all: (await services.actions.dependencies.discover()).filter((one: any) => one.capability_id.startsWith("signin.")).length * ${times} };`,
+      plugins: `return { all: ${times} * (await services.installations.list()).length };`, quiet: `return { all: services.installations ? (await services.installations.list()).length : 0, total: ${times} };`, which: `return { all: ${times} * Number("installations" in services) };`,
+      papers: `return { readable: services.materials ? ${times} : 0 };`, needs: `return { times: ${times} };`, behind: `return { times: ${times} };`, advice: `return { times: ${times} };`, rate: `return { times: ${times} };`,
+      one: `return { title: (input as any).id.trim() };`, total: `return { total: ${total} };`,
+      own: `const mine = ${JSON.stringify({ capability_id: "money.list" })}; return { all: (await services.actions.discover()).length, there: !!await services.actions.discoverOne(mine), ready: services.actions.availability(mine).available, more: ${own} };`,
+    }).map(([id, body]) => `{ capability_id: "money.${id}", async handle(_caller: any, input: unknown) { ${body} } },`).join("\n") });
+  const h = await using(t, reads(1)), { ok, alike, problems, spaces: [space] } = await h.next(reads(100, { own: "1 + 0" })), told = (of: readonly { readonly code: string; readonly capability_id?: string }[]) => of.map(({ code, capability_id }) => [code, capability_id!.slice("money.".length)]);
+  assert.deepEqual([ok, alike, problems.map(({ code }) => code)], [true, false, ["read-not-compared"]]);
+  // What they say without is the same in both, or is a figure nobody could set right. Only `one` is the plugin's own doing, as it is in the person's own space; and what it asks of itself is all there.
+  assert.deepEqual(told(space!.findings).toSorted(), [...["advice", "behind", "everyone", "needs", "papers", "plugins", "quiet", "rate", "ready", "shared", "split", "which"].map(id => ["read-not-compared", id]), ["read-unanswered", "one"]]);
   // A version that comes to want such a thing is not told that it broke the read.
-  const wants = found(await h.next(reads(1, `(await services.actions.dependencies.invoke({ capability_id: "signin.list" }, {})).people.length`)));
-  assert.deepEqual(wants.filter(({ capability_id }) => capability_id === "money.total"), [{ code: "read-not-compared", capability_id: "money.total" }]);
-  // Whose code may read this computer itself is not seen doing so: of what it does not answer on a copy nobody knows why.
-  const disk = (times: number): Money => ({ declared: { local_access: { files: true, reason_text: { literal: "Counts the papers on the disk" } } }, actions: [declaredAction("money.disk", { query: true, permissions: ["money:read"] })],
-    more: `{ capability_id: "money.disk", async handle() { const { readdirSync } = await import("node:fs"); return { papers: ${times} * readdirSync("/").length }; } },` });
+  const wants = found(await h.next(reads(1, { total: `(await services.actions.dependencies.invoke(${SIGN_IN}, {})).people.length` })));
+  assert.deepEqual(told(wants.filter(({ capability_id }) => capability_id === "money.total")), [["read-not-compared", "total"]]);
+});
+
+test("what a plugin looked for as it started, or reads of this computer with its own code, may be in all it says", { timeout: 300_000 }, async t => {
+  const starts = (start: string, more = ""): Money => ({ permissions: ["actions:invoke", "model:invoke"], start, shown: `id, title, amount, note${more}` }), codes = async (change: Money) => { const { alike, spaces } = await h.next(change); return [alike, spaces.flatMap(({ findings }) => findings.map(({ code, capability_id }) => [code, capability_id]))]; };
+  const h = await using(t, starts("")), untold = [false, [["read-not-compared", "money.list"]]];
+  assert.deepEqual(await codes(starts(`const { database, model } = services; void [database, model];`, ", 1 AS more")), [true, []], "an action that asks the model says so itself");
+  assert.deepEqual(await codes(starts(`const { database, installations } = services; void [database, installations];`, ", 2 AS more")), untold);
+  assert.deepEqual(await codes(starts(`const all = { ...services }; void all;`, ", 3 AS more")), untold);
+  assert.deepEqual(await codes(starts(`void services.actions.availability({ capability_id: "signin.list" });`, ", 4 AS more")), untold);
+
+  // It answers on a copy as it does where the disk is empty, and nobody sees that it wanted one. What is found to be other than it was is told all the same.
+  const disk = (times: number): Money => ({ declared: { local_access: { files: true, reason_text: { literal: "Counts the papers on the disk" } } }, actions: [declaredAction("money.disk", { query: true, permissions: ["money:read"] })], shown: `id, title, amount * ${times} AS amount, note`,
+    more: `{ capability_id: "money.disk", async handle() { const { readdirSync } = await import("node:fs"); try { return { papers: ${times} * readdirSync("/").length }; } catch { return { papers: 0 }; } } },` });
   const other = await using(t, disk(1));
   assert.ok((await other.installed(other.draft.plugin_uuid, "money.disk") as { papers: number }).papers > 0, "in the person's own space it answers");
-  assert.deepEqual(found(await other.next(disk(100))), [{ code: "read-not-compared", capability_id: "money.disk" }]);
+  assert.deepEqual(found(await other.next(disk(100))).map(({ code, capability_id }) => [code, capability_id]), [["entries-changed", "money.list"], ["read-not-compared", "money.list"], ["read-not-compared", "money.disk"]]);
 });
 
 test("a list whose entries nothing tells apart is compared as well, and a read that is gone is named", { timeout: 180_000 }, async t => {

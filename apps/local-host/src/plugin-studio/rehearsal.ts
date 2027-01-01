@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import type { ActionErrorKind, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, movedOperation, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
 import { isDifference, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
@@ -364,18 +364,34 @@ interface ToldOnCopy extends Told { readonly short: ReadonlySet<string>; readonl
 /** The platform's services that a copy has. Of all others, and of this computer, it has none (S-studio-sandbox-contained). */
 const ON_A_COPY: ReadonlySet<string> = new Set(["storage:private", "notifications:write"]);
 const missingOnCopy = (permission: string): boolean => !ON_A_COPY.has(permission) && (hostServiceEffect(permission) !== undefined || DECLARED_SERVICES.has(permission) || leavesRoom(permission));
+/** Whether an action says itself that it wants what a copy has not: a service of the platform's, or another plugin, without which the platform does not run it. */
+function wantsMore({ actions = [] }: PluginManifest, capability_id: string, asked: readonly string[] = []): boolean {
+  const action = actions.find(one => one.capability_id === capability_id)?.action;
+  if (!action) return asked.length > 0;
+  return action.permissions.some(missingOnCopy) || !!action.required_roles?.length
+    || !!action.required_actions?.some(one => !asked.includes(one.capability_id) && wantsMore({ actions } as PluginManifest, one.capability_id, [...asked, capability_id]));
+}
+/** Services that an action names when it uses them (`permissions`), or that only a change uses: that a plugin took one up as it started, and it was not there, says nothing of its reads. */
+const NAMED_WHERE_USED: ReadonlySet<string> = new Set<keyof PluginHostServices>(["model", "materials", "connections", "agents", "vcs", "imageGeneration", "terminal", "background", "events", "sync", "notifications"]);
+/** What the person can read without giving it anything and no copy can tell: it asks a model, or reaches beyond this computer. */
+function neverAsked(manifest: PluginManifest): string[] {
+  const asked = new Set(openReads(manifest));
+  return (manifest.actions ?? []).filter(({ capability_id, operation, action }) => operation === "query" && action.effect === "read" && !asked.has(capability_id)
+    && !(action.input_schema as { readonly required?: readonly unknown[] } | undefined)?.required?.length).map(({ capability_id }) => capability_id);
+}
+/** Its own code may read this computer's files or use its network, and a copy lets it do neither. Nothing says when it wanted to. */
+const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
 
 /** A version running on a copy. */
 class OnCopy {
   readonly #space: SandboxSpace;
   #plugin!: SandboxPlugin;
   /**
-   * What it was asked for that wanted something a copy has not: it looked for another plugin, or the action declares a service that is not here. That
-   * it did not answer, or what it answered without, is then the copy's doing. This computer's files and network say nothing of who wanted them, so for
-   * a plugin that has those it is so of whatever it did not answer.
+   * What it was asked for that wanted something a copy has not: the action says so, or it was looked for and not found. That it did not answer, or what
+   * it answered without, is then the copy's doing.
    */
   readonly short = new Set<string>();
-  /** It looked for another plugin as it started, and may go by that in all it says. */
+  /** It looked as it started, and may go by that in all it says. */
   #startedShort = false;
   constructor(private readonly copy: PluginCopy, private readonly options: RehearsalOptions) {
     this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, changed: () => undefined });
@@ -384,7 +400,7 @@ class OnCopy {
   async start(definition: PluginDefinition, meanwhile?: () => void): Promise<void> {
     this.options.signal?.throwIfAborted();
     this.#plugin = await raced(this.#plugin ? this.#space.replace(this.#plugin, definition, meanwhile) : this.#space.start(definition), this.options.signal);
-    this.#startedShort = this.#space.lacked();
+    this.#startedShort = this.#space.lacked().some(name => !NAMED_WHERE_USED.has(name));
   }
 
   close(): Promise<void> { return this.#space.close(); }
@@ -392,14 +408,12 @@ class OnCopy {
   /** One call. What it is refused with is the plugin's own to word, so no more than its kind is told. */
   async #ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
     const { signal, locale } = this.options, limit = AbortSignal.timeout(READ_MS), either = signal ? AbortSignal.any([signal, limit]) : limit;
-    const { manifest } = this.#plugin.definition, { files, network } = manifest.local_access ?? {};
-    if (manifest.actions?.find(action => action.capability_id === capability_id)?.action.permissions.some(missingOnCopy)) this.short.add(capability_id);
+    const { manifest } = this.#plugin.definition;
     try { return { output: await raced(this.#space.call(manifest, { capability_id, input }, locale, either), either) }; }
     catch (error) {
       signal?.throwIfAborted();
-      if (files || network) this.short.add(capability_id);
       return { refused: limit.aborted ? "timeout" : actionErrorKind(error) };
-    } finally { if (this.#space.lacked() || this.#startedShort) this.short.add(capability_id); }
+    } finally { if (this.#space.lacked().length || this.#startedShort || wantsMore(manifest, capability_id)) this.short.add(capability_id); }
   }
 
   /** Every read that needs nothing to be told, to its last page. */
@@ -452,7 +466,7 @@ class OnCopy {
   /** How far it is with each of the tables the person handed to this draft. */
   async had(): Promise<Had> { return await this.options.tables?.had(this.#import) ?? []; }
   /** Whether it knows all of them that the installed version `had`, and takes a row more of each. */
-  async importRefused(had: Had): Promise<RehearsedFinding | null> { return await this.options.tables?.oneMore(this.#import, had) ?? null; }
+  async importsRefused(had: Had): Promise<readonly RehearsedFinding[]> { return await this.options.tables?.oneMore(this.#import, had) ?? []; }
 }
 
 const sizes = (answers: Answers) => new Map([...answers].flatMap(([id, answer]) => answered(answer) ? [...answer.lists].map(([at, entries]) => [spot(id, at), entries.length] as const) : []));
@@ -502,15 +516,17 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       const told = [...before.answers].filter((one): one is [string, Answer] => answered(one[1])), offered = new Set(next.manifest.actions?.map(({ capability_id }) => capability_id));
       if (!told.length) findings.push({ code: "nothing-to-compare" });
       // What either was short of on a copy it has in the person's own space: what they say here does not tell what they say there.
-      const short = new Set([...before.answers.keys()].filter(id => before.short.has(id) || here.short.has(id)));
-      for (const [id, answer] of before.answers) if (!answered(answer) && !short.has(id)) findings.push({ code: "read-unanswered", capability_id: id, kind: answer.refused });
+      const short = (id: string) => before.short.has(id) || here.short.has(id), computer = [installed, next].some(({ manifest }) => reachesComputer(manifest));
+      const untold = new Set([...[...before.answers.keys()].filter(id => computer || short(id)), ...neverAsked(installed.manifest).filter(id => offered.has(id))]);
+      for (const [id, answer] of before.answers) if (!answered(answer) && !untold.has(id)) findings.push({ code: "read-unanswered", capability_id: id, kind: answer.refused });
       for (const [id, answer] of told) {
         const said = now.get(id);
         if (!said) findings.push({ code: offered.has(id) ? "read-not-compared" : "read-gone", capability_id: id });
-        else if (answered(said)) findings.push(...compareAnswers(id, answer, said, before, declaredFields(next.manifest, id)));
-        else if (!here.short.has(id)) findings.push({ code: "read-failed", capability_id: id, kind: said.refused });
+        // A figure made without what it is made of is no figure of either: nobody could mend that it is another one.
+        else if (answered(said)) findings.push(...compareAnswers(id, answer, said, before, declaredFields(next.manifest, id)).filter(({ code }) => code !== "figures-changed" || !short(id)));
+        else if (!here.short.has(id) && !reachesComputer(next.manifest)) findings.push({ code: "read-failed", capability_id: id, kind: said.refused });
       }
-      for (const id of short) if (!findings.some(({ code, capability_id }) => code === "read-not-compared" && capability_id === id)) findings.push({ code: "read-not-compared", capability_id: id });
+      for (const id of untold) if (!findings.some(({ code, capability_id }) => code === "read-not-compared" && capability_id === id)) findings.push({ code: "read-not-compared", capability_id: id });
     }
     if (kepts) findings.push(...rowsLeft(library, kept, hops), ...oldTablesWritten(library, kept, hops), ...columnsUndone(library, next.manifest));
 
@@ -526,8 +542,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     if (!await again()) return ended([{ code: "restart-changed" }], started_ms);
     const spoken = before?.reminders.length ? await here.reminders() : [], silent = before?.reminders.flatMap((one, index) => one && !spoken[index] ? [index] : []) ?? [];
     if (silent.length) findings.push({ code: "reminder-refused", ...places(silent) });
-    const refused = await here.importRefused(before?.had ?? []);
-    if (refused) findings.push(refused);
+    findings.push(...await here.importsRefused(before?.had ?? []));
     if (kepts) findings.push(...await comesBack(here, library, kept, hops, next.manifest, again));
     return ended([], started_ms);
   } finally { await here.close(); options.discard(own.home); }

@@ -3742,6 +3742,7 @@
     "workbench.plugin-studio.error.round-draft": "This turn can only change the draft you started with. Start a new turn in the draft you want to edit.",
     "workbench.plugin-studio.error.not-installed": "Start the trial first, then put the table in.",
     "workbench.plugin-studio.error.rehearsal-differs": "The new version shows some things differently. Take a look before you switch.",
+    "workbench.plugin-studio.error.rehearsal-import-forgotten": "If you switch, the tables you handed over go in a second time and their figures count twice.",
     "workbench.plugin-studio.error.rehearsal-no-room": "There is not enough space to try it on a copy first. {mb} MB more is needed.",
     "workbench.plugin-studio.error.rehearsal-not-tried": "It could not be tried on a copy first, so nothing was switched.",
     "workbench.plugin-studio.error.rehearsal-untold": "Some of it could not be checked. Take a look before you switch.",

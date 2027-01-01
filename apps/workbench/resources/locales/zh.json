@@ -3442,6 +3442,7 @@
     "workbench.plugin-studio.error.round-draft": "这一轮只能修改开始时选的草稿。请在要修改的草稿里开始新一轮。",
     "workbench.plugin-studio.error.not-installed": "先开始试用，再把表放进去。",
     "workbench.plugin-studio.error.rehearsal-differs": "新版看到的和现在不一样，请看过再决定要不要换。",
+    "workbench.plugin-studio.error.rehearsal-import-forgotten": "换上以后，你交来的表会再放一遍，数字会重复计算。",
     "workbench.plugin-studio.error.rehearsal-no-room": "电脑空间不够，没法先在副本上试。还差 {mb} MB。",
     "workbench.plugin-studio.error.rehearsal-not-tried": "这次没能先在副本上试一遍，所以没有换。",
     "workbench.plugin-studio.error.rehearsal-untold": "有些地方平台核对不了，请看过再决定要不要换。",

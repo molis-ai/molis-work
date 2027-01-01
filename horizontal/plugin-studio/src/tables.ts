@@ -162,22 +162,27 @@ export async function whereIs({ import_id, by }: StudioImport, known: readonly S
   }
   return by.some(({ progress }) => offered.has(progress)) ? "out" : "unclear";
 }
-/** How far a plugin with these actions is with an import, by whichever of its names answers for it; null for one that is not in it, or where nothing tells. */
-export async function reached(item: StudioImport, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<Progress | null> {
+/** How far a plugin is with an import that was handed to it; "out" where it has none of it, "unclear" where nothing tells. */
+export type Reached = Progress | "out" | "unclear";
+/** How far a plugin with these actions is with an import, by whichever of its names answers for it. */
+export async function reached(item: StudioImport, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<Reached> {
   const at = await whereIs(item, known, offered, call);
-  return typeof at === "string" ? null : progressOf(call, at, item.import_id);
+  return typeof at === "string" ? at : progressOf(call, at, item.import_id);
 }
 /**
- * The action by which a plugin that changed says it has less of an import than the one before it `had`. What it forgot of the rows it took it would
- * take a second time, and could not take out again. None where it has no action for it any more: that it is in there is known all the same (`whereIs`).
+ * What is wrong with what a plugin that changed knows of an import that the one before it `had`, and the action to look at. "import-forgotten": it has
+ * less of it. What it forgot of the rows it took it would take a second time, and could not take out again. "import-untold": it takes such a table, and
+ * nothing tells how far either of them is. One that has no action for it at all any more let it go.
  */
-export async function forgottenBy(item: StudioImport, had: Progress, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<string | undefined> {
-  const at = await whereIs(item, known, offered, call);
-  if (at === "unclear") return undefined;
-  if (at === "out") return item.by.find(({ progress }) => offered.has(progress))!.progress;
-  const now = await progressOf(call, at, item.import_id);
-  return now.kept < had.kept || now.next_row < had.next_row ? at.progress : undefined;
+export async function lostOf(item: StudioImport, had: Reached, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<StudioImportLoss | undefined> {
+  if (had === "out") return undefined;
+  const now = had === "unclear" ? had : await reached(item, known, offered, call);
+  if (had === "unclear" || now === "unclear") return offered.has(item.take) ? { code: "import-untold", capability_id: item.take } : undefined;
+  if (now !== "out" && now.kept >= had.kept && now.next_row >= had.next_row) return undefined;
+  const { progress } = item.by.filter(one => offered.has(one.progress)).at(-1) ?? item;
+  return { code: "import-forgotten", capability_id: progress };
 }
+export interface StudioImportLoss { readonly code: "import-forgotten" | "import-untold"; readonly capability_id: string }
 /**
  * How each of these is taken out of a plugin with these actions, found out for all of them before any is; null for one that is not in it. Refused where
  * one cannot be and another goes in in its place (`hasHeir`), for its rows would be there twice. `left`: those without one, which stay as they are.

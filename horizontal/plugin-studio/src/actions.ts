@@ -18,7 +18,7 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
-import { earlierSheets, everKnown, forgottenBy, heirOf, ImportProblem, importIdOf, inPlaceOf, outgoing, placeOneMore, placeSheet, type Progress, reached, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
+import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, lostOf, outgoing, placeOneMore, placeSheet, type Reached, reached, type StudioImport, type StudioImported, type StudioImportLoss, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
 import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
@@ -119,13 +119,15 @@ export interface SandboxDraftRef extends StudioSandboxRef { readonly plugin_uuid
   readonly tables?: StudioSandboxTables }
 /**
  * `call` runs an action of the plugin in the sandbox. `place` puts every row in at a start; `had` asks the installed version how far it is with each
- * table; `oneMore` sees that the next one still knows all of that and tries one row more, and answers the action that does not. None throws for what
- * the plugin does wrong: they say it.
+ * table; `oneMore` sees that the next one still knows all of that and tries one row more, and answers what is wrong with which action. None throws for
+ * what the plugin does wrong: they say it.
  */
 export interface StudioSandboxTables {
   place(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, signal?: AbortSignal, repeat?: boolean): Promise<readonly StudioSandboxPlaced[]>;
-  had(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>): Promise<readonly (Progress | null)[]>;
-  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, had: readonly (Progress | null)[]): Promise<{ readonly code: "import-forgotten" | "import-refused"; readonly capability_id: string } | null>;
+  had(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>): Promise<readonly Reached[]>;
+  oneMore(call: (capability_id: string, input: unknown) => Promise<StudioSandboxCall>, had: readonly Reached[]): Promise<readonly (StudioImportLoss | { readonly code: "import-refused"; readonly capability_id: string })[]>;
+  /** What stands of the tables now, as a try goes by it: another one may come out otherwise. */
+  readonly stand: string;
 }
 
 export interface StudioSandboxPort {
@@ -381,7 +383,7 @@ export const pluginStudioActions = {
     { type: "object", properties: {} }, { type: "object", properties: { name: { type: "string" }, version: { type: "string" } }, required: ["name", "version"] }),
   qaCheck: inPersonalSpace(defineGoalCheckAction("plugin_builder.qa.check", [])),
   sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.test", "local_write", "Test a build in the sandbox",
-    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors, each with a `stack` that names the draft's own files and lines. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row of a declared step is copied again at a start) and restart-changed. entry-came-back is the same of rows you copy without a step in `moved`: declare it. import-forgotten: `capability_id`, the progress action of a table the person put in, answers for fewer rows than the installed version does, so they would go in a second time: read the record of the rows that were taken where it is, or bring it along. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, also where a read wants another plugin, a service or this computer, which no copy has; installed-does-not-start and the like). Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have.",
+    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors, each with a `stack` that names the draft's own files and lines. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row of a declared step is copied again at a start) and restart-changed. entry-came-back is the same of rows you copy without a step in `moved`: declare it. import-forgotten: `capability_id`, the progress action of a table the person put in, answers for fewer rows than the installed version does, so they would go in a second time: read the record of the rows that were taken where it is, or bring it along. import-untold: `capability_id` takes such a table and nothing answers how far it came: keep the name of its progress action, or put the table in again with the new one. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, installed-does-not-start and the like). A read that asks a model, or wants another plugin, a service or this computer, is always read-not-compared, as no copy has these: there is nothing to mend in that, and the person looks for themselves. Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, version: { type: "string" }, problems: { type: "array", items: problem }, actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
       beside: { type: "array", items: { type: "object", properties: { plugin_uuid: { type: "string" }, name: { type: "string" }, ok: { type: "boolean" }, actions: { type: "array", items: { type: "string" } }, problem }, required: ["plugin_uuid", "name", "ok", "actions"] } },
@@ -571,24 +573,26 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         } catch (error) { signal?.throwIfAborted(); return { sheet: item.sheet, given, problem: reasonOf(error) }; }
       })),
       had: async call => {
-        const offered = offeredBy(ports.catalog?.()?.installed(drafts.get(buildId).plugin_uuid)?.manifest), had: (Progress | null)[] = [];
-        for (const one of all) had.push(one.begun ? await reached(one, known, offered, orThrow(call)).catch(() => null) : null);
+        const offered = offeredBy(ports.catalog?.()?.installed(drafts.get(buildId).plugin_uuid)?.manifest), had: Reached[] = [];
+        for (const one of all) had.push(one.begun ? await reached(one, known, offered, orThrow(call)).catch(() => "unclear") : "out");
         return had;
       },
       oneMore: async (call, had) => {
-        const offered = offeredBy(drafts.description(buildId, "work")?.manifest);
+        const offered = offeredBy(drafts.description(buildId, "work")?.manifest), wrong = new Map<string, Awaited<ReturnType<StudioSandboxTables["oneMore"]>>[number]>();
         for (const [index, one] of all.entries()) {
+          let found: Parameters<typeof wrong.set>[1] | undefined;
           try {
-            const before = had[index], forgotten = before && await forgottenBy(one, before, known, offered, orThrow(call));
-            if (forgotten) return { code: "import-forgotten", capability_id: forgotten };
+            found = await lostOf(one, had[index] ?? "out", known, offered, orThrow(call));
             // A table the latest build no longer takes was let go on purpose.
-            if (!one.past && takenBy(offered, one)) await placeOneMore(await sheetOf(buildId, one), one, orThrow(call));
+            if (!found && !one.past && takenBy(offered, one)) await placeOneMore(await sheetOf(buildId, one), one, orThrow(call));
           }
           // Not why: what the plugin answered is its own to choose, and it may choose it by what is in there.
-          catch { return { code: "import-refused", capability_id: one.take }; }
+          catch { found = { code: "import-refused", capability_id: one.take }; }
+          if (found) wrong.set(`${found.code} ${found.capability_id}`, found);
         }
-        return null;
+        return [...wrong.values()];
       },
+      stand: JSON.stringify(all.map(({ import_id, by, past, begun, moved }) => [import_id, by, past, begun, moved])),
     } };
   };
   /** The sandbox the caller works in: a member's own, or the draft's for everyone else. */
@@ -670,13 +674,14 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   /** A version tried on copies of what the installed one keeps. */
   const rehearsed = (build_uuid: string, locale: string | null, signal?: AbortSignal) =>
     sandbox().rehearse({ build_uuid, plugin_uuid: drafts.get(build_uuid).plugin_uuid, build: drafts.folders(build_uuid).build, locale, needs: [], ...tablesOf(build_uuid) }, signal);
-  /** The last such try of each draft, which stands until either of the two versions is another one. */
+  /** The last such try of each draft, which stands until either of the two versions is another one, or what stands of its tables. */
   const replacing = new Map<string, { readonly versions: string; readonly tried: StudioRehearsal }>();
   /** Whoever makes a version hears at once that it cannot take the installed one's place, not the person once it is done. */
   const replaces = async (build_uuid: string, locale: string | null, signal?: AbortSignal): Promise<StudioRehearsal | undefined> => {
     const { plugin_uuid } = drafts.get(build_uuid), there = ports.catalog?.()?.installed(plugin_uuid), port = ports.trials?.();
     if (!there || !port || port.current({ build_uuid, plugin_uuid, bundle: (await drafts.package(build_uuid)).bundle })) return undefined;
-    const versions = `${drafts.version(build_uuid)} ${there.content}`, last = replacing.get(build_uuid);
+    // Put in again under other names, a table may be known that was not before.
+    const versions = `${drafts.version(build_uuid)} ${there.content} ${tablesOf(build_uuid).tables?.stand ?? ""}`, last = replacing.get(build_uuid);
     if (last?.versions === versions) return last.tried;
     const tried = await rehearsed(build_uuid, locale, signal);
     if (!worthAnotherTry(tried)) replacing.set(build_uuid, { versions, tried });

@@ -305,27 +305,32 @@ export function installList(page: TodoPage): void {
   };
   page.renderList = () => page.settled(drawRows);
   let lastQuery = "", loadedSize = 0, nextPage: Promise<void> | undefined;
-  const readList: TodoPage["loadList"] = async (signal, more = false) => {
-    const seq = ++state.listSeq, reviewing = state.view === "review";
-    const filter = page.$("[data-todo-archived-only]"), archived = state.view === "archived";
-    filter.hidden = !archived && state.view !== "closed";
-    filter.setAttribute("aria-pressed", String(archived));
-    filter.classList.toggle("is-current", archived);
-    el.reviewEl.hidden = !reviewing;
-    el.rowsEl.hidden = reviewing;
-    if (reviewing) {
+  const readList = async (target?: string, signal?: AbortSignal, more = false) => {
+    const seq = ++state.listSeq, view = target ?? state.view, archived = view === "archived";
+    const showView = () => {
+      if (target !== undefined) state.picked.clear();
+      state.view = view;
+      const filter = page.$("[data-todo-archived-only]");
+      filter.hidden = !archived && view !== "closed";
+      filter.setAttribute("aria-pressed", String(archived));
+      filter.classList.toggle("is-current", archived);
+      el.reviewEl.hidden = view !== "review";
+      el.rowsEl.hidden = view === "review";
+    };
+    if (view === "review") {
+      showView();
       page.$("[data-todo-more]").hidden = true;
       el.empty.hidden = el.loading.hidden = el.summary.hidden = el.batchBar.hidden = true;
       el.bench.querySelectorAll<HTMLElement>(".todo-views [data-todo-view]").forEach(mark);
       lastQuery = "";
       return;
     }
-    const params = new URLSearchParams(archived ? { archived: "1" } : { view: todoQueryView(state.view, state.query) });
+    const params = new URLSearchParams(archived ? { archived: "1" } : { view: todoQueryView(view, state.query) });
     if (state.query) params.set("q", state.query);
     const query = params.toString(), sameView = query === lastQuery;
     if (more) { if (!sameView || state.listCursor === null) return; params.set("cursor", state.listCursor); }
     else if (sameView && loadedSize) params.set("page_size", String(loadedSize));
-    const [payload, closed] = await Promise.all([page.request<ListPayload>("GET", `/items?${params}`, undefined, signal), state.closed && state.view === "all" && !state.query ? readClosed(signal) : null]);
+    const [payload, closed] = await Promise.all([page.request<ListPayload>("GET", `/items?${params}`, undefined, signal), state.closed && view === "all" && !state.query ? readClosed(signal) : null]);
     if (seq !== state.listSeq || signal?.aborted) return;
     const items = more ? [...new Map([...state.items, ...payload.items].map(item => [item.id, item])).values()] : [...payload.items];
     const people = new Map([...(more ? state.people : []), ...payload.people.map(person => [person.key, person] as const)]);
@@ -335,6 +340,7 @@ export function installList(page: TodoPage): void {
         const prior = state.items[index]!;
         return item.id === prior.id && item.revision === prior.revision && item.reminder_acknowledged_at === prior.reminder_acknowledged_at;
       });
+    showView();
     loadedSize = more ? items.length : sameView ? loadedSize : 0;
     lastQuery = query;
     state.listCursor = payload.next_cursor;
@@ -347,11 +353,11 @@ export function installList(page: TodoPage): void {
     if (!unchanged || !signal) page.renderList();
   };
   page.loadList = async (signal, more) => {
-    if (more) { nextPage ??= readList(signal, true).finally(() => { nextPage = undefined; }); return nextPage; }
+    if (more) { nextPage ??= readList(undefined, signal, true).finally(() => { nextPage = undefined; }); return nextPage; }
     if (signal && nextPage) await nextPage.catch(() => undefined);
-    if (!signal?.aborted) await readList(signal);
+    if (!signal?.aborted) await readList(undefined, signal);
   };
-  page.load = async () => { await Promise.all([page.loadList(), page.loadBatches(), page.loadReminders()]); };
+  page.load = async view => { await Promise.all([readList(view), page.loadBatches(), page.loadReminders()]); };
 }
 
 /** Resolve both relative intervals and local dates when the person clicks. */

@@ -60,7 +60,7 @@ export interface TodoPage {
   detailHint(text: string): void; detailFailure(error: unknown, reload?: boolean): void;
   ask(message: string, okLabel: string, run?: () => Promise<unknown>, tone?: "primary" | "danger"): Promise<boolean>;
   tellAssistant(purpose: string, item: TodoItem, extra?: Record<string, unknown>): void;
-  publishContext(): void; load(): Promise<void>; loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
+  publishContext(): void; load(view?: string): Promise<void>; loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   /** A row wherever it is drawn: in the list, or among what is done. */
   rowOf(id: string): TodoRow | undefined; showClosed(open: boolean): Promise<void>;
   /** Runs what draws the lists, or needs what was just drawn in them, once no press is on them: what is drawn again or moves under a press takes the click with it. */

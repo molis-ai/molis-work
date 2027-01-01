@@ -100,10 +100,8 @@ export function listen(page: TodoPage): void {
       clearTimeout(searchTimer);
       void page.closeDetail().then(async closed => {
         if (!closed) return;
-        state.view = directoryView(directory.filters);
         state.query = el.search.value = directory.search ?? "";
-        state.picked.clear();
-        await page.load();
+        await page.load(directoryView(directory.filters));
       }).catch((error: Error) => { if (!isAbort(error)) page.showFailure(error); });
       return;
     }

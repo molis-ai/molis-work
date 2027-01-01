@@ -32,16 +32,14 @@ const listControls: Command = async (page, button) => {
   if (button.matches("[data-todo-closed-fold]")) { await page.showClosed(state.closed === null); return true; }
   if (button.matches("[data-todo-view], [data-todo-archived-only]")) {
     page.closeSide();
-    state.view = data.todoView ?? (state.view === "archived" ? "closed" : "archived");
-    state.picked.clear();
-    await page.load();
+    await page.load(data.todoView ?? (state.view === "archived" ? "closed" : "archived"));
     return true;
   }
   if (button.matches("[data-todo-quick-drop]")) { state.dropped.add(data.todoQuickDrop ?? ""); page.renderQuick(); el.quickInput.focus(); return true; }
   if (button.matches("[data-todo-note-view]") && state.noteView) {
     const target = state.noteView;
-    state.noteView = null; el.viewButton.hidden = true; state.view = target.key; state.query = el.search.value = ""; state.picked.clear();
-    await page.load();
+    state.noteView = null; el.viewButton.hidden = true; state.query = el.search.value = "";
+    await page.load(target.key);
     const query = state.query;
     while (state.view === target.key && state.query === query && state.listCursor && !state.items.some(item => item.id === target.id)) {
       const previous = state.listCursor;

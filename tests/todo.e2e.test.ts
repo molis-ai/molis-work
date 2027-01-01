@@ -331,6 +331,10 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click(archived);
   await waitFor(`document.querySelector('${report}')?.checkVisibility()`);
   assert.equal(await evaluate("document.querySelector('[data-todo-search]').value"), "周报");
+  await type("[data-todo-search]", "订车");
+  await waitFor("!document.querySelector('[data-todo-empty]').hidden");
+  await type("[data-todo-search]", "周报");
+  await waitFor(`document.querySelector('${report}')?.checkVisibility()`);
   await noOverflow();
   if (width === 390) {
     await click(`${report} .todo-title`);

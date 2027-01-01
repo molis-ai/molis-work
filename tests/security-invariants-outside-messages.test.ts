@@ -71,7 +71,7 @@ test("S-97 C-09 120-4 a wait has the service asked only while its account may be
   assert.deepEqual(told(await r.wait(account, { told: 0 })), [made("M-1")]);
   // Let go of while it is asked, or before: it is no answer that nothing is new.
   r.s.during = () => { withConnectorConnections(r.home, store => store.disconnect(account)); };
-  await assert.rejects(r.wait(account, { told: 1 }));
+  await assert.rejects(r.wait(account, { told: 1 }), { code: "connector.request.changed" });
   r.s.during = undefined;
   assert.equal(told(await r.wait(account, { told: 1 })), "needs_auth");
 });

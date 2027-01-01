@@ -565,7 +565,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       if (asking.aborted) return;
       const { code } = error as { code?: unknown };
       // It was signed in anew, or let go of, while the service was asked: the next time tells.
-      if (code === "connector.source_pull.connection_changed") return;
+      if (code === "connector.source_pull.connection_changed" || code === "connector.request.changed") return;
       if (typeof code === "string" && code.startsWith("service.")) { not("cut_off"); return; }
       failures.failed(change_id, error);
       not("unreadable");

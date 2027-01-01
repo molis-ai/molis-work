@@ -547,6 +547,9 @@ test("a capture rule receipt keeps the next keyword, treatment and restorable dr
 async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { delay?: "get" | "update" | "preview" | "ask" | "validate"; hold?: string; locale?: string } = {}) {
   const editor = captureComposer(), pending = Promise.withResolvers<void>();
   const updates: string[] = [], created: string[] = [], asked: JudgmentQuestion[] = [], trials: unknown[] = [];
+  // Let the initial preview finish its own version checks. Hold the next lookup of that preview.
+  const afterPreview = delay === "get";
+  if (afterPreview) delay = undefined;
   const home = mkdtempSync(join(tmpdir(), "feed-rule-preview-"));
   const service = createFunctionsService({ home, provider: createJudgmentProvider({ available: () => true, ask: async request => {
     const [key] = Object.keys(request.questions);
@@ -590,12 +593,16 @@ async function naturalRulePage(t: TestContext, { delay, hold = "B", locale }: { 
     edit(value);
     await page.click(editor.preview);
     await page.reply("/out-rules/preview", { samples: inputs.map(input => ({ item_id: input, title: input, input })) });
+    if (afterPreview && value === hold) {
+      assert.equal(editor.results.hidden, false);
+      delay = "get";
+    }
   };
   const submitted = () => {
     const request = page.underWay("POST", "/out-rules");
     const { name, judgment } = request.body as { name: string; judgment: { capability_id: string } };
     const key = judgment.capability_id.slice("functions.rule.".length);
-    return { request, name, instructions: () => service.getByKey(key)?.instructions };
+    return { request, name, key, instructions: () => service.getByKey(key)?.instructions };
   };
   const saveRule = async () => { await page.click(editor.save); return submitted(); };
   const previews = () => asked.map(question => question.instructions);
@@ -688,20 +695,25 @@ for (const delay of ["update", "preview"] as const) for (const receipt of ["late
   });
 }
 
-for (const [delay, preview, value] of [
-  [undefined, false, "A"], [undefined, true, "A"], ["get", false, "A"], ["get", true, "B"], ["validate", true, "B"], ["update", false, "B"],
-] as const) test("an external edit " + (delay ? "during " + delay : "before lookup") + " survives " + (preview ? "previewing " : "saving ") + value, async t => {
+for (const [delay, preview, value, change = "edit"] of [
+  [undefined, false, "A", "rename"], [undefined, false, "A"], [undefined, true, "A"], ["get", false, "A"], ["get", true, "B"], ["validate", true, "B"], ["update", false, "B"],
+] as const) test("an external " + change + " " + (delay ? "during " + delay : "before lookup") + " survives " + (preview ? "previewing " : "saving ") + value, async t => {
   const { page, pending, save, submitted, saveRule, service, tryRule, previews, edit } = await naturalRulePage(t, { delay, hold: delay === "get" ? "A" : "B" });
   await tryRule("A");
   const { id } = service.list()[0]!;
-  const external = () => service.update(id, { instructions: "External" });
+  const external = () => service.update(id, change === "rename" ? { function_key: "returns" } : { instructions: "External" });
   if (!delay) external();
   if (preview) await tryRule(value);
   else { edit(value); await page.click(save); }
   if (delay) { external(); pending.resolve(); await settle(); }
   const enabled = preview ? await saveRule() : submitted();
   assert.equal(enabled.instructions(), value);
-  assert.equal(service.get(id).instructions, "External");
+  if (change === "rename") {
+    assert.equal(service.get(id).function_key, "returns");
+    assert.notEqual(enabled.key, "returns");
+    assert.equal(service.get(id).instructions, "A");
+    assert.equal(service.list().length, 2, "an edit in Settings owns the renamed rule");
+  } else assert.equal(service.get(id).instructions, "External");
   assert.deepEqual(previews(), preview ? ["A", value] : ["A"]);
   await finish(enabled.request, {});
 });
@@ -839,35 +851,31 @@ test("switching judgments clears the preview without another call, and a saved s
 });
 
 test("preview and enable use the person's condition alone and reuse one rule", async t => {
-  const natural = new Node("button", { "data-feed-rule-mode": "natural" }), preview = new Node("button", { "data-feed-rule-preview-run": "" });
-  const instructions = "收集所有退款申请\n  包括已经办完的", field = new Node("textarea", { "data-feed-rule-instructions": "" });
-  const save = new Node("button", { "data-feed-out-rule-create": "" }), calls: [string, unknown][] = [];
+  const { natural, preview, save, results, section, description } = captureComposer();
+  const instructions = "收集所有退款申请\n  包括已经办完的", calls: [string, unknown][] = [];
   let key = "refunds";
-  const result = new Node("section", { "data-feed-rule-preview": "" });
-  const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, result, save]);
-  const page = await feedPage(t, [new Node("section", { "data-feed-out-rules": "source-1" }, [editor])], async ({ capability_id }, body) => {
-    calls.push([capability_id, body]);
-    return { function: { id: "r1", function_key: key } };
+  const page = await feedPage(t, [section], async ({ capability_id }, body) => {
+    calls.push([capability_id, structuredClone(body)]);
+    return { function: { id: "r1", function_key: key, updated_at: "v1", name: instructions, instructions } };
   });
-  await page.click(natural); field.value = instructions;
+  await page.click(natural); page.edit(description, instructions);
   await page.click(preview);
-  page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "已退款", input: "退款申请已办完" }] });
-  await settle();
+  await page.reply("/out-rules/preview", { samples: [{ item_id: "a", title: "已退款", input: "退款申请已办完" }] });
   const trial = page.underWay("POST", "/out-rules/preview-judgment");
   const judgment = { capability_id: "functions.rule.refunds", provider_id: "system.functions" };
   assert.deepEqual(trial.body, { item_id: "a", judgment });
-  trial.answer({ status: "ok", suggested_behavior_ids: ["inbox.admit"] });
-  await settle();
-  assert.equal(result.querySelector("[data-match]")?.dataset.match, "true");
-  key = "returns"; // Renamed in Settings after the trial.
+  await finish(trial, { status: "ok", suggested_behavior_ids: ["inbox.admit"] });
+  assert.equal(results.querySelector("[data-match]")?.dataset.match, "true");
+  key = "returns"; // The provider now resolves the same revision under a different key.
   await page.click(save);
   assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, { ...judgment, capability_id: "functions.rule.returns" });
   assert.equal(calls[0]?.[0], "functions.authoring.create");
-  assert.deepEqual(calls.slice(1), [
-    ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
-      subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" } } }],
-    ["functions.authoring.get", { id: "r1" }],
-  ]);
+  assert.deepEqual(calls[1], ["functions.authoring.update", { id: "r1", reuse_preview_at: "v1", patch: {
+    name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
+    criteria: { true_description: "feed.rule-authoring.matches", false_description: "feed.rule-authoring.does-not-match" },
+    subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" },
+  } }]);
+  assert.deepEqual(calls.slice(2), Array(4).fill(["functions.authoring.get", { id: "r1" }]));
 });
 
 test("running the rules over a source's messages goes through every page after the person moved on", async t => {

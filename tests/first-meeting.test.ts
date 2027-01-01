@@ -57,11 +57,12 @@ test("117-6 an introduction kept whole is sorted the first night there is a mode
 });
 
 const met = { name: "阿笺", call: "林禾", manner: "direct" as const };
-function naming(typed: string, over: Record<string, unknown> = {}, round: Record<string, unknown> = {}) {
+function naming(typed: string, over: Record<string, unknown> = {}, round: Record<string, unknown> = {}, onCards: string[] = []) {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   store.preferences.saveIdentity(ACTOR, { ...store.preferences.identity(ACTOR), ...met, face: { shape: "pot", color: "green" } });
   const fake = { preferences: store.preferences, get: () => ({ work_id: "w", ...over }), rounds: () => [{ run_id: "r", text: typed, ...round }] };
-  const { handlers } = assistantNamesRegistration(() => fake as never, ACTOR, async () => ({ turns: [], ref: { run_id: "r", session_id: "s" } }) as unknown as AgentRunView);
+  const { handlers } = assistantNamesRegistration(() => fake as never, ACTOR, async () => ({ turns: [], ref: { run_id: "r", session_id: "s" },
+    activity: [{ said: onCards.map((text, question) => ({ input_id: `card-${question}`, question, text, at_ms: 1 })) }] }) as unknown as AgentRunView);
   const call = (which: "change" | "restore", input: unknown, audit = "assistant:w") => handlers.find(one => one.capability_id === ASSISTANT_NAME_ACTIONS[which].capability_id)!
     .handle({ audit_actor_id: audit, signal: new AbortController().signal, beforeEffect: async () => {} } as never, input as never) as Promise<{ now: typeof met; undo?: unknown }>;
   return { call, now: () => { const { name, call: called, manner, face } = store.preferences.identity(ACTOR); return { name, call: called, manner, shape: face?.shape, color: face?.color }; } };
@@ -74,6 +75,15 @@ test("117-6 said in a conversation, a new name holds everywhere, its look stays,
   await call("restore", undo);
   assert.deepEqual(now(), { ...met, shape: "pot", color: "green" });
   await assert.rejects(call("restore", undo), { code: "assistant.state" }, "changed again since, it is left alone");
+});
+
+test("117-6 a name the person writes on a question card is theirs too; one they only picked there is not", async () => {
+  const written = naming("给自己起个名字吧", {}, {}, ["小舟"]);
+  await written.call("change", { your_name: "小舟", said: "小舟" });
+  assert.equal(written.now().name, "小舟");
+  const picked = naming("给自己起个名字吧");
+  await assert.rejects(picked.call("change", { your_name: "小舟", said: "给自己起个名字吧" }), { code: "assistant.scope" });
+  assert.equal(picked.now().name, "阿笺");
 });
 
 test("117-6 its look is changed the same way: only what was asked for, over a picture too, and back again", async () => {

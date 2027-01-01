@@ -149,6 +149,8 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   const act = (name: string) => `document.querySelector('.meet')?.dataset.act === '${name}'`, record = async () => (await (await fetch(page.origin + "/api/assistant/preferences")).json() as { values: { key: string; value: unknown }[] })
     .values.find(one => one.key === ASSISTANT_IDENTITY_SETTING)!.value as AssistantIdentity;
   await waitFor(`${act("name")} && document.activeElement?.id === 'meet-name'`);
+  // It covers the whole page, so the page under it is not looked at.
+  await evaluate("document.querySelector('.meet').dataset.auditScope = ''");
   await command("Input.insertText", { text: "阿笺" }, sessionId);
   await waitFor(`${text(".meet-go [data-slot=button-label]")} === '就叫阿笺'`);
   await everyWidth("meet-name");
@@ -186,7 +188,7 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await write("#ob-wish", WISH);
   await press("Enter");
   await waitFor(on("asking"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-said p")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["听起来像要办一场活动，我按活动来摆。", WISH, "让助理选择"], "the person's words stay above, exactly as written");
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-said p")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["听起来像要办一场活动，我按活动来摆。", WISH, "让阿笺选择"], "the person's words stay above, exactly as written");
   await click("[data-question][data-option]");
   await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '提交回答'`);
   await click("[data-own-open='2'], [data-own-open='1'] ~ [data-own-open], .ob-questions section:last-child [data-own-open]");
@@ -197,7 +199,8 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await waitFor(`${on("plan")} || ${on("failed")}`, 20_000);
   assert.equal(await evaluate("(document.querySelector('.cx-error') ?? document.querySelector('.ob-sub'))?.textContent"), "点击带下划线的内容即可修改。");
   assert.ok(model.bodies.at(-1)!.includes("12 月 19 日") && model.bodies.at(-1)!.includes("只收会员的"), "both answers reach the model");
-  assert.ok(JSON.stringify(model.bodies[0]).includes(JSON.stringify(JSON.stringify(WISH).slice(1, -1)).slice(1, -1)), "so does the sentence as it was written");
+  // The first thing the model is asked is to take the introduction apart.
+  assert.ok(model.bodies.some(body => JSON.stringify(body).includes(JSON.stringify(JSON.stringify(WISH).slice(1, -1)).slice(1, -1))), "so does the sentence as it was written");
   await everyWidth("plan");
   assert.equal(await evaluate(text("#ob-title-word")), "河岸放映会");
   assert.ok(await evaluate("document.querySelector('.ob-plan').textContent.includes('自动售票做不了')"), "what cannot be done is said before the yes");

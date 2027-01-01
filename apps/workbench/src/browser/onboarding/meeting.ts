@@ -22,7 +22,7 @@ function settleInto(figure: HTMLElement, place: HTMLElement | null) {
 export async function openMeeting(over: HTMLElement, ends: MeetingEnds, atEnd = false): Promise<void> {
   try {
     const [{ open }, context] = await Promise.all([import(settingsPath("meet")) as Promise<typeof Meet>, meetingContext()]);
-    await open({ over, atEnd, ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back: ends.back, done(identity, figure) {
+    await open({ atEnd, ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back: ends.back, done(identity, figure) {
       showAssistant(identity); ends.done();
       if (figure) settleInto(figure, over.querySelector<HTMLElement>(".ob-who .mw-assistant-face"));
     } });

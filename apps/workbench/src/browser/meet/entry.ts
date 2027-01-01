@@ -16,8 +16,6 @@ type Act = (typeof ACTS)[number];
 interface Noted { readonly text: string; readonly said: string }
 
 export interface MeetingOptions {
-  /** The layer covers this element, which is positioned. */
-  readonly over: HTMLElement;
   /** What the account calls the person, to press Enter on. */
   readonly accountName?: string;
   /** Names that already mean somebody else when the person writes `@`. */
@@ -61,10 +59,11 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   inner.innerHTML = `<button type="button" class="meet-skip" data-meet="skip">${t("workbench.meet.skip")}</button><div class="meet-picker"></div>
     <div class="meet-lower"><p class="meet-says" role="status"></p><div class="meet-slot"></div><p class="meet-refused" role="alert" hidden></p></div>${
     renderButton({ variant: "primary", size: "lg", label: " ", className: "meet-go", attrs: { "data-meet": "next", "aria-keyshortcuts": "Enter" } })}`;
-  inner.prepend(figure.element); stage.append(style, inner); options.over.append(stage);
+  inner.prepend(figure.element); stage.append(style, inner); document.body.append(stage);
   const part = <E extends HTMLElement = HTMLElement>(name: string) => inner.querySelector<E>(".meet-" + name)!;
   const says = part("says"), slot = part("slot"), picker = part("picker"), go = part<HTMLButtonElement>("go");
-  const beneath = [...options.over.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node !== stage && !node.inert);
+  // The whole page under it, so that what is drawn there meanwhile is out of reach too.
+  const beneath = [...document.body.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node !== stage && !node.inert);
   beneath.forEach(node => { node.inert = true; });
 
   /**

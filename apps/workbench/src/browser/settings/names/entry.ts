@@ -65,7 +65,7 @@ export function mount(root: HTMLElement): void {
   });
   const meet = async () => {
     const [{ open }, context] = await Promise.all([import(settingsPath("meet")) as Promise<typeof Meet>, meetingContext()]);
-    await open({ over: document.body, ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back() { body.querySelector<HTMLElement>("[data-names-meet]")?.focus(); },
+    await open({ ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back() { body.querySelector<HTMLElement>("[data-names-meet]")?.focus(); },
       done(now) { tell(now); void read().catch(failed); } });
   };
   root.addEventListener("click", event => {

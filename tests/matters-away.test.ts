@@ -11,6 +11,8 @@ import { renderMenuPath, renderPath } from "../apps/workbench/src/matters-parts.
 import { projectLineNow } from "../apps/workbench/src/arrival/project-line.js";
 import { dayWithin, dayWords, sentences } from "../apps/workbench/src/matters-words.js";
 import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { platformChangeReader } from "../apps/workbench/src/browser/shell-event-stream.js";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 // The other projects' matters as the personal space's page holds them (122-3 ⑤, specs/work-mainline/contract-design.md §12): what is read when,
 // what is said of a line that did not come, and one row for each matter that waits.
@@ -266,4 +268,15 @@ test("122-4 what was left open is one of the paused rows, with a way on and a wa
   assert.deepEqual([few.resting.length, few.restingMore, all.resting.length, all.restingMore], [5, 3, 8, 0]);
   assert.match(inChinese(() => renderMenuPath(few, new Map(), false)), /data-mt-resting-more/u);
   assert.match(inChinese(() => renderPath(few)), /data-mt-resting-more[^>]*>[\s\S]*显示其余 3 段对话/u);
+});
+
+test("a page reads a platform topic again for its own project and for the Home, not for another project", () => {
+  let read = 0;
+  const own = platformChangeReader("sessions", () => { read += 1; }, undefined, "a"), frame = (topic: "sessions" | "sync", partition_id: string | null): ShellEventFrame => ({ seq: 1, kind: "platform", topic, partition_id });
+  own.frame(frame("sessions", "b")); own.frame(frame("sync", "a"));
+  assert.equal(read, 0);
+  own.frame(frame("sessions", "a")); own.frame(frame("sessions", null)); own.frame({ seq: 2, kind: "reset" });
+  assert.equal(read, 3);
+  platformChangeReader("sessions", () => { read += 1; }).frame(frame("sessions", "b"));
+  assert.equal(read, 4, "a reader that names no project hears them all");
 });

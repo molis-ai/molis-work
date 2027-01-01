@@ -4,7 +4,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
-import { platformChangeReader } from "../apps/workbench/src/browser/shell-event-stream.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiTransferHint } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import { ShellEvents, type RefreshOwner } from "../apps/local-host/dist/shell-events.js";
@@ -212,15 +211,4 @@ test("follower tab opened after transferHint receives the next real invalidate w
 
   assert.deepEqual(leaderHeard, ["invalidate:1", "transfer_hint:1", "invalidate:2"]);
   assert.deepEqual(followerHeard, ["invalidate:2"], "follower must receive the real invalidate without any spurious reset");
-});
-
-test("a page reads a platform topic again for its own project and for the Home, not for another project", () => {
-  let read = 0;
-  const own = platformChangeReader("sessions", () => { read += 1; }, undefined, "a"), frame = (topic: "sessions" | "sync", partition_id: string | null): ShellEventFrame => ({ seq: 1, kind: "platform", topic, partition_id });
-  own.frame(frame("sessions", "b")); own.frame(frame("sync", "a"));
-  assert.equal(read, 0);
-  own.frame(frame("sessions", "a")); own.frame(frame("sessions", null)); own.frame({ seq: 2, kind: "reset" });
-  assert.equal(read, 3);
-  platformChangeReader("sessions", () => { read += 1; }).frame(frame("sessions", "b"));
-  assert.equal(read, 4, "a reader that names no project hears them all");
 });

@@ -4,7 +4,7 @@ import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
 import { carryName } from "./setups.js";
 import { folderTaker, keptDrafts, partOpening, type PlanHost } from "./plan.js";
-import { directory, invalidateSource, invalidateSourceForEdit, sourceName, type Sessions } from "./selection.js";
+import { directory, invalidateSource, sourceName, type Sessions } from "./selection.js";
 import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
 import type { TalkHost } from "./talk.js";
 import type { Directories, Uploads, UploadStore } from "./uploads.js";
@@ -28,7 +28,7 @@ type Runner = (work: () => Promise<unknown> | void, focus?: string) => Promise<v
 type Changer = (work: () => Promise<unknown> | void) => Promise<void>;
 
 function createSourceActions(host: ActionHost, change: Changer) {
-  const { selection, page, flow, directories, uploads, saves, sources } = host;
+  const { selection, page, flow, directories, uploads, saves } = host;
   const source = (kind: string) => selection.source(kind)!;
 
   async function removeSource(kind: SourceKind) {
@@ -50,17 +50,13 @@ function createSourceActions(host: ActionHost, change: Changer) {
         return;
       }
     }
+    if (kind === "mail") { await flow.reopen(); return flow.bringMail(); }
     await change(() => bring(kind, asProject));
   };
   /** What a row of the plus menu brings in, once the system or the person has answered. */
   async function bring(kind: SourceKind, asProject: boolean) {
     const one = source(kind);
     if (kind === "browser") { page.adding = "browser"; one.selected = true; return; }
-    if (kind === "mail") {
-      if (!sources.mailConnections(one).length) return flow.connectMail();
-      one.selected = true; one.service_id ||= sources.mailProvider(one)?.service_id; one.connection_id ||= sources.mailConnections(one)[0]!.connection_id;
-      return;
-    }
     if (kind === "sessions") { one.selected = !one.selected; return; }
     page.folder = null;
     const others = selection.picked().filter(item => item !== one);
@@ -97,6 +93,7 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     answer: () => run(() => flow.answer()),
     decide: () => run(() => flow.decide()),
     again: () => run(() => flow.again()),
+    "space-again": flow.readSpace,
     "read-again": () => run(() => flow.readAgain()),
     "say-more": () => { const words = document.querySelector<HTMLTextAreaElement>("#ob-more")?.value.trim(); if (words) return run(() => flow.tell(words)); },
     "plan-again": () => run(() => flow.showPlan()),
@@ -305,7 +302,7 @@ export function bindActions(host: ActionHost) {
       opening = false;
       if (files.length) void run(async () => { await flow.reopen(); await sourceOps.take(kind, files, asProject); await saves.save(); }, "ob-wish");
     }
-    else if (field.dataset.file) { invalidateSourceForEdit(sourceOps.source(field.dataset.file)); setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
+    else if (field.dataset.file) { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
   });
   host.frame.addEventListener("toggle", event => {
     const list = event.target as HTMLDetailsElement;

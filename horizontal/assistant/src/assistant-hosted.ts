@@ -35,6 +35,13 @@ export interface HostedPorts {
 /** The project's default folder, held for the round; none when the project has none the Assistant may read, or a plugin given what comes of it may not read the project's files, or they are left alone for it (decision 127). */
 export type HoldFolder = (project: string, given?: GivenWith) => SendIntent["folder"];
 
+/** The same folder for work a plugin handed over: each change, and each run of a check of the person's, waits for them. */
+export const asksEach = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => {
+  const { authority } = held;
+  return "directories" in authority && authority.directories
+    ? { ...held, authority: { ...authority, directories: { ...authority.directories, review_each_change: true as const } } } : held;
+};
+
 /** The same folder for a round that only reads. */
 export const onlyRead = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => ({ ...held, folder: { ...held.folder, access: "read" }, directory: { ...held.directory, read_only: true },
   authority: { folder_for_round_only: true, readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id }, ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } });
@@ -42,7 +49,7 @@ export const onlyRead = (held: NonNullable<SendIntent["folder"]>): NonNullable<S
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
 /** What a conversation's state says of its first round. One the Host cannot read now is not called over; one that ended on something only the person can check is, and says so (`problem`). */
 export const HOSTED_STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
-  idle: "failed", queued: "running", running: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
+  idle: "failed", queued: "running", running: "running", waiting: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
   failed: "failed", stopped: "failed", "needs-check": "failed", unreadable: "running",
 };
 

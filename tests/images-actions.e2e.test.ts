@@ -10,6 +10,7 @@ import type { ArtifactContinueResult, ArtifactPinResult } from "@molis-ai/molis-
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const chrome = sharedGoalChrome();
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -113,7 +114,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await removeImageService(homeDirectory, chosen.model.provider_id); await click("[data-images-workspace] [data-images-refresh]");
   await waitFor("document.querySelector('[data-images-model-gone]') && document.querySelector('[data-images-generate]').disabled");
   assert.equal(await evaluate("document.querySelector('[data-images-model-unavailable]').checkVisibility()"), false, "a service that is gone has no key to look at");
-  assert.match(await picked(), locale === "en" ? /The image model you picked is gone/ : /所选的生图模型已经不在了/);
+  assert.match(await picked(), locale === "en" ? /The selected image model is no longer available/ : /所选的生图模型已移除或不可用/);
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "雨后树叶上的水珠");
   assert.equal(calls, 0); await screenshot("missing");
   await pick(backup.model);
@@ -343,7 +344,11 @@ test("91B-3 Images: setting a service up in the model settings comes first when 
   await evaluate(`(() => { const original = window.molisWorkRequest; window.failHistory = true;
     window.molisWorkRequest = Object.assign(async (url, init) => {
       if (window.failHistory && new URL(url, 'http://plugin.invalid').pathname.endsWith('/jobs') && (init?.method ?? 'GET') === 'GET') throw Object.assign(new Error('fixture history failed'), { code: 'actions.unavailable', status: 503, recovery: 'retry' });
-      return original(url, init);
+      const answer = await original(url, init);
+      if (window.loseSubmit && new URL(url, 'http://plugin.invalid').pathname.endsWith('/jobs') && init?.method === 'POST') {
+        window.loseSubmit = false; throw Object.assign(new Error('general sentence'), { code: 'ui_host.outcome_unknown', status: 0, recovery: 'check_result' });
+      }
+      return answer;
     }, original); })()`);
   await click("[data-images=directory] [data-images-refresh]");
   await waitFor(seen("[data-images-history-failed]"));
@@ -370,6 +375,10 @@ test("91B-3 Images: setting a service up in the model settings comes first when 
   await waitFor("!document.querySelector('[data-images-size-options]').checkVisibility()");
   assert.deepEqual(await size(), ["1536x1024", true]);
 
+  // A submit whose answer was lost says that pressing again asks for the same picture, and it does: the service is asked once.
+  await evaluate("window.loseSubmit = true");
+  await click("[data-images-generate]");
+  await waitFor(`document.querySelector('[data-images-note]').textContent.includes(${JSON.stringify(pageTextForPacks("en", [shippedPagePack("images", "en")])("images.compose.unconfirmed"))})`);
   // The wait stands where the picture will be; the picture then opens larger and gives the focus back.
   await click("[data-images-generate]");
   await waitFor(seen(".images-status-panel[data-status=running]"));

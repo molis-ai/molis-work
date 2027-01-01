@@ -91,7 +91,7 @@ test("an open project that does not answer is said not to have, not that it was 
   await calls[3]!.answer([project("甲")]);
   assert.deepEqual(notes(), [["当前没有需要你处理的事项"]]);
   void away.now(); await calls[4]!.answer([project("甲", { live: false, line: null })]);
-  assert.deepEqual(notes(), [["尚未读取。打开该项目一次后，会在这里显示。"]]);
+  assert.deepEqual(notes(), [["还未读取。打开该项目一次后，事项会显示在这里。"]]);
 });
 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {
@@ -201,14 +201,25 @@ test("122-3 in English a day inside a sentence is written small, and two sentenc
   assert.equal(inChinese(() => sentences(["一。", "二。"])), "一。二。");
 });
 
-test("122-4 a conversation the person just finished or put back moves at once, until the line that is read says it too", () => {
+test("122-4 a conversation the person just finished or put back moves at once, until the next full read", () => {
   const event = (id: string, left_open?: boolean) => ({ id, ...(left_open === undefined ? {} : { left_open }) }) as WorkLineEvent, line = (...events: WorkLineEvent[]) => ({ events, tasks: [], putOffs: [], state: "ready" as const });
-  const said = new Map([["a", false], ["b", true], ["gone", false], ["runs", false]]), shown = (read: ReturnType<typeof line>) => asSaid(read, said).events.map(one => [one.id, one.left_open]);
+  const said = new Map([["a", { open: false, after: 2 }], ["b", { open: true, after: 2 }], ["gone", { open: false, after: 2 }], ["runs", { open: false, after: 2 }]]), shown = (read: ReturnType<typeof line>, started = 1) => asSaid({ ...read, started }, said).events.map(one => [one.id, one.left_open]);
   assert.deepEqual(shown(line(event("a", true), event("b", false), event("runs"), event("c", true))), [["a", false], ["b", true], ["runs", undefined], ["c", true]]);
   assert.deepEqual([...said.keys()], ["a", "b"], "under way again, or no longer there, nothing is left to say");
   assert.deepEqual(shown(line(event("a", false), event("b", false))), [["a", false], ["b", true]]);
   // Left open again somewhere else since: what was pressed here says nothing over that.
-  assert.deepEqual(shown(line(event("a", true), event("b", true))), [["a", true], ["b", true]]);
+  assert.deepEqual(shown(line(event("a", true), event("b", true)), 3), [["a", true], ["b", true]]);
+});
+
+test("122-4 a later full read wins even if a second window reversed the change before its first echo", () => {
+  const said = new Map([["a", { open: true, after: 2 }]]);
+  const shown = (started: number, left_open: boolean) => asSaid({ started, events: [{ id: "a", left_open } as WorkLineEvent], tasks: [], putOffs: [], state: "ready" }, said).events[0]!.left_open;
+  assert.equal(shown(1, false), true, "an earlier read finished after the write");
+  assert.equal(shown(3, false), false, "the intervening open state was never seen");
+  assert.equal(shown(4, false), false);
+  said.set("a", { open: false, after: 5 });
+  assert.equal(shown(4, true), false, "undo before the earlier read returned");
+  assert.equal(shown(6, true), true, "a later change wins in either direction");
 });
 
 test("122-4 what was left open is one of the paused rows, with a way on and a way to finish it; finished, it can be put back, and one in a matter has neither", () => {

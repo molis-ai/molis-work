@@ -1,4 +1,4 @@
-import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
+import { NOBODY_TO_ASK, REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS, feedbackFor } from "../gateway-prompts.js";
 import { ROUND_REPORT_TOOL, gatewayInput, parseCapability } from "./prologue-action-invocation.js";
@@ -9,7 +9,7 @@ import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-app
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asksNobody, wasSetOffByItself, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentReviewLaterStep, AgentReviewWords, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -27,7 +27,7 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { reviewRefresh, reviewNotice, type PolicySource } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
-import { actionReviewPermission, askedAlike, commandPermission, localPagePermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
+import { actionReviewPermission, askedAlike, commandPermission, localPagePermission, mcpToolPermission, nobodyAsked, NOBODY_ASKED, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { BLANK_PAGE, reversibleAppAction, servedHere, standingPlaces } from "./prologue-surfaces.js";
 
 /**
@@ -59,6 +59,18 @@ const attemptOf = async (deps: ReviewDeps, pending: Pending) => {
   const index = await deps.index.read(pending.origin!.session!);
   return { index, attempt: index?.attempts.find(item => item.run_id === pending.origin!.run) };
 };
+/** Whether nobody is there in the round this is asked in: `by-itself`, nobody set it off; `scheduled`, a time the person set gave it out and nobody is asked. Said by the round, or by the one it is a sub-task of. */
+async function nobodyIn(deps: ReviewDeps, { origin }: Pending): Promise<"scheduled" | "by-itself" | undefined> {
+  let at = origin?.session && origin.run ? { session_id: origin.session as string, run_id: origin.run as string | undefined } : undefined, alone = false;
+  for (const seen = new Set<string>(); at && !seen.has(at.session_id);) {
+    seen.add(at.session_id);
+    const index = await deps.index.read(at.session_id), run_id = at.run_id, pieces = index?.attempts.find(item => item.run_id === run_id)?.pieces_of_work;
+    if (asksNobody(pieces)) return "scheduled";
+    alone ||= wasSetOffByItself(pieces);
+    at = index?.parent_run;
+  }
+  return alone ? "by-itself" : undefined;
+}
 const jsonObject = (input: string, message: string) => {
   const args = JSON.parse(input);
   if (!isRecord(args)) throw agentErrors.review_unreadable(message, { key: "workbench.agent-review.unreadable" });
@@ -80,11 +92,11 @@ type HeldAction = ReturnType<PrologueActionReviews["forEffect"]>;
 const stepVersion = ({ capability_id, provider, action }: ActionView, tool: string, input: unknown, account: string | undefined) => reviewProposalVersion([tool, input, account ?? null, capability_id, provider, action]);
 
 /** The card of a later step as its turn would show it, by the action held for the first; none for another action. It throws for one that could not be made as it was asked for. */
-async function stepAhead(deps: ReviewDeps, held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; document: AgentToolOperationReviewDocument } | undefined> {
+async function stepAhead(deps: ReviewDeps, held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; input: unknown; document: AgentToolOperationReviewDocument } | undefined> {
   const { view } = held, args = isRecord(input) ? input : {}, gateway = isGatewayChange(name);
   if (gateway && (args.capability_id !== view.capability_id || args.provider_id !== view.provider.provider_id)) return undefined;
-  const { accountSelection: selection } = await held.ahead(id, gateway ? gatewayInput(view, parseCapability(feedbackFor(), args)) : input);
-  return { account: selection?.account, document: gateway ? gatewayReview(JSON.stringify(args), inWords(deps, view), name, selection)
+  const asked = gateway ? gatewayInput(view, parseCapability(feedbackFor(), args)) : input, { accountSelection: selection } = await held.ahead(id, asked);
+  return { account: selection?.account, input: asked, document: gateway ? gatewayReview(JSON.stringify(args), inWords(deps, view), name, selection)
     : view.action.agent_scenario?.review || selection ? actionToolReview(inWords(deps, view), name, args, selection) : fixedToolCard(name, actionReferenceOf(view), args, view.action.title) };
 }
 
@@ -188,7 +200,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
       background: review.background === true, outlivesRun: review.outlivesRun === true, ...(directory ? { workspacePath: directory } : {}) };
     // No lasting allow is offered for a command that runs without a working sandbox: none would ever answer it (D-28).
     // Nor for one in a round whose every change is the person's to see: the person's checks are asked each time there too, whatever the tier
-    // (S-assistant-round-folder, user 2026-12-23).
+    // (S-assistant-round-folder).
     const mayKeep = Boolean(directory && attempt?.frozen.directory?.realpath_verified && !directories?.review_each_change && run?.stop && run.usePolicy && deps.runtime.capabilities.sandbox === "present");
     // One of the person's checks answers to the switch they turned it on with, and to nothing else (S-42).
     const checked = await deps.folderChecks.review(review, mayKeep), check = checked?.check;
@@ -211,10 +223,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const boards = deps.conversationBoards;
     void boards.project.touch(sessionId, review.path).catch(() => undefined);
     try {
-      const project = (await deps.index.read(sessionId))?.owner.project_id;
-      const mine = project === undefined ? undefined : (await boards.project.read(project)).items.find(item => item.session_id === sessionId);
-      const seen = project === undefined || !mine ? { overlaps: [] } : await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: [review.path] });
-      concurrent_text = seen.overlaps.map(({ conversation }) => [reviewText(conversation.state === "running"
+      const concurrent = index ? await boards.project.related(index.owner.project_id, sessionId, review.path) : undefined;
+      concurrent_text = (concurrent?.overlaps ?? []).map(({ conversation }) => [reviewText(conversation.state === "running"
         ? "workbench.assistant-review.overlap-running" : "workbench.assistant-review.overlap-waiting", { title: conversation.title })]);
     } catch { /* the card still shows the change itself */ }
   }
@@ -297,7 +307,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       for (const step of steps) {
         // One that is something else, or that would be refused as it stands, is left to its own turn.
         const ahead = await stepAhead(deps, held, step).catch(() => undefined);
-        if (ahead && askedAlike(actionReviewPermission(owner, held.view, ahead.account, true)) === kind)
+        if (ahead && askedAlike(actionReviewPermission(owner, held.view, ahead.account, true, ahead.input)) === kind)
           later.push({ step_id: step.id, version: stepVersion(held.view, step.name, step.input, ahead.account), document: ahead.document });
       }
       return later;
@@ -310,7 +320,8 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const held = state.actionReviews.get(origin.session)?.forEffect(effect);
       return held && stepVersion(held.view, subject.name, JSON.parse(subject.input), held.control.accountSelection?.account) === given.version ? given : undefined;
     },
-    keepAnswers(pending, answers, actor_id) { if (pending.origin?.run) state.laterSteps.keep(pending.origin.run, answers, actor_id); },
+    keepAnswers(pending, answers, actor_id, boundary) { if (pending.origin?.run) state.laterSteps.keep(pending.origin.run, answers, actor_id, boundary); },
+    dropAnswers(pending, answers) { if (pending.origin?.run) state.laterSteps.drop(pending.origin.run, answers?.map(answer => answer.step_id)); },
     async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
     async approvalAuthority(pending, owner) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);
@@ -342,7 +353,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rulesAllowed = Boolean(run.stop && run.usePolicy);
       const facts = mcp?.facts ?? action?.mcp_tool;
       const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
-        : action ? actionReviewPermission(owner, action.view, action.control.accountSelection?.account, rulesAllowed)
+        : action ? actionReviewPermission(owner, action.view, action.control.accountSelection?.account, rulesAllowed, action.input)
         : app?.permission ?? proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
           ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
@@ -351,15 +362,18 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       // A check of the person's wants them asked about this very step: nothing answers it for them.
       const step = effect?.proposal.origin, theirs = Boolean(step?.run && step.toolCall && state.askedSteps.has(`${step.run}\0${step.toolCall}`));
       const refused = permission && options.reviewQueue?.refusal(permission);
-      const rule = theirs || refused ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      // What they let an AI do for good is for while somebody is there, but for what they let go out to one repository at the times they set (S-push-standing).
+      const nobody = await nobodyIn(deps, pending), left_out = nobody !== undefined && permission?.action !== undefined && !(nobody === "scheduled" && action?.view.action.to_repository);
+      const rule = theirs || refused || left_out ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = theirs || refused ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent };
+      const left = refused || automatic || nobody !== "scheduled" ? undefined : nobodyAsked();
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); checked()?.assertCurrent();
         if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
       };
       assertCurrent();
-      return { assertCurrent, ...(refused ? { refused } : {}), ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
+      return { assertCurrent, ...(refused ?? left ? { refused: refused ?? left } : {}), ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
         ...(surfaceReview?.control.beforeAnswer ? { beforeAnswer: () => { if (!byPage || surfaceReview.reviewable()) surfaceReview.control.beforeAnswer!(); } } : {}), beforeEffect: async () => {
         assertCurrent(); await checked()?.beforeEffect();
         assertCurrent();
@@ -424,7 +438,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       const held = queue.holdForRun(source, request, permission, alone ? async () => {} : run.stop);
       // For the same reason the round's later requests do not lean on its allow: it is asked about again before each use.
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
-        activate: () => { if (!alone) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
+        activate: () => { if (!alone) run.usePolicy!(source.id, held.assertRoundCurrent); }, release: held.release };
     },
     // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {
@@ -436,7 +450,8 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       // takes the person's "no" for a setting and asks them to allow it again (134-2, seen with a real model). A person's decision
       // carries their own note as they wrote it, never a queue notice.
       const note = typeof receipt.note === "string" ? receipt.note : null;
-      if (receipt.source?.kind !== "person" || receipt.source.handoff) return;
+      const nobody = receipt.source?.kind === "policy" && receipt.source.owner === NOBODY_ASKED;
+      if (!nobody && (receipt.source?.kind !== "person" || receipt.source.handoff)) return;
       // Deliver once to the original live run before denying. A second session-level input could race
       // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
       const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
@@ -451,9 +466,10 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
         : document.kind === "command" ? [document.command, ...document.args].join(" ")
         : document.kind === "tool-operation" ? { tool: document.tool, ...action }
         : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
-      const told = active.steer(hostNote(REJECTED_EDIT, {
-        source: "review-rejected", review_id: receipt.review_id, target, reason: note,
-      }), REJECTED_EDIT, { note: { notice: "review-declined" } });
+      const told = nobody ? active.steer(hostNote(NOBODY_TO_ASK, { source: "review-rejected", review_id: receipt.review_id, target }), NOBODY_TO_ASK, { note: { notice: "host-note" } })
+        : active.steer(hostNote(REJECTED_EDIT, {
+          source: "review-rejected", review_id: receipt.review_id, target, reason: note,
+        }), REJECTED_EDIT, { note: { notice: "review-declined" } });
       // Without words of the person's to lose, a round that can take no note (its authority ended while it waited) is still refused:
       // a failed note must not keep the declined permission open.
       await (note?.trim() ? told : told.catch(() => undefined));

@@ -1,29 +1,22 @@
 import type {
-  SkillBodyReadAnswer,
   SkillCatalogEntry,
   SkillImportCandidate,
   SkillImportConfirmResult,
   SkillImportPreview,
   SkillInstallPreview,
   SkillSceneChoice,
-  SkillState,
   SkillUnavailableReason,
 } from "@molis-ai/molis-work-contracts/services/skills";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
+import { requestSkills, setSkillState, skillStateText, type SkillSetting } from "../skill-client.js";
 
-interface SkillReplies {
-  list: { skills: SkillCatalogEntry[]; scenes?: SkillSceneChoice[] };
-  set: SkillCatalogEntry;
-  body: SkillBodyReadAnswer;
-}
 interface InstallReplies {
   "skills/import/directory": { status: "cancelled" } | { status: "selected"; directory_id: string };
   "skills/import/preview": SkillImportPreview;
   "skills/import/confirm": SkillImportConfirmResult;
 }
-type Restore = SkillState | "inherit";
 type Retry = () => void;
 
 const readText = globalThis.t.text;
@@ -32,23 +25,12 @@ const button = (text: string, fn: () => void, variant = "secondary") => {
   n.addEventListener("click", fn);
   return n;
 };
-const api = <K extends keyof SkillReplies>(project: string, path: K, body: object = {}, key?: string) => {
-  return molisWorkRequest<SkillReplies[K]>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/skills/" + path, {
-    body,
-    key,
-  });
-};
 const installApi = <K extends keyof InstallReplies>(project: string, path: K, body: object = {}) =>
   molisWorkRequest<InstallReplies[K]>(
     "/projects/" + encodeURIComponent(project || "personal") + "/api/plugin-trust/" + path,
     { body },
   );
 
-const STATES = {
-  off: "workbench.skill-picks.state-off",
-  auto: "workbench.skill-picks.state-auto",
-  manual: "workbench.skill-picks.state-manual",
-};
 const CHANGE = {
   added: "workbench.settings.add",
   body_changed: "workbench.settings-skills.body-changed",
@@ -102,7 +84,7 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
-  changed: (next: SkillCatalogEntry, restore: Restore, committed: boolean) => void,
+  changed: (restore: SkillSetting) => void,
   failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
@@ -117,7 +99,7 @@ const stateControls = (
       value: state,
       checked: skill.state === state,
     });
-    label.append(radio, el("span", "", readText(STATES[state])));
+    label.append(radio, el("span", "", readText(skillStateText[state])));
     if (!compact) {
       label.append(
         el(
@@ -137,25 +119,12 @@ const stateControls = (
       if (group.disabled || group.ariaBusy === "true") return;
       radio.checked = true;
       const was = skill.state;
-      const restore = skill.local_state ?? "inherit";
       // Disabling the focused radio blurs it before the detail view can restore focus.
       group.ariaBusy = "true";
       const choices = group.querySelectorAll("input");
       for (const choice of choices) choice.disabled = choice !== radio;
       try {
-        const next = await api(
-          project,
-          "set",
-          {
-            scope: project ? "project" : "home",
-            install_id: skill.ref.install_id,
-            skill_id: skill.ref.skill_id,
-            state,
-          },
-          requestKey,
-        );
-        Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
-        changed(next, restore, true);
+        changed(await setSkillState(project, skill, state, requestKey));
       } catch (cause) {
         radio.checked = false;
         group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
@@ -234,7 +203,7 @@ export const preview = (
 };
 
 export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) => {
-  const data = await api(project, "list");
+  const data = await requestSkills(project, "list");
   if (Array.isArray(data.scenes)) setScenes(data.scenes);
   const skills = data.skills.filter((s) => s.pack.plugin_id === pluginId);
   if (!skills.length) return done();
@@ -443,7 +412,7 @@ const showSavedNotice = (
   notice: HTMLElement,
   skill: SkillCatalogEntry,
   project: string,
-  restore: Restore,
+  restore: SkillSetting,
   redraw: () => void,
 ) => {
   notice.hidden = false;
@@ -452,13 +421,7 @@ const showSavedNotice = (
   const undo = button("workbench.context-bus.undo", async () => {
     undo.disabled = true;
     try {
-      const next = await api(project, "set", {
-        scope: project ? "project" : "home",
-        install_id: skill.ref.install_id,
-        skill_id: skill.ref.skill_id,
-        state: restore,
-      });
-      Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
+      await setSkillState(project, skill, restore);
       notice.hidden = true;
       redraw();
     } catch (cause) {
@@ -492,10 +455,10 @@ export const detail = (
     stateControls(
       skill,
       project,
-      (_, restore, committed) => {
+      restore => {
         failure.hidden = true;
         redraw();
-        if (committed) showSavedNotice(notice, skill, project, restore, redraw);
+        showSavedNotice(notice, skill, project, restore, redraw);
       },
       (cause, retry) => showError(failure, cause, retry),
       true,
@@ -538,7 +501,7 @@ export const detail = (
     const read = async () => {
       full.ariaBusy = "true";
       try {
-        const result = (await api(project, "body", { refs: [skill.ref] })).results[0];
+        const result = (await requestSkills(project, "body", { refs: [skill.ref] })).results[0];
         if (!full.isConnected) return;
         if (!result?.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
         source = result.body;

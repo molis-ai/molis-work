@@ -38,9 +38,11 @@ const text = { type: "string" } as const, version = { type: "integer", minimum: 
 const groupOf = { enum: ["snapshots", "change-set", "git-change-set"] } as const;
 const side = object({ workspace_id: text, workspace_name: text, path: text, source_plugin_id: text, content_version: version });
 const row = object({ kind: { enum: ["equal", "delete", "insert"] }, before_number: version, after_number: version, text, ending: text }, ["kind", "text", "ending"]);
+const review = object({ decision: { enum: ["pending", "approved", "rejected", "cancelled"] }, execution: { enum: ["applied", "failed", "unknown", "not-applied"] } });
 const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode: { enum: ["unified", "split"] },
-  review: object({ decision: { enum: ["pending", "approved", "rejected", "cancelled"] }, execution: { enum: ["applied", "failed", "unknown", "not-applied"] } }),
-  display: object({ message: OWNED_TEXT_REF_SCHEMA, recovery: OWNED_TEXT_REF_SCHEMA, metadata: { type: "array", items: OWNED_TEXT_REF_SCHEMA } }, []),
+  review,
+  display: object({ message: OWNED_TEXT_REF_SCHEMA, recovery: OWNED_TEXT_REF_SCHEMA, metadata: { type: "array", items: OWNED_TEXT_REF_SCHEMA },
+    fileReviews: { type: "array", items: review } }, []),
   group: { enum: [null, ...groupOf.enum] }, message: text, recovery: text,
   coarse: boolean, identical: boolean, metadata_changes: { type: "array", items: text }, empty: boolean, created: boolean, removed: boolean,
   mismatch: boolean, partial: boolean, before: side, after: side, rows: { type: "array", items: row },
@@ -188,6 +190,7 @@ export const diffManifest: PluginManifest = {
         refresh: { revalidate_on_visible: true },
         slot: "stage",
         title: "Diff",
+        title_text: { key: "diff.directory.name" },
         contribution_id: DIFF_UI_CONTRIBUTION_ID,
         icon: "git-compare",
         order: 40,

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, undoesHere, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { capabilityStepReader } from "./action-words.js";
@@ -42,7 +42,12 @@ export async function handleRecentDeletionsHttp({ request, response, url, server
     const { id } = await readLocalWebBody(request), found = kept.find(item => item.id === id), place = partitions.find(partition => partition.project_id === found?.project_id);
     if (!found || !place) throw gone();
     const reference = molisWorkHostProjectReference({ projectId: place.project_id, databasePath: place.database_path });
-    await bindLocalWebActions(localHost, reference, [], { assertCurrent: control.assertCurrent, signal: control.signal }).invoke(found.reference as ActionDefinition<unknown, unknown>, found.input);
+    const client = bindLocalWebActions(localHost, reference, [], { assertCurrent: control.assertCurrent, signal: control.signal });
+    const target = await client.discoverOne(found.reference);
+    if (!target || target.operation !== "command" || !undoesHere(target)) {
+      throw new ActionError("actions.forbidden", "Undo command must only make a local change", { text_key: "common.error.forbidden" });
+    }
+    await client.invoke(found.reference as ActionDefinition<unknown, unknown>, found.input);
     sendLocalWebJson(response, 200, { restored: true });
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);

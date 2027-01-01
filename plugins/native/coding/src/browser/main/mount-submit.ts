@@ -4,7 +4,9 @@ import { commandsClient, type Command as CommandItem } from "../draft.js";
 import { refreshState, startRound, mountReturns, chooseIntent } from "./configuration.js";
 import { holdExamples, newTalk, refreshFold } from "./home.js";
 import { codingWayName } from "../../words.js";
-import { askOverlap } from "./results-index.js";
+import { askBeside } from "./aside.js";
+import { openExport } from "./export-talk.js";
+import { askOverlap, canExport, canFork, fork } from "./forks.js";
 import { stopLive, renderPriority, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
 import type { Page } from "./page.js";
@@ -26,30 +28,56 @@ function mountCommands(page: Page) {
 
 /** Marks the session as one other sessions working on the same files should wait for, or clears the mark. */
 async function togglePriority(page: Page, button: HTMLButtonElement) {
-  const id = button.dataset.session;
-  if (!id) return;
+  const { s, lifetime } = page, id = button.dataset.session;
+  if (!id || s.current !== id || button.disabled) return;
+  const here = () => lifetime.alive && s.current === id && button.dataset.session === id;
+  (s.prioritySaving ??= new Set()).add(id);
+  let saved: string | undefined;
   const on = button.getAttribute("aria-checked") !== "true";
   button.disabled = true;
   try {
     const result = await api<{ priority: boolean; notified: string[]; paths: string[] }>(page, sessionPath(id) + "/priority", "POST", { on });
-    renderPriority(page, id, result.priority);
-    status(page, !on ? uiText.text("coding.priority.cleared") : result.notified.length
-      ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one"));
+    if (!lifetime.alive) return;
+    // A read started before the save may still be drawing the old mark.
+    const refreshed = s.current === id && s.loading && await readCurrent(page) === "read";
+    if (here()) {
+      if (!refreshed) renderPriority(page, id, result.priority);
+      saved = !on ? uiText.text("coding.priority.cleared") : result.notified.length
+        ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one");
+      if (s.sessionOnShow) status(page, saved);
+    }
     await refreshState(page);
   } catch (error) {
-    status(page, { error });
+    if (here() && s.sessionOnShow) status(page, { error, context: saved });
+    // The mark is stored before other sessions are notified. Check it without sending another notification.
+    if (!saved && lifetime.alive && s.current === id) {
+      const ticket = s.generation;
+      if (s.loading) await s.reading;
+      if (!lifetime.alive || ticket !== s.generation) return;
+      renderPriority(page, "", false);
+      await readCurrent(page);
+    }
   } finally {
-    button.disabled = false;
+    s.prioritySaving.delete(id);
+    if (here()) button.disabled = false;
   }
 }
 
 /** Starts a round for the words in the composer, once the person has said who goes first when other work names the same files. */
 export async function startFromComposer(page: Page, id: string, task: string, selection: RoundSelection, intent: string, modelValue: string, command_prompt?: true) {
   // Another session already working on the same files in this directory: the person decides who goes first.
-  const { overlaps } = await api<{ overlaps: Overlap[] }>(page, sessionPath(id) + "/scope-check", "POST", { task, workspace_id: selection.workspace_id });
-  const choice = overlaps.length && await askOverlap(page, overlaps);
-  if (choice === "cancel") { status(page, uiText.text("coding.overlap.not-sent")); return false; }
-  const wait = choice === "wait" ? overlaps[0] : undefined;
+  const { overlaps, separable = false } = await api<{ overlaps: Overlap[]; separable?: boolean }>(page, sessionPath(id) + "/scope-check", "POST", { task, workspace_id: selection.workspace_id, worktree_id: selection.worktree_id });
+  const choice = overlaps.length ? await askOverlap(page, overlaps, separable) : null;
+  if (choice?.kind === "cancel") {
+    status(page, uiText.text("coding.overlap.not-sent"));
+    // No round will refresh the branch after cancellation. Git may have changed while the person was choosing.
+    if (page.lifetime.visible && page.s.current === id && page.s.lastData?.forked_from) {
+      void refreshState(page).catch(error => status(page, { error }));
+    }
+    return false;
+  }
+  if (choice?.kind === "folder") selection = { ...selection, worktree_id: choice.worktree_id };
+  const wait = choice?.kind === "wait" ? choice.target : undefined;
   await startRound(page, id, task, intent, modelValue, selection, { command_prompt, wait_for: wait?.runtime_session_id });
   if (wait) status(page, uiText.text("coding.overlap.will-wait", { title: wait.title }));
   return true;
@@ -143,6 +171,9 @@ function builtInCommands(page: Page, init: CommandItem): CommandItem[] {
     ...choiceCommands(page),
     init,
     ...intentCommands(page),
+    { slash: "btw", label: readText("coding.aside.title"), hint: readText("coding.aside.hint"), keywords: ["旁问", "aside", "question"], enabled: Boolean(s.runtimeSessionId), run: () => askBeside(page) },
+    { slash: "fork", label: readText("coding.fork.command"), hint: readText("coding.fork.hint"), keywords: ["分叉", "branch"], enabled: canFork(page), run: () => fork(page).catch(error => status(page, { error })) },
+    { slash: "export", label: readText("coding.export.title"), hint: readText("coding.export.hint"), keywords: ["导出", "markdown", "html"], enabled: canExport(page), run: () => openExport(page) },
     { slash: "compact", label: uiText.text("coding.palette.compact"), hint: uiText.text("coding.palette.compact-hint"), keywords: ["摘要", "整理", "context"], enabled: Boolean(open && s.runtimeSessionId),
       run: () => page.refs.usageMeter.compact() },
     { slash: "usage", label: readText("coding.meter.title"), hint: readText("coding.palette.usage-hint"), keywords: ["cost", "费用", "预算", "context"], enabled: q("[data-coding-meter]").dataset.available === "true", run: () => q("[data-coding-meter-toggle]").click() },

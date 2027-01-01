@@ -287,9 +287,10 @@ test("a compaction in the middle of a round of Coding leaves it what it works by
 
 test("a compaction in the middle of a round of the Assistant leaves it its board and the document", { timeout: 180_000 }, async t => {
   let compact: () => Promise<unknown> = async () => undefined;
-  const { f, project, requests, summaries, ends, say, shelved } = await conversation(t, "the Assistant", [look, list, at("one", "running"), at("one", "succeeded"), at("two", "running"), at("two", "blocked"), () => "Two waits for you.",
+  const { f, project, requests, summaries, ends, say, shelved } = await conversation(t, "the Assistant", [read("steps.txt"), look, list, at("one", "running"), at("one", "succeeded"), at("two", "running"), at("two", "blocked"), () => "Two waits for you.",
     read("a.txt"), read("b.txt"), async () => { assert.deepEqual(await compact(), { status: "requested" }); return { name: "read", input: { path: "c.txt" } }; }, () => "Done.", () => "Yes."]);
-  for (const name of ["a", "b", "c"]) await writeFile(join(f.directory, `${name}.txt`), `NOTE_${name}\n`.repeat(1500));
+  // Each of the two rounds reads enough to be written of by itself, however little the platform says as it opens.
+  for (const name of ["steps", "a", "b", "c"]) await writeFile(join(f.directory, `${name}.txt`), `NOTE_${name}\n`.repeat(1500));
   const terms = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms");
   compact = async () => {
     const [work] = (await f.call<{ items: Array<{ session_id: string }> }>(project, "/api/assistant/works")).body.items;

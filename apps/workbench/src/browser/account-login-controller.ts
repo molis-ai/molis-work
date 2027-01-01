@@ -87,24 +87,26 @@ function createProviderAuth(
         else popup!.location.replace(result.browserStartUrl);
         state.mode = "provider";
         actions.draw();
+        const failed = (error?: unknown) => {
+          if (own !== state.generation || !isOpen()) return;
+          actions.cancel();
+          state.mode = "login";
+          actions.draw();
+          if (error) actions.fail(error);
+          else actions.say(readText("workbench.account.sign-was-not-completed-please-start-again"), true);
+        };
         state.stopWatching = watchProvider(
-          client.send,
+          (path, signal) => client.send(path, undefined, { signal }),
           result.handle,
           popup,
-          (account) => {
+          ({ account }) => {
+            if (account?.state !== "AUTHENTICATED") return failed(Error("Missing provider session"));
             if (own !== state.generation || !isOpen()) return;
             actions.showAccount(account);
             state.providerWindow?.close();
             state.providerWindow = null;
           },
-          (error) => {
-            if (own !== state.generation || !isOpen()) return;
-            actions.cancel();
-            state.mode = "login";
-            actions.draw();
-            if (error) actions.fail(error);
-            else actions.say(readText("workbench.account.sign-was-not-completed-please-start-again"), true);
-          },
+          failed,
         );
       } catch (error) {
         actions.cancel();

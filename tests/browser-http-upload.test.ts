@@ -4,8 +4,29 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { handleBrowserHttp } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { handleBrowserHttp, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
+import { createWebStorageResources } from "../apps/local-host/dist/web-composition.js";
 import { browserTransport } from "./fixtures/surface-transport.js";
+
+function authServer(
+  t: test.TestContext,
+  handler: (request: http.IncomingMessage, response: http.ServerResponse, url: URL) => Promise<boolean> | boolean,
+) {
+  const sessions = new WebSessions("browser-http-upload-test"), controlToken = "browser-http-test-token";
+  const server = http.createServer(async (request, response) => {
+    await withWebSessionRequest(request, async () => {
+      sessions.bind(request, controlToken, response);
+      if (!await handler(request, response, new URL(request.url ?? "/", "http://127.0.0.1"))) {
+        if (!response.writableEnded) { response.writeHead(404); response.end(); }
+      }
+    });
+  });
+  t.after(() => new Promise<void>(resolve => { sessions.close(); server.closeAllConnections(); server.close(() => resolve()); }));
+  return { server, sessions, controlToken, authHeaders: { "x-molis-work-control-token": controlToken } };
+}
 
 /** The side panel browser's file upload (`/api/browser/upload`): the files the person picked reach the page's chooser under their own names. */
 
@@ -15,26 +36,26 @@ async function uploads(t: test.TestContext) {
   const chosen: string[][] = [];
   const page = { chooseFiles: async (_chooser: string, files: string[]) => { chosen.push(files); } };
   const browsers = () => ({ uploadsRoot: root, existingPage: () => page }) as never;
-  const server = http.createServer(async (request, response) => {
-    if (!await handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), { browsers, projectExists: async () => true })) { response.writeHead(404); response.end(); }
-  });
+  const { server, authHeaders } = authServer(t, (request, response, url) =>
+    handleBrowserHttp(request, response, url, { browsers, projectExists: async () => true }));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const upload = (files: { name: string; text: string }[]) => fetch(`${origin}/projects/p/api/browser/upload`, { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ chooser_id: "c", files: files.map(file => ({ name: file.name, data: Buffer.from(file.text).toString("base64") })) }) });
+  const upload = (files: { name: string; text: string }[]) => fetch(`${origin}/projects/p/api/browser/upload`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...authHeaders },
+    body: JSON.stringify({ chooser_id: "c", files: files.map(file => ({ name: file.name, data: Buffer.from(file.text).toString("base64") })) }),
+  });
   return { upload, chosen };
 }
 
-test("decision 91: an uploaded file keeps the whole name the person gave it", async t => {
+test("decision 91: files with the same full name reach the page in order with their own contents", async t => {
   const { upload, chosen } = await uploads(t);
   // 236 UTF-16 units, 238 bytes in UTF-8: longer than the 200 units the name used to be cut to, and still a name a file system holds.
   const name = `${"a".repeat(230)}🙂.txt`;
-  const response = await upload([{ name, text: "内容" }]);
+  const response = await upload([{ name, text: "甲方修订" }, { name, text: "乙方修订" }]);
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json() as { chosen: string[] }).chosen, [name]);
-  assert.equal(path.basename(chosen[0]![0]!), name);
-  assert.equal(readFileSync(chosen[0]![0]!, "utf8"), "内容");
+  assert.deepEqual((await response.json() as { chosen: string[] }).chosen, [name, name]);
+  assert.deepEqual(chosen[0]!.map(file => [path.basename(file), readFileSync(file, "utf8")]), [[name, "甲方修订"], [name, "乙方修订"]]);
 });
 
 test("C-03/L5: a separator never becomes a path, and a name longer than a file system holds is refused, not shortened", async t => {
@@ -58,12 +79,10 @@ test("F1: a download that cannot be read, or that the page stops taking, ends th
   writeFileSync(path.join(root, "large-file"), Buffer.alloc(32 * 1024 * 1024, 1));
   const page = { download: () => ({ state: "completed", filename: "报告.bin" }) };
   const browsers = () => ({ existingPage: () => page, downloadPath: (id: string) => path.join(root, id) }) as never;
-  const server = http.createServer((request, response) => {
-    void handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), { browsers, projectExists: async () => true });
-  });
+  const { server, authHeaders } = authServer(t, (request, response, url) =>
+    handleBrowserHttp(request, response, url, { browsers, projectExists: async () => true }));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
-  const download = (id: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/p/api/browser/downloads/${id}`, { signal });
+  const download = (id: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/p/api/browser/downloads/${id}`, { signal, headers: authHeaders });
 
   const refused = await download("unreadable-file");
   assert.equal(refused.status, 404);
@@ -89,21 +108,17 @@ test("P2-02: /api/browser/sites and /api/browser/ai preserve 413/400/500 statuse
       return [];
     },
   };
-  const server = http.createServer(async (request, response) => {
-    const handled = await handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), {
-      browsers: () => { throw new Error("unused"); },
-      projectExists: async () => true,
-      sites: sites as never,
-    });
-    if (!handled) { response.writeHead(404); response.end(); }
-  });
+  const { server, authHeaders } = authServer(t, (request, response, url) => handleBrowserHttp(request, response, url, {
+    browsers: () => { throw new Error("unused"); },
+    projectExists: async () => true,
+    sites: sites as never,
+  }));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const post = async (route: string, body: unknown) => {
     const res = await fetch(`${origin}${route}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authHeaders },
       body: JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() as Record<string, unknown> };
@@ -142,11 +157,9 @@ test("P2-02: /api/browser/sites and /api/browser/ai preserve 413/400/500 statuse
 /** The real browser host and page on a protocol peer, and the uploads and downloads of its temporary Home. */
 async function privateCopies(t: test.TestContext) {
   const f = await browserTransport(t), uploads = f.host.uploadsRoot, downloads = path.join(path.dirname(uploads), "downloads");
-  const server = http.createServer((request, response) => {
-    void handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), { browsers: () => f.host, projectExists: async () => true });
-  });
+  const { server, authHeaders } = authServer(t, (request, response, url) =>
+    handleBrowserHttp(request, response, url, { browsers: () => f.host, projectExists: async () => true }));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const until = async (done: () => boolean, what: string) => {
     for (const deadline = Date.now() + 5_000; !done();) {
       if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
@@ -156,12 +169,11 @@ async function privateCopies(t: test.TestContext) {
   /** The page asks for a file; the id the panel answers with. */
   const ask = async () => {
     await f.page.ensure();
-    f.chooser();
-    await until(() => f.page.snapshot().file_chooser !== null, "the file chooser");
+    await f.event("Page.fileChooserOpened", { backendNodeId: 9, mode: "selectMultiple" });
     return f.page.snapshot().file_chooser!.id;
   };
   const upload = async (chooserId: string, files: { name: string; data: string }[]) => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/project/api/browser/upload`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chooser_id: chooserId, files }) })).status;
+    method: "POST", headers: { "content-type": "application/json", ...authHeaders }, body: JSON.stringify({ chooser_id: chooserId, files }) })).status;
   /** The copy the page was handed. */
   const given = () => (f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").at(-1)!.params.files as string[])[0]!;
   return { ...f, uploads, downloads, until, ask, upload, given };
@@ -170,7 +182,7 @@ const contract = [{ name: "合同.txt", data: Buffer.from("私人文件").toStri
 
 test("F4: a copy the page does not take is removed at once, for a changed chooser and for an upload over the limit", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t), chooser = await f.ask();
-  assert.equal(await f.upload("another-chooser", contract), 409);
+  assert.equal(await f.upload("another-chooser", [...contract, ...contract]), 409);
   assert.deepEqual(readdirSync(f.uploads), []);
   assert.equal(await f.upload(chooser, [...contract, { name: "large.bin", data: Buffer.alloc(64 * 1024 * 1024).toString("base64") }]), 409);
   assert.deepEqual(readdirSync(f.uploads), [], "the files written before the limit was reached are removed too");
@@ -180,13 +192,13 @@ test("F4: a copy the page does not take is removed at once, for a changed choose
 
 test("F4: a copy the page took lasts as long as that page, and goes with it, with the browser, and with the Host", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t);
-  assert.equal(await f.upload(await f.ask(), contract), 200);
+  assert.equal(await f.upload(await f.ask(), [...contract, ...contract]), 200);
   const first = f.given(), owner = (await f.page.ensure()).targetId;
   await f.page.navigate("https://example.com/sent");
   assert.ok(existsSync(first), "a form still sending the file as the page moves on can read it");
   f.event("Target.targetDestroyed", { targetId: "some-other-page" });
   f.event("Target.targetDestroyed", { targetId: owner });
-  await f.until(() => !existsSync(first), "the closed page's copy to be removed");
+  await f.until(() => !existsSync(first) && !readdirSync(f.uploads).length, "both copies to go with the closed page");
 
   assert.equal(await f.upload(await f.ask(), contract), 200);
   const second = f.given();
@@ -235,4 +247,141 @@ test("F4: a temporary directory that is itself a link is left alone, with everyt
   for (const directory of [f.uploads, f.downloads]) symlinkSync(outside, directory);
   await f.page.ensure();
   assert.deepEqual(readdirSync(outside), ["own.txt"]);
+});
+
+test("P1-7 (C-01/S-web-sessions): PROJECT_BROWSER_ROUTE requires management auth, same-origin fetch metadata, workbench page, and current account", async t => {
+  const root = mkdtempSync(path.join(tmpdir(), "browser-auth-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(path.join(root, "dl-12345678"), "secret-download");
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  let accountCurrent = true;
+  let glanceHook: (() => void) | undefined;
+  const page = {
+    glance: async () => { glanceHook?.(); return jpeg; },
+    capture: async () => ({ title: "t" }),
+    picture: async () => ({ bytes: "x" }),
+    chooseFiles: async () => undefined,
+    download: () => ({ state: "completed", filename: "secret.txt" }),
+  };
+  const browsers = () => ({ existingPage: () => page, downloadPath: (id: string) => path.join(root, id), uploadsRoot: root, removeUpload() {} }) as never;
+  const assertAccountCurrent = () => {
+    if (!accountCurrent) throw new ActionError("actions.forbidden", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
+  };
+  let origin = "";
+  const { server, sessions, controlToken, authHeaders } = authServer(t, (request, response, url) => {
+    if (url.pathname === "/issue-cookie") {
+      sessions.pageToken(request);
+      response.writeHead(200); response.end("ok");
+      return true;
+    }
+    return handleBrowserHttp(request, response, url, { browsers, projectExists: async () => true, assertAccountCurrent });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+  // 1. Unauthenticated local process requests (no cookie, no control token) are refused with 403 across all routes.
+  for (const [method, route] of [
+    ["GET", "/projects/p/api/browser/glance"],
+    ["GET", "/projects/p/api/browser/downloads/dl-12345678"],
+    ["POST", "/projects/p/api/browser/capture"],
+    ["POST", "/projects/p/api/browser/picture"],
+    ["POST", "/projects/p/api/browser/upload"],
+  ] as const) {
+    const res = await fetch(`${origin}${route}`, { method, ...(method === "POST" ? { headers: { "content-type": "application/json" }, body: "{}" } : {}) });
+    assert.equal(res.status, 403, `${method} ${route} without auth must be 403`);
+    assert.equal((await res.json() as { code: string }).code, "actions.forbidden");
+  }
+
+  // 2. Authenticated browser cookie GET is allowed for same-origin and none, but refused for same-site / cross-site.
+  const issued = await fetch(`${origin}/issue-cookie`, { headers: { host: `127.0.0.1:${(server.address() as { port: number }).port}` } });
+  const cookie = issued.headers.get("set-cookie")?.split(";")[0] ?? "";
+  assert.ok(cookie.length > 0, "expected HttpOnly browser session cookie");
+
+  for (const route of ["/projects/p/api/browser/glance", "/projects/p/api/browser/downloads/dl-12345678"]) {
+    for (const site of ["same-site", "cross-site"]) {
+      const refused = await fetch(`${origin}${route}`, { headers: { cookie, "sec-fetch-site": site } });
+      assert.equal(refused.status, 403, `${route} with sec-fetch-site=${site} must be 403`);
+    }
+    for (const site of ["same-origin", "none"]) {
+      const ok = await fetch(`${origin}${route}`, { headers: { cookie, "sec-fetch-site": site } });
+      assert.equal(ok.status, 200, `${route} with sec-fetch-site=${site} should succeed`);
+      await ok.arrayBuffer();
+    }
+  }
+
+  // 3. Plugin/context page headers are refused on project browser routes.
+  for (const header of ["x-molis-plugin-page", "x-molis-context-page"]) {
+    const res = await fetch(`${origin}/projects/p/api/browser/glance`, { headers: { ...authHeaders, [header]: "page-1" } });
+    assert.equal(res.status, 403, `${header} must be refused on glance`);
+    const post = await fetch(`${origin}/projects/p/api/browser/capture`, { method: "POST", headers: { ...authHeaders, [header]: "page-1" } });
+    assert.equal(post.status, 403, `${header} must be refused on capture`);
+  }
+
+  // 4. Account switch refuses before and during async glance without leaking image bytes.
+  accountCurrent = false;
+  assert.equal((await fetch(`${origin}/projects/p/api/browser/glance`, { headers: authHeaders })).status, 403);
+  assert.equal((await fetch(`${origin}/projects/p/api/browser/downloads/dl-12345678`, { headers: authHeaders })).status, 403);
+  assert.equal((await fetch(`${origin}/projects/p/api/browser/capture`, { method: "POST", headers: authHeaders })).status, 403);
+
+  accountCurrent = true;
+  glanceHook = () => { accountCurrent = false; };
+  const midSwitch = await fetch(`${origin}/projects/p/api/browser/glance`, { headers: authHeaders });
+  assert.equal(midSwitch.status, 403, "account switch during glance() must refuse before writing JPEG");
+  assert.notEqual(midSwitch.headers.get("content-type"), "image/jpeg");
+  assert.equal(controlToken.length > 0, true);
+});
+
+test("P2-3③: deleting a project closes both its conversation pages and the person's own page without touching other projects", async t => {
+  const f = await browserTransport(t);
+  const home = path.dirname(path.dirname(f.host.uploadsRoot));
+  // Open person's own page (conversation = null), a conversation page in project "gone", and a page in project "kept".
+  const own = f.host.page("gone", null);
+  const conv = f.host.page("gone", "c-1");
+  const kept = f.host.page("kept", null);
+  await Promise.all([own.ensure(), conv.ensure(), kept.ensure()]);
+  let changed = 0;
+  t.after(f.host.onPagesChanged("gone", () => { changed += 1; }));
+  assert.equal(Boolean(f.host.existingPage("gone", null)), true);
+  assert.equal(Boolean(f.host.existingPage("gone", "c-1")), true);
+  assert.equal(Boolean(f.host.existingPage("kept", null)), true);
+
+  await f.host.closeProject("gone");
+  assert.equal(f.host.existingPage("gone", null), undefined, "person's own page (conversation = null) is closed");
+  assert.equal(f.host.existingPage("gone", "c-1"), undefined, "conversation page is closed");
+  assert.equal(f.host.existingPage("kept", null), kept, "other project's page stays open");
+  assert.equal(kept.running, true);
+  assert.ok(changed > 0);
+
+  // Verify createWebStorageResources registers the "browser" deletion owner on projectDeletedRegistrar(home).
+  const resources: Array<readonly [string, () => unknown]> = [];
+  const noopLocalHost = {
+    lifecycle: () => "running",
+    projects: () => [],
+    actionRegistry: () => ({ registerProvider: () => () => undefined }),
+    homeActionClient: () => ({ invoke: async () => undefined }),
+    sessions: undefined,
+  } as never;
+  const noopPeriodic = { every: () => () => undefined } as never;
+  const created = createWebStorageResources({
+    home, localHost: noopLocalHost,
+    withCatalog: (async () => null) as never,
+    fixture: { projectId: "p-fixture", databasePath: ":memory:" } as never,
+    periodic: noopPeriodic, webViewCache: new Map(), listening: () => null,
+    endComputerRound: async () => undefined, resources,
+  });
+  t.after(async () => { for (const [, close] of resources) await close(); });
+  // Ensure the owner exists and clearing a project closes pages opened on the lazy browserHost without launching when unused.
+  assert.equal(projectDeletedHooksFor(home).owners().some(owner => owner.id === "browser"), true);
+  await projectDeletedHooksFor(home).clear("browser", "unused-project");
+  assert.equal(created.browserHost.current(), null, "clearing when browser never launched must not launch it");
+  // Once a page is created on browserHost, project deletion removes it (including conversation = null).
+  const personPage = created.browserHost().page("proj-del", null);
+  const convPage = created.browserHost().page("proj-del", "conv-1");
+  const otherPage = created.browserHost().page("proj-keep", null);
+  assert.ok(personPage && convPage && otherPage);
+  await projectDeletedHooksFor(home).clear("browser", "proj-del");
+  assert.equal(created.browserHost.current()?.existingPage("proj-del", null), undefined);
+  assert.equal(created.browserHost.current()?.existingPage("proj-del", "conv-1"), undefined);
+  assert.equal(created.browserHost.current()?.existingPage("proj-keep", null), otherPage);
+  assert.ok(BrowserHost);
 });

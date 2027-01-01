@@ -349,6 +349,13 @@ async function moveBack(ports: PlacementPorts, object: PlacedObject, at: string,
   if (result.project_id !== to || result.subject.id !== object.id) throw new ActionError("placement.result_mismatch", "Rollback returned a different object or location", { text_key: "workbench.index.putting-it-back-did-not-return-the" });
 }
 
+async function removeCarried(tools: CarryTools, { kind, id }: PlacedObject, revision: string): Promise<void> {
+  if (!tools.remover) throw notMovable();
+  const removed = await tools.source.client.invoke(tools.source.caller, tools.remover, { subject: { kind, id }, revision }) as PlacementRemoved;
+  if (!removed.removed || removed.subject.kind !== kind || removed.subject.id !== id)
+    throw new ActionError("placement.result_mismatch", "Object removal was not confirmed", { text_key: "workbench.index.plugin-s-move-result-doesn-t-match-request" });
+}
+
 /**
  * Export where it is, put it at the target under the same id, then remove it where it was while it is still the exported revision. A remove
  * that is refused (it changed meanwhile) takes back what was put, so the object is in exactly one partition either way. The same request
@@ -380,14 +387,14 @@ async function carryMove(ports: PlacementPorts, object: PlacedObject, from: stri
     throw new ActionError("placement.result_mismatch", "Put returned a different object or location", { text_key: back ? "workbench.index.putting-it-back-did-not-return-the" : "workbench.index.plugin-s-move-result-doesn-t-match-request" });
   }
   try {
-    const removed = await tools.source.client.invoke(tools.source.caller, tools.remover, { subject: { kind: object.kind, id: object.id }, revision: exported.revision }) as PlacementRemoved;
-    if (!removed.removed) throw new ActionError("placement.result_mismatch", "Source removal was not confirmed", { text_key: "workbench.index.plugin-s-move-result-doesn-t-match-request" });
+    await removeCarried(tools, object, exported.revision);
   } catch (error) {
-    const undo = await carryTools(ports, object, to, from, true).catch(() => null);
-    const remover = undo?.remover ?? null;
     try {
-      if (!undo || !remover) throw notMovable();
-      await undo.source.client.invoke(undo.source.caller, remover, { subject: put.subject, revision: put.revision });
+      const undo = await carryTools(ports, object, to, from, true);
+      if (!undo) throw notMovable();
+      // A missing reply can follow a committed removal. Roll back only if the original can still be read.
+      await carryExport({ source: undo.target, exporter: tools.exporter }, object);
+      await removeCarried(undo, object, put.revision);
       // Taken back: the object is only where it was, as before the move.
       ports.ledger.commands.remove(ACCESS, carryingKey(object.kind, object.id), "placement.carry_undone");
     } catch (failure) { if (error instanceof Error && error.cause === undefined) error.cause = failure; }
@@ -440,8 +447,7 @@ async function exportedAt(ports: PlacementPorts, object: PlacedObject, at: strin
   const tools = await carryTools(ports, object, at, other, true);
   if (!tools) return null;
   try {
-    const exported = await tools.source.client.invoke(tools.source.caller, tools.exporter, { subject: { kind: object.kind, id: object.id } }) as PlacementExport;
-    return { tools, exported };
+    return { tools, exported: await carryExport(tools, object) };
   } catch (error) {
     if (error instanceof ActionError && error.kind === "not_found") return { tools, exported: null };
     throw error;
@@ -480,17 +486,15 @@ async function settleCarry(ports: PlacementPorts, edge: ContextEdge): Promise<"s
   }
   const source = await exportedAt(ports, object, from, to);
   if (!source) return "unsettled";
-  if (source && source.exported && source.exported.revision !== revision) {
+  if (source.exported && source.exported.revision !== revision) {
     if (target.exported.revision !== revision || !target.tools.remover) return "unsettled";
     await ports.beforeEffect?.();
-    await target.tools.source.client.invoke(target.tools.source.caller, target.tools.remover, { subject: { kind, id }, revision });
+    await removeCarried(target.tools, object, revision);
     return done("placement.carry_undone");
   }
+  if (source.exported && !source.tools.remover) return "unsettled";
   await ports.beforeEffect?.();
-  if (source?.exported) {
-    if (!source.tools.remover) return "unsettled";
-    await source.tools.source.client.invoke(source.tools.source.caller, source.tools.remover, { subject: { kind, id }, revision });
-  }
+  if (source.exported) await removeCarried(source.tools, object, revision);
   const location = ports.ledger.query.get(ACCESS, key("location", kind, id));
   if (location?.target.id !== to) writeProjectLocation(ports, object, from, to);
   await carryVersions(ports, object, target.tools.putter.provider_id, from, to);

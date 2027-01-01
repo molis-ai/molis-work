@@ -180,20 +180,61 @@ export const TASK_BOARD_STYLES = `
     &:hover { color: var(--ink); background: var(--wash); }
     &:focus-visible { outline: var(--focus-stroke); }
   }
+  /* A step being changed is written in its own line: the field stands where the name stood, in the line's type and with no box. It is
+     a plain writing surface (data-plain-field), so focus is answered the shared way, with the pen line under the words and a faint
+     tone; at rest a fainter line says the words can be written. What sends them shows while they are written; the mark after them puts the
+     changes away. Both are icon actions of the shared size (DESIGN.md, Compact actions): they stand on the line's centre and reach past
+     its edges by their margins, so the line keeps the height it had. */
+  .mw-task-line[data-step] {
+    /* The first line of words stands where the closed line's did: 3.5px in for a mouse, and centred in the taller touch line. */
+    align-items: flex-start; padding-block: calc((var(--compact-h, 28px) - 21px) / 2); color: var(--ink);
+    > .mw-task-mark { margin-block: 2px; }
+    > .mw-task-line__close { flex: none; margin-block: calc((20px - var(--compact-h, 28px)) / 2); color: var(--muted); }
+    > .mw-task-line__close + :is(.mw-task-line__note, .mw-task-line__by) { margin-inline-start: 0; padding-inline-start: 0; }
+  }
+  .mw-step-words {
+    flex: 1 1 auto; display: flex; align-items: flex-start; gap: 6px; min-width: 0; margin: 0;
+    > textarea {
+      flex: 1 1 auto; min-width: 0; min-height: 20px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: inset 0 -1px 0 var(--control-input);
+      color: var(--ink); font: inherit; font-size: 13px; line-height: 20px; transition: box-shadow var(--dur-hover) var(--ease-quint);
+      &::placeholder { color: var(--muted); }
+    }
+  }
+  .mw-step-words > .mw-step-words__send {
+    flex: none; margin-block: calc((20px - var(--compact-h, 28px)) / 2); color: var(--muted); opacity: 0; pointer-events: none; transition: opacity var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
+    > kbd { margin: 0; font: inherit; font-size: 13px; line-height: 1; }
+  }
+  .mw-step-words:focus-within > .mw-step-words__send { opacity: 1; pointer-events: auto; }
+  /* What else can change of the step, under its line: each choice is its own words, quiet until pointed at, with its menu under them. The
+     block comes down from its line as it appears. No size is animated for it: the lines after it are carried to their new place by the
+     board's own script (board-hand.ts), which moves them and never the layout. */
   .mw-step-change {
-    display: grid; gap: 6px; min-width: 0; margin: 2px 0 10px calc(var(--depth, 0) * 24px + 24px); font-size: 13px;
-    > label { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
-    .mw-select { width: 100%; min-width: 0; }
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-width: 0; margin: 0 0 6px calc(var(--depth, 0) * 24px + 24px); font-size: 13px;
+    transition: opacity var(--dur-move) var(--ease-quint), translate var(--dur-move) var(--ease-quint);
+    @starting-style { opacity: 0; translate: 0 -4px; }
   }
-  .mw-step-change__words {
-    display: flex; align-items: flex-end; gap: 6px; min-width: 0; margin: 0;
-    > textarea { flex: 1 1 auto; min-width: 0; min-height: 30px; padding-block: 4px; font-size: 13px; line-height: 20px; }
-    > .mw-btn { flex: none; }
+  /* What comes first has a line to itself; who does it shares the next with taking the step off, at that line's far end. */
+  .mw-step-pick {
+    justify-self: start; display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: calc(100% + 6px); height: 24px; margin: 2px 0 2px -6px; padding: 0 6px; border: 0; border-radius: var(--r-tag); background: none; color: var(--muted);
+    font: inherit; font-size: 12px; cursor: pointer; transition: color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
+    > .mw-step-pick__now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    > svg { flex: none; width: 12px; height: 12px; }
+    &:is(:hover, [aria-expanded="true"]) { background: var(--nav-hover); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
   }
-  .mw-step-change__note { width: 100%; min-width: 0; height: 30px; font-size: 13px; }
-  .mw-step-change__acts { display: flex; flex-wrap: wrap; gap: 2px; margin-inline-start: -8px; }
+  .mw-step-pick--order { grid-column: 1 / -1; }
+  /* Taking the step off stands away from the mark that opened the changes. */
+  .mw-step-change .mw-step-change__remove { color: var(--muted); &:hover { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); } }
+  .mw-step-change__note {
+    grid-column: 1 / -1; width: 100%; min-width: 0; height: 26px; margin-block: 2px 8px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: inset 0 -1px 0 var(--control-input); color: var(--ink); font: inherit; font-size: 13px;
+    transition: box-shadow var(--dur-hover) var(--ease-quint);
+    &::placeholder { color: var(--muted); }
+  }
+  .mw-step-change__acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 4px; }
   .mw-step-add {
     margin-top: 6px;
+    /* A new step is written where the way to add one stood: the plus keeps its place and the words follow it. */
+    &[data-step-writing] { display: flex; align-items: flex-start; gap: 8px; min-height: 27px; box-sizing: border-box; padding-block: 3.5px; color: var(--muted); font-size: 13px; line-height: 20px; &::before { content: "+"; flex: none; width: 16px; text-align: center; } }
     &:is(button) { align-self: flex-start; min-height: 27px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; &::before { content: "+"; display: inline-block; width: 16px; margin-inline-end: 8px; text-align: center; } &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; } }
   }
   .mw-step-said { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; &[data-problem] > span { color: var(--red); } &[data-under] { margin: 0 0 8px calc(var(--depth, 0) * 24px + 24px); } }
@@ -281,8 +322,8 @@ export const TASK_BOARD_STYLES = `
     [data-tone="error"] { color: var(--red); }
     > p { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
   }
-  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-select), .mw-step-add .mw-btn, .mw-step-work li > button { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
-  @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg { transition: none; } }
+  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-step-pick), .mw-step-work li > button { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
+  @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg, .mw-step-change, .mw-step-words > textarea, .mw-step-words__send, .mw-step-pick, .mw-step-change__note { transition: none; } }
 `;
 
 // The rules of the skill packs' parts (docs/design/skill-packs/README.md, decided by the user 2026-11-04): the three-way choice under an

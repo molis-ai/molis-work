@@ -103,7 +103,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   const visibleRows = await frame.evaluate<string[]>(`[...document.querySelector('${at}').children]
     .filter(node => node.checkVisibility() && node.getBoundingClientRect().height > 0)
     .map(node => node.dataset.kind ?? Object.keys(node.dataset)[0])`);
-  assert.deepEqual(visibleRows, ["user", "codingGiven", "codingProcess", "assistant", "codingAfter"], "top to bottom");
+  assert.deepEqual(visibleRows, ["user", "codingGiven", "codingProcess", "assistant", "notice", "assistant", "codingAfter", "codingForkLine"], "top to bottom; a command had not succeeded as it was about to end, and the page says that it was told (115-7)");
   await shot(conversation, "round-1440");
 
   assert.match(said, /未通过 · 退出码 2/);

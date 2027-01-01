@@ -318,15 +318,16 @@ export function renderDay(state: JellyState): string {
 }
 export const renderDayNote = (state: JellyState): string =>
   `<div class="jelly-sec">${button(uiText.text("jelly.rail.note"), { "data-jelly-act": "expand" }, { icon: "note", variant: "link" })}<span class="jelly-grow"></span>${NOTE_STATUS}${button(uiText.text("jelly.rail.expand"), { "data-jelly-act": "expand" }, { icon: "maximize", iconOnly: true })}</div>${noteBox(state.dayNote, uiText("jelly.rail.note"), false)}`;
-export const renderMain = (state: JellyState, noteDays: ReadonlySet<string>): string =>
+const loadFailed = (): string => `<div class="jelly-center"><div class="mw-empty mw-empty--error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><strong>${uiText("jelly.load.failed-title")}</strong><p data-jelly-load-error></p></div></div>`;
+/** Days that could not be read are not days with nothing on: the failure stands in their place, and the rest of the page stays. */
+export const renderMain = (state: JellyState, noteDays: ReadonlySet<string>): string => state.load === "failed" ? loadFailed() :
   state.mode === "week" ? week(state) : state.mode === "list" ? list(state) : month(state, noteDays);
 
 const noteOpen = (state: JellyState): boolean => Boolean(state.note.note || state.note.dirty || state.note.open);
 /** The tab's own frame; what it holds is drawn into it part by part. */
 export function renderBody(state: JellyState): string {
   if (state.tab === "calendar") {
-    if (state.load === "failed")
-      return `<div class="jelly-center"><div class="mw-empty mw-empty--error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><strong>${uiText("jelly.load.failed-title")}</strong><p data-jelly-load-error></p></div></div>`;
+    if (state.load === "failed" && !state.loaded) return loadFailed();
     const listing = state.mode === "list";
     const bar = listing ? renderSelectionBar({ count: "", label: uiText.text("jelly.batch.label"), clearLabel: uiText.text("jelly.batch.clear"), hidden: true, attrs: { "data-jelly-bar": true },
       actions: button(uiText.text("jelly.batch.complete"), { "data-jelly-batch": "complete" }, { icon: "check" })
@@ -369,7 +370,7 @@ export function renderNoteEditor(state: JellyState): string {
     ? button(uiText.text("jelly.note.previous"), { "data-jelly-note-step": "-1", disabled: index === 0 }, { icon: "chevron-up", iconOnly: true })
       + `<span class="jelly-position">${index + 1} / ${order.length}</span>`
       + button(uiText.text("jelly.note.next"), { "data-jelly-note-step": "1", disabled: index === order.length - 1 }, { icon: "chevron-down", iconOnly: true }) : "";
-  const back = state.fromDay ? shortDate(state.selected) : uiText.text("jelly.note.list");
+  const back = state.fromDay ? shortDate(state.fromDay.day) : uiText.text("jelly.note.list");
   const title = state.noteRead
     ? `<h1>${esc(state.note.title ?? state.note.note?.title ?? "") || uiText("jelly.note.untitled")}</h1>`
     : `<textarea rows="1" class="mw-textarea jelly-note-title" aria-label="${uiText("jelly.note.title")}" placeholder="${uiText("jelly.field.title")}" data-fit data-draft-kept data-jelly-note-title></textarea>`;

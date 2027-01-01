@@ -10,7 +10,7 @@
     "box.file.rename": "Box のファイル名を変更",
     "box.file.rename.description": "Box のファイルを移動せずに名前だけを変更します。",
     "box.connection.auth-help": "Box 開発者トークンまたは OAuth アクセストークンを入力してください。",
-    "box.connection.inbound": "Box ファイルの読み取りと変更の購読に対応",
+    "box.connection.inbound": "Box ファイルの読み取りと変更の購読",
     "box.connection.summary": "クラウドファイル。",
     "box.connection.token-label": "Box アクセストークン",
     "box.guide.cli-link": "Box 公式 CLI を見る",
@@ -20,15 +20,15 @@
     "box.guide.token-note": "Box Developer Console でアプリと一時的な開発者トークンを作成できます。開発者トークンには有効期限があります。",
     "box.oauth.note": "Box アプリの管理画面で読み取り権限を設定します。アップロードや名前の変更には書き込み権限も必要です。",
     "box.setup.open-box-developer-console": "Box Developer Console を開く",
-    "box.permission.network.reason": "Box ファイルを検索、ダウンロードし、許可を得てアップロードや名前の変更を行います",
+    "box.permission.network.reason": "Box ファイルを検索・ダウンロードし、承認後にアップロードや名前の変更を行います",
     "box.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "box.permission.secret.reason": "安全に保存された Box の接続資格情報を使用します",
+    "box.permission.secret.reason": "安全に保存された Box の接続認証情報を使用します",
     "box.file.read": "Box ファイルを読み取る",
     "box.file.read.description": "指定した Box ファイルをダウンロードして資料として保存します。",
     "box.file.upload": "Box にアップロード",
     "box.file.upload.description": "選択したファイルを指定の名前で Box フォルダーにアップロードします。",
     "box.does.things": "ファイル",
     "box.does.writes": "アップロードと名前変更",
-    "box.does.watches": "変更されたファイル"
+    "box.does.watches": "新規・変更されたファイル"
   }
 }

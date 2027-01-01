@@ -3,6 +3,7 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunCodeIntelligence } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 
 // Git's actions as Coding calls them (git-plugin-contract-design §2(d), batch 109-2): by id and version, with the fields Coding reads. The
@@ -100,6 +101,18 @@ async function inspectGitSummary(
   return notRepository;
 }
 
+const readyToSeparate = (git: Awaited<ReturnType<typeof inspectGitSummary>>) =>
+  Boolean(git?.headCommit && !git.dirtyCount && !git.merging);
+
+/** Whether Git can make a separate folder of this one now: from its last commit, and only while nothing in it is left uncommitted, which would not come along. */
+export async function canSeparate(actions: ActionsPort | undefined, workspaceId: string, control: ControlArg): Promise<boolean> {
+  if (!actions) return false;
+  try {
+    const git = await inspectGitSummary(actions, workspaceId, control);
+    return readyToSeparate(git);
+  } catch (error) { rethrowIfCancelledOrDenied(error); return false; }
+}
+
 export async function inspectCodingEnvironment(
   context: PluginStartContext,
   workspaceId: string,
@@ -137,6 +150,7 @@ export async function inspectCodingEnvironment(
       branch: gitInfo.branch,
       head_commit: gitInfo.headCommit,
       dirty_count: gitInfo.dirtyCount,
+      ...(readyToSeparate(gitInfo) ? { separable: true as const } : {}),
       git_conflicted_count: gitInfo.conflictedCount,
       git_merging: gitInfo.merging,
       is_git_repo: gitInfo.isGitRepo,
@@ -163,6 +177,7 @@ export interface CodingEnvironmentFacts extends EnvironmentIdentity {
   readonly branch: string | null;
   readonly head_commit: string | null;
   readonly dirty_count: number;
+  readonly separable?: true;
   readonly git_conflicted_count: number;
   readonly git_merging: boolean;
   readonly is_git_repo: boolean;

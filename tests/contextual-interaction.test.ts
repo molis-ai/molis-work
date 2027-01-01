@@ -25,6 +25,7 @@ import {
   readContextualJudgment, ruleScores, type JudgmentWording,
 } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { fragmentOffersInput } from "../apps/local-host/dist/contextual/contextual-service.js";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
 import { handleContextualHttp, recallForJudgment, surfaceKinds, surfaceObject } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -96,7 +97,7 @@ test("fragment offers: declarations are checked at registration; the real Pages 
 });
 
 // The shipped browser bundle on a manual clock. Keep requests pending even after abort to exercise late replies.
-function selectionPage(t: TestContext) {
+function selectionPage(t: TestContext, object = focus().object) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
   const window = new EventTarget();
   let passage = "", view: ToolbarView | undefined, controls!: Parameters<MakeToolbar>[0];
@@ -105,7 +106,7 @@ function selectionPage(t: TestContext) {
     nodeType = 1;
     isConnected = true;
     getClientRects() { return [{}]; }
-    getAttribute() { return JSON.stringify({ plugin_id: PAGES_PLUGIN_ID, object: focus().object }); }
+    getAttribute() { return JSON.stringify({ plugin_id: PAGES_PLUGIN_ID, object }); }
     matches() { return false; }
     contains() { return true; }
     closest(selector: string) { return selector === "[data-assistant-context]" ? this : null; }
@@ -120,7 +121,7 @@ function selectionPage(t: TestContext) {
     closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody } } : null,
     contentWindow: { postMessage(message: { op: string; view?: ToolbarView }) { view = message.op === "render" ? message.view : undefined; } },
   }));
-  const requests: { path: string; body: { focus: SurfaceFocus; signal?: string; landing?: SurfaceLanding }; signal?: AbortSignal;
+  const requests: { path: string; body: { focus: SurfaceFocus; signal?: string; landing?: SurfaceLanding; request_id?: string }; signal?: AbortSignal;
     reply(title: string, origin?: string, also?: readonly object[]): void; fail(): void }[] = [];
   const makeToolbar: MakeToolbar = callbacks => {
     controls = callbacks;
@@ -142,7 +143,7 @@ function selectionPage(t: TestContext) {
         const candidate = { key: "k", title, origin, available: true, apply: "record", source: { provider_id: PAGES_PLUGIN_ID }, action: {} };
         pending.resolve({ plan: { context_id: body.focus.context_id, primary: ["k"], more: [], candidates: [candidate, ...also.map(over => ({ ...candidate, ...over }))] }, receipt: {} });
       } });
-      return path.endsWith("/candidates") || path.endsWith("/judge") ? pending.promise : Promise.resolve({});
+      return path.endsWith("/candidates") || path.endsWith("/judge") || path.endsWith("/attach") ? pending.promise : Promise.resolve({});
     },
   };
   const client = browserModule("contextual/entry", context);
@@ -434,7 +435,7 @@ test("the same selection in a second frame changes owner, late rules still work 
   assert.equal(page.requests.length, 3, "the old frame cannot choose for the new one");
 });
 
-test("a side choice only prepares a preview on the left, two confirmations share one attachment", async t => {
+test("a side choice previews on the left, shares each pending write and retries only a failed confirmation", async t => {
   const page = selectionPage(t);
   let confirm!: () => Promise<unknown>;
   page.window.addEventListener("molis:assistant-context-action-chosen", event => {
@@ -455,8 +456,21 @@ test("a side choice only prepares a preview on the left, two confirmations share
   page.fromSide({ type: "workbench-context-action-choose", context_id: "attach", key: "k" });
   await page.tick(0);
   assert.deepEqual(page.requests.slice(2).map(r => r.path), ["/api/contextual/signal", "/api/contextual/prepare"]);
-  await Promise.all([confirm(), confirm()]);
+  const failed = Promise.all([confirm(), confirm()]);
+  await page.tick(0);
   assert.deepEqual(page.requests.slice(4).map(r => r.path), ["/api/contextual/attach"]);
+  page.requests[4].fail();
+  await assert.rejects(failed, /offline/);
+  assert.equal(page.requests.length, 5, "no automatic re-submission");
+  const retried = Promise.all([confirm(), confirm()]);
+  await page.tick(0);
+  assert.deepEqual(page.requests.slice(5).map(r => r.path), ["/api/contextual/attach"]);
+  assert.ok(page.requests[4].body.request_id);
+  assert.deepEqual(page.requests[5].body, page.requests[4].body);
+  page.requests[5].reply("attached");
+  await retried;
+  await confirm();
+  assert.equal(page.requests.length, 6, "success is final");
   assert.equal(page.requests[4].body.focus.object.id, "d2");
   assert.equal(page.requests[4].body.landing?.object.id, "d1");
 });
@@ -944,37 +958,40 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   const word = { request_id: "r1", fragment: { object: { kind: "feed_item", id: "f1", title: "周报" }, granularity: "word" as const, targets: [{ kind: "text_range" as const, text: " 转化率 " }] } };
   assert.deepEqual(prepareSearchFragmentOffers(word).map(offer => offer.input), [{ query: "转化率" }]);
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
-  const [spark] = prepareLingguangFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1", title: "留存分析" }, granularity: "blocks",
-    targets: [{ kind: "text_range", text: "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。" }, { kind: "text_range", text: "竞品普遍提供十四天试用。" }] } });
+  const words = "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\r\n\r\n  竞品普遍提供十四天试用。";
+  const { webWords } = browserModule("contextual/carry-web", { crypto });
+  const page = webWords({ title: "留存分析", url: "https://example.com/retention" }, words);
+  const [spark] = prepareLingguangFragmentOffers(fragmentOffersInput(page, "r2"));
   const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
   assert.equal(input.request_id, "r2");
   assert.ok(input.title.length <= 40 && input.title.startsWith("新手引导"));
-  assert.equal(input.body, "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\n竞品普遍提供十四天试用。", "body stays verbatim without appending 出自：...");
-  assert.deepEqual(input.source, { kind: "pages_document", id: "d1", title: "留存分析" });
+  assert.equal(input.body, words, "body stays verbatim without appending 出自：...");
+  assert.deepEqual(input.source, { kind: "web_page", id: "https://example.com/retention", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
   assert.match(spark!.summary!, /Save to Lingguang:/);
 });
 
-for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragment offers localize titles, summaries and reasons in " + locale, async () => withPageText(locale, ["lingguang", "todo"], async () => {
-  const fragment = {
-    request_id: "loc-1",
-    fragment: {
-      object: { kind: "pages_document", id: "d1", title: "Spec" },
-      granularity: "blocks" as const,
-      targets: [{ kind: "text_range" as const, text: "Follow up on launch checklist" }],
-    },
-  };
+for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => withPageText(locale, ["lingguang", "todo"], async () => {
+  const page = selectionPage(t, { kind: "pages_document", id: "d1", title: "Spec" });
+  const words = "Follow up on launch checklist  \r\n\n  Attach the price list";
+  page.select(words);
+  await page.tick(120);
+  const fragment = fragmentOffersInput(page.requests[0]!.body.focus, "loc-1");
   const [spark] = prepareLingguangFragmentOffers(fragment);
   const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
-  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; reason?: string }> };
+  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
   const [todo] = todoResult.offers;
   assert.ok(spark && todo);
+  assert.deepEqual((spark.input as { source: unknown }).source, { kind: "pages_document", id: "d1", title: "Spec" });
+  assert.equal((spark.input as { body: string }).body, words);
+  assert.equal(todo.input.notes, words);
+  assert.equal(todo.input.sources[0]!.excerpt, words);
   if (locale === "en") {
     assert.doesNotMatch(spark.title, /[\u4e00-\u9fff]/, "English Lingguang offer title has no hardcoded Chinese");
     assert.doesNotMatch(spark.summary ?? "", /[\u4e00-\u9fff]/, "English Lingguang offer summary has no hardcoded Chinese");
     assert.doesNotMatch(todo.title, /[\u4e00-\u9fff]/, "English Todo offer title has no hardcoded Chinese");
     assert.doesNotMatch(todo.summary ?? "", /[\u4e00-\u9fff]/, "English Todo offer summary has no hardcoded Chinese");
-    assert.doesNotMatch(todo.reason ?? "", /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
+    assert.doesNotMatch(todo.input.sources[0]!.reason, /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
   }
   assert.ok(spark.summary!.includes("Follow up"));
   assert.ok(todo.summary!.includes("Spec"));

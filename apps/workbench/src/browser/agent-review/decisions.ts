@@ -2,7 +2,7 @@ import type { AgentReviewDecisionInput } from "@molis-ai/molis-work-contracts/se
 
 /** One card's answer as the page sends it; the person comes from the protected entry. */
 export type ReviewDecision = Omit<AgentReviewDecisionInput, "actor_id">;
-export type DeckChoice = "approve" | "always" | "files" | "no-more" | "skip" | "note" | "fix" | "later";
+export type DeckChoice = "approve" | "always" | "sends" | "files" | "no-more" | "skip" | "note" | "fix" | "later";
 
 /** One card's answer in a round's deck (105-1b scheme D), as the page holds it; `null` is not chosen. */
 export interface AgentReviewDeckPick {
@@ -28,7 +28,7 @@ export function agentReviewDeckDecisions(picks: readonly AgentReviewDeckPick[], 
     if (!pick.choice || pick.choice === "later" || pick.later_of) return [];
     const note = pick.choice === "note" || pick.choice === "fix" ? (pick.note ?? "").trim() : "";
     const decision = pick.choice === "skip" || pick.choice === "note" || pick.choice === "fix" ? "reject" : "approve";
-    const remember = pick.choice === "always" ? "permanent" : pick.choice === "files" ? "files" : pick.choice === "no-more" ? "conversation" : null;
+    const remember = pick.choice === "always" ? "permanent" : pick.choice === "files" || pick.choice === "sends" ? pick.choice : pick.choice === "no-more" ? "conversation" : null;
     const steps = picks.filter(({ later_of }) => later_of === pick.review_id), lets = steps.map(({ choice }) => choice === "approve" || choice === "always");
     // What is to stay allowed is said once, by the first that was let through.
     const kept = decision === "reject" ? steps.findIndex(({ choice }) => choice === "always") : -1;

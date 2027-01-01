@@ -166,6 +166,20 @@ export function readSqlStatementShape(sql: string): { readonly parameters: numbe
   return { parameters };
 }
 
+/** The tokens of a statement as SQLite takes it apart, without its comments: words in capitals, quoted text whole, and each sign by itself. */
+export function sqliteTokens(sql: string): string[] {
+  const tokens: string[] = [];
+  for (let at = 0; at < sql.length;) {
+    const start = at, character = sql[at]!;
+    at = WHITESPACE.has(character) ? at + 1 : afterComment(sql, at);
+    if (at !== start) continue;
+    if (character in QUOTE_END) { tokens.push(sql.slice(start, at = afterQuoted(sql, at))); continue; }
+    do at += 1; while (isWordCharacter(character) && at < sql.length && isWordCharacter(sql[at]!));
+    tokens.push(sql.slice(start, at).toUpperCase());
+  }
+  return tokens;
+}
+
 // Keep offsets into the original SQL. Only unquoted CREATE tokens can introduce a declaration.
 export function sqliteCreations(schema: string) {
   const starts: number[] = [];

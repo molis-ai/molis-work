@@ -59,12 +59,13 @@ const talliesOf = (questions: readonly EvaluationRoundQuestion[]) => EVALUATION_
   return own.length ? [{ purpose, total: own.length, passed: count("passed"), failed: count("failed"), unknown: count("unknown") }] : [];
 });
 
-const hasSomethingToKeep = (sample_id: string): boolean => EVALUATION_BANK.find(sample => sample.sample_id === sample_id)?.expectations
-  .some(one => one.source === "evaluator" && one.rule.about === "kept" && one.rule.points?.some(point => point.point_id === "whole")) ?? false;
+/** What a question looks for in what was kept; undefined when it goes by the answer alone, as the public benchmark does. */
+const keptPoints = (sample_id: string) => EVALUATION_BANK.find(sample => sample.sample_id === (shippedOf(sample_id)?.sample_id ?? sample_id))?.expectations
+  .flatMap(one => one.source === "evaluator" && one.rule.about === "kept" ? [one.rule.points ?? []] : [])[0];
 function looksOf(runs: readonly QuestionRun[]) {
-  const with_before = runs.filter(run => EVALUATION_BANK.find(sample => sample.sample_id === (shippedOf(run.sample_id)?.sample_id ?? run.sample_id))?.task?.before), questions = [...new Set(with_before.map(run => run.sample_id))];
+  const with_before = runs.filter(run => keptPoints(run.sample_id)), questions = [...new Set(with_before.map(run => run.sample_id))];
   return EVALUATION_SAMPLE_PURPOSES.flatMap(purpose => ([["answer", true], ["answer", false], ["kept", true], ["kept", false]] as const).flatMap(([look, to_keep]) => {
-    const own = questions.filter(id => hasSomethingToKeep(shippedOf(id)?.sample_id ?? id) === to_keep).map(id => with_before.filter(run => run.sample_id === id && run.purpose === purpose)).filter(all => all.length);
+    const own = questions.filter(id => keptPoints(id)!.some(point => point.point_id === "whole") === to_keep).map(id => with_before.filter(run => run.sample_id === id && run.purpose === purpose)).filter(all => all.length);
     const right = own.filter(all => all.every(run => run.looked_at[look] === "passed")).length, wrong = own.filter(all => all.some(run => run.looked_at[look] === "failed")).length;
     return own.length ? [{ purpose, look, to_keep, total: own.length, passed: right, failed: wrong, unknown: own.length - right - wrong,
       times: { total: own.flat().length, passed: own.flat().filter(run => run.looked_at[look] === "passed").length, failed: own.flat().filter(run => run.looked_at[look] === "failed").length } }] : [];

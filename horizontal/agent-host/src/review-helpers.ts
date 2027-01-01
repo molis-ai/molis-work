@@ -57,6 +57,11 @@ export interface DecisionBoundary {
   /** A source can check that it still offers the pending decision when it is about to be saved. */
   beforeSave?(): Promise<void>;
   assertCurrent?(request: AgentReviewRequest): void;
+  /**
+   * What must still hold when a later step answered on the same card has its turn (`S-answered-together`). The call that carried the answer has
+   * returned by then, so its own lifetime is no part of this; the person's session, account and rights are. Absent: the two checks above.
+   */
+  readonly laterSteps?: Pick<DecisionBoundary, "beforeSave" | "assertCurrent">;
 }
 
 export function returnedChoice(review_id: string, error: unknown): AgentReviewBatchResult {
@@ -280,8 +285,8 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
 export function keptAnswers({ kind, document }: AgentReviewRequest, { permission, asksNoMore }: Pick<DecisionOwner, "permission" | "asksNoMore"> = {}): readonly AgentReviewRemember[] {
   if (document.kind === "step-continuation") return asksNoMore ? ["conversation"] : [];
   if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
-  if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp) return [];
-  return [...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
+  if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp && !permission?.action) return [];
+  return [...(permission?.lasting && document.kind === "tool-operation" && document.sends ? ["sends" as const] : []), ...(permission?.lasting ? ["permanent" as const] : []), ...(kind === "command" && permission && fileRulePermissions(permission).length ? ["files" as const] : [])];
 }
 
 /** Validates standing-rule requests against proposal kind and owner permission bounds; returns the rule to persist if any. */
@@ -292,7 +297,7 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
   }
   if (input.remember === undefined) return undefined;
   if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
-  // An ordinary app, and work handed to another plugin, are kept by the card's own owner before it goes on (`keepRule`).
+  // An ordinary app, work handed to another plugin, and what a plugin's own review does are kept by the card's own owner before it goes on (`keepRule`).
   const app = request.kind === "tool-operation" && permission?.subject.kind === "desktop_app" && permission.capability === capability.operateSurface;
   if (input.decision !== "approve" || !keptAnswers(request, owner).includes(input.remember) && !(app && input.remember === "permanent")) {
     if (input.decision === "approve" && permission?.mcp) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
@@ -301,7 +306,7 @@ export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewD
     throw agentErrors.capability_unavailable("Standing approval requires a bounded command, eligible application or eligible MCP tool", { key: "workbench.agent-review.error.remember-unsupported" });
   }
   if (input.remember === "files") return fileRulePermissions(permission!)[0];
-  return request.kind === "command" || permission?.mcp || permission?.action ? permission : undefined;
+  return request.kind === "command" || permission?.mcp || permission?.action && !pluginOperation(request) ? permission : undefined;
 }
 
 /** Validates ownership and pinned reference invariants for an admitted review request. */
@@ -353,12 +358,17 @@ export function assertGrantCurrent(permissions: UnifiedPermissionService, check:
   }
 }
 
-export function assertRuleCurrent(permissions: UnifiedPermissionService, source: PolicySource, check: PermissionCheckRequest): void {
+export function assertRuleCurrent(permissions: UnifiedPermissionService, source: PolicySource, check: PermissionCheckRequest, options?: { readonly round?: boolean }): void {
   if (source.owner === "agent.folder-write") {
     if (!isFolderWritable(permissions, check)) throw agentErrors.review_not_permitted("Read-only folder no longer allows automatic writes", { key: "workbench.agent-review.error.folder-read-only" });
     return;
   }
   if (source.owner !== "agent.workspace-tier") return assertGrantCurrent(permissions, check, source.id);
+  // `operate:local-page` is `isAskedEachUse`: a flip before a step commits blocks that step, while
+  // later model dispatches of an already-started round rest only on `workspace-auto` (Decision 138).
+  if (!options?.round && check.capability === capability.exec("local-page") && localPagesAsked(permissions, check.caller)) {
+    throw agentErrors.review_not_permitted("Local pages now require confirmation on every step", { key: "workbench.agent-review.error.automatic-off" });
+  }
   const decision = permissions.check(check);
   // An efficient workspace by default has no stored grant: its answer holds until the person turns the project cautious, not when they confirm it.
   if (decision.verdict !== "allow" || !(decision.via === "persistent_grant" || decision.via === "tier_default" && (source.id === capability.workspaceAuto || decision.grantId === source.id))) {
@@ -367,7 +377,7 @@ export function assertRuleCurrent(permissions: UnifiedPermissionService, source:
 }
 
 export async function rememberRuleGrant(permissions: UnifiedPermissionService, permission: ReviewPermission, request: AgentReviewRequest, actor: string, at: string): Promise<void> {
-  if (!request.run && request.operation?.kind !== "hand-work" || !permission.lasting) return;
+  if (!request.run && request.operation?.kind !== "hand-work" && !permission.action || !permission.lasting) return;
   await permissions.recordGrant(personPermissionCaller(actor, request.project_id, request.review_id), {
     scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: keptUnder(permission),
     origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: permission.lasting.label },

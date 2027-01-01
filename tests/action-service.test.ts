@@ -6,7 +6,7 @@ import { ActionService, SYSTEM_IDENTITY_REASON, attachNonBlockingCall, compileAc
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { ACTION_USAGE_SCHEMA, ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_USAGE_SCHEMA, ActionError, setOffByItself, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -811,11 +811,13 @@ test("S-irreversible-callers a deletion that can be got back is a deletion to a 
     ["a workflow", { ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "w1" } }],
     ["a judgment", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent", judgment_use: { use_id: "s1" } }],
     ["a scheduled task", { ...context, audience: "workflow", principal: { kind: "scheduled_task", task_id: "t1" }, delegated_by: "p1", delegated_audience: "user" }],
+    ["a delegated AI without asks_person", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent" }],
+    ["an unattended delegated AI", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent", delegated_asks_person: true, pieces_of_work: setOffByItself(undefined) }],
   ] as Array<[string, ActionCallContext]>) await assert.rejects(service.invoke(caller, remove, input), refused, label);
   assert.equal(service.discoverOne({ ...context, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "p1" } }, remove), undefined, "a plugin of its own accord is not offered it");
   assert.deepEqual(ran, []);
   // A plugin that carries it out for an AI in the person's conversation, and that AI itself.
-  await service.invoke({ ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent" }, remove, input);
+  await service.invoke({ ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent", delegated_asks_person: true }, remove, input);
   await service.invoke({ ...context, audience: "agent", principal: { kind: "assistant" } }, remove, input);
   assert.deepEqual(ran, ["remove", "remove"]);
 });

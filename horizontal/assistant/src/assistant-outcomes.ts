@@ -4,7 +4,7 @@ import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, ty
 import { assistantWords, assistantErrors } from "./assistant-errors.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewLaterAnswer, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewLaterAnswer, type AgentReviewRemember, type AgentReviewRequest, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
@@ -70,7 +70,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "relateInRound" | "personSaid" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "relateInRound" | "personSaid" | "notePath" | "permissionTransitions" | "notices" | "relations" | "round" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -121,7 +121,7 @@ export class AssistantOutcomes {
       return this.link.read(workId);
     }
     const { taken, session_id } = conversationOf(work), at = { runtime_id: RUNTIME, session_id: session_id! };
-    if (!taken && !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
+    if (!taken && !this.store.round(work.work_id, input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
     const run = await adapter.read({ session_id: at.session_id, run_id: input.run_id });
     const question = questionIn(run);
@@ -243,16 +243,17 @@ export class AssistantOutcomes {
     if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if ((input.remember || input.later?.some(({ remember }) => remember)) && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    const later = boundary?.laterSteps, sameWork = (request: AgentReviewRequest) => {
+      const current = this.store.get(this.actorId, workId);
+      if (ownerOf(current) !== request.project_id || current.session_id !== work.session_id || current.archived !== work.archived || !isDeepStrictEqual(current.executor, work.executor)) {
+        throw assistantErrors.scope("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
+      }
+    };
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
-      assertCurrent: request => {
-        const current = this.store.get(this.actorId, workId);
-        if (ownerOf(current) !== request.project_id || current.session_id !== work.session_id || current.archived !== work.archived || !isDeepStrictEqual(current.executor, work.executor)) {
-          throw assistantErrors.scope("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
-        }
-        return boundary?.assertCurrent?.(request);
-      },
+      assertCurrent: request => { sameWork(request); return boundary?.assertCurrent?.(request); },
+      ...(later ? { laterSteps: { ...(later.beforeSave ? { beforeSave: later.beforeSave } : {}), assertCurrent: request => { sameWork(request); return later.assertCurrent?.(request); } } } : {}),
     });
     if (receipt.delivery_error) {
       throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
@@ -268,7 +269,7 @@ export class AssistantOutcomes {
 
   /** What the person just settled, for their line of matters. The owner has already taken it. */
   private settled(work: StoredWork, runId: string, notes: readonly Pick<StoredPathNote, "text" | "said" | "decision">[]): void {
-    if (this.store.rounds(work.work_id).some(round => round.run_id === runId))
+    if (this.store.round(work.work_id, runId))
       this.store.notePath(work.work_id, runId, notes.filter(note => typeof note.text === "string" ? note.text.trim() : note.text.length).map(note => ({ note_id: randomUUID(), at: this.now().toISOString(), by: "person", ...note })));
   }
 
@@ -336,7 +337,8 @@ export class AssistantOutcomes {
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
   recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
     const undo = undoOf(view, output, this.now(), made ? { made } : {});
-    if (!undo) return;
+    // The platform had put the conversation in that item already: its own record takes the same thing back.
+    if (!undo || this.store.undos(this.actorId, work.work_id).some(one => one.put_in && one.state === "available" && isDeepStrictEqual([one.reference, one.input], [undo.reference, undo.input]))) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     if (typeof adoptionId === "string" && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === adoptionId)) return;
     this.store.saveUndo(work, typeof adoptionId === "string" ? { ...undo, undo_id: adoptionId } : undo);

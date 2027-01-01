@@ -148,7 +148,7 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
 // ── Prompts and roles AI kit report (specs/archive/capability-pack §4.2, §4.8) ──────
 
 export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report",
-  "提示词与角色的能力包条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });
+  "提示词与角色的目录条目", [KIT_READ_PERMISSION], { title_text: { key: "workbench.kit-report.agent-definitions.title" } });
 
 type Common = Pick<KitReportedEntry, "declares" | "scope" | "availability" | "source" | "pack">;
 type Placed = { pack: string; source: KitSource; scope: "home" | "project"; available: boolean; tools: (role: AgentRoleRegistration) => string[];

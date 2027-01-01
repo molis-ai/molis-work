@@ -11,8 +11,11 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, type ExternalToolEntry } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { isRecord, redactSecrets, compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readSessionSourceFailure, sessionSourceFailure, type AdapterHistoryInput, type AdapterNews, type AdapterReadOutput, type AdapterSourceContext, type AddedEntry, type DiscoveredSessionCandidate, type SessionDirectoryEntry, type SessionsPorts } from "../ports.js";
+
+export const unreadAttachmentNote = (): string => tryUiText("workbench.sessions.attachment-unread") ?? "[Attachment not read]";
 
 export const DISCOVERY_BATCH_SIZE = 50;
 export const DISCOVERY_SCAN_BYTES = 2 * 1024 * 1024;
@@ -494,7 +497,7 @@ export async function readLineNews(
   const since = "since" in from ? from.since : "", mark = markOf(lines) ?? known;
   const over = overOf ? lines.reduce<boolean | null>((last, line) => overOf(line) ?? last, lost ? null : known?.over ?? null) : null;
   return {
-    cursor: JSON.stringify(mark && { at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }), lost, over: over || null,
+    cursor: mark ? JSON.stringify({ at: mark.at, hash: mark.hash, ...(over === null ? {} : { over }) }) : null, lost, over: over || null,
     added: lost ? [] : lines.flatMap(entriesOf).filter(({ at }) => !since || at !== null && at > since),
   };
 }
@@ -505,7 +508,7 @@ export function newsOfWhole(entries: readonly ExternalSessionEntry[], from: { cu
   const first = entries[0] && sha256Json(entries[0].text), index = known ? entries.findIndex(({ position }) => position === known.last) : -1;
   const lost = known !== null && (first !== known.first || index < 0), since = "since" in from ? from.since : "";
   return {
-    cursor: JSON.stringify(first ? { first, last: entries.at(-1)!.position } : null), lost, over: null,
+    cursor: first ? JSON.stringify({ first, last: entries.at(-1)!.position }) : null, lost, over: null,
     added: lost ? [] : entries.slice(index + 1).filter(({ at }) => !since || at !== null && at > since).map(({ position, role, at }) => ({ position, role, at, message_id: null })),
   };
 }
@@ -757,7 +760,7 @@ export function createTranscriptAccumulator(alone = false): TranscriptAccumulato
       const bType = typeof block.type === "string" ? block.type : "";
       if (bType === "thinking" || bType === "redacted_thinking" || bType === "reasoning") continue;
       if (bType === "image" || bType === "document" || bType === "audio" || bType === "file") {
-        push({ role: "note", at, text: "[附件未读取]" });
+        push({ role: "note", at, text: unreadAttachmentNote() });
       } else if (bType === "text" && typeof block.text === "string" && block.text.trim()) {
         const said = rawRole === "user" || rawRole === "human";
         push({ role: said && INTERRUPTIONS.has(block.text) ? "note" : said ? "you" : "tool", at, text: block.text });

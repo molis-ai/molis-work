@@ -112,15 +112,14 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
     await open(DATASET_PLUGIN_ID);
     await click(`[data-dataset-id="${id}"]`);
-    const people = "[data-dataset-column]:nth-child(3)", number = "[data-dataset-row] input[type=number]";
+    const people = "[data-dataset-column]:nth-child(4)", number = "[data-dataset-row] input[type=number]";
     await waitFor(`document.querySelector('${people}')`);
     // Typed and removed before the pause that saves: what was typed is part of what comes back.
     await click(number);
     await evaluate("document.activeElement.select()");
     await frameCommand("Input.insertText", { text: "77" });
-    // A column's and a row's tools show once it is pointed at or reached with the keyboard.
-    await evaluate(`document.querySelector('${people} [data-column-name]').focus()`);
-    await click(people + " [data-column-remove]");
+    await click(people + " [data-column-name]");
+    await click(".dataset-column-editor [data-column-remove]");
     const names = async () => (await stored()).columns.map(({ name }) => name);
     await eventually(names, ["Name", "Show"], "the removal is stored at once, without a question");
     await undo("Deleted the “People” column");
@@ -133,6 +132,7 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await click("[data-dataset-next]");
     await waitFor("document.querySelector('[data-dataset-row] [data-cell]').value === 'Group 50'");
     await evaluate("document.querySelector('[data-dataset-row]:nth-child(2) [data-cell]').focus()");
+    await click("[data-dataset-row]:nth-child(2) [data-row-actions]");
     await click("[data-dataset-row]:nth-child(2) [data-row-remove]");
     await eventually(async () => (await stored()).rows.length, 119, "stored");
     await click("[data-dataset-back]");

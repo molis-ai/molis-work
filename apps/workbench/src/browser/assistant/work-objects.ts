@@ -1,5 +1,6 @@
 import type { AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRelatedWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { boardGoesOn, boardHand, carryFit, escapeHtml, keepHand, renderButton, renderRecordTabs, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
@@ -179,17 +180,19 @@ export function goOnRequest({ curId, view }: Pick<Session, "curId" | "view">, te
 }
 
 /** Its last round is over, however it ended, and nothing of it waits for the person or goes on by itself. */
-export const atRest = (view: View): boolean => !view.work.archived && view.work.executor.kind === "assistant" && ["failed", "completed", "stopped"].includes(view.work.state) && !view.unsettled_writes?.length && !view.reviews.length
+const atRest = (view: View): boolean => !view.work.archived && view.work.executor.kind === "assistant" && ["failed", "completed", "stopped"].includes(view.work.state) && !view.unsettled_writes?.length && !view.reviews.length
   && !view.unsettled?.some(one => one.state === "pending") && !view.rounds.some(round => round.awaiting_input.some(question => question.answerable !== false)) && !view.delegated_questions?.length && !view.delegated?.some(part => !part.taken_back && OPEN.has(part.state));
 
-const OPEN = new Set<string>(["queued", "running", "waiting-input", "waiting-review", "needs-check", "paused"]);
+export const canContinue = (view: View) => view.work.state !== "stopped" && atRest(view);
+
+const OPEN = new Set<string>(["queued", "running", "waiting", "waiting-input", "waiting-review", "needs-check", "paused"]);
 /**
  * The step the person has said the outcome of since the last round began, while nothing runs and nothing else waits: then 「接着做」 is offered
  * with it, for the AI does not go on by itself. One the person stopped has its own way on.
  */
 export function answeredSince({ view }: Pick<Session, "view">) {
   const last = view?.rounds.at(-1);
-  if (!view || !last || view.work.state === "stopped" || !atRest(view)) return undefined;
+  if (!view || !last || !canContinue(view)) return undefined;
   return view.rounds.flatMap(({ run_id, activity }) => activity.flatMap(step => step.said_at && step.said_at > last.started_at ? [{ run_id, step }] : [])).sort((a, b) => a.step.said_at! < b.step.said_at! ? -1 : 1).at(-1);
 }
 /** The press there: the board's own words while it has steps for the AI, else that the result is known. */
@@ -419,8 +422,9 @@ export function taskBoard(options: TaskBoardOptions) {
   const changes = () => boardHand(rows, state.hand, { redraw: draw, explain: error => globalThis.molisWorkRequest.text(error),
     change: change => api<AgentBoardChangeResult>(works("/steps"), "POST", { change }),
     goOn: () => api("/send", "POST", goOnRequest(session)) });
+  // A step's choices are menus anchored under their words.
+  installAnchoredMenu();
   rows.addEventListener("click", event => { if (changes().click(event)) event.stopPropagation(); }, { signal });
-  rows.addEventListener("change", event => changes().choose(event), { signal });
   rows.addEventListener("submit", event => changes().submit(event), { signal });
   rows.addEventListener("keydown", event => { if (changes().keydown(event)) event.stopPropagation(); }, { signal });
   bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") state.information = tab === "info"; draw(); }, terminal, unfold, records.openTask,

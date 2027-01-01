@@ -2333,7 +2333,7 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
     if (scenario === "live observer") {
       const check = (id: string) => f.service.subtaskReports.checkStop(work_id, id, { beforeEffect() {}, assertCurrent() {} });
       assert.equal((await check("unseen-request")).state, "unknown");
-      for (const stage of ["before", "read", "commit", "busy"]) {
+      for (const stage of ["before", "missing", "commit", "busy"]) {
         const page = new AbortController(), request_id = `stop-cut-${stage}`;
         const current = () => page.signal.throwIfAborted();
         if (stage === "before") page.abort();
@@ -2341,20 +2341,18 @@ for (const scenario of ["live observer", "restore read fails", "natural finish a
         const enter = t.mock.method(f.adapter, "control", async (ref: AgentRunRef, command: AgentRunControl) => {
           inside = true;
           if (stage === "commit") page.abort();
-          return control(ref, command);
-        });
-        const interrupt = t.mock.method(f.adapter, "read", async (ref: AgentRunRef) => {
-          if (inside && stage === "read") throw new Error("The original run is unavailable");
-          return read(ref);
+          // Lose the original round before dispatch, without relying on controls reading its whole progress.
+          return control(stage === "missing" ? { ...ref, run_id: "missing-round" } : ref, command);
         });
         const unlock = stage === "busy" ? f.store.permissionTransitions.holdWorkPermissions([work_id]) : undefined;
         try {
           const expected = stage === "before" ? { name: "AbortError" }
+            : stage === "missing" ? { code: "agent.run_unknown", details: { control_accepted: false } }
             : { code: stage === "busy" ? "assistant.state" : "assistant.pending_request" };
           await assert.rejects(f.service.control(work_id, { ...request, request_id }, { beforeEffect: current, assertCurrent: current }), expected);
           assert.equal((await check(request_id)).state, "not-applied", stage);
-        } finally { unlock?.(); enter.mock.restore(); interrupt.mock.restore(); }
-        assert.equal(inside, stage === "read" || stage === "commit");
+        } finally { unlock?.(); enter.mock.restore(); }
+        assert.equal(inside, stage === "missing" || stage === "commit");
         assert.equal((await read(run)).phase, "running");
         assert.equal((await f.service.read(work_id)).work.state, "running", stage);
         assert.equal((await check(request_id)).state, "not-applied", stage);
@@ -2651,6 +2649,19 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
   } finally { await f.close(); }
 });
 
+/** What a later step of the same card rests on, once the call that answered it is over (S-answered-together): the person still, and the subtask still theirs. */
+function answeredSubtask() {
+  const person = { left: false, call_over: false };
+  const caller = { beforeEffect: async () => {}, assertCurrent() { if (person.call_over) throw new Error("the call is over"); }, assertStanding() { if (person.left) throw new Error("the person left"); } };
+  return { caller, async later(boundary: ReturnType<AgentReviewQueue["decisionBoundary"]>, request: Parameters<NonNullable<NonNullable<typeof boundary>["assertCurrent"]>>[0], withdraw: () => void) {
+    person.call_over = true;
+    const stands = async () => { await boundary!.beforeSave?.(); boundary!.assertCurrent!(request); };
+    await stands();
+    person.left = true; await assert.rejects(stands(), /the person left/);
+    person.left = false; withdraw(); await assert.rejects(stands(), (error: { code?: string }) => ["assistant.stale", "assistant.scope"].includes(error.code!));
+  } };
+}
+
 for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work review ${takenBack ? 'refuses a take-back at its final write' : 'uses the original step owner'}`, { timeout: 90_000 }, async t => {
   const f = await delegationFixture(t, [
     () => reply({ name: "delegate-work", input: { title: "Read the note", brief: "整理记录", acceptance: "一句话" } }),
@@ -2663,8 +2674,10 @@ for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work review ${
     const reviewId = `sai-original-step-${takenBack}`, entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     f.queue.request({ review_id: reviewId, reference: { owner: { kind: "agent-review", project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, id: reviewId, version: "sai-step-v1" }, project_id: "board", plugin_id: ASSISTANT_PLUGIN_ID, run: binding.run, kind: "step-continuation",
       document: { kind: "step-continuation", next: { cell_id: "polish", title: "Polish it" } }, requested_at: new Date().toISOString() });
-    f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { entered.resolve(); await release.promise; return commit(); });
-    const deciding = f.service.workSubtasks.review(childId, { subtask: binding, review_id: reviewId, version: "sai-step-v1", decision: "reject" }, {});
+    f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { entered.resolve(); await release.promise; kept = f.queue.decisionBoundary(reviewId); return commit(); });
+    const { caller, later } = answeredSubtask();
+    let kept: ReturnType<AgentReviewQueue["decisionBoundary"]>;
+    const deciding = f.service.workSubtasks.review(childId, { subtask: binding, review_id: reviewId, version: "sai-step-v1", decision: "reject" }, { beforeStart: caller.beforeEffect, assertBeforeStart: caller.assertCurrent, assertStanding: caller.assertStanding });
     await entered.promise;
     const work = f.store.get("web-user", childId);
     if (takenBack) f.store.update("web-user", childId, null, { delegated_by: { ...work.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
@@ -2672,6 +2685,7 @@ for (const takenBack of [false, true]) test(`SAI-06/08/09: scoped Work review ${
     if (takenBack) await assert.rejects(deciding, { code: "assistant.stale" }); else await deciding;
     assert.equal(f.queue.receipt(reviewId)!.status, takenBack ? "pending" : "rejected", "a refused decision leaves no answer record");
     assert.equal((await f.service.read(parent.work.work_id)).rounds.length, view.rounds.length);
+    if (!takenBack) await later(kept, f.queue.get(reviewId)!, () => f.store.update("web-user", childId, null, { delegated_by: { ...work.delegated_by!, taken_back_at: new Date().toISOString() } }, false));
   } finally { await f.close(); }
 });
 
@@ -2692,8 +2706,10 @@ for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child re
       document: { kind: "text-edit", target_path: "fixture", exists: false, before_text: null, after_text: "one" }, requested_at: new Date().toISOString() });
     let accepted = 0;
     // A delayed original execution owner tests propagation; SDK pending/bridge behavior has separate original-owner tests.
-    f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { deciding.resolve(); await releaseDecision.promise; const receipt = await commit(); accepted++; return receipt; });
-    const input = { child_run: child.child_run!, review_id: reviewId, version: "sai-original-v1", decision: "approve" as const }, caller = { beforeEffect: async () => {}, assertCurrent() {} };
+    f.queue.registerDecisionHandler(reviewId, async (_input, commit) => { deciding.resolve(); await releaseDecision.promise; kept = f.queue.decisionBoundary(reviewId); const receipt = await commit(); accepted++; return receipt; });
+    const { caller, later } = answeredSubtask();
+    let kept: ReturnType<AgentReviewQueue["decisionBoundary"]>;
+    const input = { child_run: child.child_run!, review_id: reviewId, version: "sai-original-v1", decision: "approve" as const };
     await assert.rejects(f.service.sdkSubtasks.review(parent.work.work_id, child.parent_run.run_id, child.subagent_id,
       { ...input, child_run: { ...input.child_run, run_id: "another-run" } }, caller), { code: "assistant.stale" });
     assert.equal(accepted, 0);
@@ -2702,7 +2718,10 @@ for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child re
     if (archived) f.store.update("web-user", parent.work.work_id, null, { archived: true }, false);
     releaseDecision.resolve();
     if (archived) { await assert.rejects(pending, { code: "assistant.stale" }); assert.equal(accepted, 0); assert.equal(f.queue.receipt(reviewId)!.status, "pending"); }
-    else { assert.equal((await pending).status, "approved"); assert.equal(accepted, 1); }
+    else {
+      assert.equal((await pending).status, "approved"); assert.equal(accepted, 1);
+      await later(kept, f.queue.get(reviewId)!, () => f.store.update("web-user", parent.work.work_id, null, { archived: true }, false));
+    }
   } finally { childHeld.resolve(); releaseDecision.resolve(); await f.close(); }
 });
 

@@ -656,6 +656,7 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     freshAfterCreate = baseForm("f-stale", "他人已改", 2);
     await clickNew();
     assert.equal(bench.hasAttribute("data-stage-new"), false, "stale version after loadList does not set data-stage-new");
+    assert.equal(parts.get("[data-form-title]")!.value, freshAfterCreate.title);
 
     // 2. Fresh create sets data-stage-new; 409 discard-changed removes data-stage-new so discard button clears.
     createdNext = baseForm("f-409", "", 1);

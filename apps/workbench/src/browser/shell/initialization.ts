@@ -7,7 +7,7 @@ import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mount as mountContext } from "../contextual/entry.js";
-import { forgetFirstTask, readFirstTask } from "../first-task.js";
+import { readFirstTask } from "../first-task.js";
 import { materialsReader } from "../materials/reader.js";
 import { mountMaterialsStage } from "../materials/reader.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -234,8 +234,8 @@ function mountHomeAndDeferred(
     project.project_id && pluginPanel && pluginCircle
       ? globalThis.molisWorkHomeView?.mountStartEntries({
           root: pluginPanel,
-          read: (suffix, body, signal) =>
-            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+          read: (suffix, body, signal, readOnly) =>
+            molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
           navigationFrom: () => tw?.positionNavigationFrom!(pluginCircle) ?? (() => false),
           receipt: showToast,
           close: () => barMenus.close(),
@@ -309,6 +309,7 @@ function mountHomeAndDeferred(
       headers: () => molisWorkControlHeaders(),
       openItem: (...args) => tw?.openItem(...args),
       openBeside: (...args) => tw?.openBeside(...args),
+      closeItem: (...args) => tw?.closeItem!(...args),
       openPlugin: (...args) => tw?.openPlugin(...args),
       focusPane: (paneId) => tw?.focusPane?.(paneId),
       hideDirectory: () => refs.immersiveNavigation?.hideDirectory(),
@@ -421,6 +422,8 @@ function mountAssistantAndSurfaces(
   const positionRead: NonNullable<Host["positionRead"]> = (path, body, signal) =>
     molisWorkRequest(route(path), { body, signal });
   refs.assistantIsland = createAssistant({
+    firstTask: readFirstTask(project.project_id),
+    homeReady: refs.projectHome?.ready,
     translate: readText,
     showToast,
     route,
@@ -447,9 +450,6 @@ function mountAssistantAndSurfaces(
     project: { id: project.project_id, title: project.display_name },
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
-  // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
-  const firstTask = readFirstTask(project.project_id);
-  if (firstTask) void refs.assistantIsland?.offer(firstTask).then((settled) => { if (settled) forgetFirstTask(); });
   mountContext(
     {
       translate: readText,
@@ -483,7 +483,7 @@ function mountAssistantAndSurfaces(
     openItem: (plugin, id, title) => tw?.openItem(plugin, id, title!),
     openPluginRecord: (plugin, id) => tw?.openPluginRecord(plugin, id),
     openItemView: (plugin, view) => tw?.setItemView!(plugin, view!),
-    closeItem: (plugin, id) => tw?.closeItem!(plugin, id),
+    closeItem: (...args) => tw?.closeItem!(...args),
     projectTitle: project.display_name,
   });
   globalThis.molisPlacement = placement;
@@ -590,9 +590,8 @@ function createShellPage(refs: ShellRefs) {
     routePrefix && location.pathname.startsWith(routePrefix)
       ? location.pathname.slice(routePrefix.length) || "/"
       : location.pathname;
-  const uiStorageKey = "molis-work-ui:" + project.project_id;
   const uiScope = document.body.dataset.boardView || "current";
-  const storageKey = uiStorageKey + ":" + uiScope;
+  const storageKey = "molis-work-ui:" + project.project_id + ":" + uiScope;
   let saveTimer: ReturnType<typeof setTimeout>;
   const queueSave = () => {
     clearTimeout(saveTimer);
@@ -656,7 +655,7 @@ function createShellPage(refs: ShellRefs) {
       return refs.projectPositions;
     },
   };
-  return { page, api, routePrefix, uiStorageKey };
+  return { page, api, routePrefix };
 }
 
 export function mountShell(ui: ShellUi) {
@@ -680,7 +679,7 @@ export function mountShell(ui: ShellUi) {
     directory: null,
     references: null,
   };
-  const { page, api, routePrefix, uiStorageKey } = createShellPage(refs);
+  const { page, api, routePrefix } = createShellPage(refs);
   const { workspace, treePane, desktopDirectoryPanels, desktopWorkSurfaces, route, readText, project } = page;
   bindSideMainOpen(() => page.tabWorkspace);
   const settingsReturn = createSettingsReturn({
@@ -782,7 +781,7 @@ export function mountShell(ui: ShellUi) {
     returns: settingsReturn,
     coverKind: () => tw?.exclusive?.() || null,
   });
-  restoreShellSession(page, refs, uiStorageKey);
+  restoreShellSession(page, refs);
   bindSetupSave({
     route,
     title: project.display_name ?? "",

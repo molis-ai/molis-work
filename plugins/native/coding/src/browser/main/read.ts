@@ -1,13 +1,16 @@
-import { isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import type { CodingSavedRound } from "../../active-steps.js";
+import { describePlan } from "../plans.js";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { isAbortError, jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { controls, defaultWay, followMemory, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
 import { renderHome } from "./home.js";
 import { drawGoal } from "./goals.js";
+import { drawOrigin, foldsEarlier } from "./forks.js";
 import type { Page } from "./page.js";
 import { readCheckpoints, readRecovery } from "./goals.js";
 import type { SessionData, RunView, QueuedRound } from "./shapes.js";
@@ -20,7 +23,9 @@ import { shows } from "../input-receipts.js";
 /** Reads the open session: the newest rounds in full, unchanged ones by their fingerprint. Null when the page moved on meanwhile. */
 async function readSession(page: Page, id: string, ticket: number, fresh: boolean): Promise<SessionData | null> {
   const { s } = page, stale = () => s.current !== id || ticket !== s.generation;
-  const read = (known: string[]) => api<SessionData>(page, sessionPath(id) + "?window=" + SESSION_WINDOW + (s.earlierFingerprint ? "&earlier=" + s.earlierFingerprint : "") + (known.length ? "&known=" + known.join(",") : ""));
+  // What came before its own rounds is not sent again either, while it stands on the page.
+  const before = fresh ? undefined : page.turns.querySelector<HTMLElement>("[data-coding-saved-history]")?.dataset.historyState;
+  const read = (known: string[]) => api<SessionData>(page, sessionPath(id) + "?window=" + SESSION_WINDOW + (before ? "&history=" + before : "") + (s.earlierFingerprint ? "&earlier=" + s.earlierFingerprint : "") + (known.length ? "&known=" + known.join(",") : ""));
   let data = await read(fresh ? [] : s.windowRuns.flatMap(run => run.fingerprint ? [run.fingerprint] : []));
   if (stale()) return null;
   // An unchanged round keeps the very view already drawn, so nothing about it is redrawn either.
@@ -107,7 +112,7 @@ function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean,
   const { s } = page, before = s.configurations.get(id);
   const taken = page.refs.draft.adoptChoices(id, {
     character: data.character ?? null, character_skill_ids: data.character_skill_ids, configuration: data.configuration ?? undefined,
-    materials: data.materials || [], mcp_sources: data.mcp_sources || [], skills: data.skills || [],
+    materials: data.materials || [], brought: data.brought || [], mcp_sources: data.mcp_sources || [], skills: data.skills || [],
   }, asOf);
   // Older than a save of this page's: read once more, so nothing changed elsewhere meanwhile is missed.
   if (!taken) s.readAgain = true;
@@ -177,6 +182,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
   const { runtime_id, runtime_session_id } = data.session;
   s.runtimeId = runtime_id ?? null;
   page.host.showNetwork(q("[data-coding-network]"), runtime_id && runtime_session_id ? { runtime_id, session_id: runtime_session_id } : null);
+  s.lastData = data;
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));
   s.planEntries = [...s.olderPlanEntries, ...(data.round_plans || [])];
@@ -185,9 +191,10 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
     if (id === s.current) showSavedHistory(page, found.saved_history, loadHistory, true);
   };
   showSavedHistory(page, data.saved_history, loadHistory);
-  if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
+  drawOrigin(page, data);
+  // A branch stands where it goes on from; a copy from another device is read from its start.
+  if (data.saved_history?.total && !data.forked_from && !s.allRuns.length) s.follow.release();
   s.reviewsOf = "";
-  s.lastData = data;
   page.refs.hooks.renderRuns(page, [...changed.flatMap(read => read.runs), ...data.runs], s.allRuns);
   renderEarlier(page);
   usageMeter.render(data, s.lastRun);
@@ -296,13 +303,13 @@ export interface SavedHistory {
   readonly total: number;
   readonly state?: string;
   readonly offset: number;
-  readonly runs: readonly AgentSavedHistoryRun[];
+  readonly runs: readonly CodingSavedRound[];
 }
 /**
  * One round of a saved copy, read as one of this device is: the words, how it went in one line, the answer, and what is known of what came of
  * it. Nothing in it can be pressed but the folded parts: it is another device's record, and an approval in it is never live again.
  */
-function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
+function savedRound(page: Page, saved: CodingSavedRound): HTMLElement {
   const block = el("section", "", "coding-saved-round"), entries = roundEntries(saved), opening = openingOf(saved), materials = saved.materials.filter(item => !isRoundDirectory(item));
   block.dataset.savedRun = saved.ref.run_id;
   const nodes = entries.flatMap(entry => {
@@ -327,6 +334,16 @@ function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
     }));
   }
   block.replaceChildren(...(first ? nodes.slice(0, 1) : [el("p", uiText.text("coding.saved-history.no-words"), "coding-round-line")]), ...(given ? [given] : []), process, ...nodes.slice(first), after);
+  const plan = saved.original_plan;
+  if (plan) {
+    if ("error" in plan) block.append(el("p", plan.error));
+    else {
+      const details = el("details");
+      details.append(el("summary", uiText.text("coding.plan.fixed-title", { revision: plan.revision })));
+      describePlan(details, plan.content);
+      block.append(details);
+    }
+  }
   for (const node of nodes) enrichCode(page, node);
   return block;
 }
@@ -349,9 +366,18 @@ export function showSavedHistory(page: Page, history: SavedHistory | undefined, 
   section.dataset.historyState = history.state || "";
   section.dataset.historyTotal = String(history.total);
   section.replaceChildren();
-  const title = document.createElement("p");
+  const from = page.s.lastData?.forked_from, folded = Boolean(from) && foldsEarlier(page, page.s.current);
+  const title = document.createElement(from ? "button" : "p");
   title.dataset.codingSavedHistoryTitle = "";
-  title.textContent = uiText.text("coding.saved-history.title", { count: history.total });
+  section.toggleAttribute("data-coding-fork-earlier", Boolean(from));
+  section.toggleAttribute("data-folded", folded);
+  if (title instanceof HTMLButtonElement) {
+    title.type = "button";
+    title.dataset.codingForkFold = "";
+    title.setAttribute("aria-expanded", String(!folded));
+    title.innerHTML = icon("chevron-right");
+    title.append(el("span", uiText.text("coding.fork.earlier", { count: history.total })));
+  } else title.textContent = uiText.text("coding.saved-history.title", { count: history.total });
   section.append(title);
   if (history.offset) {
     const earlier = document.createElement("button");
@@ -502,8 +528,9 @@ export async function loadEarlier(page: Page) {
 // Merged from browser/main/queued.ts
 /** Marked the priority: others whose work overlaps it are asked to make way; nothing is paused. */
 export function renderPriority(page: Page, id: string, on: boolean) {
-  const { q } = page, button = q("[data-coding-priority]");
-  button.dataset.session = id || "";
+  const button = page.q<HTMLButtonElement>("[data-coding-priority]");
+  button.dataset.session = id;
+  button.disabled = !id || Boolean(page.s.prioritySaving?.has(id));
   // The item keeps its words; the tick in its leading slot says whether the session is marked.
   button.setAttribute("aria-checked", String(on));
   const tick = button.querySelector(".mw-menu__check");

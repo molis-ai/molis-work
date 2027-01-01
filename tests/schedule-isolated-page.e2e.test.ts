@@ -10,6 +10,7 @@ import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainli
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -25,8 +26,8 @@ async function shot(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrows
 }
 
 /** The Schedule page of a Home with no text model unless `model` stands for one, with its actions called the way the Assistant or an MCP client calls them. */
-async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBrowser>[3] = null) {
-  const browser = await openGoalBrowser(t, true, undefined, model, undefined, undefined, { chrome });
+async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBrowser>[3] = null, prepareHome?: (home: string) => Promise<void>) {
+  const browser = await openGoalBrowser(t, true, undefined, model, undefined, undefined, { chrome, prepareHome });
   if (!browser) return null;
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -377,7 +378,7 @@ test("117-5 what the Assistant looks over by itself is one row, and stopping it 
   store.preferences.set(LOCAL_PERSON_ACTOR_ID, "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }));
   await page.open();
   await child.waitFor(`!!document.querySelector('${row}')`);
-  assert.deepEqual([await page.text(`${row} .sch-title`), (await page.text(`${row} .sch-when`)).trim()], ["看一遍手上的事", "打开项目后"]);
+  assert.deepEqual([await page.text(`${row} .sch-title`), (await page.text(`${row} .sch-when`)).trim()], ["检查当前事务", "打开项目后"]);
   await child.click(row);
   await child.waitFor(`document.querySelector('.sch-open ${act("stop-other")}')`);
   await shot(browser, "proactive");
@@ -390,8 +391,17 @@ test("117-5 what the Assistant looks over by itself is one row, and stopping it 
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {
   const asked: string[] = [];
   let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, hand_to: null, unclear: null };
-  const page = await schedulePage(t, async prompt => { asked.push(JSON.stringify(prompt)); return JSON.stringify(answer); }); if (!page) return;
+  const reply = async (prompt: unknown) => { asked.push(JSON.stringify(prompt)); return JSON.stringify(answer); };
+  // Schedule reads a task through the plugin model. The shared recurrence editor uses the configured Home model.
+  const page = await schedulePage(t, reply, async home => { await recordingTextModel(t, home, reply); }); if (!page) return;
   const { child, browser } = page, field = "document.querySelector('[data-schedule-sentence] [name=sentence]')", said = "每天早上 8 点看一眼周六的天气";
+  browser.observePageClient(SCHEDULE, `const { invokeAction } = host;
+    window.readings = [];
+    host.invokeAction = (...args) => {
+      const result = invokeAction(...args);
+      if (args[0].capability_id === "recurrence.read") window.readings.push(result);
+      return result;
+    };`);
   const say = async (text: string) => {
     await child.evaluate(`${field}.value = ${JSON.stringify(text)}`);
     await child.evaluate("document.querySelector('[data-schedule-sentence]').requestSubmit()");
@@ -437,6 +447,26 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await say("  看看报名  ");
   await child.waitFor("document.querySelector('[data-schedule-form]')", 20_000);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value"), "  看看报名  ");
+  // Supply the missing timing. Holding Enter asks once. A manual choice made before the next reply wins.
+  await child.click(".sch-repeat > summary");
+  const hint = await page.text("[data-rec-said]");
+  const readTiming = (text: string, chooseMonth = false) => child.evaluate(`(() => {
+    const input = document.querySelector('[data-rec-say]');
+    input.value = ${JSON.stringify(text)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const repeat of [false, true, false]) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true }));
+    if (${chooseMonth}) document.querySelector('[data-rec=unit][data-value=month]').click();
+    return Promise.all(window.readings.splice(0)).then(answers => answers.length);
+  })()`);
+  answer = { rule: { unit: "day", every: 1 }, time: null, unclear: null };
+  assert.equal(await readTiming("每天看一次报名"), 1);
+  await child.waitFor("document.querySelector('[data-rec=unit][data-value=day][aria-pressed=true]')", 20_000);
+  assert.equal(asked.filter(text => text.includes("每天看一次报名")).length, 1);
+  answer = { rule: { unit: "week", every: 1, weekdays: [3] }, time: null, unclear: null };
+  assert.equal(await readTiming("每周三看报名", true), 1);
+  assert.equal(asked.filter(text => text.includes("每周三看报名")).length, 1);
+  assert.equal(await page.text("[data-rec-said]"), hint);
+  assert.equal(await child.evaluate("document.querySelector('[data-rec=unit][aria-pressed=true]').dataset.value"), "month");
   // Leaving asks first; the line still has the words the next time.
   await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("danger");

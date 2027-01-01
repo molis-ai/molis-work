@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError, errorMessage, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ALL_MCP_CLIENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  actionReferenceOfGrant, ALL_AGENTS_SUBJECT_KEY, ALL_MCP_CLIENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type AssetPublishingGrants, type GrantLifespan, type PermissionAnswer, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
   type PermissionCheckRequest, type PermissionDecision, type PermissionGrantRecord, type PermissionRevokedEvent,
   type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
@@ -299,6 +299,10 @@ function forgetConversation(state: GrantState, grantId: string): ConversationGra
 function storeRow(state: GrantState, db: DatabaseSync, input: PermissionGrantInput, effect: PermissionAnswer,
   liftsDeny = PERSON_SOURCES.has(input.source ?? ""), explicitGrantId?: string): Row {
   if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", "System subject cannot hold a persistent grant", "workbench.permissions.error.once-only");
+  // Sending out or deleting is never allowed by default (C-08): only per-action grants may allow them.
+  if (effect === "allow" && (input.capability === capabilities.byDefault("external_send") || input.capability === capabilities.byDefault("destructive"))) {
+    throw new ActionError("actions.input_invalid", `Capability ${input.capability} cannot be allowed by default`, { text_key: "common.error.invalid" });
+  }
   const scopeKey = permissionScopeKey(input.scope), slot = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
   if (effect !== "allow") stageConversationRevocations(state, scopeKey, input.subjectKey, input.capability);
   const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
@@ -373,9 +377,35 @@ function applyToggleInTx(state: GrantState, db: DatabaseSync, input: Parameters<
   } else if (slot?.allow) removeRow(state, db, slot.allow);
 }
 
+function sameActionGrant(asked: string, candidate: string): boolean {
+  const prefix = capabilities.action("");
+  if (!candidate.startsWith(prefix)) return false;
+  const target = actionReferenceOfGrant(asked);
+  if (!target) {
+    const capId = asked.slice(prefix.length);
+    return candidate === asked || actionReferenceOfGrant(candidate)?.capability_id === capId;
+  }
+  const ref = actionReferenceOfGrant(candidate);
+  if (ref) return ref.provider_id === target.provider_id && ref.capability_id === target.capability_id && (target.object === undefined || ref.object === target.object);
+  return candidate === capabilities.action(target.capability_id);
+}
+
+const isAgentActionSubject = (subjectKey: string): boolean =>
+  subjectKey === "assistant" || subjectKey === ALL_AGENTS_SUBJECT_KEY || subjectKey.startsWith("plugin:");
+
 function applyAnswerInTx(state: GrantState, db: DatabaseSync, { answer, ...key }: Parameters<UnifiedPermissionService["setAnswer"]>[1]): void {
-  const slot = state.index.get(keyOf(permissionScopeKey(key.scope), key.subjectKey, key.capability)), rows = [slot?.deny, slot?.ask, slot?.allow].filter(row => row !== undefined);
+  const scopeKey = permissionScopeKey(key.scope);
+  const slot = state.index.get(keyOf(scopeKey, key.subjectKey, key.capability)), rows = [slot?.deny, slot?.ask, slot?.allow].filter(row => row !== undefined);
   if (answer === null) { for (const row of rows) removeRow(state, db, row); return; }
+  // Setting "ask every time" for all AIs in Home clears prior lasting allows for built-in AI subjects on the same action across spaces and accounts in the same transaction (C-09).
+  if (answer === "ask" && key.scope.kind === "home" && key.subjectKey === ALL_AGENTS_SUBJECT_KEY && key.capability.startsWith(capabilities.action(""))) {
+    for (const row of [...state.byId.values()]) {
+      if (row.effect === "allow" && isAgentActionSubject(row.subject_key) && sameActionGrant(key.capability, row.capability)
+        && !(row.scope_key === scopeKey && row.subject_key === key.subjectKey && row.capability === key.capability)) {
+        removeRow(state, db, row);
+      }
+    }
+  }
   // Another answer to the same question: what it is called and what it covers stay with it.
   const { subjectLabel, coverage } = rows[0] ? optionalGrantMeta(rows[0]) : {} as ReturnType<typeof optionalGrantMeta>;
   storeRow(state, db, { ...key, origin: "explicit_grant", source: "ui_toggle", ...(subjectLabel === undefined ? {} : { subjectLabel }), ...(coverage === undefined ? {} : { coverage }) }, answer);

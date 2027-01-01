@@ -246,7 +246,7 @@ function memoryBackgroundWork(input: {
     queueAttached = true;
     void scheduleUpkeep(new Date()).catch(error => hostLog.warn("memory", "upkeep_not_queued", error));
   };
-  const pluginLearning = pluginMemoryLearning({ localHost: ports.localHost, service, ports: servicePorts,
+  const pluginLearning = pluginMemoryLearning({ homeDirectory: ports.homeDirectory, localHost: ports.localHost, service, ports: servicePorts,
     adapter: () => ports.agentHost.adapter(RUNTIME), store, ready: ports.ready, alive: businessAlive, attachQueue,
     projectReference: ports.projectReference, projectExists: ports.projectExists,
     ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork } : {}) });

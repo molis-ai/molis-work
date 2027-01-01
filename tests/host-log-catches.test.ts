@@ -106,16 +106,22 @@ test("D0070 W5-13-11 the project list's lines: a catalog that cannot be read is 
 });
 
 test("W5-13-11 the side panel browser's project check: absent is a 404; a catalog that cannot be read reaches the server's 500 with one record, not a 404", async () => {
+  const { WebSessions } = await import("@molis-ai/molis-work-host-base");
   let catalog: { getProject(id: string): never } = failingCatalog(projectCatalogErrors.project_not_found("找不到", { key: "" }));
   // As the Web server wires it (web-server.ts `projectExists`).
   const projectExists = async (projectId: string) => projectOrNull(catalog, projectId) !== null;
-  const site = await serve((request, response, url) => handleBrowserHttp(request, response, url, { browsers: () => { throw new Error("not reached"); }, projectExists }));
+  const sessions = new WebSessions("host-log-catches-browser"), token = "test-browser-control";
+  const site = await serve((request, response, url) => {
+    sessions.bind(request, token, response);
+    return handleBrowserHttp(request, response, url, { browsers: () => { throw new Error("not reached"); }, projectExists });
+  });
   const entries: HostLogEntry[] = [];
   const restore = captureHostLog(entries);
   try {
-    assert.equal((await fetch(`${site.origin}/projects/p-gone/api/browser/capture`, { method: "POST" })).status, 404);
+    const headers = { "x-molis-work-control-token": token };
+    assert.equal((await fetch(`${site.origin}/projects/p-gone/api/browser/capture`, { method: "POST", headers })).status, 404);
     catalog = failingCatalog(unreadable());
-    assert.equal((await fetch(`${site.origin}/projects/p-broken/api/browser/capture`, { method: "POST" })).status, 500);
+    assert.equal((await fetch(`${site.origin}/projects/p-broken/api/browser/capture`, { method: "POST", headers })).status, 500);
     assert.deepEqual(entries.map(entry => entry.event), ["catalog_lookup_failed"]);
-  } finally { restore(); await site.close(); }
+  } finally { sessions.close(); restore(); await site.close(); }
 });

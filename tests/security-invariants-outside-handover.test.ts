@@ -20,7 +20,7 @@ test("S-agent-handover S-sessions-control-person the Assistant hands a part to a
   const card = await h.card(id), fields = Object.fromEntries(card.fields.map(({ label, value }) => [label, value]));
   assert.equal(card.summary, "将「限流」交给 Claude Code 处理");
   assert.deepEqual([fields["负责方"], fields["目标文件夹"], fields["你的原话"], fields["完成条件"]], ["Claude Code", "work", "给报名接口加个限流", "超过上限时有清楚的提示"]);
-  assert.match(String(fields["注意"]), /你自己的账号和额度/u, "it says whose account it uses and what does not hold it back");
+  assert.match(String(fields["注意"]), /你自己的账号、额度与设置/u, "it says whose account it uses and what does not hold it back");
   assert.deepEqual([(await h.lines("starts")).filter(line => line.includes("--session-id")), await h.part(id)], [[], undefined], "nothing is started before the yes");
   assert.equal((await h.decide(id, card, "approve")).status, 200);
   // The tool asks before it runs something: the same card as on its own session's page, in the conversation that handed the work out.
@@ -42,6 +42,8 @@ test("S-agent-handover S-sessions-control-person the Assistant hands a part to a
   const told = (await readFile(join(h.user, ".claude/projects/p", `${start!.argv[start!.argv.indexOf("--session-id") + 1]}.jsonl`), "utf8")).split("\n").filter(Boolean).map(one => JSON.parse(one)).find(one => one.type === "user").message.content as string;
   assert.ok(told.startsWith("给报名接口加个限流\n\n") && told.includes("超过上限时有清楚的提示"), "the person's own words first, unchanged");
   assert.doesNotMatch((await readFile(join(h.user, ".claude/projects/p", `${h.own}.jsonl`), "utf8")), /限流/u, "their own session is left alone");
+  await h.service().discoveryRun({}, PERSON); await h.service().waitForDiscoveryIdle();
+  assert.equal((await h.sessions()).find(one => one.session_key === key)!.title, "限流", "read again, it keeps the title of the work, not all that was told to the tool");
 });
 
 test("S-agent-handover without the person's yes no tool is started: a no, a permission taken back, the network off, and a tool whose sessions they do not let be read", { timeout: 300_000 }, async t => {
@@ -123,7 +125,7 @@ test("S-agent-handover a part that may not begin any more once its turn comes is
   here.resolve("改完了。");
   const { delegated } = await h.settled(id, 2);
   assert.equal(delegated![0]!.state, "not-started");
-  assert.match(delegated![0]!.by!.tool!.problem!, /联网关着/u);
+  assert.match(delegated![0]!.by!.tool!.problem!, /当前已关闭联网/u);
   await h.say("那你来", id);
   await h.settled(id, 3);
   assert.equal((await h.lines("starts")).filter(line => line.includes("--session-id")).length, 0);

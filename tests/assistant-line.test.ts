@@ -73,7 +73,7 @@ function harness() {
       { id: "row-2", source: { capability_id: "assistant.background.tasks", provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
         state: "approval", details: [], waiting: true, updated_at: at(47), executor: { kind: "assistant", label: "助理" }, serves: [subject("tracked")], scope: "project", commands: [],
         decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] };
-      return { table, path: workPathOf({ events: [], tasks: table.tasks, mainline: { groups: [{ group_id: "now", items: [{ item_id: "it-1", pinned: false }, { item_id: "it-2", pinned: false }] }], first: null, orders: [] },
+      return { table, issues: table.issues, path: workPathOf({ events: [], tasks: table.tasks, mainline: { groups: [{ group_id: "now", items: [{ item_id: "it-1", pinned: false }, { item_id: "it-2", pinned: false }] }], first: null, orders: [] },
         itemOf: one => one.id === "tracked" ? "it-1" : undefined, completes: new Set(), putOffs: [], now: WINDOW.now, dayOf: value => value.slice(0, 10) }) }; },
     settled: project => project === "p1" ? settled : [],
   };
@@ -172,9 +172,22 @@ test("122-4 a conversation the person goes on with is told of however long ago i
   // Finished, it is among what was done when that was said, so that it can be put back, however its last round ended and however long ago.
   for (const state of ["completed", "failed", "stopped"] as const) {
     Object.assign(report, { state, work: { ...report.work, goes_on: false, finished_at: "2026-12-15T08:00:00.000Z" } });
+    assert.equal((await names("user", WINDOW)).includes("report"), false, "its old reply date does not also get the later finish");
+    assert.equal((await names("user", { ...later, to: "2026-12-15T08:00:00.000Z", now: "2026-12-15T07:00:00.000Z" })).includes("report"), false);
+    assert.equal((await names("user", { ...later, from: "2026-12-15T08:00:00.000Z" })).includes("report"), true);
     assert.deepEqual([await said(), (await read("user")).events.find(event => event.subject.id === "report")!.occurred_at], [[["report", "occurred", false, false]], "2026-12-15T08:00:00.000Z"], state);
     assert.equal((await names("user", { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" })).includes("report"), false, "it goes with its window then");
   }
+  const next = { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" };
+  const times = async (window: typeof later) => (await read("user", window)).events.filter(event => event.subject.id === "report").map(event => event.occurred_at);
+  report.work = { ...report.work, title: "改名后的报告", updated_at: next.now };
+  report.state = "completed";
+  for (const since of [undefined, at(40)]) {
+    report.since = since;
+    assert.deepEqual([await times(later), await times(next)], [["2026-12-15T08:00:00.000Z"], []], "renaming alone does not move a finish");
+  }
+  report.since = "2026-12-16T07:00:00.000Z";
+  assert.deepEqual([await times(later), await times(next)], [[], ["2026-12-16T07:00:00.000Z"]], "a new reply moves it to that reply, even after another rename");
   Object.assign(report, { state: "completed", work: { ...report.work, archived: true } });
   // A reply into a thread and a part that was handed out are no work of the person's own.
   for (const id of ["thread", "done-errand"]) { const one = works.find(({ work }) => work.work_id === id)!; Object.assign(one, { state: "completed", work: { ...one.work, goes_on: true } }); }
@@ -333,8 +346,9 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
 test("S-49 the names of the conversations the person goes on with are read by the Assistant's own round, as a search tells them: none that may not be told, and none for a plugin", async () => {
   const names = ["speaker", "secret"].map(id => ({ key: id, subject: subject(id), title: `${id} name`, asks: [], event: { summary: "What was said", content: "Every word of it" } as never }));
   const path = { done: [], now: [], ahead: [], idle: [], resting: names };
+  const issues: BackgroundTasksReadResult["issues"] = [];
   let unread = false, late = "";
-  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, path }), titles: async (_project, ids) => ({ names: new Map(ids.filter(id => id !== "secret").map(id => [id, `${id} as told`])), unread }), incognito: id => id === late }) as Partial<AssistantLineSource> as AssistantLineSource);
+  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, issues, path: issues.length ? { ...path, resting: [] } : path }), titles: async (_project, ids) => ({ names: new Map(ids.filter(id => id !== "secret").map(id => [id, `${id} as told`])), unread }), incognito: id => id === late }) as Partial<AssistantLineSource> as AssistantLineSource);
   const actions = new ActionService(undefined, { beforeEffect: async () => {} });
   actions.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
   const table = async (more: Partial<ActionCallContext> = {}) => await actions.invoke({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more },
@@ -344,6 +358,10 @@ test("S-49 the names of the conversations the person goes on with are read by th
   assert.deepEqual(await read({ answers_plugins: ["other"] }), []);
   // One it may not be told of is no gap that anyone hears about; one that could not be looked at is.
   assert.deepEqual((await table()).unreadable, []);
+  issues.push({ source: { provider_id: "system.assistant.rules", capability_id: "assistant.events" }, title: "Assistant events", code: "actions.execution_failed" });
+  const missing = await table();
+  assert.deepEqual([missing.line.resting, missing.unreadable], [[], ["Assistant events"]], "an event source failed even though the task table was read");
+  issues.pop();
   unread = true;
   const { line, unreadable } = await table();
   assert.deepEqual([line.resting.length, unreadable.length], [1, 1], "what there is, and that there may be more");
@@ -362,23 +380,25 @@ test("S-49 the names of the conversations the person goes on with are read by th
 });
 
 test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {
-  const { ASSISTANT_WORK_STATE_TRAITS, assistantAsksPerson, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantUnderWay, assistantWaitsOnPerson } = await import("@molis-ai/molis-work-contracts/services/assistant");
+  const { ASSISTANT_WORK_STATE_TRAITS, assistantAsksPerson, assistantCanStop, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantUnderWay, assistantWaitsOnPerson } = await import("@molis-ai/molis-work-contracts/services/assistant");
   const states = Object.keys(ASSISTANT_WORK_STATE_TRAITS);
-  assert.deepEqual(states.toSorted(), ["completed", "failed", "idle", "needs-check", "paused", "queued", "running", "stopped", "unreadable", "waiting-input", "waiting-review"]);
+  assert.deepEqual(states.toSorted(), ["completed", "failed", "idle", "needs-check", "paused", "queued", "running", "stopped", "unreadable", "waiting", "waiting-input", "waiting-review"]);
   const which = (predicate: (state: string) => boolean) => states.filter(predicate).toSorted();
   // Restart recovers the original queued assignment, which still needs a slot before it may run.
-  assert.deepEqual(which(assistantStateResumes), ["queued", "running", "waiting-input", "waiting-review"]);
-  // A scheduled follow-up is skipped as busy, a hand-over refused and a 「completed」 notice raised from, an open round.
+  assert.deepEqual(which(assistantStateResumes), ["queued", "running", "waiting", "waiting-input", "waiting-review"]);
+  // A scheduled follow-up is skipped as busy while a round is open. One that only waits for something has none: a follow-up runs beside the wait.
   assert.deepEqual(which(assistantRoundOpen), ["paused", "queued", "running", "waiting-input", "waiting-review"]);
-  // Archive refuses, the line shows active and the task table lists what is under way; the person still owes a check of needs-check,
+  // It can be stopped all the same, and its end is told: it would go on by itself.
+  assert.deepEqual(which(assistantCanStop), ["paused", "queued", "running", "waiting", "waiting-input", "waiting-review"]);
+  // A hand-over is refused, the line shows active and the task table lists what is under way; the person still owes a check of needs-check,
   // and a state that could not be read is not taken for settled.
-  assert.deepEqual(which(assistantUnderWay), ["needs-check", "paused", "queued", "running", "unreadable", "waiting-input", "waiting-review"]);
+  assert.deepEqual(which(assistantUnderWay), ["needs-check", "paused", "queued", "running", "unreadable", "waiting", "waiting-input", "waiting-review"]);
   // Only a failed read is unknown: it is no check the person owes, and a follow-up, a hand-over and archive wait for a real state.
   assert.deepEqual(which(assistantStateUnknown), ["unreadable"]);
   assert.deepEqual(which(assistantWaitsOnPerson), ["needs-check", "waiting-input", "waiting-review"]);
   // A decision notice stays up, and a delegated work reaches the person, only while the round asks them something.
   assert.deepEqual(which(assistantAsksPerson), ["waiting-input", "waiting-review"]);
   for (const unknown of ["", "archived", "__proto__", null, undefined]) {
-    assert.equal([assistantStateResumes, assistantRoundOpen, assistantUnderWay, assistantWaitsOnPerson, assistantAsksPerson, assistantStateUnknown].some(read => read(unknown)), false, `${String(unknown)} is no state`);
+    assert.equal([assistantStateResumes, assistantRoundOpen, assistantCanStop, assistantUnderWay, assistantWaitsOnPerson, assistantAsksPerson, assistantStateUnknown].some(read => read(unknown)), false, `${String(unknown)} is no state`);
   }
 });

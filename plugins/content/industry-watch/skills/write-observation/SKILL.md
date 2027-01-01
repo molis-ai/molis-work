@@ -1,6 +1,6 @@
 ---
 name: write-observation
-description: "Write an observation from sourced material: say what changed and why it matters, then what it rests on, keep facts apart from judgment, and end with what to watch next."
+description: "Write an industry brief around the person's questions. Cite the sources, distinguish facts from differing accounts, and give an opinion or ranking only on request."
 when_to_use: "Material from several sources is ready and is to become a weekly piece, an observation or a short comment on a field."
 when_not_to_use: "There is no material yet (use compare-sources first); rewriting or translating a passage; meeting notes; a report on one's own work."
 argument_hint: "The subject, the period, and who it is for"
@@ -9,7 +9,7 @@ applies_to: assistant
 
 # Write an observation
 
-An observation tells a reader who knows the field a little what changed in it and what to make of that. It is short, it takes a position, and it shows what the position rests on.
+Write for the audience and questions the person named. Follow their requested format and keep their edits as written.
 
 ## When it continues an earlier piece
 
@@ -24,24 +24,15 @@ Leave out what you cannot confirm and write from the rest. Only when every sourc
 
 ## Before writing
 
-Read the findings and find the one thing that matters most in them. If it cannot be said in a sentence, the piece is not ready: look at the material again, or ask for what is missing. Decide what to leave out; a piece that mentions everything observes nothing.
+Check the subject and period against the request and the available material. Ask only for missing context that would change the brief.
 
-## Shape
+## Draft
 
-1. **Title**: the change itself, not the topic.
-2. **Opening**: what changed and why it matters to this reader, in two or three sentences.
-3. **What it rests on**: three to five facts that carry the view, each linked to the page it comes from where it is stated; the name of a publication alone is not a source. Copy each link exactly as the material gave it. Where there is none, name the publication and say that the link is missing; a made-up link is worse than none. Bring in the strongest fact against the view too. Everything else you read is left out, however new it is.
-4. **Reading**: what you take from it, worded as a judgment. Say how sure it is and what would change it.
-5. **What to watch**: one to three things that will show whether the reading holds, with dates when they are known.
-
-Use another shape when the material asks for one. A comparison of several players may need a table; a single event may need three paragraphs.
-
-## Keep to the material
-
-- Every figure, name, date and quotation comes from the findings. What is not there is left out or named as unknown.
-- Say when a fact comes from one source only, or from the party it concerns.
-- Do not turn "may" into "will" or a plan into a result.
+- Group changes by the person's focus. If this is a comparison, give each account room. A quiet week can have a short brief.
+- Separate what happened, what each source claims and what remains unknown. Attribute disagreements, including conflicting figures and dates. Flag single-source and first-party claims. Keep plans distinct from results.
+- Ground every name, figure, date and quotation in the material. Cite the specific item next to each fact. Copy its link exactly. If it has none, name the publication and flag the missing link.
+- Give your own view, recommendation or ranking only when the current request explicitly calls for it, even if a previous issue had one. Explain the criteria, evidence, counterevidence and uncertainty. Keep your interpretation distinct from the person's words.
 
 ## Deliver
 
-Deliver the draft where requested. For a preview, return the text without saving. When asked to save, update the named draft from the person's current version or create a new document as requested. Use the destination's available action and check its receipt before reporting a save. If saving is unavailable, return the draft and say so. After saving, briefly state the view, its weakest point and which sources could not be read. Take no further action.
+Return previews without saving. When asked to save, work from the named draft's current version or create the requested document. Check the action receipt before reporting where you saved it. If saving is unavailable, return the draft and say so. Mention any sources you could not read. Leave publication to the person.

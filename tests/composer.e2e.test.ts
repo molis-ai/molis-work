@@ -341,12 +341,19 @@ test("104-2 a failed send offers the step its failure names and keeps the draft 
   await fail({ state: "failed", message: "no model", recovery: "open_model_settings" });
   assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/models"]);
   await c.page.viewport(390, 844, true);
-  const placement = await c.page.evaluate<{ gap: number; height: number; width: number }>(`(() => {
+  const place = () => c.page.evaluate<{ gap: number; height: number; width: number }>(`(() => {
     const link = document.querySelector('#composer-probe [data-composer-status-action=settings]');
     const text = link.previousElementSibling.getBoundingClientRect(), button = link.getBoundingClientRect();
     return { gap: button.top - text.bottom, height: button.height, width: button.width };
   })()`);
-  assert.ok(placement.gap >= 8 && placement.height >= 44 && placement.width >= 44, JSON.stringify(placement));
+  // Compact in a narrow window with a mouse, a 44px target under a finger, and clear of the words either way.
+  for (const touch of [false, true]) {
+    await c.page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+    await c.page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const placement = await place();
+    assert.ok(placement.gap >= 8 && placement.width >= 44 && (touch ? placement.height >= 44 : placement.height === 28), `touch=${touch}: ${JSON.stringify(placement)}`);
+  }
+  await c.page.command("Emulation.setTouchEmulationEnabled", { enabled: false });
   await c.page.viewport(1440, 900);
   // Whether it was done is not known: nothing that sends again.
   await fail({ state: "failed", message: "not confirmed", recovery: "check_result" });
@@ -716,8 +723,21 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   await page.click(".mw-composer__input");
   await type("/");
   await page.wait("document.querySelector('[data-composer-command]')");
+  // Another command arrives between drawing a row and choosing it.
+  await page.evaluate(`globalThis.composerActions.unshift({ slash: "other", label: "其他", run: () => globalThis.composerCommands.push("other") })`);
   await page.click("[data-composer-command='0']");
   assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum"]);
+  assert.equal((await state()).text, "");
+  await page.click("[data-composer-add]");
+  await page.wait(`document.querySelector('[data-composer-source]') && document.querySelector('[data-composer-command="1"]')`);
+  await page.evaluate(`document.querySelector('[data-composer-command="0"]').focus();
+    globalThis.composerActions.reverse(); globalThis.composerHandle.refresh()`);
+  await c.key();
+  await type("/"); await type("other");
+  await page.wait("document.querySelectorAll('[data-composer-command]').length === 1");
+  await page.evaluate("globalThis.composerActions.reverse(); true");
+  await c.key();
+  assert.deepEqual(await page.evaluate("globalThis.composerCommands"), ["sum", "other", "other"]);
   assert.equal((await state()).text, "");
   // UIC-07 B10-R2: remounting retains the pending send; this adapter aborts on release, so its text stays for retry.
   await type("迟到的结果");

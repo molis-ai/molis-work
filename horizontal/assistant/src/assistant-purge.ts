@@ -3,12 +3,11 @@ import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contr
 import { forgetOwnedAttachments } from "@molis-ai/molis-work-service-materials";
 import { homeTransaction, SQLITE_BUSY_TIMEOUT_MS, type openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
-import { identity, type AssistantRelations } from "./assistant-relations.js";
+import type { AssistantRelations } from "./assistant-relations.js";
 import { scheduledHandPrefix } from "./assistant-scheduled-hands.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { readStoredWork } from "./assistant-store.js";
-import { workConnectionsKey } from "./assistant-work-connections.js";
-import { dropUndos } from "./change-undos.js";
+import { dropWorks } from "./assistant-work-rows.js";
 
 /** What only a running Assistant can do for a work that is going away. */
 export interface AssistantProjectLive {
@@ -17,9 +16,6 @@ export interface AssistantProjectLive {
   /** Removes a timed follow-up and cancels what the runtime queued for it. */
   dropFollowUp?(followUpId: string): Promise<void>;
 }
-
-/** Everything a work keeps under its id, the work last. Reported usage stays in the person's daily statistics. */
-const WORK_TABLES = ["assistant_rounds", "assistant_cards", "assistant_work_cards", "assistant_followups", "assistant_unsettled", "assistant_observed", "assistant_requests", "assistant_works"] as const;
 
 /** The conversation attachments a stored work or round names (uploaded files and pictures), by digest. */
 function namedAttachments(bodies: Iterable<string>, into = new Map<string, MaterialRef>()): Map<string, MaterialRef> {
@@ -56,13 +52,7 @@ export async function purgeAssistantWorks({ home, db, relations, live }: {
   const named = namedAttachments(works.flatMap(work => [JSON.stringify(work), ...bodiesOf(db, "SELECT body FROM assistant_rounds WHERE work_id = ?", work.work_id)]));
   homeTransaction(db, () => {
     for (const prefix of [assistantReceiptPrefix(projectId), scheduledHandPrefix(projectId)]) db.prepare("DELETE FROM assistant_settings WHERE substr(key,1,length(?))=?").run(prefix, prefix);
-    for (const work of works) {
-      const id = identity(work);
-      for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "assistant.project_deleted");
-      db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(work.actor_id, workConnectionsKey(work.work_id));
-      dropUndos(db, work.work_id);
-      for (const table of WORK_TABLES) db.prepare(`DELETE FROM ${table} WHERE work_id = ?`).run(work.work_id);
-    }
+    dropWorks(db, relations, works, "assistant.project_deleted");
   }, "Assistant works");
   if (named.size) {
     const kept = namedAttachments([...bodiesOf(db, "SELECT body FROM assistant_works"), ...bodiesOf(db, "SELECT body FROM assistant_rounds")]);

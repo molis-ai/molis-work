@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { codingWithChild } from "./fixtures/coding-child.js";
 import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { resolvePrologueInference, bindPrologueInference } from "@molis-ai/molis-work-service-models";
@@ -81,7 +82,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "定时请求", "主动看一遍", "委派的子任务"], "a conversation, a background task's report, a time's conversation, a look over a project and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "定时请求", "主动检查", "委派的子任务"], "a conversation, a background task's report, a time's conversation, a look over a project and a delegated work run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -333,18 +334,6 @@ test("the person's edit is kept apart from the default: saved, the last save win
   });
 });
 
-function reply(text: string): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 test("A role instruction that outgrows its model window is readable in full only within its session", async () => {
   const body = "章节📚\n\t".repeat(6000) + "末尾", part = { on_demand_id: "editor", body };
   const { originals, materials, instructions } = rolePromptDelivery([part, { body: "protected" }], 4000);
@@ -397,7 +386,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
       nextRead = null;
       return cogniaScriptedResponse({ name: "read-round-text", input: { id: "material-document", offset: materialBody.length, length: 200 } });
     }
-    return reply("好的。");
+    return reply();
   });
   const definitions = registry();
   definitions.prompts.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", allowedEditor("web-user"));

@@ -35,7 +35,7 @@ import { pinOwnerRead, type RuntimeStageOwner } from "./project-plugin-stages.js
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
+import { requestAbortSignal, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 import { lookingForArea } from "./web-routing.js";
 
@@ -288,11 +288,7 @@ export async function handleKitSettingsHttp(
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/kit/")) return false;
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Kit request ended", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, "Kit request ended");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/kit",
@@ -310,8 +306,7 @@ export async function handleKitSettingsHttp(
       },
     });
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", disconnected);
+    controller.dispose();
   }
 }
 
@@ -345,11 +340,7 @@ export async function handlePersonActionRoutes(
   doors: { prefix: string; routes: ReadonlyMap<string, ActionDefinition>; refusal: string; readsMaterial?(definition: ActionDefinition, body: unknown): boolean },
 ): Promise<boolean> {
   if (!url.pathname.startsWith(`${doors.prefix}/`)) return false;
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, "Request closed");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: doors.prefix,
@@ -362,8 +353,7 @@ export async function handlePersonActionRoutes(
       },
     });
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", disconnected);
+    controller.dispose();
   }
 }
 
@@ -427,11 +417,7 @@ export async function handleComposerSourcesHttp(
 ): Promise<boolean> {
   if (url.pathname !== "/api/composer/sources" && url.pathname !== "/api/composer/pick") return false;
   if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
-  const left = new AbortController();
-  const cancel = () => left.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
-  const closed = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", closed);
+  const left = requestAbortSignal(request, response, "Request cancelled");
   try {
     const body = await readBody(request), client = actions(left.signal);
     const layer = body.layer === "plain" ? "plain" : "ai";
@@ -458,8 +444,7 @@ export async function handleComposerSourcesHttp(
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", closed);
+    left.dispose();
   }
   return true;
 }
@@ -587,10 +572,7 @@ async function subjectOwnerText(owner: RuntimeStageOwner, kind: UiSubjectContext
  */
 export async function handleSubjectContextHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: SubjectContextPorts): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== SUBJECT_CONTEXT_PATH) return false;
-  const abort = new AbortController();
-  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "Subject context read cancelled", { text_key: "common.error.cancelled" })); };
-  request.once("aborted", disconnected);
-  response.once("close", disconnected);
+  const abort = requestAbortSignal(request, response, "Subject context read cancelled");
   try {
     const { kind, id } = requestedSubjectContext(url);
     const contexts: Array<SubjectContextAnswer["contexts"][number]> = [];
@@ -607,8 +589,7 @@ export async function handleSubjectContextHttp(request: IncomingMessage, respons
     const refusal = localizeActionErrorResponse(error);
     writeLocalJson(response, refusal.status, refusal.body);
   } finally {
-    request.off("aborted", disconnected);
-    response.off("close", disconnected);
+    abort.dispose();
   }
   return true;
 }
@@ -683,7 +664,7 @@ export async function stageArtifacts(
     return { subject_id, outputs: items.length, items, proposed_outputs: outputs.filter(entry => entry.proposal).map(stageArtifactLink),
       inputs: linked.filter(entry => entry.relationship === "input").map(stageArtifactLink) };
   } catch (error) {
-    if (!(error instanceof ActionError) || !["actions.plugin_disabled", "actions.forbidden", "actions.missing"].includes(error.code)) throw error;
+    if (!(error instanceof ActionError) || !["actions.plugin_disabled", "actions.forbidden", "actions.missing", "artifacts.links_unread"].includes(error.code)) throw error;
     return { subject_id, outputs: 0, items: [], proposed_outputs: [], inputs: [], unavailable: localizeWebErrorMessage(error, "common.error.unavailable") };
   }
 }

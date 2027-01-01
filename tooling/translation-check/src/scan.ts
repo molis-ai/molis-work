@@ -69,6 +69,12 @@ function declaration(id: ts.Identifier, readModule?: ReadModule): ts.Declaration
     if (readModule && ts.isSourceFile(scope)) {
       const imported = importedName(scope, id.text, readModule);
       if (imported) for (const statement of imported.source.statements) {
+        // A separate export list may give the local declaration another name. Only look inside its own file here.
+        if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+          const item = statement.exportClause.elements.find(entry => entry.name.text === imported.name);
+          const local = item?.propertyName ?? item?.name;
+          if (local && ts.isIdentifier(local)) return declaration(local);
+        }
         if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
         if (isNamedDecl(statement, imported.name)) return statement;
         if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations) if (nameOf(item.name) === imported.name) return item;
@@ -671,6 +677,23 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, rescan: (file: st
 }
 
 export const sourceOf = (file: string, text: string, js = false) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, js ? ts.ScriptKind.JS : undefined);
+/** What a source file says, each comment blanked in its place: what stands in one is said to whoever reads the code, and is no part of what it does. */
+export function withoutComments(file: string, text: string): string {
+  const source = sourceOf(file, text), spans: [from: number, to: number][] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJSDoc(node)) { spans.push([node.pos, node.end]); return; }
+    const parts = node.getChildren(source);
+    // Whatever stands before a token and is no part of it is space or a comment.
+    if (parts.length) parts.forEach(visit); else spans.push([node.getFullStart(), node.getStart(source)]);
+  };
+  visit(source);
+  let said = "", at = 0;
+  for (const [from, to] of spans.sort(([a], [b]) => a - b)) if (to > at) {
+    said += text.slice(at, Math.max(at, from)) + text.slice(Math.max(at, from), to).replace(/[^\n]/gu, " ");
+    at = to;
+  }
+  return said + text.slice(at);
+}
 const SDK = "@molis-ai/molis-work-plugin-sdk";
 const PLATFORM_SCOPE = "@molis-ai/molis-work-";
 const SDK_UI = SDK + "/ui";
@@ -759,8 +782,83 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   return names;
 }
 const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
+/** Walk each intersection arm with the member being indexed. A Pick of icons says nothing about a local t. */
+function sdkUiType(type: ts.TypeNode, member: string, readModule: ReadModule): boolean {
+  type Query = "sdk" | "field" | "key";
+  type Argument = { type: ts.TypeNode; scope: Scope; seen: ReadonlySet<ts.TypeNode> };
+  type Scope = ReadonlyMap<string, Argument>;
+  const anyMatch = (choices: (boolean | undefined)[]) => choices.includes(true) ? true : choices.includes(undefined) ? undefined : false;
+  function hasField(members: ts.NodeArray<ts.TypeElement>) {
+    return anyMatch(members.map(field => {
+      if (ts.isIndexSignatureDeclaration(field)) return field.parameters[0]?.type?.kind === ts.SyntaxKind.StringKeyword ? true : undefined;
+      if (!field.name) return false;
+      const name = nameOf(field.name);
+      return name === null ? undefined : name === member;
+    }));
+  }
+  // A type argument (including an entire intersection) belongs to its caller. A default belongs to the alias.
+  function visit(node: ts.TypeNode, query: Query, scope: Scope, seen: ReadonlySet<ts.TypeNode>, inPart = false): boolean | undefined {
+    if (seen.has(node)) return;
+    const next = new Set(seen).add(node);
+    const check = (child: ts.TypeNode) => visit(child, query, scope, next, inPart);
+    if (ts.isParenthesizedTypeNode(node)) return check(node.type);
+    if (ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node)) {
+      const name = ts.isTypeReferenceNode(node) ? node.typeName : node.expression;
+      if (!ts.isIdentifier(name)) return;
+      const argument = scope.get(name.text);
+      if (argument) return visit(argument.type, query, argument.scope, argument.seen, inPart);
+      const alias = declaration(name, readModule);
+      if (alias && (ts.isTypeAliasDeclaration(alias) || ts.isInterfaceDeclaration(alias))) {
+        const params = new Map<string, Argument>();
+        alias.typeParameters?.forEach((param, i) => {
+          const arg = node.typeArguments?.[i];
+          if (arg) params.set(param.name.text, { type: arg, scope, seen: next });
+          else if (param.default) params.set(param.name.text, { type: param.default, scope: new Map(params), seen: next });
+        });
+        if (ts.isTypeAliasDeclaration(alias)) return visit(alias.type, query, params, next, inPart);
+        if (query !== "field") return;
+        const bases = alias.heritageClauses?.flatMap(clause => clause.types.map(base => visit(base, "field", params, next))) ?? [];
+        return anyMatch([hasField(alias.members), ...bases]);
+      }
+      if (alias || query === "key") return;
+      const utility = name.text, [base, keys] = node.typeArguments ?? [];
+      if (!base || !["Pick", "Omit", "Readonly", "Partial", "Required"].includes(utility)) return;
+      // An indexed member of a single port must come from that port. Only a choice between sources needs proof of membership.
+      if (keys && (inPart || query === "field")) {
+        const chosen = visit(keys, "key", scope, next);
+        if (chosen === undefined) return;
+        if (chosen !== (utility === "Pick")) return false;
+      }
+      return check(base);
+    }
+    if (query === "key") {
+      if (ts.isLiteralTypeNode(node)) return nameOf(node.literal) === member;
+      if (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.KeyOfKeyword) return visit(node.type, "field", scope, next);
+      if (ts.isUnionTypeNode(node)) return anyMatch(node.types.map(check));
+      return;
+    }
+    if (ts.isIntersectionTypeNode(node)) return anyMatch(node.types.map(part => visit(part, query, scope, next, true)));
+    if (query === "field" && ts.isTypeLiteralNode(node)) return hasField(node.members);
+    let specifier: string | undefined;
+    if (ts.isImportTypeNode(node) && node.isTypeOf && !node.qualifier && ts.isLiteralTypeNode(node.argument)
+      && ts.isStringLiteral(node.argument.literal)) specifier = node.argument.literal.text;
+    if (ts.isTypeQueryNode(node) && ts.isIdentifier(node.exprName)) {
+      for (const statement of node.getSourceFile().statements) {
+        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+        const binding = statement.importClause?.namedBindings;
+        if (binding && ts.isNamespaceImport(binding) && binding.name.text === node.exprName.text) specifier = statement.moduleSpecifier.text;
+      }
+    }
+    if (!specifier) return;
+    if (specifier === SDK_UI) return true;
+    if (query !== "field") return false;
+    const source = readModule(node.getSourceFile().fileName, specifier);
+    return source ? !!exportingModule(source, member, readModule) : undefined;
+  }
+  return visit(type, "sdk", new Map(), new Set()) === true;
+}
 /** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
-const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statements.some(node => {
+const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadModule) => source.statements.some(node => {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     if (!node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier) || node.moduleSpecifier.text !== SDK_UI) return false;
     const names = ts.isExportDeclaration(node) ? node.exportClause : node.importClause?.namedBindings;
@@ -768,17 +866,19 @@ const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statemen
       && [...names.elements].some(item => item.name.text === name && SDK_TRANSLATORS.has(item.propertyName?.text ?? item.name.text));
   }
   return ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name: own, type }) => nameOf(own) === name && !!type
-    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal) && SDK_TRANSLATORS.has(type.indexType.literal.text));
+    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal)
+    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, type.indexType.literal.text, readModule));
 });
 /** The names under which a file has the SDK's translator from a neighbour instead of from the SDK. */
 function handedOnTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   const names: string[] = [];
-  for (const node of readModule ? source.statements : []) {
+  if (!readModule) return names;
+  for (const node of source.statements) {
     if (!ts.isImportDeclaration(node) || !ts.isStringLiteralLike(node.moduleSpecifier) || !node.moduleSpecifier.text.startsWith(".")) continue;
     const bindings = node.importClause?.namedBindings;
     for (const { name } of bindings && ts.isNamedImports(bindings) ? bindings.elements : []) {
-      const from = importedName(source, name.text, readModule!);
-      if (from && isSdkTranslator(from.source, from.name)) names.push(name.text);
+      const from = importedName(source, name.text, readModule);
+      if (from && isSdkTranslator(from.source, from.name, readModule)) names.push(name.text);
     }
   }
   return names;

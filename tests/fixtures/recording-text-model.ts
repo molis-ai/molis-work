@@ -5,8 +5,11 @@ import type { CleanupScope } from "./ordered-cleanup.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { cogniaModelResponse } from "./cognia-model-response.js";
 import { asideReply } from "./background-calls.js";
 import { systemTextOf } from "./prompt-body.js";
+
+export const truncatedReply = (text: string) => cogniaModelResponse(text, 10, "max_tokens");
 
 /** The request body an Anthropic-compatible model receives. */
 export interface ModelWire { system?: unknown; tools?: unknown; messages: Array<{ role: string; content: unknown }> }

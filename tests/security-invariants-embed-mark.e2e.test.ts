@@ -22,7 +22,8 @@ test("114-2 on the tool itself the person points at a part or draws over it: the
   const studioCall = <T>(name: string, input: Record<string, unknown>) =>
     localHost!.homeActionClient().invoke(caller, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
   const { draft } = await studioCall<{ draft: StudioDraft }>("drafts.create", { title: "报销" });
-  await writeExpenses(new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft, draft.plugin_uuid);
+  await writeExpenses(new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft, draft.plugin_uuid,
+    '<input type="text" aria-label="shown" value="for all to see"><input type="password" aria-label="code" value="hunter2-secret"><p style="margin-top:3000px">far below the screen</p>');
   assert.equal((await studioCall<{ ok: boolean }>("build", { build_uuid: draft.build_uuid })).ok, true);
 
   const page = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), layer = ".mw-pointing", shown = `Boolean(document.querySelector('${layer}'))`;
@@ -34,13 +35,20 @@ test("114-2 on the tool itself the person points at a part or draws over it: the
   type Part = { box: [number, number, number, number]; name: string; path: string };
   const look = `new Promise(resolve => {
     const { port1, port2 } = new MessageChannel();
-    port1.onmessage = ({ data }) => resolve(data.parts.some(part => part.path.includes('#add')) ? data.parts : null);
+    port1.onmessage = ({ data }) => resolve(data.parts.some(part => part.path.includes('#add')) ? data : null);
     document.querySelector('[data-sandbox-view] iframe')?.contentWindow.postMessage({ type: 'molis-work:sketch' }, '*', [port2]);
     setTimeout(() => resolve(null), 500);
   })`;
-  let parts: Part[] | null = null;
-  for (const until = Date.now() + WAIT_MS; !parts && Date.now() < until;) parts = await browser.evaluate<Part[] | null>(look);
-  assert.ok(parts, "the draft's page drew its button");
+  let sketch: { parts: Part[] } | null = null;
+  for (const until = Date.now() + WAIT_MS; !sketch && Date.now() < until;) sketch = await browser.evaluate<{ parts: Part[] } | null>(look);
+  assert.ok(sketch, "the draft's page drew its button");
+  const { parts } = sketch, said = JSON.stringify(sketch);
+  assert.deepEqual(["for all to see", "hunter2-secret", "far below the screen"].map(words => said.includes(words)), [true, false, false], "a password shows nothing, and only what is on the screen is there");
+  // Nobody but the window that holds it is told: the Studio's page, which asked for the view, hears nothing of it either.
+  assert.equal(await page.evaluate(`new Promise(resolve => {
+    for (let at = 0; at < parent.length; at++) { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => resolve("told"); parent[at].postMessage({ type: "molis-work:sketch" }, "*", [port2]); }
+    setTimeout(() => resolve("nothing"), 400);
+  })`), "nothing");
   const button = parts.find(part => part.path.includes("#add"))!;
 
   const mouse = (type: string, x: number, y: number) => browser.command("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 }, browser.sessionId);
@@ -56,9 +64,9 @@ test("114-2 on the tool itself the person points at a part or draws over it: the
   const [x, y] = [box.x + button.box[0] + button.box[2] / 2, box.y + button.box[1] + button.box[3] / 2];
   await mouse("mouseMoved", x, y);
   await browser.waitFor(`document.querySelector('${layer} b')?.textContent === ${JSON.stringify(button.name)}`, WAIT_MS);
-  assert.ok(!await browser.evaluate<boolean>("document.body.innerText.includes('指着「')"), "looking hands nothing over");
+  assert.ok(!await browser.evaluate<boolean>("document.body.innerText.includes('已标注「')"), "looking hands nothing over");
   await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y);
-  await browser.waitFor(`document.body.innerText.includes(${JSON.stringify(`指着「${button.name}」`)})`, WAIT_MS);
+  await browser.waitFor(`document.body.innerText.includes(${JSON.stringify(`已标注「${button.name}」`)})`, WAIT_MS);
 
   // A script of the page's own opens nothing: each press of the person's opens it once, and that one is used up.
   await page.evaluate("document.querySelector('[data-act=show-part]').click()");
@@ -72,9 +80,21 @@ test("114-2 on the tool itself the person points at a part or draws over it: the
   await mouse("mouseReleased", sheet.x + 180, sheet.y + 96);
   await browser.waitFor(`document.querySelector('${layer} [data-mark=done]').disabled === false`, WAIT_MS);
   await browser.evaluate(`document.querySelector('${layer} [data-mark=done]').click()`);
-  await browser.waitFor("document.body.innerText.includes('画在工具上.png')", WAIT_MS);
+  await browser.waitFor("document.body.innerText.includes('页面批注.png')", WAIT_MS);
 
   await open("show-part");
+  // While one lies there, no other comes over it, though the person presses for it.
+  await page.click("[data-act=show-drawing]");
+  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('${layer}')].map(one => one.dataset.way)`), ["part"]);
+  await browser.evaluate(`document.querySelector('${layer}').focus()`);
   await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
   await browser.waitFor(`!${shown}`, WAIT_MS);
+
+  // Nor does one come over a view that is out of sight.
+  await page.evaluate("document.querySelector('[data-studio-tool]').style.display = 'none'");
+  await browser.waitFor("document.querySelector('[data-sandbox-view]').parentElement.hidden", WAIT_MS);
+  await page.click("[data-act=show-part]");
+  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.equal(await browser.evaluate(shown), false);
 });

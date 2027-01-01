@@ -342,7 +342,7 @@ export async function resolveWebRequest(
     const records = visibleProjects(catalog.homeDirectory, catalog.listPartitions());
     const projects = records.map(projectNavigation);
     if (isCatalogIndexPath(pathname)) {
-      return { kind: "catalog_index", projects, projectCount: visibleProjects(catalog.homeDirectory, catalog.listProjects()).length };
+      return { kind: "catalog_index", projects, projectCount: projects.filter(project => !isPersonalSpace(project)).length };
     }
     const match = pathname.match(/^\/projects\/([^/]+)(\/.*)?$/);
     if (!match) return { kind: "page_not_found" };

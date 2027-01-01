@@ -1,4 +1,4 @@
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   AgentReviewBatchInput,
   AgentReviewBatchResult,
@@ -13,13 +13,15 @@ import type {
   AgentReviewStatus,
   AgentSessionOwner,
   ReviewDecisionSource,
+  AgentSend,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
-import type { ReviewDecisionControl, ReviewDecisionStore, ReviewPermission, StoredReviewDecision } from "./review-decisions.js";
+import { keptUnder, sendPermission, type ReviewDecisionControl, type ReviewDecisionStore, type ReviewPermission, type StoredReviewDecision } from "./review-decisions.js";
 import {
   deciderRow,
   matchSurfaceGrant,
   matchRuleGrant,
+  personPermissionCaller,
   refusedByRule,
   pluginOperation,
   type DecisionBoundary,
@@ -77,9 +79,18 @@ import {
 
 export { waitingPlace };
 
+/** Ongoing authority boundary for later steps answered on the same card (stripped of single-request submissionId and finished-action beforeEffect). */
+const reusableBoundary = (given: DecisionBoundary | undefined): DecisionBoundary | undefined => {
+  const boundary = given?.laterSteps ?? given;
+  return boundary?.assertCurrent || boundary?.beforeSave
+    ? { ...(boundary.assertCurrent ? { assertCurrent: boundary.assertCurrent } : {}), ...(boundary.beforeSave ? { beforeSave: boundary.beforeSave } : {}) }
+    : undefined;
+};
+
 /** Host-owned approval queue. Only a recorded decision releases an effect via `consumeApproval`. */
 export class AgentReviewQueue implements AgentReviewQueueApi {
   readonly #state: ReviewQueueState;
+  readonly #boundaries = new Map<string, DecisionBoundary>();
 
   constructor(options: { now?: () => Date; decisions?: ReviewDecisionStore; permissions: UnifiedPermissionService }) {
     if (!options?.permissions) throw agentErrors.review_not_permitted("Review queue requires the permission service", { key: "common.error.forbidden" });
@@ -130,6 +141,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return keepReviewRule(this.#state, request, permission, receipt);
   }
 
+  /** What a lasting yes said of the sends its card named: let, or left to be asked about each time. Either way it is answered, and not offered again. */
+  async keepSends(request: AgentReviewRequest, sends: readonly AgentSend[], lets: boolean, receipt: AgentReviewReceipt): Promise<void> {
+    for (const send of sends) {
+      const permission = sendPermission(request.project_id, send);
+      if (lets) await this.keepRule(request, permission, receipt);
+      else await this.#state.permissions.setAnswer(personPermissionCaller(receipt.decided_by!, request.project_id, request.review_id),
+        { scope: permission.scope, subjectKey: subjectKeyOf(permission.subject), capability: keptUnder(permission), answer: "ask" }).catch(() => undefined);
+    }
+  }
+
   matchSurface(projectId: string, pluginId: string, subject: Parameters<typeof matchSurfaceGrant>[3]): ReturnType<typeof matchSurfaceGrant> {
     return matchSurfaceGrant(this.#state.permissions, projectId, pluginId, subject);
   }
@@ -174,6 +195,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     this.#state.waiting.clear();
     this.#state.settlements.clear();
     this.#state.claims.clear();
+    this.#boundaries.clear();
   }
 
   /** Query execution owners before presenting receipts; this never dispatches work. */
@@ -248,12 +270,23 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     this.#state.deciders.set(reviewId, { ...owner, respond: handler });
   }
 
+  /** Caller authority boundary of a decision currently in flight, reused for later steps answered on the same card (`S-answered-together`). */
+  decisionBoundary(reviewId: string): DecisionBoundary | undefined {
+    return this.#boundaries.get(reviewId);
+  }
+
   respond(input: AgentReviewDecisionInput, boundary?: DecisionBoundary): Promise<AgentReviewReceipt> {
-    return respondReview(this.#state, input, { kind: "person", actor_id: input.actor_id }, boundary);
+    const held = reusableBoundary(boundary);
+    if (held) this.#boundaries.set(input.review_id, held);
+    return respondReview(this.#state, input, { kind: "person", actor_id: input.actor_id }, boundary)
+      .finally(() => { if (held && this.#boundaries.get(input.review_id) === held) this.#boundaries.delete(input.review_id); });
   }
 
   respondMany(batch: AgentReviewBatchInput, boundary?: DecisionBoundary): Promise<AgentReviewBatchResult[]> {
-    return respondManyReviews(this.#state, batch, boundary);
+    const held = reusableBoundary(boundary);
+    if (held) for (const item of batch.items) this.#boundaries.set(item.review_id, held);
+    return respondManyReviews(this.#state, batch, boundary)
+      .finally(() => { if (held) for (const item of batch.items) if (this.#boundaries.get(item.review_id) === held) this.#boundaries.delete(item.review_id); });
   }
 
   /** Only the trusted execution owner may consume a matched permission for the exact original request. */

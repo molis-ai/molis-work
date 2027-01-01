@@ -83,17 +83,17 @@ test("the side panel's browser follows the conversation in front, shows its page
   await performSurface(coding, { what: "viewport", width: 1280, mobile: false }, round);
   await ui.waitFor("document.querySelector('[data-browser-view]').dataset.laidOut === 'desktop'");
   await ui.waitFor("(({ offsetWidth, offsetHeight }) => Math.abs(offsetWidth / offsetHeight - 1.6) < 0.02)(document.querySelector('[data-browser-canvas]'))");
-  assert.match(String(await ui.evaluate(`${line}.textContent`)), /按电脑宽度看/u);
+  assert.match(String(await ui.evaluate(`${line}.textContent`)), /桌面宽度/u);
   await shot("desktop");
   await performSurface(coding, { what: "viewport", width: 390, mobile: true }, round);
   await ui.waitFor("(({ offsetWidth, offsetHeight }) => Math.abs(offsetWidth / offsetHeight - 390 / 844) < 0.02)(document.querySelector('[data-browser-canvas]'))");
-  await ui.waitFor(`${line}.textContent.includes('按手机宽度看')`);
+  await ui.waitFor(`${line}.textContent.includes('手机宽度')`);
   await shot("phone");
 
   // The person takes it with a click, which the page does not hear, and gives it back.
   await pages("c1").evaluate("window.heard = 0; addEventListener('mousedown', () => { window.heard += 1; })");
   await ui.click("[data-browser-canvas]");
-  await ui.waitFor(`${line}.dataset.mode === 'you' && ${line}.textContent.includes('你在用')`);
+  await ui.waitFor(`${line}.dataset.mode === 'you' && ${line}.textContent.includes('由你接管')`);
   assert.equal(await pages("c1").evaluate("window.heard"), 0);
   assert.equal(coding.waitsFor!(round), "person");
   await shot("taken");
@@ -105,7 +105,7 @@ test("the side panel's browser follows the conversation in front, shows its page
   await ui.click("[data-browser-pages-open]");
   await ui.waitFor("document.querySelectorAll('[data-browser-page]').length === 3 && [...document.querySelectorAll('[data-browser-page] img')].every(img => img.complete && img.naturalWidth > 0)");
   assert.deepEqual(await ui.evaluate("[...document.querySelectorAll('[data-browser-page]')].map(cell => [cell.dataset.browserPage, cell.getAttribute('aria-current'), cell.querySelector('b').textContent])"),
-    [["c1", "true", "没起名的对话"], ["", null, "我的页面"], ["c2", null, "没起名的对话"]]);
+    [["c1", "true", "未命名对话"], ["", null, "我的页面"], ["c2", null, "未命名对话"]]);
   await shot("pages");
   await ui.click('[data-browser-page="c2"]');
   await at("/hotel");
@@ -119,7 +119,7 @@ test("the side panel's browser follows the conversation in front, shows its page
   await ui.click("[data-browser-pages-open]");
   await ui.click('[data-browser-page=""]');
   await at("/gate");
-  assert.match(String(await ui.evaluate(`${line}.textContent`)), /AI 只能看/u);
+  assert.match(String(await ui.evaluate(`${line}.textContent`)), /AI 仅可查看/u);
   // An address opened from anywhere in the workbench is the person's, and goes to their page.
   await front("c2"); await at("/hotel");
   await ui.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'browser', target: { url: '${origin}/signup' } }, cancelable: true }))`);
@@ -137,6 +137,17 @@ test("the side panel's browser follows the conversation in front, shows its page
   await at("/signup");
   assert.equal(await ui.evaluate("document.activeElement.dataset.browserAction"), "back");
   assert.match(String(await ui.evaluate("document.querySelector('[data-browser-address]').value")), /\/signup$/u);
+  // The key beside the address goes there too. It leaves the focus where it is: WebKit gives a pressed button none, and without any the key would be gone before it is let go.
+  await ui.click("[data-browser-address]");
+  await ui.command("Input.insertText", { text: `${origin}/hotel` }, ui.sessionId);
+  const go = await ui.evaluate("(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector('.side-browser-go').getBoundingClientRect())") as { x: number; y: number };
+  const mouse = (type: string) => ui.command("Input.dispatchMouseEvent", { type, ...go, button: "left", clickCount: 1 }, ui.sessionId);
+  await mouse("mousePressed");
+  assert.equal(await ui.evaluate("document.activeElement.matches('[data-browser-address]')"), true);
+  await mouse("mouseReleased");
+  await at("/hotel");
+  await ui.click("[data-browser-action=back]");
+  await at("/signup");
   // An address they began and left for the button is given up: they went somewhere else.
   await pages(null).navigate(`${origin}/hotel`); await at("/hotel");
   await ui.click("[data-browser-address]");
@@ -205,7 +216,7 @@ test("the computer's panel lists who waits for it, by the names of their convers
   await ui.waitFor(shown);
   await settled();
   assert.equal(await wide(), 720);
-  assert.equal(await ui.evaluate("document.querySelector('[data-computer-title]').textContent"), "助理 在用「Keynote」");
+  assert.equal(await ui.evaluate("document.querySelector('[data-computer-title]').textContent"), "助理 正在操作「Keynote」");
   assert.equal(await ui.evaluate(`getComputedStyle(${view}.querySelector('canvas')).display`), "none", "before the first picture the panel shows no picture");
   await shot("waiting");
   // A picture of the app's window, as the helper sends it.
@@ -223,7 +234,7 @@ test("the computer's panel lists who waits for it, by the names of their convers
   await ui.waitFor(`${view}.dataset.drawn === ''`);
   const rows = "[...document.querySelectorAll('[data-computer-waiting]')].map(row => row.querySelector('b').textContent)";
   await state([{ id: "w1", session_id: "s1", title: "海报导出" }, { id: "w2", session_id: "s2" }]);
-  assert.deepEqual(await ui.evaluate(rows), ["海报导出", "没起名的对话"]);
+  assert.deepEqual(await ui.evaluate(rows), ["海报导出", "未命名对话"]);
   assert.equal(await ui.evaluate("(({ offsetWidth, offsetHeight }) => Math.abs(offsetWidth / offsetHeight - 1280 / 780) < 0.02)(document.querySelector('[data-computer-canvas]'))"), true, "the picture keeps its shape");
   await shot("queue");
   await state([{ id: "w1", session_id: "s1", title: "海报导出" }], "taken-over");
@@ -251,7 +262,7 @@ test("the computer's panel lists who waits for it, by the names of their convers
   await ui.click("[data-computer-waiting=w2] [data-computer-wait=skip]");
   assert.deepEqual(await ui.evaluate("window.asked"), [{ action: "first", waiting: "w1" }, { action: "skip", waiting: "w2" }]);
   // This test's rounds are not the Host's: its own answer is what the person reads.
-  await ui.waitFor("document.querySelector('[data-computer-live]').textContent.includes('已经不在等电脑')");
+  await ui.waitFor("document.querySelector('[data-computer-live]').textContent.includes('已不再等待使用电脑')");
   await state([]);
   assert.equal(await ui.evaluate("document.querySelector('[data-computer-queue]').hidden"), true);
 });

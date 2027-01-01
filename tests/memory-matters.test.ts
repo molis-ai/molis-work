@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { memoryInputSource, saveNightlyMost, tonight, type MatterRound, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { memoryInputSource, saveNightlyMost, tonight, type MatterRound, type MemoryCaller, type PatternsAsked } from "@molis-ai/molis-work-service-memory";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
@@ -71,6 +71,16 @@ test("116-4: what took several rounds is kept at night as one account in the per
   assert.deepEqual([await told({ ...person, person: undefined, consumer: "assistant", current_scene: "assistant", spaces: [PROJECT] }), await told(person)], [["conversation-1"], [undefined]], "the Assistant can go back to what was said there");
   const [change] = await service.changes(person, { limit: 5 });
   assert.ok(change?.undoable && change.account, "it can be taken back, and is told apart from what an answer left");
+});
+
+test("a message with a provider's key in it is left out at night, and the matter told around it is kept all the same", { timeout: 60_000 }, async t => {
+  const { say, asked, tell, tonight: look } = await night(t), key = ["sk-", "a1b2".repeat(8)].join("");
+  say(DROOPS); say(WATERED); say(`顺便把这个存一下：${key}`); say(MOVED); say(STANDS);
+  tell(data => [basil(data)]);
+  assert.deepEqual((await look("d1")).map(one => one.outcome), ["written"]);
+  assert.deepEqual(asked[0]!.messages.map(one => one.text), [DROOPS, WATERED, MOVED, STANDS]);
+  say(`换成这个：${key}`);
+  assert.deepEqual([await look("d2"), asked.length], [[], 1], "and is nothing new to ask about");
 });
 
 test("116-4: an account of one round, without how it ended, with a paragraph resting on nothing said, or sharing a message with another is not kept at all", { timeout: 60_000 }, async t => {
@@ -172,6 +182,10 @@ test("116-4: an account the person changed keeps their text when one of its mess
   await look("d1");
   const account = (await service.list(person)).items.find(item => item.kind === "experience")!, MINE = "罗勒怕中午的太阳，放窗帘后面。";
   await service.change({ ...person, operation_id: "edit-1" }, { action: "update", memory_id: account.memory_id, expected_version: account.version, text: MINE });
+  let shown: PatternsAsked | undefined;
+  pass(86_400_000);
+  await service.upkeep({ ...person, operation_id: "summing-up" }, { patterns: async data => { shown = data; return null; } });
+  assert.deepEqual(shown!.memories.map(one => [one.text, one.said]).sort(), [[MINE, undefined], ["罗勒放窗帘后面养", [STANDS]]].sort(), "summing up at night takes their words now, not the messages behind the ones before");
   const gone = await service.forget({ ...person, operation_id: "forget-1" }, [note]);
   assert.deepEqual(gone.memory_ids, [note], "what they wrote themselves is not taken along");
   pass(61_000);

@@ -13,18 +13,14 @@ export function webEffectControl(
   accountCurrent?: () => void,
 ) {
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(
-    request,
-    response,
-    new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" }),
-  );
+  const disconnected = requestAbortSignal(request, response, "Request disconnected");
   const assertCurrent = () => {
     sessionCurrent();
     requireSynchronous(accountCurrent?.());
     if (host && host.lifecycle() !== "running") {
       throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
     }
-    if (disconnected.signal.aborted || response.destroyed || request.aborted) {
+    if (disconnected.signal.aborted || (response.destroyed && !response.writableEnded) || request.aborted) {
       throw new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" });
     }
   };

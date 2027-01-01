@@ -39,10 +39,17 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await b.setViewport(1440, 900, false);
   // The desktop shell around the page, and a service that takes as long to answer as is set here.
   await b.command("Page.addScriptToEvaluateOnNewDocument", { source: `if (window === top) {
-    window.opened = []; window.answersAfter = 0;
+    window.opened = []; window.answersAfter = 0; window.hold = new Set(); window.held = new Map();
     window.__TAURI__ = { core: { invoke: async (name, input) => { window.opened.push([name, ...input.paths]); } } };
     const ask = window.fetch.bind(window);
-    window.fetch = async (...given) => { if (String(given[1]?.body ?? "").includes("feed.attachments.save")) await new Promise(done => setTimeout(done, window.answersAfter)); return ask(...given); };
+    window.fetch = async (...given) => {
+      const body = String(given[1]?.body ?? "");
+      if (body.includes("feed.attachments.save")) {
+        const id = /"attachment_id":"([0-9]+)"/.exec(body)[1];
+        await new Promise(done => window.hold.has(id) ? window.held.set(id, done) : setTimeout(done, window.answersAfter));
+      }
+      return ask(...given);
+    };
   }` }, b.sessionId);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${FEED_PLUGIN_ID}` }, b.sessionId));
   const shot = async (name: string) => {
@@ -82,8 +89,20 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await shot("wide-ask");
 
   // 114-2: whatever plugin takes files takes this one, chosen where everything else is put somewhere; what was made can be taken back.
+  // Another file, asked about just before, arrives while this one is still awaited: the message is drawn again, and the list opens all the same.
+  await b.evaluate("window.hold = new Set(['1', '6']); true");
+  await view.click(`${file("6")} [data-feed-attachment-action=ask]`);
+  await b.waitFor("window.held.has('6')");
   await view.click(`${file("1")} [data-feed-attachment-action=put]`);
+  await b.waitFor("window.held.has('1')");
+  await view.evaluate(`window.pressed = document.querySelector('${file("1")} [data-feed-attachment-action=put]:disabled'); true`);
+  await b.evaluate("window.held.get('6')(); true");
+  await view.waitFor("!window.pressed?.isConnected", 15_000);
+  await b.evaluate("window.hold.clear(); window.held.get('1')(); true");
   const place = "[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent.startsWith('文档'))";
+  // On a computer so busy that the press is too old by then, the person is told to press again; nothing at all is never the answer.
+  await b.waitFor(`${place} || document.body.innerText.includes('「布景清单.txt」已保存到本机，请再次点击「放进…」。')`, 15_000);
+  if (!await b.evaluate(`Boolean(${place})`)) await view.click(`${file("1")} [data-feed-attachment-action=put]`);
   await b.waitFor(place, 15_000);
   await shot("wide-put");
   await b.evaluate(`${place}.click(); true`);
@@ -92,7 +111,7 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   // The shell opens a program only within five seconds of a press: after a longer download the person is told, and the next press opens it.
   await b.evaluate("window.answersAfter = 5_300; true");
   await view.click(`${file("6")} [data-feed-attachment-action=open]`);
-  await b.waitFor("document.body.innerText.includes('「合同.docx」已保存到本机，请再次点击文件名打开。')", 15_000);
+  await b.waitFor("document.body.innerText.includes('「合同.docx」已保存到本机，请再次选择文件名打开。')", 15_000);
   await shot("wide-open-again");
   assert.deepEqual(await b.evaluate("window.opened"), []);
   await b.evaluate("window.answersAfter = 0; true");

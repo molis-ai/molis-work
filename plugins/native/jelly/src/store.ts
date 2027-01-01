@@ -338,7 +338,7 @@ export class JellyStore {
     const columns = COLUMNS[kind];
     this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`, encodeJellyRow(kind, row));
     updateJellyOverview(this.db, kind, row.id, row);
-    this.changes.changed(SUBJECT_KINDS[kind], row.id);
+    this.changes.made(SUBJECT_KINDS[kind], row.id);
     return row;
   }
   /** Writes `row` over the stored one only if that is still at `expected`; `row.revision` is the new revision. */

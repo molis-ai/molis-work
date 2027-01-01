@@ -9,7 +9,7 @@ import {
   stepPointsBadge,
 } from "../page/recovery-parts.js";
 import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, keepHand, renderBoardFoot, renderBoardSaid, renderStepChange, saidUnder, t as uiText, type BoardHand, type BoardNow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardHand, keepHand, renderBoardFoot, renderBoardSaid, renderStepChange, renderStepWords, saidUnder, t as uiText, type BoardHand, type BoardNow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, svgIcon as svg } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints } from "../active-steps.js";
 import { stepActorText, el, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
@@ -282,7 +282,14 @@ function stepRow(d: Drawing, node: StepNode, index: number) {
   if (d.editable) {
     line.append(stepTools(d, row, node, step.title));
     const task = taskOf(d, node);
-    if (task?.changeable && d.hand.at === task.id) row.insertAdjacentHTML("beforeend", renderStepChange(task, d.ports.tasks()!, 0, d.hand.words));
+    // The card's own row keeps the step's title; its words are written in a line of the board's right under it, then what else can change.
+    if (task?.changeable && d.hand.at === task.id) {
+      const words = el("div", "", "mw-task-line");
+      words.dataset.step = task.id;
+      words.innerHTML = renderStepWords(task, d.hand.words);
+      row.append(words);
+      row.insertAdjacentHTML("beforeend", renderStepChange(task, d.ports.tasks()!, 0, d.hand));
+    }
     if (task && saidUnder(d.hand, d.ports.tasks()!) === task.id) row.insertAdjacentHTML("beforeend", renderBoardSaid(d.hand, d.ports.tasks()!, 0));
   }
   return row;
@@ -307,7 +314,7 @@ function again({ ports, card }: Pick<Drawing, "ports" | "card">) {
 }
 
 /** What the person can write in the changes of a step, or of a new one. */
-const fields = (card: HTMLElement) => [...card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".mw-step-change :is(textarea, input), .mw-step-add textarea")];
+const fields = (card: HTMLElement) => [...card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".mw-step-words textarea, .mw-step-change input")];
 
 /** The card of the running plan, in the conversation. */
 function drawCard(ports: ProgressPorts, card: HTMLElement, hand: BoardHand, run: ProgressRun, entry: PlanEntry, board: Board, live: boolean, latest: boolean) {
@@ -346,18 +353,15 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
     const changes = boardHand(card, hand, { goOn: ports.goOn, redraw: () => again({ ports, card }), explain: error => molisWorkRequest.text(error),
       change: async change => { const result = await ports.change(change); void ports.refresh(); return result; } });
     lifetime.listen(card, "click", event => changes.click(event));
-    lifetime.listen(card, "change", event => changes.choose(event));
     lifetime.listen(card, "submit", event => changes.submit(event));
     lifetime.listen(card, "keydown", event => changes.keydown(event as KeyboardEvent));
     lifetime.listen(card, "compositionstart", () => { card.dataset.composing = "true"; });
     lifetime.listen(card, "compositionend", () => { delete card.dataset.composing; });
-    // A list that is open closes when it is drawn anew.
-    lifetime.listen(card, "pointerdown", event => { if (event.target instanceof HTMLSelectElement) card.dataset.picking = "true"; });
-    lifetime.listen(card, "change", () => { delete card.dataset.picking; });
+    // A choice's menu that is open would close when the card is drawn anew: the card holds still under it and catches up once it closes.
+    lifetime.listen(card, "toggle", event => { if ((event as ToggleEvent).newState === "closed" && (event.target as Element).classList.contains("mw-anchored-menu")) lifetime.timeout(ports.redraw, 0); }, { capture: true });
     // The card held still while the person wrote catches up once they leave the field. A press on one of its buttons goes first: drawn anew
     // under the pointer, the button would not hear it.
     lifetime.listen(card, "focusout", () => {
-      delete card.dataset.picking;
       const draw = () => { lifetime.timeout(ports.redraw, 0); };
       if (card.matches(":active")) lifetime.listen(window, "pointerup", draw, { once: true }); else draw();
     });
@@ -380,7 +384,7 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
       keepHand(card, hand, ports.tasks(), ports.now());
       const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
       const writing = card.dataset.signature && card.dataset.hand === (hand.at ?? "") && fields(card).some(field => field === document.activeElement && (card.dataset.composing === "true" || field.value !== field.defaultValue));
-      if (writing || card.dataset.signature && card.dataset.picking === "true" || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
+      if (writing || card.dataset.signature && card.querySelector(".mw-anchored-menu:popover-open") || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));
       card.dataset.signature = signature;
       drawCard(ports, card, hand, run, entry, board, live, latest);

@@ -1,7 +1,7 @@
 import { agentRoundOver, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type AgentCollaborationSessionView, type AgentPartQuestion, heldForPerson, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { StudioPlanState } from "./plan.js";
+import type { StudioPlan, StudioPlanChoice, StudioPlanState } from "./plan.js";
 import type { StudioQaState } from "./qa.js";
 
 // How a draft's conversation stands, from what is on record: whether its team is at work, and what waits for the person. The page reads it, and so
@@ -31,6 +31,13 @@ export function asked({ waits, session }: Pick<StudioProgress, "session" | "wait
   // One whose round was cut off with Molis Work can be answered no more: the round is gone on with first, and asks again what it still has to know.
   const own = !latest || agentRoundOver(latest) || session?.recovery ? [] : latest.awaiting_input.map(one => kept?.ref.run_id === latest.ref.run_id && kept.awaiting_input.find(({ pending_id }) => pending_id === one.pending_id) || one);
   return [...own, ...(waits?.asks ?? []).map(part => ({ ...part.question, part }))];
+}
+
+/** What still stands of a choice: only what the plan still offers in the same words. */
+export function standingPicks(plan: StudioPlan, chosen: StudioPlanChoice): StudioPlanChoice {
+  const later = (chosen.later ?? []).filter(id => plan.pages.some(page => page.id === id));
+  const rules = Object.fromEntries(Object.entries(chosen.rules ?? {}).filter(([id, word]) => plan.rules.some(rule => rule.id === id && rule.choices.includes(word))));
+  return { ...(plan.options.some(({ id }) => id === chosen.option) ? { option: chosen.option } : {}), ...(later.length ? { later } : {}), ...(Object.keys(rules).length ? { rules } : {}) };
 }
 
 /** The plan offers something to choose, and the person has not chosen what it offers now. */

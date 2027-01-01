@@ -34,7 +34,7 @@ export interface ScheduledPorts extends HostedPorts {
   stop(work: StoredWork): Promise<void>;
   /** Who takes work, whether the person lets it go there, and asking them. */
   readonly store: HostedPorts["store"] & Pick<AssistantStore, "preferences" | "endHandIns" | "workChanged">;
-  readonly takers?: Pick<DispatchTakers, "list"> | undefined;
+  readonly takers?: Pick<DispatchTakers, "list" | "sends"> | undefined;
   reviews(): Promise<AgentHost["reviews"]>;
   readonly letAhead: AssistantDelegations["letAhead"];
   readonly partsAsk: AssistantDelegations["partsAsk"];
@@ -87,7 +87,7 @@ async function openSkills(ports: Pick<ScheduledPorts, "skills">, project: LocalH
  * conversation's id and what was handed in to it, and may ask only about conversations its own times opened, or stop those.
  *
  * What has to be changed at such a time goes to the plugin the person chose for that schedule (decision 129 ⑨), by the yes that lets the Assistant's work go
- * there for good in this project (S-agent-handover). That yes is the Assistant's, so the choice is kept here and made only in a call the person or their Assistant
+ * there for good in this project (S-agent-handover), and with it what goes out from there to its repository (S-push-standing). That yes is the Assistant's, so the choice is kept here and made only in a call the person or their Assistant
  * set off: a keeper cannot have work handed on by itself. Without the choice or the yes the time is carried out all the same, and only looks. A round that hands
  * its result in hands nothing on: it has the one or the other.
  */
@@ -147,8 +147,9 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
       // Asked where the person is: in the conversation their Assistant sets this in, else on the keeper's page.
       const work = by === "person" ? undefined : whenThere(() => ports.store.get(ports.actorId, by.work_id));
       if (by !== "person" && (!work || workPartition(work) !== projectId)) throw notTheirs();
-      if (work) await (await ports.letAhead(work.work_id, { title, brief: hand.text }, [characterRefKey({ kind: "plugin", plugin_id: to.plugin_id, role_id: to.roles[0]!.role_id })], caller.signal))();
-      else await letChosen(await ports.reviews(), owner(projectId), to, { request_id: line, asked_on: keeper, title, brief: hand.text, folder: hand.hand_to.folder ?? to.folders[0]?.workspace_id },
+      const folder = hand.hand_to.folder ?? to.folders[0]?.workspace_id;
+      if (work) await (await ports.letAhead(work.work_id, { title, brief: hand.text, ...(folder !== undefined ? { folder } : {}) }, [characterRefKey({ kind: "plugin", plugin_id: to.plugin_id, role_id: to.roles[0]!.role_id })], caller.signal, { workspace_id: hand.hand_to.folder ?? null }))();
+      else await letChosen(await ports.reviews(), owner(projectId), to, { request_id: line, asked_on: keeper, title, brief: hand.text, sends: await ports.takers?.sends?.(projectId, to.plugin_id, hand.hand_to.folder ?? null).catch(() => undefined), folder },
         { signal: caller.signal ?? new AbortController().signal, assertCurrent: () => { assertCallerCurrent(caller); } });
       return { lets: await lets(projectId, to) };
     },

@@ -5,6 +5,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { capability, isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -18,6 +19,7 @@ import {
   type AgentHost,
   type AgentHostWorktree,
   type AsideMaterial,
+  type AsideMeans,
   type DispatchTakers,
   type PrologueNodeAdapterOptions,
   type SuppliedWords,
@@ -30,6 +32,7 @@ import {
   type HostTextOptions,
   type HostTextRequestOptions,
 } from "@molis-ai/molis-work-service-models";
+import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { agentContinuationStarts, workAuthorityCheck } from "./agent-continuation-starts.js";
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -49,21 +52,47 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 
-/** Single-shot text call answering an aside about the current conversation. */
+/**
+ * Whether what is read of the project's files may come back to this plugin now (decision 127): it holds the permission, and the call was not
+ * told to go `without` it. The Host's own call names no plugin.
+ */
+export function mayReadFiles(permissions: Pick<UnifiedPermissionService, "check"> | undefined, plugin: string | undefined, projectId: string, without: readonly string[] | undefined): boolean {
+  return !without?.includes(WORKSPACE_READ_PERMISSION) && (plugin === undefined || permissions !== undefined && declaredAndHeld(permissions, plugin, projectId, [WORKSPACE_READ_PERMISSION]));
+}
+
+/** Whether the project lets its AI look in this folder now: one of its folders, whatever may be done in it, or another place a round may run. */
+async function mayLookIn(options: Places, projectId: string, folder: string): Promise<boolean> {
+  const listed = options.directoriesFor && await options.directoriesFor(projectId);
+  return listed?.directories.some(row => row.realpath_verified && row.canonical_path === folder)
+    || await mayRunIn(options, projectId, folder);
+}
+
+/** Single-shot text call answering an aside about the current conversation, with the conversation's model and a look through its folder. */
 export async function answerAside(
-  options: HostTextOptions & { homeDirectory: string },
-  { conversation, ...aside }: AsideMaterial,
-  execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "origin">,
+  options: AgentHostCompositionOptions, text: Pick<HostTextOptions, "resolveInference">, projectId: string, plugin: HostPluginCaller | undefined,
+  { conversation, ...aside }: AsideMaterial, { model, folder }: AsideMeans,
+  execution: Pick<HostTextRequestOptions, "signal" | "origin"> & { beforeDispatch(): Promise<void> },
 ): Promise<AgentConversationAskResult> {
-  const generate = hostTextGeneration(options);
+  const homeDirectory = options.homeDirectory ?? resolveConfiguredHome();
+  const generate = hostTextGeneration({ ...text, homeDirectory, ...(model ? { selection: model } : {}) });
   if (!generate) throw textModelRequired();
+  // What it reads comes back to the plugin that asks, as a round's does: held to the same permission, and to what the call it is asked in goes without.
+  const outer = currentPluginInvocation(), without = outer && outer.install_id === plugin?.install_id ? outer.caller.reads_without : undefined;
+  const mayLook = async (at: string) => mayReadFiles(options.localHost.permissions?.service, plugin?.plugin_id, projectId, without) && await mayLookIn(options, projectId, at);
+  // A folder the plugin or the project's AI may no longer look in is not opened, and the question is answered from the conversation. One taken
+  // away while it is being looked through ends the answer before anything more of it is sent (C-09).
+  const look = folder !== undefined && await mayLook(folder) ? folder : undefined;
+  const beforeDispatch = async () => {
+    await execution.beforeDispatch();
+    if (look !== undefined && !await mayLook(look)) throw new ActionError("actions.forbidden", "The folder may not be read any more", { text_key: "common.error.forbidden" });
+  };
   const { materials, deliver } = draftMaterials();
   const prompt = materialPrompt(
-    options.homeDirectory,
+    homeDirectory,
     CONVERSATION_ASIDE,
     fencedMaterials({ source: "conversation", conversation: deliver(conversation, "Conversation so far"), ...aside }, "ASIDE_" + randomUUID()),
   );
-  const result = await generate(prompt.user, promptRequest(prompt, { ...execution, ...(materials.length ? { text_materials: materials } : {}) }));
+  const result = await generate(prompt.user, promptRequest(prompt, { ...execution, beforeDispatch, ...(look === undefined ? {} : { folder: look }), ...(materials.length ? { text_materials: materials } : {}) }));
   return { answer: result.value, kept: result.kept === "truncated" ? "truncated" : "complete" };
 }
 
@@ -119,6 +148,22 @@ export function workspaceRefFor(
   return chosen ? { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path, realpath_verified: chosen.realpath_verified, display_name: chosen.display_name } : null;
 }
 
+type Places = Pick<AgentHostCompositionOptions, "workspaceFor" | "directoriesFor" | "localHost">;
+
+/** The workspace whose folder this is, while a round may run there: a read-write folder, or one of the Host's worktrees of the default directory. */
+async function runsIn(options: Places, project: string, directory: string): Promise<string | undefined> {
+  const places = await runPlaces(options, project);
+  const folder = places.writable.find(item => item.canonical_path === directory);
+  if (folder) return folder.workspace_id;
+  return places.default && (await places.worktrees()).some(tree => tree.canonical_path === directory) ? places.default.workspace_id : undefined;
+}
+
+/** A draft of the Studio is no folder of a project: only the Studio says whether its team still works in it. */
+const studioDraft = (options: Places, project: string, directory: string) => project === PERSONAL_SPACE_PROJECT_ID ? pluginStudioRoundsFor(options.localHost)?.holdFolder(directory) : undefined;
+
+const mayRunIn = async (options: Places, project: string, directory: string): Promise<boolean> =>
+  studioDraft(options, project, directory) !== undefined || await runsIn(options, project, directory) !== undefined;
+
 /**
  * A round's directory is still where it may run: a read-write folder, or one of the Host's worktrees of the default directory (SSC-15); a
  * prepared connection proves its own narrow, durable read grant. A worktree's checks are the default directory's: it is a
@@ -126,17 +171,9 @@ export function workspaceRefFor(
  */
 export function hostConditionChecks(options: AgentHostCompositionOptions, agentHost: AgentHost): NonNullable<PrologueNodeAdapterOptions["checks"]> {
   const home = options.homeDirectory ?? resolveConfiguredHome(), assistants = workAuthorityCheck(options.localHost);
-  const runsIn = async (project: string, directory: string) => {
-    const places = await runPlaces(options, project);
-    const folder = places.writable.find(item => item.canonical_path === directory);
-    if (folder) return folder.workspace_id;
-    return places.default && (await places.worktrees()).some(tree => tree.canonical_path === directory) ? places.default.workspace_id : undefined;
-  };
-  // A draft of the Studio is no folder of a project: only the Studio says whether its team still works in it.
-  const draft = (project: string, directory: string) => project === PERSONAL_SPACE_PROJECT_ID ? pluginStudioRoundsFor(options.localHost)?.holdFolder(directory) : undefined;
   return {
-    directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
-    workspaceAt: runsIn,
+    directoryAuthorized: (project, directory) => mayRunIn(options, project, directory),
+    workspaceAt: (project, directory) => runsIn(options, project, directory),
     foldersOf: async project => {
       const listed = options.directoriesFor ? await options.directoriesFor(project) : undefined;
       const rows = listed ? listed.directories : await workspaceGrants(options, project);
@@ -144,7 +181,7 @@ export function hostConditionChecks(options: AgentHostCompositionOptions, agentH
     },
     folderState,
     holdWorkspaceDirectory: async (project, directory) => {
-      const held = draft(project, directory);
+      const held = studioDraft(options, project, directory);
       if (held) return held;
       const places = await runPlaces(options, project);
       const folder = places.writable.find(item => item.canonical_path === directory);

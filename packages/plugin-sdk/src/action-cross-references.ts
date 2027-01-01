@@ -1,5 +1,5 @@
 import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
-import { isActionId as isId } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EFFECT_CLASSES, isActionId as isId, undoesHere, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonText, isNonBlankText as isText, isRecord } from "./json-value.js";
 import { isOutputPath } from "./action-declarations.js";
 import { readerKinds } from "./source-declarations.js";
@@ -181,6 +181,9 @@ function undoProblems(source: Declared, group: DeclaredGroup): string[] {
   else if (target === source) problems.push(`Action ${source.key}: the undo command cannot be the action itself`);
   else {
     if (target.operation !== "command" || target.action.scope !== source.action.scope) problems.push(`Action ${source.key}: undo command ${ref} is not a command of the same scope`);
+    if (typeof target.action.effect === "string" && EFFECT_CLASSES.includes(target.action.effect as EffectClass) && !undoesHere(target)) {
+      problems.push(`Action ${source.key}: undo command ${ref} must only make a local change`);
+    }
     problems.push(...undoInputProblems(source, target, fields.map(({ field }) => field)));
   }
   for (const { path } of fields) {
@@ -319,17 +322,18 @@ function inputSubjectProblems(source: Declared): string[] {
 }
 
 /**
- * The places `result_subject` names (the object's id, and its revision when written) are in the output the action declares. Declared
+ * The places `result_subject` names (the object's id, and its revision and state when written) are in the output the action declares. Declared
  * at all, it is an object: the shape check does not read it, and a string would stop the Assistant after the change was made.
  */
 function resultSubjectProblems(source: Declared): string[] {
   const declared = source.action.result_subject;
   if (declared === undefined || declared === null || declared === false) return [];
-  if (!isRecord(declared)) return [`Action ${source.key}: the result subject declaration must be an object giving the output path of id (and optionally revision)`];
+  if (!isRecord(declared)) return [`Action ${source.key}: the result subject declaration must be an object giving the output path of id (and optionally revision and state)`];
   if (declared.kind !== undefined && (!isText(declared.kind) || !Array.isArray(source.action.subject_kinds) || !source.action.subject_kinds.includes(declared.kind))) {
     return [`Action ${source.key}: result subject kind must be one of the action's subject_kinds`];
   }
-  const positions = declared.revision === undefined ? [declared.id] : [declared.id, declared.revision];
+  if (declared.made !== undefined && declared.made !== true) return [`Action ${source.key}: result subject made must be true or left out`];
+  const positions = [declared.id, ...[declared.revision, declared.state].filter(position => position !== undefined)];
   return positions.flatMap(position => {
     if (typeof position !== "string") return [`Action ${source.key}: result subject positions must be written as paths in the output`];
     return schemaPathExists(source.action.output_schema, position) ? [] : [`Action ${source.key}: result subject position ${position} is not in the output contract`];

@@ -316,7 +316,7 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
   t.mock.timers.tick(40_000); // 220s total elapsed > 120s old wall-clock kill!
   const answerText = await cogniaScriptedResponse({
     name: "submit_answer",
-    input: { drafts: [{ slot_id: "d0", text: quote, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] }] },
+    input: { drafts: [{ slot_id: "new:convention", text: quote, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] }] },
   }).text();
   req1.response.end(answerText);
   const formed = await formedPromise;

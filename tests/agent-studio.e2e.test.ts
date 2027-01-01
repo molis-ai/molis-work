@@ -19,6 +19,7 @@ import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
  * `shouldSaveReviewScreenshots()`.
  */
 import assert from "node:assert/strict";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -456,6 +457,57 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   assert.ok(!JSON.stringify(receipts()).includes(end));
 });
 
+test("Studio keeps rules and switches through a slow save, a failed save and a retry", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { origin, sessionId, navigate, command, localHost } = browser;
+  assert.ok(localHost);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+  const enter = async () => {
+    await frame.waitFor("document.querySelector('[data-act=example]')?.checkVisibility()", WAIT_MS);
+    await frame.click("#as-more-button");
+    await frame.click("#as-more [data-act=settings]");
+    await frame.waitFor("document.querySelector('[data-own-rules]')?.checkVisibility()");
+  };
+  const values = () => frame.evaluate("[document.querySelector('[data-own-rules]').value, document.querySelector('[data-standard=indexes-and-pagination]').checked]");
+  const typeRule = async (text: string) => {
+    await frame.click("[data-own-rules]");
+    await command("Input.insertText", { text }, sessionId);
+  };
+  await enter();
+  const gate = await sendBarrier(browser, [{ urlPattern: "*/api/host/plugin-page-actions*", requestStage: "Request" }], "POST");
+  try {
+    await typeRule("逐项检验");
+    await frame.click("label:has([data-standard=indexes-and-pagination])");
+    const first = await gate.next();
+    assert.ok(first.request.postData?.includes("plugin_builder.settings.save"));
+    await frame.click("[data-act=settings-done]");
+    assert.deepEqual(await values(), ["逐项检验", false]);
+    assert.equal(await frame.evaluate("document.querySelector('[data-own-rules]').checkVisibility()"), true);
+    await gate.release(first);
+    const second = await gate.next();
+    await gate.drop(second);
+    await frame.waitFor("document.querySelector('[data-act=settings-retry]')?.checkVisibility()");
+    await frame.click("[data-act=settings-done]");
+    await frame.click("[data-page-dialog=confirm][open] button[type=button]");
+    assert.deepEqual(await values(), ["逐项检验", false]);
+    await frame.click("[data-act=settings-retry]");
+    await gate.release(await gate.next());
+  } finally { await gate.close(); }
+  await frame.click("[data-act=settings-done]");
+  await enter();
+  assert.deepEqual(await values(), ["逐项检验", false]);
+  const { settings } = await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID,
+    capability_id: "plugin_builder.settings.get" }, {}) as StudioSettingsView;
+  assert.deepEqual(settings.custom_instructions, ["逐项检验"]);
+  assert.equal(settings.standards?.["indexes-and-pagination"]?.enabled, false);
+  await frame.click("[data-act=settings-reset]");
+  await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
+  await frame.waitFor("!document.querySelector('[data-own-rules]').value");
+  assert.deepEqual(await values(), ["", true]);
+});
+
 test("Studio tells drafts with the same title apart, and deletes the one that is open after asking", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -488,6 +540,54 @@ test("Studio tells drafts with the same title apart, and deletes the one that is
   }
   await frame.waitFor(`${rows}.length === 1`, WAIT_MS);
   assert.deepEqual((await call<{ drafts: StudioDraft[] }>("drafts.list", {})).drafts.map(draft => draft.build_uuid), [kept.build_uuid]);
+});
+
+test("Studio shows nothing of a draft that was left: what was still being read of it when another was opened stays out", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, sessionId } = browser;
+  assert.ok(localHost);
+  await browser.setViewport(1440, 960);
+  const made: StudioDraft[] = [];
+  for (const title of ["Slow Ledger", "Quick Ledger"]) made.push((await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title }) as { draft: StudioDraft }).draft);
+  const [slow, quick] = made as [StudioDraft, StudioDraft], held: (() => void)[] = [];
+  let holding = true;
+  const off = browser.on("Fetch.requestPaused", (params, session) => {
+    const { requestId, request } = params as { requestId: string; request: { postData?: string } };
+    const go = () => { void browser.command("Fetch.continueRequest", { requestId }, session).catch(() => undefined); };
+    if (holding && request.postData?.includes("plugin_builder.drafts.get") && request.postData.includes(slow.build_uuid)) held.push(go); else go();
+  });
+  t.after(off);
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/host/plugin-page-action*" }] }, sessionId);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), title = "document.querySelector('[data-studio-title]').textContent", opened = "document.querySelector('#as-more [data-act=delete]').hidden === false";
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+  await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 2", WAIT_MS);
+  const bar = "document.querySelector('[data-assistant-island]')", field = `${bar}.querySelector('.mw-composer__input')`;
+  const ready = `globalThis.molisBarReceivers.front()?.options.entry === 'studio' && !!globalThis.molisBarReceivers.front().box?.() && !${field}.disabled`;
+  const unsent = `${field}.value === '做报销工具' && ${bar}.querySelector('.mw-upload:not(.is-reading,.is-failed) .mw-composer__name')?.textContent === '报销表.csv' && ${bar}.querySelector('[data-composer-send]')?.disabled === false`;
+  await browser.waitFor(ready, WAIT_MS);
+  await browser.evaluate(`(() => {
+    const box = ${field}, data = new DataTransfer();
+    box.value = '做报销工具'; box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    data.items.add(new File(['code,total'], '报销表.csv', { type: 'text/csv' }));
+    box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
+  })()`);
+  await browser.waitFor(unsent, WAIT_MS);
+  await frame.click(`[data-act=open][data-value="${slow.build_uuid}"]`);
+  for (const until = Date.now() + WAIT_MS; !held.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(held.length, "the first one is being read");
+  await browser.waitFor(`${field}.disabled && !${field}.value && !${bar}.querySelector('.mw-upload')`, WAIT_MS);
+  await frame.click("[data-act=home]");
+  await frame.waitFor(`document.querySelector('[data-act=open][data-value="${quick.build_uuid}"]')?.checkVisibility()`, WAIT_MS);
+  await browser.waitFor(`${ready} && ${unsent}`, WAIT_MS);
+  await frame.click(`[data-act=open][data-value="${quick.build_uuid}"]`);
+  await frame.waitFor(`${title} === ${JSON.stringify(quick.title)}`, WAIT_MS);
+  holding = false;
+  for (const go of held.splice(0)) go();
+  await frame.waitFor(opened, WAIT_MS);
+  await browser.waitFor(`${ready} && !${field}.value && !${bar}.querySelector('.mw-upload')`, WAIT_MS);
+  await frame.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.equal(await frame.evaluate(title), quick.title);
 });
 
 test("B13 The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 180_000 }, async t => {
@@ -701,9 +801,20 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
 
   // 5. Start the trial on the page -> the real install sheet of the workbench -> trusted press. It opens as well where the ways to choose from
   //    still stand: the assistant has built one to try something out, and the person tries that.
-  new StudioPlans(homeDirectory).save(draft.build_uuid, { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" }], options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }], pages: [], rules: [], uses: [] });
+  const plans = new StudioPlans(homeDirectory), id = draft.build_uuid;
+  const outline = { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" as const }], uses: [],
+    pages: [{ title: "Tasks", why: "Track progress" }, { title: "Report", why: "Share progress" }],
+    rules: [{ text: "Remind me on the {day}", choices: ["25th", "last day"] }] };
+  const { plan } = plans.save(id, { ...outline, options: [{ title: "By date", why: "Today first" }] });
+  plans.choose(id, { option: plan!.options[0]!.id, later: [plan!.pages[1]!.id], rules: { [plan!.rules[0]!.id]: "last day" } });
+  plans.save(id, { ...outline, pages: outline.pages.slice(1), options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }] });
   await browser.reloadPage();
   await studioFrame.waitFor("document.querySelector('[data-studio-work]')?.dataset.stage === 'pick' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
+  const pageSelected = () => studioFrame.evaluate("document.querySelector('[data-act=later]').getAttribute('aria-pressed')");
+  assert.equal(await pageSelected(), "false", "Report was put off even though it is now the only page");
+  await studioFrame.click("[data-act=later]");
+  assert.equal(await pageSelected(), "true");
+  assert.equal(await studioFrame.evaluate("document.querySelector('[data-act=word]').textContent.trim()"), "last day");
   assert.deepEqual(await studioFrame.evaluate("[...document.querySelectorAll('[data-act=pick]')].map(one => [one.querySelector('.as-name').getAttribute('aria-label') ?? one.querySelector('.as-name').textContent, one.getAttribute('aria-pressed'), ...['mark', 'why'].map(part => one.querySelector(`.as-credit__${part}`).checkVisibility())])"),
     [["A list", "true", true, true], ["A board", "false", true, true]], "beside a tool the ways are a list to choose from: which is chosen and why each, in sight");
   await studioFrame.click("[data-act=draw]");
@@ -753,7 +864,7 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   assert.deepEqual(afterInstallWrite, ["from installed plugin"]);
 
   // The person's answer is bound to this opened trial. A build waiting to be put in must not take its place.
-  const qa = new StudioQa(homeDirectory), id = draft.build_uuid;
+  const qa = new StudioQa(homeDirectory);
   const [need] = qa.save(id, [{ via: "person", statement: "Read a real note", expected: "The note I added is visible" }]);
   const record = (version: string) => qa.record(id, version, "qa", [{ requirement_id: need!.requirement_id, result: "unverifiable", evidence: "Only available on trial" }]);
   const first = drafts.version(id)!;
@@ -826,9 +937,9 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
   const { draft } = await actions.invoke(studio.create, { title: "Units" });
   const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
-  // Only what the tool does is added: the page is the one the draft started with.
+  // Only what the tool does is added: the page is the one the draft started with. None says who may call it, so all of them are on it (decision 155).
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
-  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
+  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project",
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
   const measurements = ["Name", "Symbol", "System", "Quantity", "Country", "Plural", "Meters per unit"];
   const columns = Object.fromEntries(measurements.map((title, i) => [`field${i}`, { title, type: "string" }]));
@@ -837,7 +948,10 @@ test("A new draft has a page from its first action on: what each takes to fill i
     declared("units.convert", "Convert", { value: { type: "number", title: "Value" }, to: { title: "To", oneOf: [{ const: "mi", title: "Miles" }, { const: "ft", title: "Feet" }] }, note: { type: "string", title: "Note" } }, ["value", "to"], { result_view: { summary: "Converted", title_pointer: "/said" } }),
     declared("units.list", "All units", { cursor: { type: "string" } }, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: columns } }, next_cursor: { type: ["string", "null"] } } } }),
     { ...declared("units.keep", "Remember one", { name: { type: "string", title: "Name" } }, ["name"], { kind: "operation", effect: "local_write", output_schema: { type: "object", properties: { id: { type: "string" } } } }), operation: "command" },
-    { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive" }), operation: "command" },
+    { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive", description: "Empties the units table. Written for the model." }), operation: "command" },
+    declared("units.count", "How many", { open: { type: "boolean", title: "Only the open ones" } }, []),
+    declared("units.one", "One of them", { name: { type: "string", title: "Name" } }, ["name"], { output_schema: { type: "object", properties: { unit: { type: "object", properties: {
+      meters: { type: "number", title: "Meters" }, symbol: { type: "string", title: "Symbol" }, made: { type: "object", title: "Made", properties: { country: { type: "string", title: "Country" } } } } } } } }),
     declared("units.read", "Read a file", { pages: { type: "array", items: { type: "object" } } }, ["pages"]),
   ];
   await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest));
@@ -847,6 +961,8 @@ test("A new draft has a page from its first action on: what each takes to fill i
     { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [${JSON.stringify(listed(["mile", "mi", "Imperial", "Length", "US", "miles", "1609.344"]))}], next_cursor: null } : { units: [${JSON.stringify(listed(["kilometre", "km", "Metric", "Length", "France", "kilometres", "1000"]))}], next_cursor: "2" } },
     { capability_id: "units.keep", version: 1, handle: () => ({ id: "5f0c0a52-kept" }) },
     { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
+    { capability_id: "units.count", version: 1, handle: (_caller: unknown, input: object) => ({ note: "asked " + JSON.stringify(input) }) },
+    { capability_id: "units.one", version: 1, handle: () => ({ unit: { meters: 1852, symbol: "nmi", made: { country: "Monaco" } } }) },
     { capability_id: "units.read", version: 1, handle: () => ({}) },
   ],`).replace("export default", "let cleared = 0;\nexport default"));
   const input = { build_uuid: draft.build_uuid }, build = await actions.invoke(studio.build, input);
@@ -896,8 +1012,23 @@ test("A new draft has a page from its first action on: what each takes to fill i
   await frame.evaluate(`document.querySelector("form").requestSubmit()`);
   await frame.waitFor("document.querySelector('[data-page-dialog=confirm][open]')?.checkVisibility()");
   assert.equal(await frame.evaluate(answer), "", "nothing goes before the person said so");
+  assert.doesNotMatch(String(await frame.evaluate("document.querySelector('[data-page-dialog=confirm][open]').innerText")), /Written for the model/u);
   await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
   await frame.waitFor(`${lead} === "gone 1"`);
+
+  // A choice nobody made is no answer, as the page opens and when it is asked again; made, it is one.
+  await choose("How many");
+  await frame.waitFor(`${lead} === "asked {}"`);
+  await frame.evaluate(`document.querySelector("form").requestSubmit()`);
+  await frame.waitFor(`${lead} === "asked {}" && !document.querySelector("[type=submit]").disabled`);
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.open.checked = true; form.requestSubmit(); })()`);
+  await frame.waitFor(`${lead} === 'asked {"open":true}'`);
+
+  // An answer that is one thing under its name is that thing, with what belongs to it under theirs.
+  await choose("One of them");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.name.value = "knot"; form.requestSubmit(); })()`);
+  await frame.waitFor(`/1,?852/u.test(${lead} ?? "")`);
+  assert.match(String(await frame.evaluate(answer)), /Symbol\s+nmi\s+Made\s+Country\s+Monaco/u);
 
   await choose("Read a file");
   assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "what nobody can fill in by hand is left to the assistant, and says so");
@@ -1103,10 +1234,10 @@ test("Studio preview says why a page could not open, in the person's language", 
     return evaluate<string>("document.querySelector('[data-studio-sandbox-error]').innerText");
   };
   const mounting = await shown("export default function mount() { throw new Error('No rows for the chart'); }", "zh");
-  assert.match(mounting, /这个页面没能在预览里打开/u);
+  assert.match(mounting, /无法在预览中打开此页面/u);
   assert.match(mounting, /No rows for the chart/u);
   // A module that fails while it loads never reaches its mount function; the reason is still its own.
   const loading = await shown("throw new Error('Top level failure');\nexport default function mount() {}", "en");
-  assert.match(loading, /couldn’t open in the preview/u);
+  assert.match(loading, /Could not open this page in the preview/u);
   assert.match(loading, /Top level failure/u);
 });

@@ -2,8 +2,9 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { pageText } from "./fixtures/page-text.js";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -30,6 +31,57 @@ const quickDatesModel = async (prompt: string) => {
   assert.ok(now && weekday);
   return line === lineWithSpacing ? wrappedDates : JSON.stringify({ dates: QUICK_DATES[line] ?? [] });
 };
+
+async function openBatch(t: TestContext) {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  const todo = builtinPluginUuid("todo"), frame = await pluginFrameBrowser(t, b, todo);
+  const access = { actor: "user" as const, actorId: "test" };
+  const open = () => openTodoStore(b.homeDirectory, undefined, b.projectId!);
+  const dates = () => {
+    const store = open();
+    try { return store.list(access).map(item => item.planned_date); } finally { store.close(); }
+  };
+  const store = open();
+  try { for (const title of ["取物料", "核对发票"]) store.create({ title, planned_date: "2026-12-31" }, access); }
+  finally { store.close(); }
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${todo}` }, b.sessionId));
+  await frame.waitFor("document.querySelectorAll('[data-todo-row]').length === 2");
+  const pick = async () => {
+    for (const id of await frame.evaluate<string[]>("[...document.querySelectorAll('[data-todo-row]')].map(row => row.dataset.todoRow)")) {
+      await frame.click(`[data-todo-row="${id}"] [data-todo-pick]`);
+    }
+  };
+  return { b, frame, pick, dates };
+}
+
+test("Todo batch shift rejects repeated presses while saving and unlocks on error", { timeout: 90_000 }, async t => {
+  const page = await openBatch(t);
+  if (!page) return;
+  const { b, frame, pick, dates } = page;
+  await pick();
+  const shift = "[data-todo-batch-action=shift]";
+  const gate = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/batch*", requestStage: "Request" }], "POST");
+  try {
+    await frame.click(shift);
+    const first = await gate.next();
+    assert.equal(await frame.evaluate("document.querySelectorAll('[data-todo-batch-action]:enabled').length"), 0);
+    assert.equal(await frame.evaluate("document.querySelector('[data-todo-batch]').ariaBusy"), "true");
+    await gate.drop(first);
+    await frame.waitFor("document.querySelector('[data-todo-note].is-error') && document.querySelector('[data-todo-batch-action=shift]:enabled')");
+    assert.deepEqual(dates(), ["2026-12-31", "2026-12-31"]);
+    const point = await frame.point(shift);
+    await frame.click(shift);
+    const second = await gate.next();
+    for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 2 }, b.sessionId);
+    await gate.release(second);
+    await frame.waitFor("document.querySelector('[data-todo-note] [data-todo-undo]')?.checkVisibility()");
+  } finally { await gate.close(); }
+  assert.deepEqual(dates(), ["2027-01-01", "2027-01-01"]);
+  await frame.click("[data-todo-note] [data-todo-undo]");
+  await frame.waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
+  assert.deepEqual(dates(), ["2026-12-31", "2026-12-31"]);
+});
 
 for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, complete and undo, batch, detail editing, delete`, { timeout: 120_000 }, async t => {
   // A5 / decision 70: this person works in a project with Todo enabled. All edits still use its real routes and store.
@@ -196,6 +248,8 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.equal(await evaluate("document.querySelector('[data-todo-pop=status]').hidden"), true, "a choice closes the menu");
   await type("[data-todo-field='waiting.who']", "王总");
   await type("[data-todo-field='waiting.what']", "回电时间");
+  const address = "[data-todo-field='waiting.address']";
+  await type(address, "wang@venue.example");
   // Dates are picked in the page's own popover (no system date control): the row opens it, a choice takes effect at once.
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-stage-workspace] :is(input[type=date], input[type=time], input[type=datetime-local], select)').length"), 0);
   assert.equal(await evaluate("document.querySelector('[data-todo-prop-value=planned]').textContent"), "未设置");
@@ -214,6 +268,27 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
   assert.equal(waiting.notes, "先确认方案版本");
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));
+  assert.equal(waiting.waiting?.contact?.address, "wang@venue.example");
+  // Continue typing after the name has left the editor, before the reply gets back.
+  for (const [first, next, who, email] of [
+    [["who", "王经理"], ["address", "wang@venue.example"], "王经理", "wang@venue.example"],
+    [["who", "李总"], ["what", "确认合同金额"], "李总", ""],
+    [["address", "li@venue.example"], ["who", "陈总"], "陈总", ""],
+  ] as const) {
+    await evaluate(`new MutationObserver((_, observer) => {
+      if (!document.querySelector('[data-todo-save-status][data-mw-state=saving]')) return;
+      observer.disconnect();
+      document.querySelector("[data-todo-field='waiting.${first[0]}']").dispatchEvent(new Event("change", { bubbles: true }));
+      const node = document.querySelector("[data-todo-field='waiting.${next[0]}']");
+      node.value = ${JSON.stringify(next[1])};
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+    }).observe(document.querySelector('[data-todo-save-status]'), { attributes: true })`);
+    await type(`[data-todo-field='waiting.${first[0]}']`, first[1]);
+    await waitFor("document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved'");
+    const saved: typeof waiting.waiting = byTitle(waiting.title)!.waiting!;
+    assert.deepEqual([saved.who, saved.contact?.address ?? "", await evaluate(`document.querySelector("${address}").value`)], [who, email, email]);
+  }
+  assert.equal(byTitle(waiting.title)!.waiting?.what, "确认合同金额");
   const multiline = "明天前给王总回电话\n\n再问  回电时间";
   await evaluate(`(() => { const field = document.querySelector('[data-todo-field=title]'); field.value = ${JSON.stringify(multiline)}; field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); })()`);
   await waitFor(`document.querySelector('[data-todo-field=title]').value === ${JSON.stringify(multiline)} && document.querySelector('[data-todo-save-status]').textContent === '已保存'`);
@@ -636,4 +711,68 @@ test("the Assistant's work on a to-do that cannot be read is not taken for none:
   await page.waitFor("window.sent.length > 0");
   assert.deepEqual(await page.evaluate("window.sent"), ["w1"]);
   assert.ok(await asked() > before);
+});
+
+test("Todo third receipt survives a list error, a refused undo and an uncertain undo", { timeout: 90_000 }, async t => {
+  const page = await openBatch(t);
+  if (!page) return;
+  const { b, frame, pick, dates } = page;
+  const shift = "[data-todo-batch-action=shift]", undo = "[data-todo-note] [data-todo-undo]", retry = "[data-todo-note] [data-todo-read-back]";
+  const visible = (selector: string) => frame.waitFor(`document.querySelector('${selector}')?.checkVisibility()`);
+  const missList = async (button: string) => {
+    const gate = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/items*", requestStage: "Request" }], "GET");
+    try {
+      await frame.click(button);
+      await gate.drop(await gate.next());
+      await visible(retry);
+    } finally { await gate.close(); }
+    await visible(undo);
+  };
+  const refresh = async () => {
+    await frame.click(retry);
+    await frame.waitFor(`!document.querySelector('${retry}')`);
+    await visible(undo);
+  };
+  await frame.evaluate(`(() => {
+    const input = document.querySelector("[data-todo-quick-input]");
+    input.value = "确认东门放映时间"; input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await missList("[data-todo-quick-submit]");
+  const added = pageText("zh", "todo")("todo.note.added", { title: "确认东门放映时间" });
+  assert.ok((await frame.evaluate<string>("document.querySelector('[data-todo-note-text]').textContent")).includes(added));
+  assert.equal(dates().length, 3);
+  await refresh();
+  assert.equal(dates().length, 3);
+  await frame.click(undo);
+  await frame.waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
+  assert.deepEqual(dates(), ["2026-12-31", "2026-12-31"]);
+
+  await pick(); await frame.click(shift); await visible(undo);
+  await frame.click(undo);
+  await frame.waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
+  await pick();
+  await missList(shift);
+  assert.deepEqual(dates(), ["2027-01-01", "2027-01-01"]);
+  await refresh();
+  assert.deepEqual(dates(), ["2027-01-01", "2027-01-01"]);
+  const refusal = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/revert*", requestStage: "Request" }], "POST");
+  try {
+    await frame.click(undo);
+    const { requestId } = await refusal.next();
+    await b.command("Fetch.fulfillRequest", { requestId, responseCode: 403,
+            responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+            body: Buffer.from(JSON.stringify({ code: "actions.forbidden", error: "此次操作已被拒绝" })).toString("base64") }, b.sessionId);
+    await frame.waitFor("document.querySelector('[data-todo-note].is-error')");
+    await visible(undo);
+  } finally { await refusal.close(); }
+  const lost = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/revert*", requestStage: "Response" }], "POST");
+  try {
+    await frame.click(undo);
+    await lost.drop(await lost.next());
+    await visible(retry);
+    assert.equal(await frame.evaluate(`document.querySelector('${undo}').hidden`), true);
+  } finally { await lost.close(); }
+  await frame.click(retry);
+  await frame.waitFor(`!document.querySelector('${retry}')`);
+  assert.deepEqual(dates(), ["2026-12-31", "2026-12-31"]);
 });

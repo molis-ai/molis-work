@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SURFACE_LANDING_AT_EVENT, SURFACE_PUT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
 import { carriesWords, CARRY_EDGE_EVENT, fileField, filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarriedLink, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
@@ -206,7 +207,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
   }
   // Before the page's own handler, as a click is: that one opens the row in place.
   const enterRow = (event: KeyboardEvent) => {
-    if (!event.isTrusted || event.key !== "Enter" || event.repeat || event.isComposing || event.defaultPrevented
+    if (!event.isTrusted || event.key !== "Enter" || event.repeat || composing(event) || event.defaultPrevented
       || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)")) return;
     const found = rowWithFocus(event.target, rows);
@@ -216,7 +217,7 @@ export function childNavigation(port: MessagePort, scope: FrameScope, config: Fr
   scope.own(() => window.removeEventListener("keydown", enterRow, true));
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (!key.isTrusted || key.repeat || key.isComposing || key.defaultPrevented) return;
+    if (!key.isTrusted || key.repeat || composing(key) || key.defaultPrevented) return;
     if (document.querySelector("dialog[open],:popover-open:not(.mw-transfer-stage)")) return;
     const mac = isMacPlatform();
     const chord = normalizeChildShortcut(key, mac);
@@ -425,7 +426,10 @@ export function frameContext(
       if (!current || current.id !== message.choice || !["prepare", "run"].includes(message.operation)) throw new Error("Choice expired");
       const callback = current.value[message.operation];
       if (typeof callback !== "function") throw new Error("Choice unavailable");
-      const value = await (current.pending[message.operation] ??= callback({ signal: scope.signal, page_id: pageId }));
+      const value = await (current.pending[message.operation] ??= callback({ signal: scope.signal, page_id: pageId }).catch(error => {
+        if (message.operation === "run") delete current.pending.run;
+        throw error;
+      }));
       scope.assertCurrent();
       if (chosen !== current) throw new Error("Choice expired");
       send({ type: "context-result", id: message.id, value });
@@ -447,7 +451,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   });
   scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.repeat || key.isComposing || key.defaultPrevented) return;
+    if (key.repeat || composing(key) || key.defaultPrevented) return;
     const mac = isMacPlatform();
     const mod = mac ? (key.metaKey && !key.ctrlKey) : (key.ctrlKey !== key.metaKey);
     const inTerminal = key.target instanceof Element && Boolean(key.target.closest(".xterm"));
@@ -490,7 +494,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   const under = (from: Element) => { const { left: x, bottom: y } = from.getBoundingClientRect(); return { x, y }; };
   scope.listen(window, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key.toLowerCase() !== "m" || key.metaKey || key.ctrlKey || key.altKey || key.shiftKey || key.repeat || key.isComposing || key.defaultPrevented) return;
+    if (key.key.toLowerCase() !== "m" || key.metaKey || key.ctrlKey || key.altKey || key.shiftKey || key.repeat || composing(key) || key.defaultPrevented) return;
     const row = rowWithFocus(key.target, rows);
     if (!row) return;
     key.preventDefault();

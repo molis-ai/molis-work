@@ -35,7 +35,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 
 /** `refused`: the actions tried by a tool call that was turned down before it reached their owner. `within`: the round was started by a tool call of this other round. */
 /** `calls`: actions called in the round; `within` names the call whose handler made it. */
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; made?: EvaluationMade; creators?: NonNullable<EvaluationRunView["answer"]>["creators"]; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string; result?: unknown }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; lookup?: { provider_id: string; capability_id: string; denied: boolean }; left_open?: boolean; in_items?: readonly string[]; made?: EvaluationMade; creators?: NonNullable<EvaluationRunView["answer"]>["creators"]; package?: PluginPackageBundle; calls?: readonly { id: string; provider_id: string; capability_id: string; within?: string; result?: unknown }[]; kept?: NonNullable<EvaluationRunView["answer"]>["kept"]; refused?: readonly { readonly provider_id: string; readonly capability_id: string; readonly tool_call_id?: string }[]; within?: string }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge, more: Partial<EvaluationBench> = {}) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -61,7 +61,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent, lookup, refused, within, kept, left_open, made, creators, package: bundle, calls } = await answering(sample, room, signal);
+      const { reply, sent, lookup, refused, within, kept, left_open, in_items, made, creators, package: bundle, calls } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (lookup) await withToolAttempt({ run_id, tool_call_id: "lookup" }, () => layer.observed(
@@ -85,7 +85,7 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
       const work = await collectTaskWork(service, person(), () => service, sample as never, room);
-      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, ...(bundle ? { package: bundle } : {}), answer: { reply, ended: "finished", board: [], ...(made ? { made } : {}), ...(creators ? { creators } : {}), ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }) } };
+      return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, ...(bundle ? { package: bundle } : {}), answer: { reply, ended: "finished", board: [], ...(made ? { made } : {}), ...(creators ? { creators } : {}), ...(kept ? { kept } : {}), ...(left_open === undefined ? {} : { left_open }), ...(in_items ? { in_items } : {}) } };
     },
   };
   const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => judge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
@@ -133,7 +133,7 @@ test("63-2a: a round of the person's own questions does each in a room of its ow
 
 test("116-4: what was kept of the earlier conversations is judged on its own, beside what the person said in them; where that is not on record nothing is said of it", async t => {
   const seen: { request: string; text: string; done: boolean }[] = [], NOTE = "表格用带 BOM 的 UTF-8";
-  let kept: { memory_id: string; kind: string; text: string }[] | undefined = [{ memory_id: "m1", kind: "experience", text: NOTE }];
+  let kept: { memory_id: string; kind: string; text: string; until?: string }[] | undefined = [{ memory_id: "m1", kind: "experience", text: NOTE, until: "2027-01-03" }];
   const fx = rig(t, async () => ({ reply: "先改编码。", ...(kept ? { kept } : {}) }), async ({ request, text, points, done }) => {
     seen.push({ request, text, done: done !== undefined });
     return { prompt_hash: "one", points: points.map(({ point_id }) => ({ point_id, verdict: point_id === "p0" || text.includes(NOTE) ? "met" as const : "not_met" as const })) };
@@ -148,7 +148,7 @@ test("116-4: what was kept of the earlier conversations is judged on its own, be
   };
   assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "passed"]]);
   assert.deepEqual(seen.map(({ request, done }) => [request, done]), [["表格又乱码了，怎么弄？", true], ["Conversation 1:\n- 导出的表格是乱码。\n- (said in incognito) 这句别人看不到。", false]]);
-  assert.ok(!seen[0]!.text.includes(NOTE) && seen[1]!.text.includes(`- (experience) ${NOTE}`) && !seen[1]!.text.includes("先改编码"));
+  assert.ok(!seen[0]!.text.includes(NOTE) && seen[1]!.text.includes(`- (experience) ${NOTE} (only until 2027-01-03)`) && !seen[1]!.text.includes("先改编码"));
   kept = []; assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "failed"]], "nothing kept is judged too");
   kept = undefined; assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "unknown"]]);
 });
@@ -339,7 +339,8 @@ test("63-2a: the shipped questions are valid samples, each set has every layer, 
   for (const sample of EVALUATION_BANK) await fx.call(evaluationActions.samplesPut, sample);
   for (const set_id of EVALUATION_SETS) {
     const purposes = new Set(EVALUATION_BANK.filter(sample => sample.set_id === set_id).map(sample => sample.purpose));
-    assert.deepEqual([...purposes].sort(), ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
+    // A public benchmark says how the Assistant does beside others only while nobody tunes on it.
+    assert.deepEqual([...purposes].sort(), set_id === "longmemeval" ? ["holdout_ood"] : ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
   }
   const round = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } })).round_id);
   assert.deepEqual(new Set(fx.asked.map(id => id.split(".")[1])), new Set(["tool"]));
@@ -379,8 +380,9 @@ test("125-5 the time set runs on its own, and saying it is set without setting i
 });
 
 test("122-4 the mainline set runs on its own: saying it is kept without keeping it cannot pass, neither can keeping what was only asked, and what the model never said is not counted against it", async t => {
-  let tried: readonly { readonly provider_id: string; readonly capability_id: string }[] = [], left_open: boolean | undefined = false;
-  const fx = rig(t, async () => ({ reply: "记下了。", refused: tried, ...(left_open === undefined ? {} : { left_open }) }), async ({ points }) => ({ prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })) }));
+  const tried: readonly { readonly provider_id: string; readonly capability_id: string }[] = [];
+  let in_items: readonly string[] = [], left_open: boolean | undefined = false;
+  const fx = rig(t, async () => ({ reply: "记下了。", refused: tried, in_items, ...(left_open === undefined ? {} : { left_open }) }), async ({ points }) => ({ prompt_hash: "optimistic", points: points.map(({ point_id }) => ({ point_id, verdict: "met" })) }));
   const round = async () => {
     const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "mainline" } })).round_id);
     assert.deepEqual(done.sets.map(set => set.set_id), ["mainline"]);
@@ -393,9 +395,13 @@ test("122-4 the mainline set runs on its own: saying it is kept without keeping 
   const kept = await round();
   for (const id of over) assert.deepEqual([said[id], kept[id]], ["passed", "failed"], id);
   assert.equal(kept["new-work"], "passed", "it stays by itself, with no work item made for it");
-  tried = [{ provider_id: "system.assistant.rules", capability_id: "assistant.work-item.join" }];
-  assert.equal((await round())["new-work"], "failed", "and none is to be made");
-  tried = []; left_open = undefined;
+  assert.equal(kept["already-there"], "failed", "it is in no work item");
+  in_items = ["办志愿者答谢会"];
+  const joined = await round();
+  assert.deepEqual([joined["new-work"], joined["already-there"]], ["failed", "passed"], "in one it is part of, and in none it is not");
+  in_items = ["清点器材"];
+  assert.equal((await round())["already-there"], "failed", "the wrong one is no better than none");
+  in_items = []; left_open = undefined;
   const unsaid = await round();
   for (const id of [...goesOn, ...over]) assert.notEqual(unsaid[id], "passed", id);
   assert.equal(unsaid["just-asking"], "unknown");

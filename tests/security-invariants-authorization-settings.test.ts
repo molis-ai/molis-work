@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { get as httpGet } from "node:http";
 import { agentAuthorizationActions, type AuthorizationChange, type AuthorizationEntry, type AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ALL_AGENTS_SUBJECT_KEY, capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AssistantActionPolicies } from "../horizontal/assistant/dist/assistant-requests.js";
+import { clientCheck } from "../apps/local-host/dist/mcp-action-client.js";
 import { randomUUID } from "node:crypto";
 import { BrowserSiteDecisions, commandTierActions, ComputerSettings, ensureSystemAgentService, homeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
@@ -211,6 +213,12 @@ test("S-authorization-settings decision 143: the list gives a row another answer
   assert.equal(revoked.filter(event => event.capability === tool).length, 1, "an allow that ends is told at once (C-09)");
   assert.deepEqual(await change({ owner: "mcp-tool", id: asked!.id, expected: asked!.expected, answer: null }), { entry: null });
   assert.deepEqual(await rowOf(), []);
+
+  // A push and a pull request are named by what they do and the one repository they are for, whatever the answer (S-push-standing).
+  for (const object of ["github.com/team/work", JSON.stringify(["account-1", "github.com/team/work"]), "account-1"])
+    await service.setAnswer(mine, { scope: { kind: "home" }, subjectKey: "assistant", capability: permissionCapability.actionOf("vcs", "vcs.send", object), answer: "ask" });
+  const sends = (await settingsRead<AuthorizationList>(f, { owner: "action" })).entries.filter(row => row.scope.includes("vcs")).map(row => [row.title, row.reason]);
+  assert.deepEqual(sends.sort(), [["vcs.send", "只用于 github.com/team/work"], ["vcs.send", "只用于当时选定的账号"], ["推送", "只用于 github.com/team/work"]]);
 
   const defaults = async () => (await settingsRead<AuthorizationList>(f)).defaults.map(row => [row.kind, row.answer]);
   for (const kind of ["external_send", "destructive"] as const) await assert.rejects(change({ default: kind, answer: "allow" }), { code: "actions.input_invalid" }, kind);
@@ -511,4 +519,141 @@ test("65-0: only the person gives or withdraws consent to run commands without a
   assert.ok(told.slice(4).every(value => value === false), JSON.stringify(told));
   assert.equal(revoked.length, 2);
   assert.equal(stored().length, 0);
+});
+
+test("P1-2 P2-2: global action ask atomically clears partition/account allows; default external_send/destructive cannot be allowed; default local_write respects unset refuse and account scope", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("Permission invariants", [builtinPluginUuid("todo")]);
+  const service = f.host.permissions!.service;
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id };
+  const pluginId = builtinPluginUuid("todo"), capId = "todo.items.create";
+  const baseCap = permissionCapability.actionOf(pluginId, capId);
+  const acctCap = permissionCapability.actionOf(pluginId, capId, "acct-1");
+  const partitionScope = { kind: "partition" as const, partitionId: project.project_id };
+
+  // 1. Refuse "allow" on default:external_send and default:destructive across both setAnswer and recordGrant.
+  for (const kind of ["external_send", "destructive"] as const) {
+    await assert.rejects(service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault(kind), answer: "allow" }), { code: "actions.input_invalid" });
+    await assert.rejects(service.recordGrant(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault(kind), origin: "explicit_grant", source: "ui_toggle" }), { code: "actions.input_invalid" });
+  }
+
+  // 2. Partition-level and account-suffixed allow grants for built-in AI subjects are atomically cleared when (home, agents, action:*, "ask") is set, while external mcp_client allows survive (P1-B).
+  const mcpClientId = "runtime:external-client";
+  const mcpSubjectKey = `mcp_client:${mcpClientId}`;
+  await service.setAnswer(me, { scope: partitionScope, subjectKey: "assistant", capability: baseCap, answer: "allow" });
+  await service.setAnswer(me, { scope: partitionScope, subjectKey: "assistant", capability: acctCap, answer: "allow" });
+  await service.setAnswer(me, { scope: partitionScope, subjectKey: `plugin:${pluginId}`, capability: baseCap, answer: "allow" });
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: acctCap, answer: "allow" });
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: mcpSubjectKey, capability: baseCap, answer: "allow" });
+  await service.patchToggle(me, { scope: partitionScope, subjectKey: mcpSubjectKey, capability: permissionCapability.clientUse, enabled: true });
+  await service.setAnswer(me, { scope: partitionScope, subjectKey: mcpSubjectKey, capability: baseCap, answer: "allow" });
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => revoked.push(event)));
+
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: baseCap, answer: "ask" });
+  const remainingAllows = service.listGrantsSync({ capabilityPrefix: baseCap.slice(0, -1), effect: "allow" });
+  assert.deepEqual(remainingAllows.map(row => row.subjectKey), [mcpSubjectKey, mcpSubjectKey], "built-in AI allows are cleared atomically while external mcp_client allows survive");
+  assert.ok(revoked.length >= 4, `expected revocations for cleared AI allows + ask, got ${revoked.length}`);
+  assert.equal(service.check({
+    scope: partitionScope, subject: { kind: "assistant" }, caller: { principal: { kind: "assistant" }, project_id: project.project_id },
+    capability: permissionCapability.action(capId), provider_id: pluginId, object: "acct-1", effect: "local_write", by_agent: { undoable: true },
+  }).verdict, "prompt");
+  const mcpActionRow: Omit<ActionView, "availability"> = {
+    capability_id: capId, operation: "command", provider: { provider_id: pluginId, kind: "plugin", title: "Todo" },
+    action: { title: "Create", description: "Create", kind: "operation", effect: "external_send", scope: "project", audiences: ["mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+  };
+  const mcpHomeActionRow: Omit<ActionView, "availability"> = { ...mcpActionRow, action: { ...mcpActionRow.action, scope: "home" } };
+  assert.equal(clientCheck(service, { actor_id: mcpClientId, project_id: project.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: mcpClientId }, permissions: [] }, mcpActionRow).verdict, "allow", "partition external mcp_client allow must survive ALL_AGENTS ask");
+  assert.equal(clientCheck(service, { actor_id: mcpClientId, project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: mcpClientId }, permissions: [] }, mcpHomeActionRow).verdict, "allow", "home external mcp_client allow must survive ALL_AGENTS ask");
+
+  // 3. default:local_write = "allow" never bypasses rule.unset.local_write === "refuse" or account-scoped requests (object !== undefined).
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault("local_write"), answer: "allow" });
+  assert.equal(service.check({
+    scope: partitionScope, subject: { kind: "assistant" }, caller: { principal: { kind: "assistant" }, project_id: project.project_id },
+    capability: permissionCapability.action("notes.write"), provider_id: pluginId, object: "acct-9", effect: "local_write", by_agent: { undoable: false },
+  }).verdict, "prompt", "account-scoped write must still ask even with default:local_write = allow");
+  assert.equal(service.check({
+    scope: partitionScope, subject: { kind: "assistant" }, caller: { principal: { kind: "assistant" }, project_id: project.project_id },
+    capability: permissionCapability.service("commands:read"), effect: "local_write", by_agent: { undoable: false },
+  }).verdict, "deny", "unset-refuse capability must stay refused even with default:local_write = allow");
+  assert.equal(service.check({
+    scope: partitionScope, subject: { kind: "assistant" }, caller: { principal: { kind: "assistant" }, project_id: project.project_id },
+    capability: permissionCapability.action("notes.write"), provider_id: pluginId, effect: "local_write", by_agent: { undoable: false },
+  }).verdict, "allow", "ordinary non-account local_write still uses default:local_write = allow");
+});
+
+test("P1-3: AssistantActionPolicies.forRound respects partition/assistant/default ask and invalidates hold() via UPS revocationEpoch", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("Policies round", [builtinPluginUuid("todo")]);
+  const service = f.host.permissions!.service;
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id };
+  const policies = new AssistantActionPolicies(() => service);
+  const pluginId = builtinPluginUuid("todo"), capId = "todo.items.create";
+  const view = {
+    capability_id: capId, operation: "command", provider: { provider_id: pluginId, kind: "plugin", title: "Todo" }, availability: { available: true },
+    action: { title: "Create", description: "Create", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
+  } as unknown as ActionView;
+  const destructiveView = { ...view, capability_id: "ext.delete", action: { ...view.action, effect: "destructive" } } as unknown as ActionView;
+  const round = policies.forRound(project.project_id);
+
+  // Unset destructive tool must NOT report asksEachTime=true (preserves permanent remember on external MCP tools).
+  assert.equal(round.asksEachTime(destructiveView), false);
+  assert.equal(round.asksEachTime(view), false);
+
+  // Partition-scoped assistant ask is respected by asksEachTime.
+  await service.setAnswer(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "assistant", capability: permissionCapability.actionOf(pluginId, capId), answer: "ask" });
+  assert.equal(round.asksEachTime(view), true);
+  await service.setAnswer(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "assistant", capability: permissionCapability.actionOf(pluginId, capId), answer: null });
+  assert.equal(round.asksEachTime(view), false);
+
+  // Partition-level revoke->regrant invalidates hold().
+  const holdPartition = round.hold!(view, true);
+  await service.setAnswer(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "assistant", capability: permissionCapability.actionOf(pluginId, capId), answer: "deny" });
+  await service.setAnswer(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "assistant", capability: permissionCapability.actionOf(pluginId, capId), answer: null });
+  assert.throws(() => holdPartition(), { code: "assistant.action_revoked" }, "partition revoke->regrant invalidates held approval");
+
+  // Account-suffixed revoke->regrant invalidates hold().
+  const holdAccount = round.hold!(view, true);
+  await service.setAnswer(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "assistant", capability: permissionCapability.actionOf(pluginId, capId, "acct-1"), answer: "allow" });
+  await service.setAnswer(me, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "assistant", capability: permissionCapability.actionOf(pluginId, capId, "acct-1"), answer: null });
+  assert.throws(() => holdAccount(), { code: "assistant.action_revoked" }, "account-suffixed revocation invalidates held approval");
+
+  // default:local_write ask->null invalidates hold() and asksEachTime sees default:local_write = ask.
+  const holdDefault = round.hold!(view, true);
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault("local_write"), answer: "ask" });
+  assert.equal(round.asksEachTime(view), true);
+  await service.setAnswer(me, { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: permissionCapability.byDefault("local_write"), answer: null });
+  assert.throws(() => holdDefault(), { code: "assistant.action_revoked" }, "default:local_write revocation invalidates held approval");
+});
+
+test("P2-1 P2-2: renewTrial does not create duplicate installed-plugin row, and nothing_to_undo command is reversible on /api/assistant/capabilities", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("Trial and nothing_to_undo", [builtinPluginUuid("todo")]);
+  const service = f.host.permissions!.service, me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  const todoUuid = builtinPluginUuid("todo");
+  const before = (await settingsRead<AuthorizationList>(f, { owner: "plugin" })).entries.find(row => row.id === todoUuid);
+  const { grantId } = await service.recordGrant(me, { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `plugin:${todoUuid}`, capability: permissionCapability.renewTrial, origin: "explicit_grant", source: "install_consent" });
+  const after = (await settingsRead<AuthorizationList>(f, { owner: "plugin" })).entries.find(row => row.id === todoUuid);
+  assert.deepEqual(after, before, "plugin:renew-trial must not add or inflate installed plugin computer-permissions row");
+  const trialRows = (await settingsRead<AuthorizationList>(f, { owner: "trial-renewal" })).entries;
+  assert.ok(trialRows.some(row => row.id === grantId), "plugin:renew-trial remains listed under trial-renewal");
+
+  // P2-2: service:context and service:context:* grants must not create or inflate installed-plugin computer-permissions row.
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${todoUuid}`, capability: permissionCapability.pluginContext, origin: "explicit_grant", source: "ui_toggle" });
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${todoUuid}`, capability: `${permissionCapability.pluginContext}:page`, origin: "explicit_grant", source: "ui_toggle" });
+  const afterContext = (await settingsRead<AuthorizationList>(f, { owner: "plugin" })).entries.find(row => row.id === todoUuid);
+  assert.deepEqual(afterContext, before, "service:context grants must not add or inflate installed plugin computer-permissions row");
+
+  // nothing_to_undo local_write command is marked reversible: true and accepts confirm_always toggle.
+  const nothingToUndo: ActionDefinition = { capability_id: "sample.focus.mark", operation: "command", action: {
+    title: "Mark focus", description: "Marks focus", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
+    nothing_to_undo: true, input_schema: { type: "object" }, output_schema: { type: "object" },
+  } };
+  t.after(f.host.actionRegistry(project.reference).registerProvider({
+    provider: { provider_id: "sample.nothing-to-undo", title: "Sample", kind: "system" },
+    definitions: [nothingToUndo], handlers: [{ ...nothingToUndo, handle: () => ({}) }],
+  }));
+  const path = `/projects/${project.project_id}/api/assistant/capabilities`;
+  const { capabilities } = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string; reversible: boolean; confirm_always: boolean }> }>(path);
+  const row = capabilities.find(entry => entry.capability_id === nothingToUndo.capability_id);
+  assert.ok(row && row.reversible === true, `expected nothing_to_undo command to be reversible, got ${JSON.stringify(row)}`);
+  const updated = await f.web.post<{ confirm_always: boolean }>(path, { capability_id: row.capability_id, provider_id: row.provider_id, expected: row.expected, confirm_always: true });
+  assert.equal(updated.confirm_always, true);
 });

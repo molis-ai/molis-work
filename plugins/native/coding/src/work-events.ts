@@ -1,16 +1,14 @@
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionState } from "./projection.js";
-import { codingOutputs } from "./report.js";
+import { codingOutputs, codingReportEntry } from "./report.js";
 import { CODING_REPORT_TYPE } from "./artifacts.js";
-import { codingReportEntry } from "./report.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertWorkEventWindow, defineWorkEventsAction, withinWorkEventWindow, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindOwnerPluginAction, type ActionHandlerBinding } from "@molis-ai/molis-work-plugin-sdk";
-import { CODING_RING, codingStanding } from "./store.js";
+import { CODING_RING, codingStanding, type CodingSessionRecord, type CodingSessionStore } from "./store.js";
 import { sessionTitleFor } from "./words.js";
-import type { CodingSessionStore } from "./store.js";
 
 /**
  * What Coding puts on the work line (specs/work-line §5): its sessions. One whose round is under way or waiting, or that still holds
@@ -25,11 +23,11 @@ export const codingWorkEventsAction = { ...rawCodingWorkEventsAction, action: { 
 // R8 mainline digest window cap (returns the latest ended items without blocking full session history).
 const MAX_ENDED = 20;
 
-export function codingWorkEvents(sessions: CodingSessionStore, projectId: string, window: WorkEventWindow): WorkEvent[] {
+function codingWorkEvents(sessions: CodingSessionStore, records: readonly CodingSessionRecord[], window: WorkEventWindow): WorkEvent[] {
   const held = new Set(sessions.backgroundSessions().map(session => session.session_id));
   const events: WorkEvent[] = [];
   let ended = 0;
-  for (const session of sessions.list(projectId)) {
+  for (const session of records) {
     const active = held.has(session.session_id);
     if (!active && (!withinWorkEventWindow(session.updated_at, window) || ++ended > MAX_ENDED)) continue;
     const label = uiText.text("coding.home-background.open-session"), standing = codingStanding(session.state), title = sessionTitleFor(session);
@@ -44,7 +42,8 @@ export function codingWorkEvents(sessions: CodingSessionStore, projectId: string
 export function codingWorkEventsHandler(context: PluginStartContext, sessions: CodingSessionStore): ActionHandlerBinding {
   return bindOwnerPluginAction(context, codingWorkEventsAction, async (input): Promise<WorkEventCollection> => {
     assertWorkEventWindow(input);
-    const records = sessions.list(context.project_id ?? "");
+    const records = sessions.begun(context.project_id ?? "");
+    const events = codingWorkEvents(sessions, records, input);
     const bound = records.filter(session => session.runtime_session_id);
     const rounds = bound.length ? await context.services!.actions!.invoke(agent.readFinishedRuns,
       [bound.map(session => ({ runtime_id: session.runtime_id, session_id: session.runtime_session_id! }))]) : [];
@@ -68,6 +67,6 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
         occurred_at: report.saved_at, needs_attention: false,
         open: { kind: "item", surface: CODING_PLUGIN_ID, id: report.session_id, title: report.title, label: uiText.text("coding.home-background.open-session") } }];
     });
-    return { source: { surface: CODING_PLUGIN_ID, title: uiText.text("coding.directory.name"), icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
+    return { source: { surface: CODING_PLUGIN_ID, title: uiText.text("coding.directory.name"), icon: "code" }, events: [...events, ...finished, ...delivered] };
   });
 }

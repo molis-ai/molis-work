@@ -116,7 +116,10 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       const id = await this.#runtime.sessions.inputIdByKey?.(sessionId, key);
       return id ? this.inputs.read!({ session_id: sessionId, input_id: id }) : undefined;
     },
-    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: agentRoundOver(record.view), control: record.control, turns: record.view.turns }; }, () => {
+    ...inputsPort(async run => {
+      const { view, control } = await this.#loadRun(run);
+      return { ended: agentRoundOver(view), control, turns: view.turns };
+    }, () => {
       const queue = this.#runtime.queue;
       return queue && { add: queue.add.bind(queue),
         withdraw: (session, input) => this.#store.withQueuedInput(session, input, "withdraw", () => queue.withdraw(session, input)) };
@@ -259,7 +262,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       : (projected!.latest ? restorePrologueRun(projected!.latest, waiting => this.#runtime.unexecutedApprovalCall?.(projected!.latest!.ref, waiting)).phase : null);
     return { owner: { ...facts.owner }, status: { session_id: session.session_id, latest_phase: phase,
       recovery: Boolean(facts.recovery), ...(unsettled && await unsettled ? { unsettled_write: true as const } : {}), ...((await this.unsettledBelow(session)).length ? { unsettled_below: true as const } : {}), checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
-      ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}), ...(goes_on_runs.length ? { goes_on_runs } : {}) } };
+      ...(steps && (steps.mine || steps.subtasks || steps.unowned) ? { steps } : {}), ...(goes_on_runs.length ? { goes_on_runs } : {}), ...(facts.forked_from ? { forked_from: forkOrigin(session, facts.forked_from) } : {}) } };
   }
 
   async readPicture(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }> {
@@ -303,13 +306,19 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     }, request.resume_answer?.queued_input_id);
   }
 
-  async read(run: AgentRunRef): Promise<AgentRunView> {
+  async #loadRun(run: AgentRunRef) {
     const session = await this.#store.loadSession(run.session_id);
     if (!session.runs.some(item => item.run_id === run.run_id)) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
+    await this.#memoryUsage.record(this.#store.requireRun(run.run_id), session.owner);
     const record = this.#store.requireRun(run.run_id);
-    await this.#memoryUsage.record(record, session.owner);
+    this.#store.current(record);
+    return record;
+  }
+
+  async read(run: AgentRunRef): Promise<AgentRunView> {
+    const record = await this.#loadRun(run);
     // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
-    const view = structuredClone(this.#store.current(record));
+    const view = structuredClone(record.view);
     await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
     if (this.#runtime.readToolFailures) {
       const records = await this.#runtime.readToolFailures(run).catch(() => undefined);
@@ -413,8 +422,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2]): Promise<void> {
     let dispatched = false;
     try {
-      await this.read(run);
-      const record = this.#store.requireRun(run.run_id);
+      const record = await this.#loadRun(run);
       dispatched = true;
       switch (control.kind) {
         case "stop":

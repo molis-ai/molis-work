@@ -3,7 +3,7 @@ import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { assistantAsksPerson, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantWaitsOnPerson, type AssistantSavedText, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantAsksPerson, assistantCanStop, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantWaitsOnPerson, type AssistantSavedText, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { callerTells } from "@molis-ai/molis-work-service-agent-host";
 import { stillHosted } from "./assistant-hosted.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -15,7 +15,6 @@ import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { NEWS, type StoredNotice } from "@molis-ai/molis-work-service-notifications";
-import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { actionSubjectKey as subjectKey, findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
 import type { ScheduledWorks } from "./assistant-scheduled.js";
@@ -24,7 +23,10 @@ const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork): void };
+export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts" | "waiting" | "personsWaits">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork): void };
+
+/** One thing a work waits for that the person has to bring about, as a notice of it is named: apart from what its rounds ask (`<work>:<round>:…`). */
+const waitKey = (work: Pick<StoredWork, "work_id">, wait: string): string => `${work.work_id}/wait:${wait}`;
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -32,7 +34,7 @@ export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } 
  */
 export class AssistantNotices {
   readonly #learnedBeforeWait = new Map<string, string>();
-  constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
   subtaskResult(parent: StoredWork, title: string, key: string): void {
@@ -51,17 +53,23 @@ export class AssistantNotices {
     if (work.look) { if (!assistantRoundOpen(state)) this.link.lookOver(work); return; }
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
-    if ((state === "running" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
+    if ((state === "running" || state === "waiting" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
+    // Of two such waits one may be over with the state as it was.
+    this.#answeredWaits(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
     const rounds = this.store.rounds(work.work_id);
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
+    // What a wait left for them to bring about is told and over by itself (`#askedByWaits`): it stands while they talk of something else.
     this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : undefined);
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
     const still = () => this.store.observed.of(this.actorId, work.work_id) === state && this.store.rounds(work.work_id).at(-1)?.run_id === round;
+    // How its last reply ended, where the state speaks of what the work still waits for: told once, as it would be without a wait. That they stopped it themselves, or what became of what was broken off, is no news to them.
+    const phase = this.link.phases.get(work.work_id), ended = phase === "completed" ? "done" : phase === "failed" && before !== "needs-check" ? "unfinished" : phase && ["failed", "stopped", "cancelled"].includes(phase) ? null : undefined;
+    const tellEnd = () => { if (ended) this.#tell(work, ended, `${work.work_id}:${round}:${phase}`); };
     const raise = (what: WorkExecutorNews["what"]) => { this.#tell(work, what, `${work.work_id}:${round}:${state}${asks}`); };
     // A delegated work reports to the work that asked for it; only what the person must do reaches them directly: decide, or look at what was broken off.
     if (work.delegated_by && !assistantWaitsOnPerson(state)) return;
@@ -76,8 +84,13 @@ export class AssistantNotices {
     // What they said became of what was broken off, or that they closed it, is no news to them.
     else if (state === "failed" && before !== "needs-check") raise("unfinished");
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/platform-notices.ts`).
-    else if (state === "waiting-input") raise("asks");
-    else if (state === "completed" && assistantRoundOpen(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
+    else if (state === "waiting-input" && ended === undefined) raise("asks");
+    // No round asks: something the work waits for is theirs to bring about, or a helper of it asks.
+    else if (state === "waiting-input") this.#askedByWaits(work, round, still, () => raise("asks"), tellEnd);
+    else if (state === "completed" && assistantCanStop(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
+    // What still waits here was asked for before: what the person said since then is answered.
+    else if (state === "waiting" && ended === "unfinished") tellEnd();
+    else if (state === "waiting" && ended) this.#unlessItWaits(work, round, still, tellEnd);
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
@@ -141,6 +154,29 @@ export class AssistantNotices {
   /** While something it handed out is still to come back it goes on from that, and is not done. Not knowing is no reason to say nothing. */
   #unlessPartsAreOut(work: StoredWork, rounds: readonly string[], still: () => boolean, tell: () => void): void {
     void this.link.continuations.fromParts(work, rounds).catch(() => null).then(out => { if (!out && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
+  }
+
+  /** A round that ended to wait for something is not done; that another one here still waits says nothing of it. Not knowing is taken for waiting. */
+  #unlessItWaits(work: StoredWork, round: string, still: () => boolean, tell: () => void): void {
+    void this.link.continuations.waiting(work).then(rounds => { if (!rounds.includes(round) && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
+  }
+
+  /** What the work waits for that is theirs to bring about is told once for each such wait, whichever round left it. `asks`: it is none of these, a helper asks. */
+  #askedByWaits(work: StoredWork, round: string, still: () => boolean, asks: () => void, replied: () => void): void {
+    void Promise.all([this.link.continuations.personsWaits(work), this.link.continuations.waiting(work)]).then(([waits, rounds]) => {
+      if (this.lifetime.aborted || !still()) return;
+      if (!waits.length) return asks();
+      for (const wait of waits) this.#tell(work, "asks", waitKey(work, wait));
+      if (!rounds.includes(round)) replied();
+    }, () => { if (!this.lifetime.aborted && still()) asks(); }).catch(() => undefined);
+  }
+
+  /** What was told of a wait is over once it is: they brought it about, or it was given up. */
+  #answeredWaits(work: StoredWork): void {
+    const told = this.store.notices.standing("confirm", waitKey(work, ""));
+    if (told.length) void this.link.continuations.personsWaits(work).then(waits => {
+      if (!this.lifetime.aborted) for (const key of told) if (!waits.some(wait => key === waitKey(work, wait))) this.store.notices.over("confirm", key);
+    }).catch(() => undefined);
   }
 
   /** A round that ended to wait is over, and learned as any other, though the work goes on: what comes after the wait is a round of its own. */
@@ -254,7 +290,7 @@ export interface ScanLook { project_id: string; works: number; capabilities?: nu
  * actions in a work's scope, and where to record how far it got in each project.
  */
 interface ScanEnvironment {
-  store: Pick<AssistantStore, "setting" | "setSetting" | "list" | "notices" | "relations">;
+  store: Pick<AssistantStore, "preferences" | "setting" | "setSetting" | "list" | "notices" | "relations">;
   identity: (work: StoredWork) => WorkIdentity;
   actorId: string;
   now: Date;
@@ -275,9 +311,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
   // The first look only learns what is already there. The source window is independent of notice expiry.
   const known = store.setting(actorId, "material_seen");
   const seen = new Set<string>(known ? JSON.parse(known) as string[] : []), firstLook = known === null;
-  const savedRange = store.setting(actorId, "lookback");
-  const hours = lookbackHours(savedRange === null ? LOOKBACK_DEFAULT : JSON.parse(savedRange));
-  const from = new Date(now.getTime() - hours * 3_600_000);
+  const from = store.preferences.lookbackStart(actorId, now);
   // Every recently active work (A7: no count of its own). A longer look can also reach works active further back.
   const workSince = Math.min(now.getTime() - 7 * 24 * 3_600_000, from.getTime());
   const works = store.list(actorId).filter(work => !work.archived && !work.delegated_by && !work.look && Date.parse(work.updated_at) >= workSince);

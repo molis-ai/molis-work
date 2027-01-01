@@ -8,7 +8,7 @@ import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // Under the latest answer: what was kept since the person last spoke, in one folded line, and what can be done about it there (116-4).
 type Noted = typeof import("../apps/workbench/src/browser/memory/noted.js");
-const { keptSince, notedLine, notedLines, notedUnder } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL }) as Noted;
+const { keptSince, notedLine, notedLines, notedSince } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL }) as Noted;
 const place = { project_id: "river", title: "河岸 <放映会>" };
 const change = (memory_id: string, now: string[] | null | undefined, more: Partial<MemoryKept> = {}) => ({ change_id: "change-" + memory_id, kind: "auto_kept", memory_id, spaces: ["river"], text: "通知里别用感叹号", at: "2026-12-29T08:00:05.000Z", state: "active", undoable: true, ...(now === undefined ? {} : { now }), ...more }) as MemoryKept;
 const words = (html: string) => html.replace(/<[^>]+>/gu, "|").replace(/\|+/gu, "|"), acts = (html: string) => [...html.matchAll(/data-memory-noted="(\w+)"/gu)].map(match => match[1]);
@@ -46,12 +46,15 @@ test("the line keeps to one line however long the words are, and counts only wha
 });
 
 test("it stands under the latest answer once that is over, and counts from where the person last spoke", () => {
-  const round = (id: string, more: object = {}) => ({ id, started_at: `2026-12-29T08:0${id}:00.000Z`, over: true, spoken: true, ...more }), under = (...rounds: Parameters<typeof notedUnder>[0]) => { const at = notedUnder(rounds); return at && [at.id, at.since]; };
-  assert.equal(notedUnder([]), undefined);
-  assert.deepEqual(under(round("1"), round("2")), ["2", "2026-12-29T08:02:00.000Z"]);
-  assert.equal(under(round("1"), round("2", { over: false })), undefined, "their next message takes the line away");
-  assert.deepEqual(under(round("1"), round("2"), round("3", { spoken: false }), round("4", { spoken: false })), ["4", "2026-12-29T08:02:00.000Z"], "rounds that went on by themselves are still the answer to what they said");
-  assert.deepEqual(under(round("1", { spoken: false })), ["1", "2026-12-29T08:01:00.000Z"]);
+  const first = { run_id: "1", started_at: "2026-12-29T08:01:00.000Z", phase: "completed" } as const;
+  const next = { ...first, run_id: "2", started_at: "2026-12-29T08:02:00.000Z" };
+  assert.equal(notedSince([], "1"), undefined);
+  assert.equal(notedSince([first, next], "1"), undefined, "the earlier answer no longer carries the line");
+  assert.equal(notedSince([first, next], "2"), next.started_at);
+  assert.equal(notedSince([first, { ...next, phase: "running" }], "2"), undefined, "their next message takes the line away");
+  assert.equal(notedSince([first, next, { ...next, run_id: "3", written_by: "host", started_at: "later" },
+    { ...next, run_id: "4", goes_on: true, started_at: "last" }], "4"), next.started_at);
+  assert.equal(notedSince([{ ...first, written_by: "host", phase: "unknown" }], "1"), first.started_at);
 });
 
 test("only what was kept since the person last spoke, one for each memory in the order it was", () => {
@@ -70,11 +73,11 @@ test("what the night added has a line of its own under the answer, with the same
   const since = "2026-12-30T08:00:00.000Z", said = change("a", ["river"], { at: "2026-12-30T08:00:02.000Z" }), night = (id: string, more: Partial<MemoryKept> = {}) => change(id, ["river"], { at: "2026-12-30T04:00:00.000Z", night: true, text: "通知先写要做什么", ...more });
   const lines = (...all: MemoryKept[]) => [...notedLines(all, since, place).matchAll(/<summary[^>]*>(.*?)<\/summary>/gu)].map(match => match[1]!.replace(/<[^>]+>/gu, ""));
   assert.deepEqual(lines(said), ["已记录「通知里别用感叹号」"]);
-  assert.deepEqual(lines(night("p")), ["夜里整理时记录了「通知先写要做什么」"]);
-  assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜里整理时记录了 2 条记忆"]);
+  assert.deepEqual(lines(night("p")), ["夜间整理时记录了「通知先写要做什么」"]);
+  assert.deepEqual(lines(night("p"), said, night("q")), ["已记录「通知里别用感叹号」", "夜间整理时记录了 2 条记忆"]);
   assert.deepEqual(acts(notedLines([night("p")], since, place)), ["everywhere", "undo"]);
   assert.deepEqual(lines(night("p", { now: null })), [], "forgotten elsewhere since");
-  assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜里整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
+  assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜间整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
 });
 
 test("the Assistant's page asks for the night's once for each latest answer, and again only when memories change", async () => {

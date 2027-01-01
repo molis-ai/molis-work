@@ -7,7 +7,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/browser";
 import { browserButton, type createBrowserView } from "./chrome.js";
 import type { Lifted } from "./input.js";
-import { createSideToolSocket } from "../reviews.js";
+import { controlTransfer, createSideToolSocket } from "../reviews.js";
 
 export interface BrowserSession {
   root: HTMLElement;
@@ -17,7 +17,8 @@ export interface BrowserSession {
   state: BrowserPageState | null;
   submittedAddress: string | null;
   fileChoice: { id: string; origin: string; url: string } | null;
-  sendRaw(message: BrowserClientMessage): void;
+  /** Whether it was sent: not while the connection is being made again. */
+  sendRaw(message: BrowserClientMessage): boolean;
   navigate(input: string, engine?: string): void;
   post<T>(path: string, body: unknown): Promise<T>;
   focusPage(event?: PointerEvent): void;
@@ -116,15 +117,21 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     shown = 0;
   let queuedAddress: { input: string; engine?: string } | null = null;
 
-  const sendRaw = (message: BrowserClientMessage) => {
-    if (!transport.isConnected()) return;
+  const transfer = controlTransfer(
+    () => root.querySelectorAll<HTMLButtonElement>('[data-browser-action="takeover"],[data-browser-action="handback"]'),
+    () => root.querySelector("[data-browser-control] small"), () => transport.reconnect(),
+  );
+  const sendRaw = (message: BrowserClientMessage): boolean => {
+    if (message.type === "takeover" || message.type === "handback")
+      return transfer.press(message.type, () => transport.sendRaw(message));
+    if (!transport.isConnected()) return false;
     const payload = JSON.stringify(message);
     // Over the limit the server ends the connection: nothing is sent, and the person is told their text did not go in.
     if (encoder.encode(payload).byteLength > BROWSER_MESSAGE_MAX_BYTES) {
       fail(new Error(globalThis.t.text("workbench.side-panel-browser.text-too-long")));
-      return;
+      return false;
     }
-    transport.sendPayload(payload);
+    return transport.sendPayload(payload);
   };
   const navigate = (input: string, engine?: string) => {
     session.chrome.picker.hidden = true;
@@ -137,6 +144,7 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     if (!transport.isReady()) return;
     const conversation = page(), of = { project_id: projectId, ...(conversation === null ? {} : { conversation_id: conversation }), view: ++view };
     session.state = null;
+    transfer.lost();
     turning();
     attached = isShown();
     if (!attached) { sendRaw({ type: "watch", ...of }); return; }
@@ -167,6 +175,8 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
         if (shown !== view) return;
         session.state = message.state;
         session.chrome.render(message.state);
+        if (transfer.state(message.state.control.mode, !!message.state.awaited_by))
+          window.molisAnnounce?.(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
         follow(message.state);
       } else if (message.type === "choose-search-engine" && message.input === session.submittedAddress) {
         root.querySelector<HTMLElement>("[data-search-choices]")!.innerHTML =
@@ -180,12 +190,16 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
       else if (message.type === "lifted") lifted(message);
       else if (message.type === "error") {
         invalidateCopy();
+        if (session.state) session.chrome.renderControl(session.state);
+        transfer.rejected();
         fail(new Error(message.message));
       }
     },
     onClose: () => {
       invalidateCopy();
       attached = false;
+      session.state = null;
+      transfer.lost();
     },
   });
   const syncVisible = () => {
@@ -195,6 +209,7 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
   };
   return {
     sendRaw,
+    paintTransfer: transfer.paint,
     navigate,
     attach,
     turn,

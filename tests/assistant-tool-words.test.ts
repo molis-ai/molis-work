@@ -14,6 +14,7 @@ import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/inter
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
 import { presentChecks, roundDiagnostics } from "../horizontal/assistant/dist/assistant-present.js";
 import { presentActivity } from "../horizontal/assistant/dist/assistant-service.js";
+import { readRoundFiles } from "../horizontal/assistant/dist/assistant-round-projection.js";
 import { roundDirectory } from "@molis-ai/molis-work-service-agent-host";
 import { roundMaterialId } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -293,7 +294,7 @@ const STEP_WORDS = [
   ["memory-list", ["查看记忆", "正在查看记忆", "已查看记忆"], ["look at memories", "Looking at memories", "Looked at memories"]],
   // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
   ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
-  ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your approval"]],
+  ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your review"]],
   ["file-read", ["读取文件", "正在读取文件", "已读取文件"], ["read", "Reading", "Read"]],
   ["file-list", ["查看文件夹", "正在查看文件夹", "已查看文件夹"], ["list", "Listing", "Listed"]],
   ["file-search", ["搜索文件", "正在搜索文件", "已搜索文件"], ["search files", "Searching files", "Searched files"]],
@@ -301,7 +302,7 @@ const STEP_WORDS = [
   ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
   ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check command output", "Checking command output", "Checked command output"]],
   ["compact", ["概括早期对话", "正在概括早期对话…", "已概括早期对话"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
-  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the sidebar browser", "Checking the sidebar browser", "Checked the sidebar browser"]],
+  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the side panel browser", "Checking the side panel browser", "Checked the side panel browser"]],
   ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
   ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["interact with the page", "Interacting with the page", "Interacted with the page"]],
   ["computer-list", ["检查可用桌面", "正在检查可用桌面", "已检查可用桌面"], ["check available desktops", "Checking available desktops", "Checked available desktops"]],
@@ -323,16 +324,16 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
     }
     // A step without a verb of its own reads as a generic step, never as its raw tool name (27 audit ③ A1).
     assert.equal(process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" }),
-      (locale === "zh" ? "执行步骤 原文 — 结果未确认" : "Take a step 原文 — Result unconfirmed"));
+      (locale === "zh" ? "执行步骤 原文 — 结果未确认" : "Take a step 原文 — Outcome unconfirmed"));
   });
 });
 
 const UI_TEXT = Symbol.for("molis.work.ui-text.v1");
 /** One ended round read the way the conversation draws it: the line before the answer and what stands under it. */
-function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks } = {}): { process: string; after: string; originalReply?: string } {
+function readRound(activity: AssistantActivity[], more: { asked?: Map<string, string>; dismissed?: boolean; cards?: number; goesOn?: boolean; made?: AssistantRoundResult[]; objects?: AssistantWorkObject[]; checks?: AgentRoundChecks; folder?: string } = {}): { process: string; after: string; originalReply?: string } {
   const page = Object.defineProperty({ t: uiText, format }, UI_TEXT, { get: () => Reflect.get(globalThis, UI_TEXT) });
   const { drawRound } = assistantModule("reading", page);
-  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made, ...presentChecks(more.checks) };
+  const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made, ...(more.folder ? { folder: { workspace_id: "w", name: more.folder, access: "read_write" } } : {}), ...presentChecks(more.checks) };
   return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, goesOn: () => more.goesOn === true, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []), askedByCard: () => more.cards ?? 0 });
 }
 
@@ -342,18 +343,39 @@ test("a round in a folder says which of the person's checks stopped a step and w
   const wrote = (call_id: string, state: "completed" | "failed") => ({ call_id, name: "write", activity_kind: agentToolActivityKind("write"), target: `${call_id}.yml`, state, summary: "", at: null, sequence: 1 }) as const;
   withPageText("zh", [], () => {
     const read = (steps: Parameters<typeof presentActivity>[0], checks: AgentRoundChecks) => { const { process, after } = readRound(presentActivity(steps, true, undefined, checks), { checks }); return (process + after).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); };
-    assert.match(read([wrote("a", "failed")], { runs: [guard("stopped-step", "a", { output: "走评审\n再写" })] }), /被「守卫」拦下：走评审/);
-    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」没跑成，先停在这一步：找不到要跑的程序/);
+    assert.match(read([wrote("a", "failed")], { runs: [guard("stopped-step", "a", { output: "走评审\n再写" })] }), /已被「守卫」阻止：走评审/);
+    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」未能运行，已暂停于此步骤：找不到需要运行的程序/);
     const said = read([wrote("a", "completed")], { runs: [ran("failed", { exit_code: 2, output: "<bad>" }), guard("failed", "a", { exit_code: 1 })], unseen: 2 });
-    for (const words of [/「类型检查」没过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」出错了，没有拦/, /仓库的 2 条检查没跑/]) assert.match(said, words);
-    assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」出错了，没有拦/, "what it let by went by, whatever it judged of the next step");
-    assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令改的文件没查 后台命令改的/);
+    for (const words of [/「类型检查」未通过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」运行出错，未阻断后续步骤/, /仓库中的 2 项检查未运行/]) assert.match(said, words);
+    assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」运行出错，未阻断后续步骤/, "what it let by went by, whatever it judged of the next step");
+    assert.match(read([wrote("a", "completed")], { runs: [ran("passed")], blind: "background" }), /命令修改的文件未检查 由后台命令修改，之后未再检查/);
     assert.doesNotMatch(read([wrote("a", "completed")], { runs: [ran("passed")] }), /类型检查/, "nothing amiss, nothing to say");
     // What the AI says of a check of the person's, or of a file kept from it, stays open; a step that failed by itself still comes before its words.
     const folded = (step: Parameters<typeof presentActivity>[0][number], checks: AgentRoundChecks) => readRound(presentActivity([step], true, undefined, checks), { checks }).originalReply !== undefined;
     assert.deepEqual([folded(wrote("a", "completed"), { runs: [ran("failed", { exit_code: 2 })] }), folded(wrote("a", "failed"), { runs: [guard("stopped-step", "a")] }), folded({ ...wrote("a", "failed"), error_code: "ROOT_PATH_PROTECTED" }, { runs: [] }),
       folded(wrote("a", "failed"), { runs: [] }), folded(wrote("a", "failed"), { runs: [guard("not-run", "a", { reason: "turned-off" })] })], [false, false, false, true, true]);
   });
+});
+
+test("the files a round wrote in its folder are one row under the answer, each named once, and what was done to them opens there", () => {
+  const wrote = (call_id: string, target: string, state: "completed" | "failed" = "completed") => ({ call_id, name: "write", activity_kind: agentToolActivityKind("write"), target, state, summary: "", at: null, sequence: 1 }) as const;
+  withPageText("zh", [], () => {
+    const after = (steps: Parameters<typeof presentActivity>[0], folder?: string) => readRound(presentActivity(steps, true), folder ? { folder } : {}).after, plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const two = after([wrote("1", "src/signup.js"), wrote("2", "src/limits.js"), wrote("3", "src/signup.js"), wrote("4", "src/refused.js", "failed")], "网站");
+    assert.match(plain(two), /已更新 signup\.js、limits\.js 网站 查看改动/);
+    assert.ok(two.includes("files:r-1@3"), "opened again after another write, it is read again");
+    assert.match(plain(after(["a", "b", "c", "d"].map(name => wrote(name, `src/${name}.js`)), "网站")), /a\.js、b\.js、c\.js 等 4 个文件/);
+    assert.match(plain(after([wrote("1", "src/index.ts"), wrote("2", "test/index.ts"), wrote("3", "./src/index.ts")], "网站")), /已更新 src\/index\.ts、test\/index\.ts 网站/, "two of one name, and one file written two ways");
+    assert.doesNotMatch(after([wrote("1", "src/signup.js")]), /查看改动/, "a round that had no folder of its own has nothing to read them from");
+  });
+});
+
+test("what a round did to its files is read from the writes that were made: those in a row are one, what somebody else did in between is not the round's, and a record that cannot be read is no empty one", async () => {
+  const edit = (review_id: string, target_path: string, before_text: string | null, after_text: string, more: object = {}) => ({ review_id, run: { session_id: "s", run_id: "r" }, document: { kind: "text-edit", target_path, exists: before_text !== null, before_text, after_text }, ...more });
+  const rows = [edit("1", "a.js", null, "1"), edit("2", "a.js", "1", "2"), edit("3", "a.js", "theirs", "3"), edit("4", "b.js", "b", "c"), edit("5", "c.js", "x", "y"), edit("6", "d.js", "x", "y", { run: { session_id: "s", run_id: "earlier" } })];
+  const host = { reviews: { refresh: async () => {}, list: () => rows, receipt: (id: string) => ({ effect_settled: id !== "5" }) } }, work = { session_id: "s", scope: { project_id: "p" } };
+  assert.deepEqual((await readRoundFiles(host as never, work as never, "r")).changes, [{ name: "a.js", before: "", after: "2" }, { name: "a.js", before: "theirs", after: "3" }, { name: "b.js", before: "b", after: "c" }]);
+  await assert.rejects(readRoundFiles({ reviews: { ...host.reviews, refresh: async () => { throw new Error("unreadable"); } } } as never, work as never, "r"), /unreadable/);
 });
 
 test("CUI-26: checking a command or a window is not another execution or a desktop action", () => {

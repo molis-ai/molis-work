@@ -77,6 +77,14 @@ test("an undo command that is a query, or lives in another scope, is refused", (
   assert.deepEqual(problems(add(), remove({ scope: "home" })), ["Action notes.add: undo command notes.remove is not a command of the same scope"]);
 });
 
+test("an undo command that runs a program, sends out, or deletes irreversibly is refused", () => {
+  assert.deepEqual(problems(add(), remove({ effect: "read" })), []);
+  assert.deepEqual(problems(add(), remove({ effect: "local_write" })), []);
+  for (const effect of ["exec", "external_send", "destructive"] as const) {
+    assert.deepEqual(problems(add(), remove({ effect })), ["Action notes.add: undo command notes.remove must only make a local change"], effect);
+  }
+});
+
 test("an undo fills exactly the inputs its command takes: no field it does not take, none left out that it requires", () => {
   assert.deepEqual(problems(add({ undo: undo({ input: { note_id: "note.id", extra: "note.id" } }) }), remove()), ["Action notes.add: undo input field extra is not an input of notes.remove"]);
   assert.deepEqual(problems(add(), remove({ input_schema: { ...REMOVE_INPUT, properties: { note_id: ID, version: ID }, required: ["note_id", "version"] } })),
@@ -190,6 +198,9 @@ test("a result object is read from places the output declares", () => {
   assert.deepEqual(problems(subject({ id: "note.id" }, { output_schema: undefined })), ["Action notes.save: result subject position note.id is not in the output contract"], "no output schema declares nothing");
   assert.deepEqual(problems(subject({ revision: "note.version" })), ["Action notes.save: result subject positions must be written as paths in the output"]);
   assert.deepEqual(problems(subject({ id: "note.id", revision: 3 })), ["Action notes.save: result subject positions must be written as paths in the output"]);
+  assert.deepEqual(problems(subject({ id: "note.id", state: "note.version", made: true })), []);
+  assert.deepEqual(problems(subject({ id: "note.id", state: "note.status" })), ["Action notes.save: result subject position note.status is not in the output contract"]);
+  assert.deepEqual(problems(subject({ id: "note.id", made: false })), ["Action notes.save: result subject made must be true or left out"]);
 });
 
 test("CORE-14 input_subject is validated against input_schema just like result_subject", () => {
@@ -206,7 +217,7 @@ test("CORE-14 input_subject is validated against input_schema just like result_s
 });
 
 test("a result object that is not an object is refused, whatever it is: nothing else reports it, and at use the string would stop the Assistant after the change was made", () => {
-  const notAnObject = "Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision)";
+  const notAnObject = "Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision and state)";
   for (const declared of ["note.id", "", true, 0, 3, ["note.id"], []]) assert.deepEqual(problems(subject(declared)), [notAnObject], JSON.stringify(declared));
   for (const absent of [undefined, null]) assert.deepEqual(problems(subject(absent)), [], `${absent}: not declared`);
   assert.deepEqual(problems(subject(false)), [], "false: declared to answer with something else than its subject kind (134-4)");
@@ -330,7 +341,7 @@ test("the Kernel refuses a registration whose references do not hold, with the p
   assert.deepEqual(refused(fragments(fragmentChoice)), ["Action notes.fragments: target action notes.make of fragment offer make is not declared by the same provider, or has a different scope"]);
   assert.deepEqual(refused(subjects(subjectChoice)), ["Action notes.offers: target action notes.open of subject offer open is not declared by the same provider, or has a different scope"]);
   assert.deepEqual(refused(subject({ id: "note.key" })), ["Action notes.save: result subject position note.key is not in the output contract"]);
-  assert.deepEqual(refused(subject("note.id")), ["Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision)"]);
+  assert.deepEqual(refused(subject("note.id")), ["Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision and state)"]);
 });
 
 test("the Kernel reports a shape problem and a reference problem together, shape first, and a shape problem alone when the definition is incomplete", () => {
@@ -347,7 +358,7 @@ test("a Manifest whose references do not hold is not a Manifest: parsing it name
     "Action jobs.start: state position status is not in the output contract of jobs.status");
   assert.equal(manifestProblems(declarationManifest({ actions: [defined("notes.untitled", "command", { title: "" }), add()] })),
     "Action notes.untitled has incomplete input, output, permission, or display metadata；Action notes.add: undo command notes.remove is not declared by the same provider");
-  assert.equal(manifestProblems(declarationManifest({ actions: [subject("note.id")] })), "Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision)");
+  assert.equal(manifestProblems(declarationManifest({ actions: [subject("note.id")] })), "Action notes.save: the result subject declaration must be an object giving the output path of id (and optionally revision and state)");
   assert.throws(() => parsePluginManifest(declarationManifest({ actions: [add()] })), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid");
 });
 

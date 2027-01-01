@@ -20,10 +20,10 @@ type McpInspectHost = Pick<HostActionClients & HostActionDirectory, "inspectActi
 export const mcpGrantErrors = { action_revoked: mcpErrors.action_revoked, permission_revoked: mcpErrors.permission_revoked } as const;
 
 /** Internal runtimes cannot be impersonated by external MCP runtime: identities. */
-export const actionClientAudience = (clientId: string) => clientId.startsWith("agent:") ? "agent" as const : "mcp" as const;
+export const actionClientAudience = (clientId: string) => isHostAgentClient(clientId) ? "agent" as const : "mcp" as const;
 
 /** Who the Host asks as when it reads what a client may call (its access, its settings), not on the client's own calls (113 W1-e). */
-export const actionClientPrincipal = (clientId: string): CallPrincipal => clientId.startsWith("agent:") ? { kind: "system" } : { kind: "mcp_client", client_id: clientId };
+export const actionClientPrincipal = (clientId: string): CallPrincipal => isHostAgentClient(clientId) ? { kind: "system" } : { kind: "mcp_client", client_id: clientId };
 
 /** A system action that needs no permission, costs nothing and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
 export function openByDefault(view: ActionRow): boolean {

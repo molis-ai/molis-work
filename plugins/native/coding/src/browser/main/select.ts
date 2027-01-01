@@ -6,7 +6,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent } from "./read.js";
+import { stopLive, readCurrent, renderPriority } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -19,6 +19,7 @@ import { openingOf, replyInHand, roundEntries } from "./run-entries.js";
 import { roundGiven, turnNode } from "./run-turn.js";
 import { roundPictures } from "./run-pictures.js";
 import { planProposalCard } from "../plans.js";
+import { forkLine } from "./forks.js";
 import { sendBeside } from "./composer-mount.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
@@ -27,6 +28,7 @@ export function leaveSession(page: Page, flush = true) {
   // A name being written is kept for the conversation it was written on.
   q("[data-coding-title-place]").querySelector<HTMLInputElement>("input")?.blur();
   // A choice open in a dialog belongs to the session it was opened on: switching closes it unsaved.
+  s.leaveOverlap?.();
   s.materialTicket++;
   s.goalTicket++;
   s.goalReading++;
@@ -84,6 +86,7 @@ export async function load(page: Page, id: string) {
   q("[data-coding-outcomes]").hidden = true;
   leaveSession(page);
   s.current = id;
+  renderPriority(page, "", false);
   draft.release();
   s.generation++;
   s.loading = false;
@@ -417,8 +420,9 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   markWriting(run, all, ordered);
   placeSources(page, block, run, ordered);
   placePictures(page, block, run, ordered);
-  const cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
+  const branch = forkLine(page, block, run), cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
   ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
+  if (branch) ordered.push(branch);
   if (last) ordered.push(...keptPlace(page, block, over, all));
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
   placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);

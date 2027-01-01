@@ -4,6 +4,9 @@ import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, Agen
 import type { AgentHandoutOriginal } from "./agent-host-start.js";
 import type { AgentPendingQuestion } from "./agent-interaction.js";
 
+/** The step that stands for the whole of a work on its conversation's board: the Host opens it, and the work's rounds stand on it. */
+export const WORK_STEP = "work";
+
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
 export type AgentCollaborationObservation = "pending" | "satisfied" | "failed" | "unknown";
 
@@ -207,8 +210,16 @@ export interface AgentCollaborationPort {
    * included. With a session, in that one alone: the person let it go on.
    */
   ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, session_id?: string): void;
-  /** `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. */
-  control(project: string, control: AgentCollaborationControl, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>): Promise<AgentCollaborationSessionView>;
+  /**
+   * `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. `by_round`: a round of the
+   * conversation gives the wait up itself, told to by the person, and answers for what comes of that: nothing is counted as left undone by it.
+   */
+  control(project: string, control: AgentCollaborationControl & { readonly by_round?: true }, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>,
+    /**
+     * With `cancel-wait`: the round about to be stopped with all the session waits for. A wait that is over and that very round has to take up is given up too, by stopping
+     * it: nothing goes on from that wait then. Where the stop fails the round keeps it. Without this, or for another round, such a wait is refused as ended.
+     */
+    stopping?: { readonly run_id: string; stop(): Promise<void> }): Promise<AgentCollaborationSessionView>;
   /** A person changes the steps of a conversation's board. It applies to the board as it is now; the step's own state guards it (decision 88 D6). */
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
@@ -219,7 +230,7 @@ export interface AgentCollaborationPort {
    * stands for that round: asked again in it, it is given back without a card. With `lasting`, the card also offers to let this conversation's
    * plugin hand work to that one for good, kept (`capability.handWork`) before the answer is given back.
    */
-  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: import("../platform/permissions.js").HandsTo; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true }):
+  askHandout?(run: AgentRunRef, question: { title: string; document: import("./agent-host-reviews.js").AgentToolOperationReviewDocument; hands_to: import("../platform/permissions.js").HandsTo; lasting: boolean; /** It is about a round to come: a no to it is none to handing over now. */ later?: true; /** What the card names under `document.sends`. */ sends?: readonly import("./agent-host-reviews.js").AgentSend[] }):
     Promise<{ folder?: string; lasting: boolean } | undefined>;
 }
 
@@ -469,6 +480,8 @@ export interface AgentConversationBoardPort {
   standing(taskboard_id: string, session_id: string): string | undefined;
   /** The step this round was the latest to run on, whether it is over or not. Synchronous. */
   stepOf(taskboard_id: string, run_id: string): string | undefined;
+  /** The step the round stood on that sent this helper off, by the helper's latest run: what it brings has the conversation go on only from there. */
+  sentFrom(taskboard_id: string, run_id: string): string | undefined;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**

@@ -50,7 +50,7 @@ export interface ArtifactPluginInput { plugin_id: string; plugin_title: string; 
 const bindInput = object({ reference, plugin_id: id, port: id, restore: { type: "boolean" } }, ["reference", "plugin_id", "port"]);
 const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plugin_title: text, port: text,
   source: { enum: ["this", "another-version", "plugin", "none"] }, source_title: nullable(text) })) });
-const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifact", title_text: { key: "workbench.object-kind.artifact" }, surface: "artifacts", glyph: "package" }], "project artifacts", read);
+const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifact", title_text: { key: "workbench.object-kind.artifact" }, surface: "artifacts", glyph: "package", watchable: true }], "project artifacts", read);
 const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "Artifacts", surface: "artifacts" }], "项目成果", read);
 
 const SEARCHABLE_FIELDS: ReadonlySet<string> = new Set(["title", "name", "text", "content", "body", "filename", "description", "summary", "caption", "label", "heading", "notes", "markdown", "cells"]);
@@ -96,7 +96,7 @@ export const artifactsActions = {
   pluginInputs: ofVersion(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs", "可以接这一版的插件输入",
     "List input ports of enabled plugins that accept this revision's type and what each currently reads. Do not change bindings.", "query", object({ reference }), pluginInputsOutput)),
   bindPluginInput: onlyPeople(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs.bind",
-    "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "local_write",
+    "把这一版交给插件的输入", "Pin a plugin input port to read this fixed version until restored; set restore to true to return to the original source.", "local_write",
     bindInput, pluginInputsOutput, write)),
   projectReference: define<{ filename: string; content_base64: string }>()("references.open", "打开项目结果引用", "Use the restricted reader to open a project:// or relative reference within the current workspace. A caller-supplied root directory is not accepted.", "query",
     projectReferenceInput, object({ filename: text, content_base64: text }), [...read, "workspace:read"]),
@@ -243,12 +243,15 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(jsonBody(await bodyOf(ports, artifact, caller))) : undefined;
       const scope = { kind: "personal" as const, id: ports.projectId };
       const currentProject = (project: string | null | undefined) => project == null || project === ports.projectId;
-      const edges = ports.ledger.list({ actor_id: caller.actor_id, scope });
-      const attached = edges.filter(edge => { const kind = linkKindOf(ports.linkKinds, edge); return kind !== null && !kind.proposal
+      let edges: ReturnType<typeof ports.ledger.list> | null;
+      // The version itself is still there to read when what links to it is not.
+      try { edges = ports.ledger.list({ actor_id: caller.actor_id, scope }); }
+      catch (error) { if (!(error instanceof ActionError) || error.code !== "artifacts.links_unread") throw error; edges = null; }
+      const attached = edges?.filter(edge => { const kind = linkKindOf(ports.linkKinds, edge); return kind !== null && !kind.proposal
         && edge.target.module === "artifacts" && edge.target.id === reference.version_uuid
         && currentProject(edge.target.project_id) && currentProject(edge.source.project_id) && edge.source.object_type !== undefined; })
         .map(edge => ({ kind: edge.source.object_type!, id: edge.source.id }));
-      return artifactAnalysisContext(artifact, attached, { request: input, caller }, kept);
+      return artifactAnalysisContext(artifact, attached ?? null, { request: input, caller }, kept);
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
       return Promise.all(newestReadable(ports).map(async (record): Promise<SearchEntry> => {

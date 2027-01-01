@@ -2,7 +2,6 @@ import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, collectPages, composing, createElement as makeEl, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
@@ -457,9 +456,9 @@ export function inboxClient(host: InboxHost): void {
   const rows = () => all("[data-inbox-rows] [data-inbox-row]");
   const rowOf = (key: string) => q('[data-inbox-rows] [data-inbox-row][data-inbox-entry-key="' + CSS.escape(key) + '"]');
   const listen = (type: string, listener: EventListener) => { root.addEventListener(type, listener); scope.own(() => root.removeEventListener(type, listener)); };
-  let epoch = 0, reads = new AbortController(), visibleSignal = scope.signal;
-  const change = () => { epoch++; reads.abort(); reads = new AbortController(); compose.resetBusy(); };
-  const guard = () => { const current = epoch; return () => { scope.assertCurrent(); if (!scope.visible || current !== epoch || !root.isConnected) throw new DOMException("View changed", "AbortError"); }; };
+  let reads = new AbortController(), visibleSignal = scope.signal;
+  const change = () => { reads.abort(); reads = new AbortController(); compose.resetBusy(); };
+  const guard = () => { const { signal } = reads; return () => { scope.assertCurrent(); if (!scope.visible || signal.aborted || !root.isConnected) throw new DOMException("View changed", "AbortError"); }; };
   const api = async <T>(path: string, method: "GET" | "POST" = "GET", body?: unknown, signal?: AbortSignal): Promise<T> => {
     const check = guard();
     const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: signal ? AbortSignal.any([reads.signal, signal]) : reads.signal, method, body });
@@ -470,13 +469,9 @@ export function inboxClient(host: InboxHost): void {
   let itemTab = false;
   const page: InboxPage = {
     host, root, state, q, all, rows, rowOf, shownRows: () => rows().filter(row => !row.hidden),
-    write: async (key: string, status: AttentionStatus, revision?: number) => {
-      const { entry } = await molisWorkRequest<{ entry: { revision: number; status: AttentionStatus } }>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
-        { scope, method: "POST", body: { status, ...(revision && revision > 0 ? { seen_revision: revision } : {}) } });
-      return entry;
-    },
     refreshEntries: keys => stage.refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }),
-    open: (key, focus) => { stage.open(key, focus); },
+    get selection() { return reads.signal; },
+    open: (key, focus) => stage.open(key, focus),
     collapse: focusRow => {
       // A directory entry owns an item tab. Let the workbench activate its list and persist that choice.
       if (itemTab && scope.visible) host.openPlugin(INBOX_PLUGIN_ID);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { AgentReviewDecisionInput, AgentReviewDocument, AgentReviewRequest, AgentRunRef, AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewDecisionInput, AgentReviewDocument, AgentReviewRequest, AgentRunRef, AgentSend, AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reviewProposalVersion, type ReviewPermission } from "./review-decisions.js";
 import type { AgentReviewQueue } from "./reviews.js";
 
@@ -11,6 +11,8 @@ export interface PersonQuestion {
   readonly document: AgentReviewDocument;
   /** What a yes may stand for from now on: the card offers it, and it is kept before the answer is given. */
   readonly lasting?: ReviewPermission;
+  /** What the card offers to let with the same lasting yes (`AgentToolOperationReviewDocument.sends`). */
+  readonly sends?: readonly AgentSend[];
   /** That is all it asks: let for good on another card, it needs no word here any more. */
   readonly alone?: true;
   /** The person said yes and wants this conversation asked no more (`remember: "conversation"`): done before the answer is given. */
@@ -67,7 +69,8 @@ export async function askInQueue(queue: AgentReviewQueue, asking: Asking, questi
         queue.consumeApproval(review_id);
         // One that could not be turned off is a yes for this time, and its card says so.
         if (decision.remember === "conversation") await question.noMore?.().catch(() => queue.rememberFailed(review_id, { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.step-pause-stays" }));
-        const kept = lasting && decision.remember === "permanent" && await queue.keepRule(request, lasting, receipt);
+        const always = decision.remember === "permanent" || decision.remember === "sends", kept = lasting && always && await queue.keepRule(request, lasting, receipt);
+        if (always && question.sends) await queue.keepSends(request, question.sends, decision.remember === "sends", receipt);
         answer({ yes: true, decision, ...(kept ? { kept } : {}) });
         if (kept) for (const other of others) if (other !== waiting && isDeepStrictEqual(other.lasting, lasting)) other.takeBack(true);
         return queue.settle(review_id, { ok: true });

@@ -127,12 +127,13 @@ export function renderUpdateSettings(view: MolisWorkSettingsView, href: (path: s
   const links = UPDATE_SETTINGS_PAGES.map(({ id }) => {
     const name = settingsPageTitle(id);
     return renderSettingRow({ name, hint: hints[id], control: renderButton({
-      label: open, variant: "secondary", size: "sm", href: href(settingsSectionPath(id)), attrs: { "aria-label": `${open} ${name}` },
+      label: open, variant: "secondary", size: "sm", href: href(settingsSectionPath(id)),
+      attrs: { "aria-label": uiText.text("workbench.settings-update.open-page", { name }) },
     }) });
   });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
-    <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}</div>
+    <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}<p class="settings-form-error" role="alert" hidden></p></div>
     ${runningSection()}${version}${renderSettingsSection({ body: links.join("") })}
   </section>`;
 }

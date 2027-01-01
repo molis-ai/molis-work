@@ -4,9 +4,8 @@ import { status, api, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
 import { el } from "../dom.js";
 import type { RunView } from "./shapes.js";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, editedPaths } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRoundTally, type ChangeTally, type RoundNet, type RoundWrite } from "../../net-change.js";
-import { editedPaths } from "../../round-checks.js";
 
 /** The header names the folder; the full path stays one hover away. */
 export function showWorkspace(page: Page, path: string | null | undefined, fallback: string) {

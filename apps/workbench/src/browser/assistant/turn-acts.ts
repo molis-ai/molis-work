@@ -91,6 +91,12 @@ export function createTurnActs(options: Options) {
       adoptView(current.work_id, next);
     } catch (error) { host.showToast?.(error, true); }
   };
+  thread.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-put-in-undo]");
+    if (!button) return;
+    button.disabled = true;
+    void takeBack(button.dataset.putInUndo!).finally(() => { button.disabled = false; });
+  }, { signal: session.signal });
   const openMenu = async (button: HTMLElement, subject: Subject, run: string) => {
     if (from === button) { menu.hidePopover(); return; }
     const turn = ++menuTurn;
@@ -163,11 +169,11 @@ export function createTurnActs(options: Options) {
   const changes = bindReadingChanges(thread, {
     opening: release,
     async read(id, signal) {
-      const current = work(), [, run, ...rest] = id.slice(0, id.lastIndexOf("@")).split(":"), made = session.view?.rounds.find(round => round.run_id === run)?.made?.find(one => `${one.subject.kind}:${one.subject.id}` === rest.join(":"));
-      if (!current || !made) return "";
-      const query = new URLSearchParams({ run: run!, kind: made.subject.kind, id: made.subject.id });
+      const current = work(), [what, run, ...rest] = id.slice(0, id.lastIndexOf("@")).split(":"), made = session.view?.rounds.find(round => round.run_id === run)?.made?.find(one => `${one.subject.kind}:${one.subject.id}` === rest.join(":"));
+      if (!current || what !== "files" && !made) return "";
+      const query = new URLSearchParams(made ? { run: run!, kind: made.subject.kind, id: made.subject.id } : { run: run!, files: "1" });
       const read = await api<AssistantChanges>(workApiPath(current.work_id, "/changes?" + query), "GET", undefined, undefined, signal);
-      return read.changes.map(change => (read.changes.length > 1 ? `<p class="assistant-change-name">${escapeHtml(change.name)}</p>` : "") + difference(change)).join("");
+      return read.changes.map(change => (read.changes.length > 1 || what === "files" ? `<p class="assistant-change-name">${escapeHtml(change.name)}</p>` : "") + difference(change)).join("");
     },
     words: { loading: readText("workbench.assistant-tabs.loading"),
       failed: error => molisWorkRequest.text(error, readText("workbench.assistant-reading.changes-failed")), empty: readText("workbench.assistant-reading.no-changes") },

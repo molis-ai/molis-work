@@ -1,3 +1,4 @@
+import { MiniElement } from "./fixtures/mini-element.js";
 import { releasePage } from "./fixtures/release-pages.js";
 import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
@@ -82,7 +83,7 @@ test("Todo status history and notifications use the actor, title and status in t
     const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
     const summary = node(), notes: string[] = [];
     const page = {
-      el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
+      host: { scope: { alive: true } }, el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
       setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
       state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
       request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
@@ -478,7 +479,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
     root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
     route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
     confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
-    scope: { signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
+    scope: { get alive() { return !controller.signal.aborted; }, signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
     onRefresh: () => () => {}, onOpenRecord: () => () => {},
   };
   const page = todoBrowser.todoPage(host, bench);
@@ -548,6 +549,15 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   await todoBrowser.runCommand(page, viewBtn);
   assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "commands.ts must CSS.escape target.id");
 
+  const readBack = new NodeStub();
+  readBack.matchedSelectors.add("[data-todo-read-back]");
+  let flushes = 0;
+  page.flush = async () => { flushes++; };
+  const beforeRead = loads;
+  await todoBrowser.runCommand(page, readBack);
+  assert.equal(flushes, 0, "a refresh must not submit the draft");
+  assert.equal(loads, beforeRead + 1);
+
   // 4. Lifecycle cleanup: window resize (events + detail-pops) and beforeunload bind with scope.signal; scope.own clears noteTimer and searchTimer.
   const resizeBound = winListeners.filter((l) => l.type === "resize");
   assert.equal(resizeBound.length >= 2 && resizeBound.every((l) => l.signal === controller.signal), true,
@@ -582,112 +592,41 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   }).outputFiles[0]!.text;
   const word = pageText("zh", "todo");
 
-  class MiniEl extends EventTarget {
-    hidden = false;
-    disabled = false;
-    isConnected = true;
-    innerHTML = "";
-    textContent = "";
+  class MiniEl extends MiniElement {
     focused = 0;
-    dataset: Record<string, string> = {};
-    attrs = new Map<string, string>();
-    classes = new Set<string>();
-    children: MiniEl[] = [];
-    parent: MiniEl | null = null;
     animations: Array<{ finished: Promise<void> }> = [];
-    classList = {
-      add: (...names: string[]) => { for (const n of names) this.classes.add(n); },
-      remove: (...names: string[]) => { for (const n of names) this.classes.delete(n); },
-      toggle: (name: string, force?: boolean) => { const on = force ?? !this.classes.has(name); if (on) this.classes.add(name); else this.classes.delete(name); return on; },
-      contains: (name: string) => this.classes.has(name),
-    };
-    constructor(readonly role?: string) {
-      super();
-      if (role) this.attrs.set("role", role);
-    }
-    appendChild(child: MiniEl) { child.parent = this; this.children.push(child); return child; }
-    remove() {
-      this.isConnected = false;
-      if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
-      this.parent = null;
-    }
-    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
-    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
-    removeAttribute(name: string) { this.attrs.delete(name); }
-    hasAttribute(name: string) { return this.attrs.has(name); }
-    focus() { this.focused += 1; }
+    override focus() { this.focused++; }
     getAnimations() { return this.animations; }
-    contains(other: unknown): boolean {
-      let cur = other as MiniEl | null;
-      while (cur) { if (cur === this) return true; cur = cur.parent; }
-      return false;
-    }
-    matches(selector: string): boolean {
-      return selector.split(",").map(s => s.trim()).some(part => {
-        if (part === ":disabled") return this.disabled;
-        if (part === "[aria-disabled=true]") return this.attrs.get("aria-disabled") === "true";
-        if (part === "[hidden]") return this.hidden;
-        if (part === "[inert]") return this.attrs.has("inert");
-        if (part === '[role="listbox"]') return this.attrs.get("role") === "listbox";
-        if (part === '[role="option"]') return this.attrs.get("role") === "option";
-        if (part === "[data-todo-row]") return "todoRow" in this.dataset;
-        if (part === "[data-todo-done]") return "todoDone" in this.dataset;
-        if (part === '[data-todo-batch-action="clear"]') return this.dataset.todoBatchAction === "clear";
-        const rowMatch = /^\[data-todo-row="([^"]+)"\]$/u.exec(part);
-        if (rowMatch) return this.dataset.todoRow === rowMatch[1];
-        return false;
-      });
-    }
-    closest(selector: string): MiniEl | null {
-      let cur: MiniEl | null = this;
-      while (cur) { if (cur.matches(selector)) return cur; cur = cur.parent; }
-      return null;
-    }
-    querySelector(selector: string): MiniEl | null { return this.querySelectorAll(selector)[0] ?? null; }
-    querySelectorAll(selector: string): MiniEl[] {
-      const out: MiniEl[] = [];
-      const walk = (node: MiniEl) => {
-        for (const child of node.children) {
-          if (child.matches(selector)) out.push(child);
-          walk(child);
-        }
-      };
-      walk(this);
-      return out;
-    }
   }
 
   const setup = (opts: { still?: boolean; onLoad?: () => Promise<void> } = {}) => {
     let alive = true;
     const controller = new AbortController();
-    const rowsEl = new MiniEl("listbox");
-    const row1 = new MiniEl("option");
-    row1.dataset = { todoRow: "t1", todoStatus: "open" };
-    const done1 = new MiniEl();
-    done1.dataset = { todoDone: "t1" };
-    row1.appendChild(done1);
-    const row2 = new MiniEl("option");
-    row2.dataset = { todoRow: "t2", todoStatus: "open" };
-    const done2 = new MiniEl();
-    done2.dataset = { todoDone: "t2" };
-    row2.appendChild(done2);
-    rowsEl.appendChild(row1);
-    rowsEl.appendChild(row2);
-
-    const batchBar = new MiniEl();
+    const bench = new MiniEl("body"), rowsEl = new MiniEl("div");
+    rowsEl.setAttribute("role", "listbox");
+    const row = (id: string) => {
+      const entry = new MiniEl("div"), done = new MiniEl("button");
+      entry.setAttribute("role", "option");
+      entry.dataset.todoRow = done.dataset.todoDone = id;
+      entry.dataset.todoStatus = "open";
+      entry.append(done);
+      rowsEl.append(entry);
+      return entry;
+    };
+    const row1 = row("t1"), row2 = row("t2");
+    const batchBar = new MiniEl("div"), clearBtn = new MiniEl("button");
     batchBar.hidden = true;
-    const clearBtn = new MiniEl();
-    clearBtn.dataset = { todoBatchAction: "clear" };
-    batchBar.appendChild(clearBtn);
-    const bench = new MiniEl();
-    bench.appendChild(rowsEl);
-    bench.appendChild(batchBar);
+    clearBtn.dataset.todoBatchAction = "clear";
+    batchBar.append(clearBtn);
+    bench.append(rowsEl, batchBar);
 
     const reflowCalls: unknown[] = [];
-    const notes: string[] = [];
+    const notes: { text: string; options: unknown }[] = [];
     const failures: unknown[] = [];
     let loads = 0;
     let detailOpens = 0;
+    const readDetail = async () => { detailOpens++; };
+    const statuses: string[] = [];
 
     const page: Record<string, unknown> = {
       host: { scope: { get alive() { return alive; }, signal: controller.signal } },
@@ -704,11 +643,14 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
         picked: new Set<string>(),
         selected: { id: "t1" },
       },
-      request: async () => ({ item: { id: "t1", title: "Task 1", status: "done" }, change_id: "c1" }),
+      request: async (_method: string, _url: string, { status }: { status: string }) => {
+        statuses.push(status);
+        return { item: { id: "t1", title: "Task 1", status }, change_id: "c1" };
+      },
       load: async () => { loads += 1; if (opts.onLoad) await opts.onLoad(); },
       rowOf: (id: string) => (page.state as { items: { id: string }[] }).items.find(item => item.id === id),
-      openDetail: async () => { detailOpens += 1; },
-      showNote: (text: string) => { notes.push(text); },
+      openDetail: readDetail, refreshDetail: readDetail,
+      showNote: (text: string, options: unknown) => { notes.push({ text, options }); },
       showFailure: (err: unknown) => { failures.push(err); },
       settled: (draw: () => void) => { draw(); },
       paintListChrome: () => {},
@@ -740,7 +682,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     mod.installSelect(page);
 
     return {
-      page, rowsEl, row1, row2, batchBar, clearBtn, reflowCalls, notes, failures,
+      page, rowsEl, row1, row2, batchBar, clearBtn, reflowCalls, notes, failures, statuses,
       loads: () => loads,
       detailOpens: () => detailOpens,
       unmount() { alive = false; controller.abort(); },
@@ -803,20 +745,31 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     picked.add("t2");
     (s.page.paintPicks as () => void)();
     assert.equal(s.batchBar.hidden, false);
-    const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", isComposing: false, keyCode: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
-    Object.defineProperty(esc, "target", { value: s.clearBtn });
-    s.batchBar.dispatchEvent(esc);
+    s.clearBtn.dispatchEvent({ type: "keydown", ...{ key: "Escape", keyCode: 0 } });
     assert.equal(picked.size, 0);
     assert.equal(s.batchBar.hidden, true);
     assert.equal(s.row2.focused, 1, "Escape on Todo batch bar restores focus to first picked row");
 
     picked.add("t1");
     (s.page.paintPicks as () => void)();
-    const click = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
-    Object.defineProperty(click, "target", { value: s.clearBtn });
-    s.batchBar.dispatchEvent(click);
+    s.clearBtn.click();
     assert.equal(picked.size, 0);
     assert.equal(s.batchBar.hidden, true);
     assert.equal(s.row1.focused, 1, "Clear button click on Todo batch bar restores focus to first picked row");
+  }
+  {
+    const s = setup({ still: true, onLoad: async () => { throw new Error("List unavailable"); } });
+    const state = s.page.state as { query: string; items: unknown[] };
+    state.query = "Task";
+    const tick = () => (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    const saving = tick();
+    state.items = structuredClone(state.items); // Same rows reloaded before the write answered.
+    await saving;
+    assert.equal(s.failures.length, 0);
+    assert.equal(s.notes.length, 1);
+    assert.ok(s.notes[0]!.text.includes(word("todo.note.completed", { title: "Task 1" })));
+    assert.deepEqual(structuredClone(s.notes[0]!.options), { undo: { change_id: "c1" }, refresh: true });
+    await tick();
+    assert.deepEqual(s.statuses, ["done", "open"], "the same row in search reopens the completed to-do");
   }
 });

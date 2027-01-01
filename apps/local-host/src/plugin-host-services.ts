@@ -119,7 +119,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const { objects, ...target } = said ?? {};
         if (target.subjects && objects !== "same") noteChangedObjects(context.install_id, target.subjects);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
-        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone" });
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone", made: objects === "made" });
       }
     }, active: () => active });
   let disposeArtifacts = () => {};
@@ -624,7 +624,7 @@ function vouchedOpen(files: PluginOwnerFilesReader): PluginOwnerFilesReader["ope
   };
 }
 
-function vouchOwnerFiles(ownerFiles: PluginOwnerFilesClient): PluginOwnerFilesClient {
+export function vouchOwnerFiles(ownerFiles: PluginOwnerFilesClient): PluginOwnerFilesClient {
   // Vouch Host refusals from `rootPath`/`stat`/`read`/`list`/`write` and `writer.*`, while never vouching raw errors thrown by the plugin's `run` callback.
   return Object.freeze<PluginOwnerFilesClient>({
     rootPath: () => vouchHostRefusal(() => ownerFiles.rootPath()),

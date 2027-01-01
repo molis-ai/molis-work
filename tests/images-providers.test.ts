@@ -357,7 +357,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   };
 
   await submitForm();
-  assert.match(getNode("[data-images-note]").textContent, /无法确认操作是否完成|提交结果未确认/u);
+  assert.match(getNode("[data-images-note]").textContent, /操作结果未确认|提交结果未确认/u);
   const storedAfterFirst = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: { request_id: string; fingerprint: string } | null };
   assert.ok(storedAfterFirst.pending?.request_id && storedAfterFirst.pending?.fingerprint,
     "both retry credentials remain in sessionStorage after malformed 200 JSON");
@@ -369,7 +369,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.equal(posts.length, 2, "the person explicitly retries once");
   assert.deepEqual(posts[1], posts[0], "the retry keeps the exact original body and request_id");
   assert.equal(posts[0]!.request_id, storedAfterFirst.pending!.request_id);
-  assert.deepEqual(postKeys, [posts[0]!.request_id, posts[0]!.request_id], "an explicit retry reuses the write key");
+  assert.ok(postKeys[0] && postKeys[1] && postKeys[0] !== postKeys[1], "each send has its own write key: the Host refuses one it has already served, and `request_id` is what names the job");
   assert.deepEqual(posts[0]!.model, request.model);
   assert.equal(JSON.stringify(Object.fromEntries(Object.entries(posts[0]!).filter(([k]) => k !== "request_id"))), storedAfterFirst.pending!.fingerprint);
   assert.equal(accepted[0]!.status, 202);

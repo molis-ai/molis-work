@@ -118,9 +118,7 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
     return;
   }
   if (action === "takeover" || action === "handback") {
-    sendRaw({ type: action });
-    if (action === "handback")
-      window.molisAnnounce?.(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
+    if (!sendRaw({ type: action })) chrome.showError(undefined, globalThis.t.text("workbench.side-panel-browser.not-connected"));
     return;
   }
   if (action === "approve-once" || action === "reject" || action === "approve-site") {
@@ -189,6 +187,7 @@ function bindBrowserDom(
   session: BrowserSession,
   ready: () => boolean,
   viewport: () => { width: number; height: number; dpr: number },
+  paintTransfer: () => void,
   onShown: (detail: SideShown<{ url?: string }>["detail"]) => void,
 ): void {
   const { root, chrome, sendRaw, focusPage, navigate } = session;
@@ -231,6 +230,8 @@ function bindBrowserDom(
       focusPage();
     }
   });
+  // WebKit gives a pressed button no focus: the address would lose it, and the button go before the press was over.
+  root.querySelector(".side-browser-go")?.addEventListener("mousedown", (event) => event.preventDefault());
   root.addEventListener("click", (event) => void handleBrowserClick(session, event));
   chrome.fileInput.addEventListener("change", () => void uploadChosenFiles(session));
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -238,7 +239,7 @@ function bindBrowserDom(
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       if (ready() && chrome.view.clientWidth) sendRaw({ type: "resize", viewport: viewport() });
-      if (session.state) chrome.renderControl(session.state);
+      if (session.state) { chrome.renderControl(session.state); paintTransfer(); }
     }, 120);
   }).observe(chrome.view);
   document.addEventListener("molis:side-shown", (event) => {
@@ -279,7 +280,7 @@ export function mountBrowser() {
     state: null,
     submittedAddress: null,
     fileChoice: null,
-    sendRaw: () => {},
+    sendRaw: () => false,
     navigate: () => {},
     post: <T>(path: string, body: unknown) =>
       molisWorkRequest<T>("/projects/" + encodeURIComponent(projectId) + "/api/browser/" + path + ofPage(), {
@@ -304,7 +305,7 @@ export function mountBrowser() {
     session: () => pages.session,
     fail,
   });
-  const { renderSites, toggle } = bindSites(sitesBox, current, fail);
+  const { renderSites, toggle } = bindSites(projectId, sitesBox, current, fail);
   let ws: ReturnType<typeof createBrowserSocket>;
   /** The page on show has been drawn: until then a click would land on something the person has not seen. */
   let painted = false;
@@ -316,7 +317,7 @@ export function mountBrowser() {
       ws?.turn();
     },
     listed() {
-      if (session.state) chrome.renderControl(session.state);
+      if (session.state) { chrome.renderControl(session.state); ws.paintTransfer(); }
       recheck();
     },
     inUse: () => root.contains(document.activeElement),
@@ -376,7 +377,7 @@ export function mountBrowser() {
 
   document.addEventListener("visibilitychange", ws.syncVisible);
   ws.connect();
-  bindBrowserDom(session, ws.isReady, viewport, (detail) => {
+  bindBrowserDom(session, ws.isReady, viewport, ws.paintTransfer, (detail) => {
     const now = detail.open !== false,
       came = now && !shown;
     shown = now;

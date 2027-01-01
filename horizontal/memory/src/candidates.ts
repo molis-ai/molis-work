@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentMemoryMeta, AgentMemorySourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/services/memory";
 import type {
@@ -8,7 +9,7 @@ import type {
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemorySource, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
-import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, evidenceAfter, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { matterStands, toldElsewhere } from "./matters.js";
@@ -17,8 +18,8 @@ import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryCardsApi } from "./cards.js";
 import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
-import { readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
-import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { cardMemorySpaces, reachesPlugin, readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
+import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
@@ -192,9 +193,10 @@ export function createMemoryCandidates(ports: {
     const held = await ports.backend.withCaller(candidateCaller).candidates.propose({ text, origin: why || `Suggestion · ${input.from}`, tags: [input.from, input.kind],
       meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}), expected_version: 0, operation_id: mark.operation_id, ...optSignal(caller.signal) });
+    const fromPlugin = !caller.person && (reachesPlugin(caller) || caller.consumer === "plugin");
     const record: MemoryCandidateRecord = { candidate_id: held.candidate_id, version: held.version,
       ...(held.sources?.length ? { source_refs: held.sources.map(({ event_id, version }) => ({ event_id, version })) } : {}), actor_id: caller.actor_id, spaces: [here], character_id: input.character_id ?? null,
-      formal_expires_at: formalExpiry, kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why, ...(why ? { why_in_origin: true as const } : {}),
+      formal_expires_at: formalExpiry, ...(fromPlugin ? { from_plugin: true as const } : {}), kind: input.kind, text, applies: input.applies ?? {}, basis: input.basis, why, ...(why ? { why_in_origin: true as const } : {}),
       from: input.from, work, hold_reason: input.hold_reason ?? looksLikeInstruction(text), supersedes: input.supersedes ?? null, card_id: new_card ? null : input.card_id ?? null, new_card, state: "pending", created_at: at, memory_id: null };
     ports.ledger.transaction(() => {
       if (ports.operations.find(caller, "propose")?.phase === "committed") return;
@@ -289,6 +291,7 @@ export function createMemoryCandidates(ports: {
       }
       // Only the words the person changed: the suggestion itself was checked when it was made.
       if (text !== record.text && (await backend.screen?.(text))?.vendor_key) throw vendorKeyRefused("Accepted words carry a provider key");
+      const named = await withoutKeyedTitle(ports.backend, holder);
       const targetId = candidate?.replacement?.memory_id ?? original?.memory_id ?? record.supersedes;
       const target = targetId ? entries.find(one => one.entry.memory_id === targetId)
         : original ? undefined : entries.find(one => one.meta.kind === record.kind && one.meta.expires_at === record.formal_expires_at
@@ -312,7 +315,7 @@ export function createMemoryCandidates(ports: {
       const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
       if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
-      const at = decision.at, origin = formatOrigin({ ...holder, project_id: record.spaces[0]! }, record.spaces, "accepted", ports.date(at), { why: record.why });
+      const at = decision.at, origin = formatOrigin({ ...named, project_id: record.spaces[0]! }, record.spaces, "accepted", ports.date(at), { why: record.why });
       if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
       // An ordinary correction changes the words under the limits the person has chosen since.
       const limits = record.supersedes && !candidate?.replacement ? target?.meta : undefined;
@@ -320,14 +323,18 @@ export function createMemoryCandidates(ports: {
         ? target?.meta.expires_at ?? null : record.formal_expires_at;
       const held = candidate?.meta ?? (original ? entries.find(one => one.entry.memory_id === candidateId)?.entry.meta : undefined);
       const added = record.new_card ? ports.cards.accepted(caller.actor_id, record.new_card, candidateId) : undefined, card = added ?? ports.cards.chosen(caller, record.card_id);
+      const pluginOrigin = Boolean(record.from_plugin || held?.namespace || held?.classification?.scenes?.some(isPluginSceneName));
+      const spaces = target?.meta.spaces ?? (record.spaces.length === 1
+        ? cardMemorySpaces(pluginOrigin ? { plugin_id: held?.namespace ?? "plugin" } : caller, record.kind, record.spaces[0]!, card?.everywhere === true)
+        : (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces));
       const facts = { kind: record.kind, source: "accepted" as MemorySource, basis: record.basis,
         evidence: [{ kind: "work" as const, text: record.why.slice(0, 200), ...(record.work ? { ref: { kind: "work", id: record.work.work_id } } : {}), at }],
         applies: limits?.applies ?? record.applies, expires_at: formalExpiry, approved_by: { by: "person" } as MemoryApproval,
-        spaces: target?.meta.spaces ?? (card?.everywhere ? [MEMORY_EVERYWHERE] : record.spaces), character_id: target ? target.meta.character_id : record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
+        spaces, character_id: target ? target.meta.character_id : record.character_id, plugin_id: target?.meta.plugin_id ?? held?.namespace ?? null };
       let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
-          evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
+          evidence: evidenceAfter({ text: target.entry.text, evidence: target.meta.evidence }, text, facts.evidence), updated_at: at };
         const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, record.supersedes ? input.expected_target_version : candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),

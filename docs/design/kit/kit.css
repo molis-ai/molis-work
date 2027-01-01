@@ -2288,6 +2288,8 @@
     & .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
     & .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
     & .assistant-folder-list small, & .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    & .assistant-put-in { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--surface-soft); }
+    & .assistant-put-in > .mw-note { flex: 1 1 12em; min-width: 0; margin: 0; overflow-wrap: anywhere; } & .assistant-put-in > .mw-btn { margin-left: auto; }
     & .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
     & .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
     & [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
@@ -2399,7 +2401,7 @@
     /* What needs the person: a question to answer, or an exact effect to allow. */
     & .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
     & .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
-    & .assistant-card p { margin: 0; }
+    & .assistant-card p { margin: 0; } & .assistant-card[data-tool-part] { box-shadow: 0 0 0 1px var(--line); }
     & .assistant-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     @media (hover: hover) { & .assistant-card-actions > [data-assistant-decision] { counter-increment: assistant-answer; &::before { content: counter(assistant-answer) / ""; font-variant-numeric: tabular-nums; opacity: .6; } } & .assistant-card-actions { counter-reset: assistant-answer; } }
     & .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }

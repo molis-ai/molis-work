@@ -50,8 +50,8 @@ export function forgetProactiveProject(db: DatabaseSync, project: string): void 
 }
 
 /**
- * The one gate for work the Assistant begins with nobody asking (decision 141; 117-7 and 120-4 go through it too): whether it may look now, and what
- * it may still say today. Asked again inside the write that begins a look, so two windows or two projects at once never begin one too many.
+ * The one gate for work the Assistant begins with nobody asking (decision 141; 117-7 goes through it too): whether it may look now, and what
+ * it may still say today. What the person asked for goes on once what it waits for is here, and is none of this (decision 153). Asked again inside the write that begins a look, so two windows or two projects at once never begin one too many.
  */
 export class ProactiveGate {
   constructor(private readonly db: DatabaseSync, private readonly settings: Settings, private readonly actorId: string, private readonly now: () => Date, private readonly zone: () => string) {}
@@ -72,6 +72,10 @@ export class ProactiveGate {
   latest(): ProactiveLook[] {
     return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks a WHERE actor_id=? AND started_at=(SELECT MAX(started_at) FROM assistant_looks b WHERE b.actor_id=a.actor_id AND b.project_id=a.project_id) ORDER BY started_at DESC`)
       .all(this.actorId) as unknown as ProactiveLook[];
+  }
+  /** Only a look that reached a round counts. The one just reserved has no work yet. */
+  lastRun(project: string): string | null {
+    return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND work_id IS NOT NULL").get(this.actorId, project)!.at as string | null;
   }
   said(day = this.today()): number {
     return Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_suggestions WHERE actor_id=? AND day=?").get(this.actorId, day)!.n);

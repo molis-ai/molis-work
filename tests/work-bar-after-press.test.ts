@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
+import type { SubtaskRef } from "../apps/workbench/src/browser/work-tasks.js";
 import type { MattersLine } from "../apps/workbench/src/browser/matters/ports.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -432,7 +433,7 @@ test("what waits for a press waits for a finger's click too, which comes some tu
   assert.equal(drawn, 3, "a mouse's click has come by then");
 });
 
-function conversationBar() {
+function conversationBar(subtasks: SubtaskRef[] = []) {
   const env = createWorkBarVm();
   const barEl = new FakeElement(env.doc, "[data-work-bar]");
   const line = new FakeElement(env.doc, "[data-work-line]");
@@ -463,6 +464,7 @@ function conversationBar() {
   env.doc.body.append(barEl, dialog);
 
   const bar = env.installWorkBar({
+    subtasks: () => subtasks,
     route: (p: string) => p,
     dialog(open: boolean) { dialog.hidden = !open; },
     openEvent() {},
@@ -499,16 +501,45 @@ test("a failed first read tells the matters menu to offer retry, a failed refres
   assert.equal(line.read().state, "ready");
 });
 
+test("an expanded conversation offers one way into a delegated step and one stop per task", () => {
+  const parent = { kind: "assistant_work", id: "plan" }, child = { kind: "assistant_work", id: "venue" };
+  // The child can be made an event, with the original task placed on it.
+  for (const focus of [parent, child]) {
+    const { env } = conversationBar([
+      { parent, subject: child, key: "part", title: "找场地", ring: "running", step: "" },
+      { parent: child, key: "hours", title: "核对开放时间", ring: "running", step: "" },
+    ]);
+    const origin = { surface: "assistant", title: "助理", icon: "sparkles" }, source = { provider_id: "assistant", capability_id: "tasks" };
+    const tasks = [parent, child].map(subject => ({ id: subject.id, subject, title: subject === parent ? "筹备放映" : "找场地", origin, source, serves: [focus],
+      state: "running", updated_at: "2026-12-30T06:20:00Z", waiting: false, details: [], executor: { label: origin.title }, commands: [{ role: "stop" }], decisions: [] }));
+    const event = { id: "show", event_id: focus.id, subject: focus, origin, source, title: tasks.find(task => task.subject === focus)!.title, summary: "", content: "", facts: [], wing: "now", rank: 0,
+      line_state: "running", waiting: false, needs_attention: false, tasks: { running: 2, waiting: 0, refs: [] }, open: null };
+    env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks, issues: [] }, line: { events: [event], issues: [] } } });
+    env.doc.dispatch("keydown", { code: "KeyL", altKey: true, target: env.doc.body });
+    const head = new FakeElement(env.doc, "[data-work-stack-card]", "[data-work-stack-see]");
+    head.dataset.workStackCard = event.id;
+    env.doc.querySelector("[data-work-pop]")!.dispatch("click", { target: head });
+    env.flushTimers();
+    const html = env.doc.querySelector("[data-work-overview]")!.innerHTML;
+    assert.deepEqual(Array.from(html.matchAll(/data-subtask-open="([^"]+)"/gu), match => match[1]), focus === parent ? ["part", "hours"] : ["hours"]);
+    assert.deepEqual(Array.from(html.matchAll(/data-task-control="stop" data-task="([^"]+)"/gu), match => match[1]).sort(), ["plan", "venue"]);
+    assert.deepEqual(Array.from(html.matchAll(/data-task-open="([^"]+)"/gu), match => match[1]).sort(), focus === parent ? ["plan"] : ["plan", "venue"]);
+  }
+});
+
 test("122-4 a conversation the person just finished is among what is done at once, also when it was the latest already", () => {
-  const { env } = conversationBar(), done = () => env.doc.querySelector("[data-work-overview]")!.innerHTML;
-  const read = (left_open: boolean, occurred_at: string) => env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] }, line: { issues: [], events: [{ id: "e1", event_id: "w1", title: "找场地", summary: "14:20 已回复", content: "", facts: [], wing: "done", rank: 0, line_state: "done",
+  const { env, bar } = conversationBar(), done = () => env.doc.querySelector("[data-work-overview]")!.innerHTML;
+  const read = (left_open: boolean, occurred_at: string, started: number, partial = false) => env.doc.dispatch("molis-work:attention", { detail: { started, ...(partial ? { sources: [{ provider_id: "other", capability_id: "other.tasks" }] } : {}), tasks: { tasks: [], issues: [] }, line: { issues: [], events: [{ id: "e1", event_id: "w1", title: "找场地", summary: "14:20 已回复", content: "", facts: [], wing: "done", rank: 0, line_state: "done",
     left_open, occurred_at, waiting: false, needs_attention: false, tasks: { running: 0, waiting: 0, refs: [] }, subject: { kind: "assistant_work", id: "w1" }, open: null, source: { provider_id: "assistant", capability_id: "events" }, origin: { surface: "assistant", title: "助理", icon: "sparkles" } }] } } });
-  read(true, "2026-12-30T06:20:00.000Z");
+  read(true, "2026-12-30T06:20:00.000Z", 1);
+  read(true, "2026-12-30T06:20:00.000Z", 2, true);
+  assert.equal(bar.matters.read().started, 1, "a plugin refresh did not reread the conversation");
   env.doc.dispatch("keydown", { code: "KeyL", altKey: true, target: env.doc.body });
   env.doc.querySelector("[data-work-pop]")!.dispatch("click", { target: Object.assign(new FakeElement(env.doc, "[data-work-overview-open]")) });
   env.flushTimers();
   assert.doesNotMatch(done(), /找场地/u, "what they go on with is not done");
-  read(false, "2026-12-30T06:30:00.000Z");
+  read(false, "2026-12-30T06:30:00.000Z", 3);
+  assert.equal(bar.matters.read().started, 3);
   env.flushTimers();
   assert.match(done(), /找场地/u);
 });

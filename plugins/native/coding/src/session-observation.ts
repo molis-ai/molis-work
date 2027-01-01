@@ -1,15 +1,21 @@
+import { personalSupplement } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stateFromStatus } from "./projection.js";
-import { personalSupplement } from "./rounds.js";
+import { visibleRun, withRound } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
 import { isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
+import { savedConfiguration } from "./run-inputs.js";
+import type { CodingForkOrigin } from "./words.js";
 import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
 import { type CodingWaitView, waitViewOf } from "./waits.js";
+import { codingRoundPlans } from "./report.js";
+import type { CodingSavedRound } from "./active-steps.js";
 import { takeInRounds } from "./start-round.js";
-import { codingRefusalText } from "./words.js";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { codingRefusalText, codingText } from "./words.js";
+import { agentConversationRounds, agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunRef, type AgentSavedHistoryRun, type AgentSessionStatus, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -101,8 +107,8 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   };
   const sessions = [], unstarted = execution.sessions.unstarted();
   for (const record of records) {
-    const begun = unstarted.get(record.session_id);
-    sessions.push({ ...await describe(record), ...(begun ? { unstarted: begun } : {}) });
+    const begun = unstarted.get(record.session_id), status = statuses.get(`${record.runtime_id}:${record.runtime_session_id}`), from = status && "forked_from" in status ? status.forked_from : undefined;
+    sessions.push({ ...await describe(record), ...(begun ? { unstarted: begun } : {}), ...(from ? { forked_from: forkedFrom(execution, projectId, from) } : {}) });
   }
   return sessions;
 }
@@ -133,12 +139,57 @@ export async function codingBackgroundState(actions: PluginActionClient, records
 
 // Merged from saved-history-view.ts
 const errors=defineErrorCodes('coding',{history_unavailable:'unavailable'});
-/** Complete saved event records remain in SQL; this is a passive, bounded page of original rounds. */
-export function codingSavedHistoryPage(execution:CodingExecution,projectId:string,sessionId:string,before?:string,limit=20){
+/** The rounds this conversation was given when it branched off another, by where each is read. `read` gives one as its page shows it. */
+export interface CarriedRounds { readonly runs: readonly AgentRunRef[]; read(run: AgentRunRef): Promise<CodingSavedRound> }
+
+/** As a saved copy has it: the words, the steps and how it ended, with nothing that could be acted on. */
+const asCopy = (run: ReturnType<typeof withRound>): AgentSavedHistoryRun => {
+  const { ref, phase, started_at, ended_at, turns, activity, error_code, stop_reason, stop_category, model_failure, turn_changes, checks } = visibleRun(run);
+  return { ref, phase, started_at, ended_at, turns, activity, requested: run.original_input?.written_by === "person", materials: run.frozen.text_materials.filter(({ cite, material_ref }) => cite || material_ref).map(({ material_id, title }) => ({ material_id, ...(title ? { title } : {}) })),
+    ...(error_code ? { error_code } : {}), ...(stop_reason ? { stop_reason } : {}), ...(stop_category ? { stop_category } : {}), ...(model_failure ? { model_failure } : {}), ...(turn_changes ? { turn_changes } : {}), ...(checks ? { checks } : {}) };
+};
+
+/** Which conversation of the project a branch is of, and the round it branched after. One this project has no record of any more is left unnamed. */
+const forkedFrom = (execution: CodingExecution, projectId: string, { session, run }: AgentForkOrigin): CodingForkOrigin => {
+  const of = execution.sessions.byRuntimeSession(projectId, session.session_id);
+  return { ...(of ? { session_id: of.session_id } : {}), ...(run ? { run_id: run.run_id } : {}) };
+};
+
+/** What a branch was given, and the conversation it is of, by this plugin's own record of it. Nothing for one that branched off none. */
+export async function carriedOver(a: CodingActivation, view: Pick<AgentSessionView, "session" | "runs" | "continues" | "forked_from">, beforeWrite: CodingBeforeWrite) {
+  if (!view.forked_from) return undefined;
+  const actions = codingActions(a.context, beforeWrite), { runtime_id } = view.session;
+  const all = await agentConversationRounds(view, session => actions.invoke(agent.readSession, [session])), runs = all.slice(0, all.length - view.runs.length);
+  const of = a.execution.sessions.byRuntimeSession(a.projectId, view.forked_from.session.session_id), place = (id: string) => { const chosen = savedConfiguration(a.execution.sessions.configuration(id)); return [chosen?.workspace_id, chosen?.worktree?.worktree_id]; };
+  const mine = a.execution.sessions.byRuntimeSession(a.projectId, view.session.session_id);
+  const rounds: CarriedRounds = { runs, async read(ref) {
+    const run = withRound(a.context, await actions.invoke(agent.readRun, [{ runtime_id, session_id: ref.session_id }, ref]));
+    const copy = asCopy(run);
+    if (!run.frozen.execution_plan) return copy;
+    const source = a.execution.sessions.byRuntimeSession(a.projectId, ref.session_id);
+    const original = source && codingRoundPlans(a.context, source.session_id, [run]).find(entry =>
+      entry.plan?.confirmed?.version_uuid === run.frozen.execution_plan!.source.version_uuid);
+    if (!original?.plan) return { ...copy, original_plan: { error: codingText("coding.records.plan-original-unreadable") } };
+    const { revision, content } = original.plan;
+    return { ...copy, original_plan: { revision, content } };
+  } };
+  // Working in a folder of its own, neither writes over the other. One that never chose a folder works in the project's.
+  const [there, here] = [of, mine].map(one => one ? place(one.session_id) : []), apart = there![1] !== here![1] || Boolean(there![0] && here![0]) && there![0] !== here![0];
+  return { rounds, from: { session: of && { session_id: of.session_id, title: of.title, untitled: of.untitled, archived: of.archived }, rounds: runs.length, apart }, forked_from: forkedFrom(a.execution, a.projectId, view.forked_from) };
+}
+
+/**
+ * A passive, bounded page of the rounds before this session's own: those it was given when it branched off, then those done on the person's other devices,
+ * whose complete saved event records remain in SQL. None of them changes: a page that names the `state` it already shows (`shown`) is sent no rounds.
+ */
+export async function codingSavedHistoryPage(execution:CodingExecution,projectId:string,sessionId:string,carried?:CarriedRounds,before?:string,limit=20,shown?:string){
  const archives=execution.sessions.savedHistory(projectId,sessionId);if(archives.length&&!execution.savedHistoryView)throw errors.history_unavailable("Saved history reader is missing", { key: "common.error.unavailable" });
- const runs=archives.flatMap(json=>execution.savedHistoryView!(json).runs),end=before===undefined?runs.length:before===''?Number.NaN:Number(before);
- if(!Number.isSafeInteger(end)||end<0||end>runs.length||!Number.isSafeInteger(limit)||limit<1||limit>50)throw errors.history_unavailable("Invalid saved history range", { key: "common.error.unavailable" });
- return {state:sha256Json(archives),runs:runs.slice(Math.max(0,end-limit),end).map(run=>({...run,activity:shownActivity(run.activity),
+ const copies=archives.flatMap(json=>execution.savedHistoryView!(json).runs),given=carried?.runs??[],total=given.length+copies.length,end=before===undefined?total:before===''?Number.NaN:Number(before);
+ if(!Number.isSafeInteger(end)||end<0||end>total||!Number.isSafeInteger(limit)||limit<1||limit>50)throw errors.history_unavailable("Invalid saved history range", { key: "common.error.unavailable" });
+ const offset=Math.max(0,end-limit),state=sha256Json(given.length?[sessionId,archives,given.length]:archives);
+ if(total&&shown===state)return {state,runs:[],offset,total};
+ const runs=[...await Promise.all(given.slice(offset,end).map(run=>carried!.read(run))),...copies.slice(Math.max(0,offset-given.length),Math.max(0,end-given.length))];
+ return {state,runs:runs.map(run=>({...run,activity:shownActivity(run.activity),
   // A supplement reads as the person's own words, as it does in a round of this device.
-  turns:run.turns.map(turn=>{const own=personalSupplement(turn);return own===undefined?turn:{...turn,kind:'user' as const,text:own};})})),offset:Math.max(0,end-limit),total:runs.length};
+  turns:run.turns.map(turn=>{const own=personalSupplement(turn);return own===undefined?turn:{...turn,kind:'user' as const,text:own};})})),offset,total};
 }

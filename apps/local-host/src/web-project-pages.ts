@@ -1,6 +1,6 @@
 import { installedRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assistantMethod, assistantRoundOpen, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantMethod, assistantCanStop, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostMethodInstallId } from "./agent-definitions/host-methods.js";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
@@ -44,6 +44,7 @@ import { installedPluginEntries } from "./project-plugin-http.js";
 import { stageErrorsOf } from "./project-plugin-stages.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectSettingForms } from "./web-plugin-settings.js";
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -244,7 +245,13 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       if (req.method === "GET" && url.pathname === prefix) {
         // The setup a conversation proposed for the project it is in, for that conversation's own panel: the space's one open proposal.
         if (url.searchParams.get("proposal") === "1") {
+          accountCurrent?.();
           const projectId = url.searchParams.get("project");
+          if (projectId) {
+            const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+            if (!visibleProjects(home, [project]).length) throw new ActionError("actions.missing", "Project not found", { text_key: "workbench.index.project-not-found" });
+            accountCurrent?.();
+          }
           const open = projectId ? withContextJourneys(home, store => store.arrangingIn(projectId)) : null;
           sendJson(res, 200, { open: open?.arrangement?.proposal ? { id: open.id, proposal: open.arrangement.proposal } : null });
           return true;
@@ -372,7 +379,6 @@ function draftWords(home: string, journey: ContextJourney, host: HostActionClien
 }
 
 interface OnboardingHttpPorts {
-  cliAvailability(): Promise<Record<string, boolean>>;
   withCatalog: LocalWebCatalogRunner;
   renderOnboarding: ReturnType<typeof createLocalHostWorkbenchRenderer>["renderMolisWorkOnboarding"];
   pageCsp: string;
@@ -400,7 +406,7 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
     },
     endConversation: async (home, work_id) => {
       const assistant = homeAssistant(home), { work } = await assistant.read(work_id);
-      if (assistantRoundOpen(work.state)) await assistant.control(work_id, { kind: "stop" });
+      if (assistantCanStop(work.state)) await assistant.control(work_id, { kind: "stop" });
     },
     // A scene that made its own project was adopted from outside every project; one for a space the person has, inside it.
     adopted: async (home, adoption_id, project_id) => {
@@ -408,7 +414,14 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
         .invoke(blueprintActions.library, { adoption_id });
       const [adoption] = library.adoptions, wanted = library.preview?.target;
       if (adoption?.target.kind !== "project") return null;
-      return { project_id: adoption.target.project_id, title: wanted?.kind === "new_project" ? wanted.display_name : "literal" in adoption.title ? adoption.title.literal : adoption.title.key };
+      const targetProjectId = adoption.target.project_id;
+      const projectTitle = wanted?.kind === "new_project"
+        ? wanted.display_name
+        : await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(targetProjectId).display_name).catch(() => null);
+      return {
+        project_id: targetProjectId,
+        title: projectTitle || ("literal" in adoption.title ? adoption.title.literal : adoption.title.fallback ?? ""),
+      };
     },
     folders: async (home, project_id) => {
       return bindLocalWebActions(localHost, await reference(home, project_id), projectDirectoryActions.add.action.permissions, entry);
@@ -443,7 +456,7 @@ async function withOnboardingGuard(
   run: (assertCurrent: () => void) => Promise<void>,
 ): Promise<true> {
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Onboarding cancelled", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Onboarding cancelled");
   const assertCurrent = () => {
     disconnected.signal.throwIfAborted();
     sessionCurrent();
@@ -517,7 +530,6 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         ...(url.searchParams.get("project") ? { projectId: url.searchParams.get("project")! } : {}),
         currentVersion: status.current_version,
         controlToken,
-        cliAvailability: await ports.cliAvailability(),
       }));
       return true;
     }

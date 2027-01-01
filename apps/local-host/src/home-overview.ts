@@ -55,9 +55,14 @@ export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPlug
 export const overviewPerson: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };
 
 /** The Manifests that may write rows of these kinds: shipped plugins, declared per-partition plugins, and active Home-installed packages (read-only, zero wakes). */
-function overviewManifests(home: string, kinds: readonly OverviewKind[]): { readonly manifests: Map<string, PluginManifest>; readonly installIds: Map<string, string> } {
-  const manifests = new Map<string, PluginManifest>(), installIds = new Map<string, string>();
+function overviewManifests(home: string, kinds: readonly OverviewKind[]): { readonly manifests: Map<string, PluginManifest>; readonly installIds: Map<string, string>; readonly attentionTellsOf: Map<string, readonly string[]> } {
+  const manifests = new Map<string, PluginManifest>(), installIds = new Map<string, string>(), attentionTellsOf = new Map<string, readonly string[]>();
+  const notifications = kinds.includes("notification");
+  const noteAttention = (manifest: PluginManifest) => {
+    if (notifications && manifest.attention?.tells_of?.length) attentionTellsOf.set(manifest.plugin_uuid, manifest.attention.tells_of);
+  };
   const offer = (manifest: PluginManifest, installId?: string) => {
+    noteAttention(manifest);
     if (!manifest.overview_projection?.kinds.some(kind => kinds.includes(kind))) return;
     manifests.set(manifest.plugin_uuid, manifest);
     if (installId) installIds.set(manifest.plugin_uuid, installId);
@@ -65,6 +70,7 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   try {
     const directory = pluginReachDirectory(home);
     for (const { manifest, record } of directory.values()) {
+      if (manifest) noteAttention(manifest);
       if (manifest && (!record || isAvailableInstallState(record) && installedManifestMatches(record, manifest))) offer(manifest, record?.install_id);
     }
     for (const { definition } of projectFixtureEntries(home)) {
@@ -73,7 +79,7 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   } catch (error) {
     if (!isHomePluginStoreRefusal(error)) throw error;
   }
-  return { manifests, installIds };
+  return { manifests, installIds, attentionTellsOf };
 }
 
 type ProjectedOverview = OverviewReadResult & { readonly manifests: ReadonlyMap<string, PluginManifest>; readonly unavailable?: readonly string[]; readonly refreshing?: readonly string[]; currentPage(page?: PageRequest): Page<OverviewIndexRow> };
@@ -178,7 +184,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const initial = new Set(readableNow());
   const partitionsToRead = partitions.filter(partition => initial.has(partition.project_id));
   const fallbacks = await Promise.all(partitionsToRead.map(({ project_id }) => source.reach(project_id).catch(() => () => false)));
-  const { manifests, installIds } = overviewManifests(home, query.kinds);
+  const { manifests, installIds, attentionTellsOf } = overviewManifests(home, query.kinds);
   const attention = query.kinds.includes("notification");
   const libraries: OverviewLibrary[] = partitionsToRead.flatMap((partition, index) => {
     const reaches = source.currentReach?.(partition.project_id) ?? fallbacks[index]!;
@@ -199,9 +205,19 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const access = () => ({ readable: readableNow(), grants: grants() });
   const read = services.readOverview(caller, libraries, access, query);
   const excluded = answersModel(caller) ? overviewExcludedFilter(home, source.keptFromAi, manifests) : undefined;
-  // The background tasks here are those its plugin lists itself: whoever may not have that list gets none of its rows.
-  const goesWithout = (row: OverviewIndexRow) => row.kind === "background_task"
-    && manifests.get(row.plugin_id)?.actions?.some(({ action }) => action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && readsWithout(caller, action)) === true;
+  // The background tasks and waiting notifications here follow what their owners declared: whoever may not read what they tell of gets none of those rows.
+  const goesWithout = (row: OverviewIndexRow) => {
+    if (!caller.reads_without?.length) return false;
+    if (row.kind === "background_task") {
+      return manifests.get(row.plugin_id)?.actions?.some(({ action }) => action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && readsWithout(caller, action)) === true;
+    }
+    if (row.kind === "notification") {
+      const owner = row.install_id === ATTENTION_OVERVIEW_SOURCE ? (stringField(row, "source") ?? openOf(row)?.surface) : row.plugin_id;
+      const tellsOf = owner ? attentionTellsOf.get(owner) : undefined;
+      return tellsOf !== undefined && readsWithout(caller, { permissions: [], tells_of: tellsOf });
+    }
+    return false;
+  };
   const planned = (row: OverviewIndexRow) => enabled.has(`${row.partition_id}\u0000${row.install_id}`) && !excluded?.(row) && !goesWithout(row);
   // A joined HTTP response may wait for other sources. Read the clean index and held membership again at delivery, opening no source library.
   const currentPage = (request: PageRequest = query) => {

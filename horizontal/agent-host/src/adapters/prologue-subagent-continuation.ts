@@ -8,7 +8,7 @@ import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { appliedSupplements, runControls, steerNotice } from "./prologue-subagents.js";
 import { MEMORY_TOOLS } from "../gateway-prompts.js";
-import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
+import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER, SUBTASK_STOPPED, hostNote } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
@@ -413,6 +413,15 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
       stopping: run => sayStopping(run),
+      // The round at work where it was sent from hears of it now, which may be a later one than sent it; with none, the next one as it opens.
+      stoppedByPerson: async ({ ref, key, session, run, parentSession, parentRun }) => {
+        // Who stopped it is not in what the runtime keeps of it, and what it left behind is read by that.
+        await deps.index.update(session.id, saved => { const attempt = saved.attempts.find(one => one.run_id === run.id); if (attempt) attempt.stopped_by_person = true; }).catch(() => undefined);
+        const active = deps.state.activeRuns.get(deps.state.liveSessions.get(parentSession.id) ?? parentRun.id);
+        const told = active?.live() && active.selectPrompt && await active.steer(hostNote(SUBTASK_STOPPED, { source: "subtasks-stopped", subtasks: [{ subagent: ref.id, key }] }), SUBTASK_STOPPED, { note: { notice: "host-note" } }).then(() => true, () => false);
+        // Not kept, it is not told; the stop itself goes ahead all the same.
+        if (!told) await deps.index.update(parentSession.id, saved => { saved.stopped_subtasks = [...saved.stopped_subtasks ?? [], { subagent: ref.id, key, run: run.id }]; }).catch(() => undefined);
+      },
       waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),
@@ -430,6 +439,13 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
     });
   return {
     ...port,
+    async stoppedByPerson(sessions) {
+      const children = new Map(deps.runtime.subagents.list().map(child => [child.run.id, child] as const));
+      const kept = (await Promise.all(sessions.map(async session => ((await deps.index.read(session))?.stopped_subtasks ?? []).map(one => ({ ...one, session }))))).flat();
+      const subtasks = kept.flatMap(({ subagent, key, run }) => children.get(run)?.state === "cancelled" ? [{ subagent, key }] : []);
+      if (!subtasks.length) return undefined;
+      return { subtasks, told: async () => { for (const session of new Set(kept.map(one => one.session))) await deps.index.update(session, saved => { saved.stopped_subtasks = saved.stopped_subtasks?.filter(one => !kept.some(({ run }) => run === one.run)); }); } };
+    },
     async admission(parent, child) {
       const index = await deps.index.read(parent.session_id);
       const attempt = index?.attempts.find(one => one.run_id === parent.run_id && !one.refused);

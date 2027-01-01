@@ -1,4 +1,5 @@
-import { isNonBlankText, isRecord, canonicalJsonText } from "./json-value.js";
+import { isRecord, recordItems } from "@molis-ai/molis-work-contracts/platform/json";
+import { isNonBlankText, canonicalJsonText } from "./json-value.js";
 import { intakeMaterial, isArtifactCompareAction, isArtifactPinAction, isArtifactPreviewAction, type ActionIntake, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -33,7 +34,7 @@ const ROLES: Readonly<Record<Role, { label: string; operation: "query" | "comman
  * answered, not thrown.
  */
 export function artifactDeclarationProblems(manifest: Pick<PluginManifest, "artifacts" | "actions">): string[] {
-  const produced = records(manifest.artifacts?.produces), consumed = records(manifest.artifacts?.consumes);
+  const produced = recordItems(manifest.artifacts?.produces), consumed = recordItems(manifest.artifacts?.consumes);
   const actions = declaredActions(manifest.actions);
   return [...produced.flatMap(type => producedTypeProblems(type, actions)), ...linkProblems(manifest.artifacts?.links),
     ...[...produced, ...consumed].flatMap(type => (["continue", "file"] as const).filter(field => type[field] !== undefined)
@@ -119,7 +120,7 @@ function roleProblems(type: Part, role: Role, actions: ReadonlyMap<string, Part>
 /** This Manifest's own actions by capability ID, skipping malformed entries. */
 export function declaredActions(actions: unknown): ReadonlyMap<string, Part> {
   const declared = new Map<string, Part>();
-  for (const definition of records(actions)) {
+  for (const definition of recordItems(actions)) {
     const reference = referenceOf(definition);
     if (reference !== null && isRecord(definition.action)) declared.set(reference, definition);
   }
@@ -136,10 +137,6 @@ function keyOf(type: Part): string {
   return `${String(type.artifact_type_id)}@${String(type.schema_version)}`;
 }
 
-function records(value: unknown): Part[] {
-  return Array.isArray(value) ? value.filter(isRecord) : [];
-}
-
 // The shape of a Manifest's `attention` (PG-087, S9-0b): the kinds of subject the plugin's own objects are, which is what lets it add
 // an Inbox entry about one. Only the shape and the permission are checked here; what an entry may say, and when it may be written, is
 // for the platform while it runs (apps/local-host `pluginAttentionFor`). `parsePluginManifest` is the one caller.
@@ -147,7 +144,7 @@ function records(value: unknown): Part[] {
 export function attentionDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return ["attention must be an object"];
-  const extra = Object.keys(value).filter(field => field !== "subjects" && field !== "waiting");
+  const extra = Object.keys(value).filter(field => field !== "subjects" && field !== "waiting" && field !== "tells_of");
   if (extra.length > 0) return [`attention does not accept these fields: ${extra.join(", ")}`];
   const problems: string[] = permissions.has(PLUGIN_ATTENTION_WRITE_PERMISSION) ? [] : [`Declaring attention.subjects also requires declaring permission ${PLUGIN_ATTENTION_WRITE_PERMISSION}`];
   if (!Array.isArray(value.subjects) || value.subjects.length === 0) return [...problems, "attention.subjects must declare at least one kind of object"];
@@ -165,6 +162,8 @@ export function attentionDeclarationProblems(value: unknown, permissions: Readon
     problems.push(...reasonProblems(subject.type, subject.reasons));
   }
   if (value.waiting !== undefined) problems.push(...waitingProblems(value.waiting, seen));
+  if (value.tells_of !== undefined && (!Array.isArray(value.tells_of) || !value.tells_of.every(permission => typeof permission === "string" && permission)))
+    problems.push("attention.tells_of must list permissions");
   return problems;
 }
 

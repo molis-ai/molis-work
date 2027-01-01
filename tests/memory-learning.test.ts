@@ -514,7 +514,7 @@ test("a round of the Assistant's that ended to wait is learned then, once; one o
   let state: "running" | "waiting-input" = "running";
   const learned: string[] = [], phases = new Map([["work", "completed"]]), rounds = [{ run_id: "run-1" }], over = new Set(["run-1"]);
   const work = { work_id: "work", executor: { kind: "assistant" } } as never, notices = new AssistantNotices(
-    { observed: { of: () => state, set: () => {} }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
+    { observed: { of: () => state, set: () => {} }, notices: { standing: () => [] }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
     { learnFromRound: ({ run_id }: { run_id: string }) => { learned.push(run_id); } } as never, LOCAL_PERSON_ACTOR_ID, () => new Date(),
     { phases, assistantPart: async () => ({ sourceViews: rounds.map(({ run_id }) => ({ ref: { run_id }, phase: over.has(run_id) ? "completed" : "running", turns: [], frozen: {} })) }) } as never, new AbortController().signal);
   // Looked at again and again in the same state: only what is learned is of interest here.
@@ -841,19 +841,19 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
   picks = [];
   await extractor.extract({} as never, request as never);
   const data = parseFencedMaterials<Record<string, unknown> & { destinations: Array<{ slots: Record<string, string> }> }>(prompt);
-  assert.deepEqual(data.destinations, [{ slots: { convention: "d0", preference: "d1" } }]);
+  assert.deepEqual(data.destinations, [{ slots: { convention: "new:convention", preference: "new:preference" } }]);
   assert.ok(!("existing" in data), "nothing saved sends no list");
   assert.deepEqual([data.sources, "work_title" in data, "pending" in data], [[{ id: "s0", said_on: "2026-12-24 Thursday", text: "以后周报都把风险放最前面。" }], false, false],
     "beside what they typed and what they keep, nothing that a page or a mail could have written");
-  picks = ["d0", "d0"];
+  picks = ["new:convention", "new:convention"];
   const two = await extractor.extract({} as never, request as never);
-  assert.deepEqual(two.drafts.map(draft => draft.slot_id), ["sdk-1", "sdk-2"], "the second draft naming d0 takes the second slot behind it");
-  picks = ["d1", "d1"];
+  assert.deepEqual(two.drafts.map(draft => draft.slot_id), ["sdk-1", "sdk-2"], "the second draft naming one destination takes the second slot behind it");
+  picks = ["new:preference", "new:preference"];
   const past = await extractor.extract({} as never, request as never);
-  assert.deepEqual(past.drafts.map(draft => draft.slot_id), ["sdk-3"], "the one past d1's only slot is left out, the first is kept");
+  assert.deepEqual(past.drafts.map(draft => draft.slot_id), ["sdk-3"], "the one past a destination's only slot is left out, the first is kept");
   // A draft citing a source this round did not hand over, or with no evidence, is left out without taking a slot.
-  picks = ["d0"]; extra = [{ slot_id: "d1", text: "另一条", suggested_basis: "explicit", evidence: [{ source_id: "s9", quote: "编的" }] },
-    { slot_id: "d1", text: "又一条", suggested_basis: "inferred", evidence: [] }];
+  picks = ["new:convention"]; extra = [{ slot_id: "new:preference", text: "另一条", suggested_basis: "explicit", evidence: [{ source_id: "s9", quote: "编的" }] },
+    { slot_id: "new:preference", text: "又一条", suggested_basis: "inferred", evidence: [] }];
   const kept = await extractor.extract({} as never, request as never);
   assert.deepEqual(kept.drafts.map(draft => [draft.slot_id, draft.evidence.map(evidence => evidence.source.event_id)]), [["sdk-1", ["e1"]]]);
 });
@@ -867,7 +867,7 @@ test("113-6 ③ B6 the SDK owns the limits on draft length and count for a struc
     sources: [{ event_id: "e1", version: 1, occurred_at_ms: Date.UTC(2026, 11, 24, 12), text: quote }] as never, slots: [slot("sdk-1"), slot("sdk-2"), slot("sdk-3")],
     context: { existing: [] },
     limits: { max_sources: 4, max_slots: 3, max_drafts: 1, max_source_chars: 2000, max_draft_chars: 1000, timeout_ms: 1000 } };
-  const draft = (text: string) => ({ slot_id: "d0", text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] });
+  const draft = (text: string) => ({ slot_id: "new:convention", text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] });
   const long = `周报把风险放在最前面，${"并写明每项风险的负责人与下一步。".repeat(20)}`;
   let asked: Parameters<HostTextGeneration>[1];
   const extractor = memoryExtractor(home, () => async (_text, options) => {
@@ -965,6 +965,25 @@ test("each message is drawn on once: the ones before it say what it is about, ca
   const data = parseFencedMaterials<{ sources: Array<{ text: string }>; earlier: Array<{ text: string }> }>(prompts.at(-1)!);
   assert.deepEqual([data.sources.map(one => one.text), data.earlier.map(one => one.text)], [[now.text], [title.text]]);
   assert.deepEqual([learned.map(one => one.outcome), (await service.list(person)).items.map(one => one.evidence[0]!.text)], [["written"], [now.text]]);
+});
+
+test("a message with a provider's key in it is left out, and the others of the round are still learned from; alone, it costs no model call", { timeout: 60_000 }, async t => {
+  const { service, sources, setGeneration, model, learn } = await memoryHome(t), prompts: string[] = [], key = ["sk-", "a1b2".repeat(8)].join("");
+  setGeneration(async (prompt, options) => { prompts.push(prompt); return model.generate(prompt, options); });
+  const wish = sources.add("wish", "以后周报都把风险放最前面"), keyed = sources.add("keyed", `接口用这个：${key}`), before = sources.add("before", `昨天那个是 ${key}`);
+  model.set([{ ...riskFirst, quote: wish.text }]);
+  const both = await learnFromWork(service, { caller: { ...inWork("work-1", "周报"), operation_id: "both" }, said: [keyed.text, wish.text], sources: [keyed, wish], earlier: [before] });
+  assert.deepEqual([both.learned.map(one => one.outcome), both.formation?.outcome], [["written"], "completed"]);
+  assert.ok(prompts.length === 1 && prompts[0]!.includes(wish.text) && !prompts[0]!.includes(key), "nor does the model see it, among what came before either");
+  const alone = await learnFromWork(service, { caller: { ...inWork("work-2", "周报"), operation_id: "alone" }, said: [keyed.text], sources: [keyed] });
+  assert.deepEqual([alone.learned, alone.formation?.outcome, prompts.length], [[], "skipped", 1]);
+  // Until it is named, a conversation goes by its first message, and what is kept from it says which one it is from.
+  const named = inWork("work-3", keyed.text), lesson = { kind: "experience" as const, text: "预热缓存后再发布，告警更少", quote: "上次预热缓存以后告警就少了", basis: "explicit" as const };
+  assert.deepEqual((await learn({ ...named, operation_id: "named" }, { said: [lesson.quote], proposals: [lesson] })).map(one => one.outcome), ["written"]);
+  const waiting = await service.propose({ ...named, operation_id: "suggest" }, { text: "发布前先跑冒烟测试", kind: "convention", basis: "inferred", why: "这周说过两次", from: "work" });
+  assert.equal((await service.accept({ ...person, operation_id: "accept" }, waiting.candidate_id, {})).candidate.state, "accepted");
+  const kept = (await service.list(person)).items;
+  assert.ok(kept.length === 3 && kept.every(one => one.origin && !one.origin.includes(key)));
 });
 
 test("whether a remark is worth keeping is the model's call in any language; only an empty round, no place, or 'don't remember' stops it", { timeout: 60_000 }, async t => {

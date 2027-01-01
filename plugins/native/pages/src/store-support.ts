@@ -82,7 +82,7 @@ export const pagesPresentation: PresentationDeclaration = {
 const valuesReader = definePresentationValuesAction("pages.presentation.values",
   [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹的名称和修改时间", ["pages:read"]);
 
-// Pages grants metadata access for up to 50 targets in a single delegated read (S-pages-delegation).
+// Pages grants metadata access for up to 50 targets in a single batch read (S-pages-pins).
 export const pagesPresentationValues: typeof valuesReader = { ...valuesReader, action: { ...valuesReader.action,
   input_schema: { ...PRESENTATION_VALUES_INPUT_SCHEMA, properties: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties,
     subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };
@@ -121,13 +121,15 @@ export function readPagesOverview(db: PagesSql): PresentationOverview {
 export const PAGES_GENERATION_KIND = "pages_generation";
 const destinations = {
   document: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"] },
+  made: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"], objects: "made" },
+  gone: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"], objects: "gone" },
   // A pin is kept beside the document, which stays as it was.
   pin: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"], objects: "same" },
   folder: { kind: PAGES_FOLDER_KIND, topics: ["view:directory"] },
   // Kept beside it too: what is said about a document is not the document.
   comments: { kind: PAGES_SUBJECT_KIND, topics: ["view:comments"], objects: "same" },
   generation: { kind: PAGES_GENERATION_KIND, topics: ["self"] },
-} as const satisfies Record<string, { kind: string; topics: readonly InvalidateTopic[]; objects?: "same" }>;
+} as const satisfies Record<string, { kind: string; topics: readonly InvalidateTopic[]; objects?: "made" | "gone" | "same" }>;
 type Change = keyof typeof destinations;
 export type RecordChange = (change: Change, id: string) => void;
 

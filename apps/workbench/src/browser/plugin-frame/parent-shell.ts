@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -261,7 +262,9 @@ export function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "l
     if (!consumeGesture(message.credential)) return;
     if (url.protocol === "https:" || url.protocol === "http:") {
       const external = globalThis.molisWorkOpenExternalUrl;
-      if (typeof external === "function") void Promise.resolve(external(url.href)).catch(() => undefined);
+      if (typeof external === "function") void (async () => external(url.href))().catch(error => {
+        if (!isAbort(error)) notice(uiText.text("workbench.external.open-failed"));
+      });
       else window.open(url.href, "_blank", "noopener,noreferrer");
     } else if (url.protocol === "mailto:") window.open(url.href, "_blank", "noopener,noreferrer");
     return;
@@ -415,6 +418,14 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       host.openItem?.(pack.id, args[1], args[2], view, { from: pack.id });
     } else if (message.name === "openItem") host.openItem?.(args[0], args[1], args[2], view, { from: pack.id });
     else host.openBeside?.(args[0], args[1], args[2]);
+  } else if (message.name === "closeItem") {
+    // Its own tab and no other: a page closes nothing it is not (S-30).
+    const item = ownItemTab(root, pack), { said, show } = (args[1] ?? {}) as { said?: unknown; show?: { itemId?: unknown; title?: unknown } };
+    if (args.length > 2 || !item || item.itemId !== args[0] || said !== undefined && !text(said, 4000)) return;
+    if (show && !(text(show.itemId) && show.itemId && text(show.title, UI_ITEM_TITLE_LIMIT))) return;
+    const { itemId } = item, title = root.ownerDocument.querySelector(`[data-tab-id="${CSS.escape(item.tabId)}"] .tab-item-name`)?.textContent ?? undefined;
+    host.closeItem?.(pack.id, itemId, show);
+    if (said) host.showToast?.(said, { undo: () => host.openBeside?.(pack.id, itemId, title) });
   } else if (message.name === "recordGone") {
     if (args.length === 1 && text(args[0], 1000) && args[0]) {
       if (slot) { slot.unavailable(args[0]); return; }

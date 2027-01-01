@@ -25,20 +25,23 @@ interface FlowHost extends Pick<AskHost, "selection" | "page" | "progress" | "so
   installWords(journey: Journey): Promise<boolean>;
 }
 
-function applyMailDefaults(selection: FlowHost["selection"], sources: FlowHost["sources"]): void {
+function applyMailDefaults(selection: FlowHost["selection"], sources: FlowHost["sources"]) {
   const mail = selection.source("mail"), provider = sources.mailProvider(mail);
   if (!mail) return;
   if (!mail.service_id && provider) mail.service_id = provider.service_id;
   const [account] = sources.mailConnections(mail);
   if (!mail.connection_id && account) mail.connection_id = account.connection_id;
+  return provider;
 }
 
 /** Mail is read through the account's own connection. Without one the person signs in, in the page or in their own browser. */
-async function connectMailAccount(host: FlowHost, journey: Journey, watch: (ms: number) => void): Promise<void> {
-  const mail = host.selection.source("mail")!, provider = host.sources.mailProvider(mail);
+async function bringMailAccount(host: FlowHost, journey: Journey, watch: (ms: number) => void): Promise<void> {
+  const provider = applyMailDefaults(host.selection, host.sources);
   if (!provider) return;
-  mail.selected = true; mail.service_id = provider.service_id;
+  const mail = host.selection.source("mail")!;
+  mail.selected = true;
   await host.saves.save();
+  if (host.sources.mailConnections(mail).length) return;
   const { authorization_url } = await api<{ authorization_url: string }>("/api/settings/connectors/methods/oauth/start", {
     service_id: provider.service_id, display_name: provider.title, onboarding_id: journey.id, onboarding_first_run: host.firstRun,
   });
@@ -53,9 +56,8 @@ async function handleMailSignedIn(host: FlowHost, { oauth_status, error, sources
   host.selection.config = await host.requests.readConfig();
   const mail = host.selection.source("mail"), now = read.find(source => source.kind === "mail");
   if (oauth_status === "connected" && mail) {
-    Object.assign(mail, { selected: true, service_id: now?.service_id ?? mail.service_id, connection_id: now?.connection_id ?? mail.connection_id });
+    Object.assign(mail, { service_id: now?.service_id ?? mail.service_id, connection_id: now?.connection_id ?? mail.connection_id });
     applyMailDefaults(host.selection, host.sources);
-    await host.saves.save();
   } else host.page.error = error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: host.sources.mailAccountTitle(mail) });
 }
 
@@ -66,7 +68,7 @@ interface FlowState {
   sending: boolean;
   timer: number;
   turn: number;
-  unsent: string;
+  retrySend?: () => Promise<void>;
   before: string | null;
   missed: Problem;
 }
@@ -93,12 +95,27 @@ function createFlowConversation(
   const { journeyOf, pack, proposal, planAt, planAhead, works, running, saidWish, asking, watch } = helpers;
 
   const folderOf = (kind: SourceKind) => selection.grants[kind]?.path?.split("/").filter(Boolean).pop() ?? "";
-  async function tell(text: string) {
-    state.sending = true; state.unsent = text; page.error = ""; page.decide = false; replies.clear(); render();
-    const last = lastRound(state.talk)?.run_id ?? "", { project_title, wish } = journeyOf();
-    try { selection.journey = { ...await api<Journey>(requests.endpoint("say"), { text, request_id: crypto.randomUUID() }), project_title, wish }; state.unsent = ""; state.before = last; watch(300); }
-    catch (error) { page.error = keepFailure(error); }
-    finally { state.sending = false; }
+  function tell(text: string) {
+    const message = { text, request_id: crypto.randomUUID() }, before = lastRound(state.talk)?.run_id ?? "";
+    const { id, project_id, arrangement } = journeyOf(), work = arrangement?.work_id;
+    // The first send may itself open the conversation. Only Retry asks the Assistant for the same receipt.
+    const current = (journey = selection.journey) => journey?.id === id && journey.project_id === project_id && (!work || journey.arrangement?.work_id === work);
+    async function send() {
+      state.retrySend = undefined;
+      if (!current()) return;
+      state.sending = true; page.error = ""; page.decide = false; replies.clear(); render();
+      try {
+        const latest = await api<Journey>(requests.endpoint("say"), message);
+        if (!current()) return;
+        if (!current(latest)) throw new Error(say("workbench.context-onboarding.request-failed-try-again"));
+        const { project_title, wish } = journeyOf();
+        selection.journey = { ...latest, project_title, wish };
+        state.before = before; watch(300);
+      } catch (error) {
+        if (current()) { state.retrySend = send; page.error = keepFailure(error); }
+      } finally { state.sending = false; }
+    }
+    return send();
   }
   /** Sources change only while the round is being chosen. Going back to them keeps the conversation and what was read. */
   async function reopen(): Promise<boolean> {
@@ -120,12 +137,10 @@ function createFlowConversation(
   }
   async function afterReading() {
     if (heldOf({ ...host, packs: () => state.packs, space: () => state.space, words: () => "", planAhead }).length) { page.at = "materials"; return; }
-    if (planAhead()) return adoption.openPlan();
-    page.at = "talk";
-    await tell(journeyOf().wish?.trim() && !saidWish() ? journeyOf().wish! : say("workbench.arrange.from-materials"));
+    return openPlanOrTalk();
   }
   async function read() {
-    page.at = "talk"; state.unsent = ""; render();
+    page.at = "talk"; state.retrySend = undefined; render();
     if (journeyOf().phase === "selecting") {
       if (selection.picked().some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
       for (const source of selection.picked()) if (source.metadata && !included(source).length) source.selected = false;
@@ -142,9 +157,13 @@ function createFlowConversation(
     page.error = ""; page.unticked.clear();
     if (!planAhead() && !selection.config.ai_available) { page.at = "model"; return; }
     if (journey.phase === "selecting" && selection.picked().length) return read();
+    return openPlanOrTalk();
+  }
+  function openPlanOrTalk() {
     if (planAhead()) return adoption.openPlan();
     page.at = "talk";
-    await tell(journey.wish?.trim() && !saidWish() ? journey.wish : say("workbench.arrange.from-materials"));
+    const { wish } = journeyOf();
+    return tell(wish?.trim() && !saidWish() ? wish : say("workbench.arrange.from-materials"));
   }
   async function answer() {
     const { pick } = journeyOf(), picked = pack();
@@ -225,7 +244,7 @@ function createFlowActions(
     if (adoption.underway()) return { label: say("workbench.arrange.skip-wait"), run: adoption.leave, duringSetup: true };
     const short = say("workbench.arrange.skip");
     if (selection.existing()) return { label: say("workbench.arrange.skip-project"), short, run: () => location.assign(inProject(journeyOf().project_id) + "/") };
-    if (host.firstRun || !selection.journey) return { label: say("workbench.arrange.skip-first"), short, run: async () => {
+    if (host.firstRun || !selection.journey || adoption.adopting().state === "unconfirmed") return { label: say("workbench.arrange.skip-first"), short, run: async () => {
       await Promise.resolve(saves.flush()).catch(() => {});
       location.assign(inProject(PERSONAL_SPACE_PROJECT_ID) + "/");
     } };
@@ -245,18 +264,18 @@ function createFlowActions(
     page.at = "ask";
     if (!selecting) return;
     journey.previewed = false;
-    if (from === "materials") { for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
+    page.unticked.clear();
     delete journey.pick;
     await saves.save();
   }
-  const connectMail = () => connectMailAccount(host, journeyOf(), watch);
+  const bringMail = () => bringMailAccount(host, journeyOf(), watch);
   const skipMail = async () => { selection.source("mail")!.selected = false; delete journeyOf().oauth_status; await saves.save(); };
   const chooseFolder = async () => { const { code_folder } = await api<{ code_folder: string | null }>(requests.endpoint("folder"), {}); if (code_folder) { journeyOf().code_folder = code_folder; choices.take = null; } };
   const decideSecret = async (key: string, decision: "strip" | "exclude") => {
     selection.journey = { ...await api<Journey>(requests.endpoint("secret"), { key, decision }), project_title: journeyOf().project_title };
     if (journeyOf().phase === "reading") { page.at = "talk"; watch(400); } else await afterReading();
   };
-  return { skipAction, back, connectMail, skipMail, chooseFolder, decideSecret };
+  return { skipAction, back, bringMail, skipMail, chooseFolder, decideSecret };
 }
 
 /**
@@ -265,7 +284,7 @@ function createFlowActions(
  */
 export function createFlow(host: FlowHost) {
   const { selection, page, choices, render, sources, saves, requests } = host;
-  const state: FlowState = { packs: [], space: null, talk: null, sending: false, timer: 0, turn: 0, unsent: "", before: null, missed: "" };
+  const state: FlowState = { packs: [], space: null, talk: null, sending: false, timer: 0, turn: 0, before: null, missed: "" };
   const replies: TalkHost["replies"] = new Map();
   const journeyOf = () => selection.journey!;
   const awaited = () => state.before !== null && (lastRound(state.talk)?.run_id ?? "") === state.before;
@@ -319,7 +338,7 @@ export function createFlow(host: FlowHost) {
   async function start() {
     const old = selection.journey?.id;
     if (old) await host.store.clearJourneyUploads(old);
-    selection.uploads.clear(); state.talk = null; state.before = null; state.unsent = "";
+    selection.uploads.clear(); state.talk = null; state.before = null; state.retrySend = undefined;
     const made = await api<Journey>(contextPath, { id: crypto.randomUUID(), project_id: requests.project || undefined });
     selection.journey = made.existing ? await requests.readJourney(made.id) : made;
     journeyOf().sources = sources.kinds.map(kind => ({ kind, selected: false, days: 30 }));
@@ -330,7 +349,6 @@ export function createFlow(host: FlowHost) {
   async function resume(oauth: string | null) {
     const journey = journeyOf();
     if (oauth === "failed" || oauth === "cancelled" || journey.oauth_status === "failed") page.error = journey.error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: sources.mailAccountTitle(selection.source("mail")) });
-    if (oauth === "connected") { const mail = selection.source("mail"); if (mail) mail.selected = true; await saves.save(); }
     if (adoption.takeUnderway()) { page.at = "plan"; void adoption.adopt().catch(error => { page.error = keepFailure(error); }).finally(() => render()); return; }
     if (journey.phase === "selecting" && pack() && !page.error) { if (asking()) { page.at = "talk"; return; } if (!selection.picked().length) return adoption.openPlan(); }
     if (journey.phase === "selecting" && journey.previewed && !journey.pick && journey.arrangement?.work_id && proposal() && !selection.picked().length && !page.error) {
@@ -343,6 +361,16 @@ export function createFlow(host: FlowHost) {
     if (journey.phase === "arranging" && journey.pick) return adoption.openPlan();
     if (journey.phase === "arranging" && !state.talk) { page.at = selection.config.ai_available ? "ask" : "model"; return; }
     await conv.settle(journey.phase);
+  }
+  // Only tidying compares the project before and after. A failed read here says nothing about a message.
+  async function readSpace() {
+    const { id, project_id } = journeyOf();
+    if (page.spaceError) { page.spaceError = ""; render(); }
+    const result = await api<Space>(requests.endpoint("space") + "?project=" + encodeURIComponent(project_id)).catch(error => ({ error: keepFailure(error) }));
+    if (selection.journey?.id !== id || selection.journey.project_id !== project_id || adoption.adopting().state !== "idle") return;
+    if ("error" in result) page.spaceError = result.error;
+    else state.space = result;
+    if (page.at === "ask" || page.at === "plan") render();
   }
   async function load() {
     const { params } = requests;
@@ -366,7 +394,7 @@ export function createFlow(host: FlowHost) {
         applyMailDefaults(selection, sources);
       }
       await host.sessions.refresh();
-      if (journeyOf().existing) void api<Space>(requests.endpoint("space") + "?project=" + encodeURIComponent(journeyOf().project_id)).then(now => { state.space = now; render(); }, error => { page.error = keepFailure(error); render(); });
+      if (page.tidy && journeyOf().existing) void readSpace();
       await resume(params.get("oauth"));
     } catch (error) { page.loadError = error; }
     render();
@@ -377,8 +405,13 @@ export function createFlow(host: FlowHost) {
     load, start, begin: conv.begin, onward: conv.onward, choosePack: conv.choosePack, toMaterials: conv.toMaterials, withoutFolder: conv.withoutFolder,
     reopen: conv.reopen, answer: conv.answer, tell: conv.tell, openPlan: adoption.openPlan, showPlan: adoption.showPlan, adopt: adoption.adopt,
     undoTidy: adoption.undoTidy, land: adoption.land, modelChanged, ...actions,
-    again: () => state.unsent ? conv.tell(state.unsent) : state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward(),
-    readAgain: conv.read,
+    again() {
+      if (state.retrySend) return state.retrySend();
+      // Read the accepted message now in place of the scheduled poll.
+      if (state.missed) { clearTimeout(state.timer); return look(); }
+      return state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward();
+    },
+    readAgain: conv.read, readSpace,
     decide: async () => { page.decide = true; await conv.settle(journeyOf().phase); },
     where: async () => {
       choices.personal = !adoption.personal();

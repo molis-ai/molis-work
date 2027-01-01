@@ -27,7 +27,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // BL-183 / S-13: decode the actual model prompt independently of the production fence builder.
@@ -280,19 +280,6 @@ test("A conversation keeps the same English instruction and authority across lan
   }, complete);
 });
 
-function cut(text: string) {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 // Isolate the plugin boundary: the configured plain-text Host trims outer whitespace before returning the answer.
 test("lingguang.conversation.message stores every character the Host hands over, including outer spaces", async () => {
   const answer = "  第一行  🟢\n\n  还没写完  ";
@@ -310,7 +297,7 @@ test("lingguang.conversation.message stores every character the Host hands over,
 test("lingguang.conversation.message keeps a cut reply verbatim on its own turn after reopening and transfer", async t => {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const text = "窗边的光\n  第一行  🟢\n\n  还没写完  \n下一段", question = "  换个  角度\n继续想  ";
-  let answer: string | Response = cut(text);
+  let answer: string | Response = truncatedReply(text);
   const model = await recordingTextModel(t, env.home, () => answer, env.withCatalog);
   const inProject = async (name: string) => {
     const project = await env.createProject(name, [LINGGUANG_PLUGIN_ID]);
@@ -391,7 +378,7 @@ test("104-1b T1 lingguang.conversation.message appends the whole answered turn a
 for (const kind of ["complete", "cut"] as const) {
   test(`104-1b T3 lingguang.conversation.message refuses a ${kind} reply when the model connection changes at final commit`, { timeout: 60_000 }, async t => {
     const old = "连接变更前的回答";
-    const f = await turnBeforeCommit(t, kind === "cut" ? cut(old) : old);
+    const f = await turnBeforeCommit(t, kind === "cut" ? truncatedReply(old) : old);
     const refused = assert.rejects(f.pending, { code: "actions.configuration_changed" });
     try {
       withConnectorConnections(f.home, store => {
@@ -417,7 +404,7 @@ for (const change of ["revoke", "disable"] as const) {
     const model = await recordingTextModel(t, env.home, async () => {
       entered.resolve();
       await release.promise;
-      return cut("晚到的回复");
+      return truncatedReply("晚到的回复");
     }, env.withCatalog);
     const project = await env.createProject("Waiting", [LINGGUANG_PLUGIN_ID]);
     const caller = await env.host.localPersonContext(project.reference);

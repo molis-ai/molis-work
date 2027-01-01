@@ -1,5 +1,5 @@
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { LingguangPage, Spark } from "./page.js";
 
 const uiText = globalThis.t;
@@ -77,13 +77,14 @@ export function installCommands(page: LingguangPage): void {
   const capture = async () => {
     s.wantedId = null;
     if (!await page.leaveEditing() || !page.life.alive) return;
-    const payload = await request<{ spark: Spark }>("POST", api, {});
-    s.fresh.set(payload.spark.id, payload.spark.title);
-    await page.loadList();
-    page.fillEditor(payload.spark);
-    el.titleInput.focus();
-    el.titleInput.select();
-    page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
+    await createAndOpen(() => request<{ spark: Spark }>("POST", api, {}), payload => {
+      if (!page.life.alive) return;
+      s.fresh.set(payload.spark.id, payload.spark.title);
+      page.fillEditor(payload.spark);
+      el.titleInput.focus();
+      el.titleInput.select();
+      page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
+    }, () => page.loadList(), el.note, result => page.life.alive && s.selected?.id === result.spark.id);
   };
   const openInOtherPane = async () => {
     const base = s.editorBase;

@@ -451,7 +451,13 @@
     "git.standing.same": "Same as now",
     "git.standing.changes": "Uncommitted changes",
     "git.standing.counts": "{staged} staged, {unstaged} not staged",
-    "git.standing.merging": "Merge in progress, {count} conflicted file(s) remaining",
+    "git.standing.merging": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Merge in progress, {count} conflicted file remaining",
+        "other": "Merge in progress, {count} conflicted files remaining"
+      }
+    },
     "git.standing.locked": "The staging area is locked. Another Git process may be running or was interrupted. Wait for it to finish, then check again.",
     "git.standing.remote": "“{branch}” on {name}",
     "git.standing.remote.landed": "At {commit} (the commit from this push)",
@@ -462,12 +468,12 @@
     "git.standing.remote.several": "Only the first of {count} push URLs for {name} was checked. Check the remaining addresses manually.",
     "git.error.integration-filtered": "Git converts this file’s contents, so the written file may differ from the reviewed version.",
     "git.error.integration-eol": "This repository converts line endings, so the written file may differ from the reviewed version.",
-    "git.error.integration-base-not-file": "The base is a symbolic link, a folder, or a submodule, which integration reviews do not support yet.",
-    "git.error.integration-binary": "Integration reviews do not support binary files yet.",
+    "git.error.integration-base-not-file": "The base is a symbolic link, a folder, or a submodule, which integration reviews don’t support yet.",
+    "git.error.integration-binary": "Integration reviews don’t support binary files yet.",
     "git.error.integration-too-large": "This file exceeds the integration review limit of {limit} UTF-16 units.",
-    "git.error.integration-unreadable": "The file is not regular UTF-8 text that can be read reliably. Check its permissions, type, or folder changes.",
-    "git.error.integration-git-metadata": "Git metadata cannot be integrated as a result",
-    "git.error.integration-same": "The main working tree already has the same content, so there is nothing to integrate. This does not show that an earlier operation succeeded",
+    "git.error.integration-unreadable": "The file isn’t regular UTF-8 text that can be read reliably. Check its permissions, type, or folder changes.",
+    "git.error.integration-git-metadata": "Git metadata can’t be integrated as a change",
+    "git.error.integration-same": "The main working tree already has the same content, so there’s nothing to integrate. This doesn’t show that an earlier operation succeeded.",
     "git.error.integration-staged-conflict": "This file already has staged changes in the main working tree that conflict with the separate worktree’s changes. Commit or unstage them before integrating",
     "git.error.integration-merge-clean": "The main working tree also changed this file after the separate worktree was created. The three-way merge has no conflicts; confirm the merged result to integrate it",
     "git.error.integration-merge-conflicts": {
@@ -478,14 +484,14 @@
       }
     },
     "git.error.integration-diverged": "The file at this path differs from the base version in non-text content or file mode. Resolve the conflict first.",
-    "git.error.integration-unavailable": "This item cannot be integrated for now",
-    "git.error.integration-head-moved": "The checked-out branch or commit changed in the main workspace. Refresh the results.",
+    "git.error.integration-unavailable": "This item can’t be integrated right now.",
+    "git.error.integration-head-moved": "The checked-out branch or commit changed in the main workspace. Refresh the changes.",
     "git.error.integration-select": "Choose the files to integrate",
-    "git.error.integration-duplicate": "The same file cannot be chosen twice",
+    "git.error.integration-duplicate": "The same file can’t be chosen twice.",
     "git.error.integration-merge-stale": "The main working tree or the separate worktree changed after the merge. Merge again",
     "git.error.integration-merge-markers": "The merged result still has conflict markers. Resolve them first",
     "git.error.integration-merge-same": "The merged result is the same as the main working tree’s current content, so there is nothing to integrate",
-    "git.error.integration-changed": "The result or main workspace changed. Review the changes again.",
+    "git.error.integration-changed": "The worktree changes or main workspace changed. Review the changes again.",
     "git.error.integration-after-mismatch": "The written file doesn’t match the reviewed content — another change may have occurred. Inspect the files; this won’t be retried automatically.",
     "git.error.uncertain-integration": "Couldn’t confirm the integration outcome (will not retry automatically). Check the files in the main workspace first.",
     "git.error.uncertain-worktree": "The separate worktree was created, but its origin record wasn’t saved (will not retry automatically). Check folder {directory} and branch {branch} before creating another.",
@@ -731,6 +737,8 @@
     "git.pr.elsewhere": "This remote is hosted on {host}. Creating pull requests is currently supported on GitHub only.",
     "git.pr.opened": "Created PR: {url}",
     "git.error.pr-elsewhere": "This branch isn’t pushed to GitHub, so a pull request can’t be created from it.",
+    "git.signing.manual-copy": "Copy the public key below manually.",
+    "git.signing.copy-failed": "Copy failed",
     "git.signing.open": "Signing & PR comments…",
     "git.signing.title": "Signing & PR comments",
     "git.signing.scope": "This project only",
@@ -777,7 +785,7 @@
     "git.error.signing.identity-kept": "Git strips certain punctuation and would record “{kept}”. Adjust your name or email before saving.",
     "git.error.signing.no-identity": "Git is missing a commit name or email. Enter them under More › Signing & PR comments… before committing.",
     "git.error.signing.key-missing": "The selected key isn’t loaded in ssh-agent, so nothing was saved.",
-    "git.error.signing.changed": "Git’s name, email, or signing settings changed during approval and no longer match the approval card, so nothing ran. Please request again.",
+    "git.error.signing.changed": "Git’s name, email, or signing settings changed during approval and no longer match the approval card, so nothing ran. Submit the request again.",
     "git.cap.signing-read.title": "Read commit signing",
     "git.cap.signing-read.description": "Read this project’s commit signing method, identity, Git settings, and public keys in ssh-agent.",
     "git.cap.signing-set.title": "Change commit signing",
@@ -864,7 +872,13 @@
     "git.pulls.author-gone": "Deleted account",
     "git.pulls.you": "You",
     "git.pulls.on-github": "View on GitHub",
-    "git.pulls.left": "{count} item(s) left before merge",
+    "git.pulls.left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item left before merge",
+        "other": "{count} items left before merge"
+      }
+    },
     "git.pulls.state.failed": {
       "plural_arg": "count",
       "forms": {
@@ -1046,7 +1060,7 @@
     "git.pulls.note-keep": "Save",
     "git.pulls.note-close": "Cancel",
     "git.pulls.note-edit": "Edit",
-    "git.pulls.note-drop": "Remove",
+    "git.pulls.note-drop": "Delete",
     "git.pulls.note-moved": "New commits were pushed after these comments were drafted, so line numbers may have shifted. Review them before submitting.",
     "git.pulls.note-still": "Keep on this line",
     "git.pulls.note-sum": "Move to summary",
@@ -1149,7 +1163,7 @@
     "git.fix.task-note": "I posted a comment on pull request #{number}:\n\n{words}\n\nFollow this instruction. PR context is in the attached material — read it first. Change only the files needed and summarize what you changed. Do not commit or push.",
     "git.notes.title": "Act on my PR comments automatically",
     "git.notes.reading": "Loading…",
-    "git.notes.off": "When enabled, Molis automatically acts on /molis comments you post as {account} on your own PRs while running on this computer. Comments from others are ignored.",
+    "git.notes.off": "When enabled, Molis Work automatically acts on /molis comments you post as {account} on your own PRs while running on this computer. Comments from others are ignored.",
     "git.notes.on": "On your own PRs, {executor} acts on /molis comments you post as {account}. Commits and pushes still require your approval; comments from others are ignored.",
     "git.notes.no-account": "Connect a GitHub account to Git first so your own comments can be verified.",
     "git.notes.stopped-taken": "Permission was revoked in Settings, so comment automation stopped.",
@@ -1157,7 +1171,7 @@
     "git.notes.card.title": "Automatically edit files from my PR comments",
     "git.notes.card.read": "Comments you post as {account} on your own PRs starting with /molis",
     "git.notes.card.asks": "Commits, pushes, and every step that normally requires your approval",
-    "git.notes.coming": "Molis will pick this up automatically.",
+    "git.notes.coming": "Molis Work will pick this up automatically.",
     "git.notes.before": "Posted before automation was enabled, so it won’t start automatically.",
     "git.notes.unbegun": "Not started automatically. Select “Fix” to run it.",
     "git.notes.not-done": "Not executed: {why}",
@@ -1219,6 +1233,6 @@
     "git.commit.draft.title-merge": "Merge {branch}",
     "git.review.current-repository": "Current repository",
     "git.fix.start-with": "Have {executor} fix it",
-    "git.fix.again-with": "Have {executor} try again"
+    "git.fix.again-with": "Have {executor} fix again"
   }
 }

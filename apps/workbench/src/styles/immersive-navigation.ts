@@ -353,15 +353,6 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
   @media (max-width: 600px) {
     body.immersive-workbench .tree-resizer { display: none; }
   }
-  @media (max-width: 760px) {
-    body.immersive-workbench .mw-stage-entry {
-      height: auto; min-height: 44px; padding: 8px 12px;
-      grid-template-columns: minmax(0, 1fr) max-content;
-      grid-template-rows: auto;
-    }
-    body.immersive-workbench .mw-entry-source,
-    body.immersive-workbench .mw-stage-entry > time { display: none; }
-  }
 
   body.immersive-workbench .runtime-plan-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); background: var(--paper); box-shadow: var(--lift-3); }
   body.immersive-workbench .runtime-plan-dialog::backdrop { background: var(--scrim); }
@@ -444,7 +435,6 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench .mw-stage-item.is-open .mw-stage-entry { height: 28px; min-height: 28px; overflow: visible; }
   body.immersive-workbench .plugin-stage-detail-bar { min-height: 32px; padding: 4px 12px; gap: 8px; }
   body.immersive-workbench .plugin-stage-detail-bar > h1 { font-size: 13px; line-height: 1.3; }
-  body.immersive-workbench .mw-reference-detail > .plugin-stage-detail-bar { min-height: 32px; }
   body.immersive-workbench .plugin-stage-detail-bar[data-stage-back-only] { min-height: 32px; height: 32px; padding: 4px 12px; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { padding: 8px 16px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) h2 { font-size: 15px; }

@@ -107,6 +107,7 @@ test("118-3 following a field goes into the person's own space with its two role
   const served = await hostWithProject(t), mine = await inSpace(served, PERSONAL_SPACE_PROJECT_ID);
   const { packs } = await mine.invoke(a.library, {}), watch = packs.find(pack => sceneIdOf(pack.source) === INDUSTRY_WATCH)!;
   assert.equal(watch.place, "personal");
+  assert.equal(watch.first_task, undefined, "no first message until the person names a field");
   assert.ok(watch.ask && watch.ask.options.length > 0 && [watch.ask.title, watch.ask.first_task].every(ref => "literal" in ref && ref.literal.split(BLUEPRINT_ANSWER).length === 2), "each sentence takes the answer once");
   const preview = await mine.invoke(a.preview, { source: watch.source, target: { kind: "current_project" }, part_ids: watch.part_ids });
   assert.deepEqual(preview.parts.filter(part => part.decision === "skip"), []);

@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import test from "node:test";
@@ -54,6 +55,14 @@ test("W2-18-NATIVE-BODY-02 a platform route refuses a body that is not a JSON ob
     assert.equal(answered.status, 400, raw);
     assert.match(code, /^feed\./u, `${raw}: Feed itself answered, not the platform`);
   }
+});
+
+test("a request cancelled before the route starts reading does not wait for another body event", async () => {
+  const request = new IncomingMessage(new Socket());
+  const closed = once(request, "close");
+  request.destroy();
+  await closed;
+  await assert.rejects(readLocalWebBody(request), { code: 'actions.cancelled' });
 });
 
 test("W2-18-NATIVE-BODY-01 split Runtime input stops decoding and parsing after the first refusal", async t => {

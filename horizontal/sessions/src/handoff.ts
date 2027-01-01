@@ -11,6 +11,7 @@ import {
   type ExternalSessionHandoffReadOutput,
   type ExternalSessionHandoffReceiver,
   type ExternalSessionHandoffRefInput,
+  type ExternalSessionHandoffRetryInput,
   type ExternalSessionHandoffSettleInput,
   type ExternalSessionHandoffView,
   type ExternalSessionHistoryInput,
@@ -56,7 +57,7 @@ export class SessionHandoffs {
     if (!pick) throw errors.handoff_unprepared("No text model is available", { key: "common.error.model-required" });
     const entries: ExternalSessionEntry[] = [];
     for await (const page of this.pages(input.session_key, caller)) entries.push(...page.filter(entry => entry.role === "you" || entry.role === "tool"));
-    const draft = await pick(entries.map(entry => ({ who: entry.role === "you" ? "person" as const : "tool" as const, text: redactSecrets(entry.text) })), caller.signal ?? AbortSignal.any([]), async () => {
+    const draft = await pick(entries.map(entry => ({ who: entry.role === "you" ? "person" as const : "tool" as const, text: entry.text })), caller.signal ?? AbortSignal.any([]), async () => {
       // The person may have taken the tool out of reach while its record was read (S-sessions-recheck-before-return).
       await this.control.checked(input.session_key, caller);
       await caller.beforeEffect?.();
@@ -122,31 +123,35 @@ export class SessionHandoffs {
     return this.store.handoff(input.handoff_id)!;
   }
 
-  async retry(input: ExternalSessionHandoffRefInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
+  async retry(input: ExternalSessionHandoffRetryInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
     return this.inTurn(this.of(input, caller).session_key, () => this.retried(input, caller));
   }
 
-  private async retried(input: ExternalSessionHandoffRefInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
+  private async retried(input: ExternalSessionHandoffRetryInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
     const handoff = this.of(input, caller);
-    if (handoff.stage !== "failed") throw changed();
-    await this.control.checked(handoff.session_key, caller);
+    const parallel = input.parallel_in !== undefined;
+    if (handoff.stage !== (parallel ? "stopping" : "failed")) throw changed();
+    const { session } = await this.control.checked(handoff.session_key, caller);
+    const original = parallel ? "parallel" : handoff.original;
+    if (parallel && (input.parallel_in !== handoff.project_id || this.control.glance(session) !== "stuck")) throw changed();
     // It was handed over as stopped; it may have been taken up again since.
-    if (handoff.original !== "parallel" && await this.control.isOpen(handoff.session_key, caller)) throw errors.open_elsewhere("The original session is running", { key: "workbench.sessions.error.handoff-original-open" });
+    if (original !== "parallel" && await this.control.isOpen(handoff.session_key, caller)) throw errors.open_elsewhere("The original session is running", { key: "workbench.sessions.error.handoff-original-open" });
     await caller.beforeEffect?.();
-    const files = written(handoff) ? this.ports.handoff?.() : undefined;
+    const files = !parallel && written(handoff) ? this.ports.handoff?.() : undefined;
     if (files) {
       // Written again where the message says it is: the scope may have been closed in between, and the conversation gone on.
       await files.discardConversation(handoff.handoff_id);
       await files.writeConversation(handoff.handoff_id, this.conversation(handoff.session_key, caller));
     }
     try {
-      await this.control.checked(handoff.session_key, caller);
+      const current = await this.control.checked(handoff.session_key, caller);
+      if (parallel && (this.control.glance(current.session) !== "stuck" || this.store.latestHandoff(handoff.session_key)?.handoff_id !== handoff.handoff_id)) throw changed();
       caller.assert_authority_current?.();
     } catch (error) {
       if (files) await files.discardConversation(handoff.handoff_id);
       throw error;
     }
-    await this.go(this.save(handoff, { stage: "ready", failure: null }));
+    await this.go(this.save(handoff, { stage: "ready", original, failure: null }));
     return this.store.handoff(input.handoff_id)!;
   }
 
@@ -211,7 +216,7 @@ export class SessionHandoffs {
 
   private async *conversation(sessionKey: string, caller: SessionsCaller): AsyncGenerator<string> {
     for await (const page of this.pages(sessionKey, caller)) {
-      yield page.map(entry => `## ${entry.role}${entry.at ? ` · ${entry.at}` : ""}\n\n${redactSecrets(entry.text)}\n`).join("\n");
+      yield page.map(entry => `## ${entry.role}${entry.at ? ` · ${entry.at}` : ""}\n\n${entry.text}\n`).join("\n");
     }
   }
 

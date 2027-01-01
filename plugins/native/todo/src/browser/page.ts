@@ -27,7 +27,7 @@ export interface AssistantWork {
 }
 export type UndoTarget = { change_id: string } | { batch_id: string };
 interface NoteView { readonly key: string; readonly id: string }
-export interface NoteOptions { failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
+export interface NoteOptions { refresh?: boolean; failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
 export interface CandidateChoice { picked: boolean; editing: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
 export interface CandidateDecision { candidate_id: string; action: string; edits?: Record<string, string | null | undefined>; accept_protected?: string[] }
 export interface ApplyPayload { readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
@@ -79,7 +79,6 @@ export interface TodoPage {
   candidateOf(id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void; paintOtherEdits(): void; material(item: TodoItem): { title: string; text: string };
   paintDraft(): void; closePop(focusBack?: boolean): void; popClick(target: Element): boolean;
-  runBatch(change: Record<string, unknown>, doneText: (count: number) => string): Promise<void>;
 }
 
 const uiText = globalThis.t;
@@ -124,6 +123,20 @@ export const completedNote = ({ item, next }: ItemPayload): string => {
   return day ? uiText.text("todo.note.completed-next", { title: item.title, date: dateArg(day, "weekday-month-day") }) : uiText.text("todo.note.completed", { title: item.title });
 };
 export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.change_id ? { change_id: payload.change_id } : null);
+
+/** A confirmed write keeps its receipt even if the list or the selected detail cannot be read back. */
+export async function showAfterChange(page: TodoPage, result: string, undo: UndoTarget | null, ids: readonly string[] = [], current = () => true) {
+  const { host, state } = page;
+  let refresh = false;
+  try {
+    await page.load();
+    if (host.scope.alive && state.selected && ids.includes(state.selected.id)) await page.refreshDetail(host.scope.signal);
+  } catch (error) {
+    if (isAbort(error)) return;
+    refresh = true;
+  }
+  if (host.scope.alive && current()) page.showNote(refresh ? uiText.text("todo.note.changed-refresh-failed", { result }) : result, { undo, refresh });
+}
 
 /** Requests to Todo's routes. Every write that answers with todos tells `changed` about each of them. */
 function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => void): TodoRequest {
@@ -193,7 +206,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     el.undoButton.hidden = !state.undo;
     state.noteView = options.view || null;
     el.viewButton.hidden = !state.noteView;
-    if (text && !options.failure) {
+    if (text && !options.failure && !options.refresh) {
       state.noteTimer = window.setTimeout(() => { state.noteTimer = 0; el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
     }
   };

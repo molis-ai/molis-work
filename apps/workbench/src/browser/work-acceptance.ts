@@ -22,32 +22,55 @@ import type { WorkTasks } from "./work-tasks.js";
 
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }
-type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView };
+type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView; stale?: boolean };
+const staleNote = (now: KnownAcceptance) => now.stale ? `<p class="mw-alert" role="status">${uiText("workbench.acceptance.stale")}</p>` : "";
 type AcceptanceUi = RequirementColumnUi & { failure?: unknown };
 
 const acceptanceKey = (target: AcceptanceTarget) => `${target.provider_id}\u001f${target.subject.kind}\u001f${target.subject.id}`;
 
-function createAcceptanceReader(route: (path: string) => string, request: UiRequest, known: Map<string, KnownAcceptance>, getWriteSeq: () => number) {
-  let queued = new Map<string, { target: AcceptanceTarget; reply: Promise<AcceptanceView>; done(view: AcceptanceView): void; failed(error: unknown): void }>();
-  const flush = () => {
-    const batch = [...queued.values()], started = getWriteSeq(); queued = new Map();
-    (request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as Promise<AcceptanceReadResult>).then(
-      ({ views }) => batch.forEach((one, index) => {
-        const key = acceptanceKey(one.target), current = known.get(key);
-        if (started === getWriteSeq() || !current) { known.set(key, { target: one.target, view: views[index]! }); one.done(views[index]!); }
-        else one.done(current.view);
-      }),
-      error => batch.forEach(one => one.failed(error)));
+function createAcceptanceReader(route: (path: string) => string, request: UiRequest, known: Map<string, KnownAcceptance>) {
+  const pending = () => {
+    let resolve!: (view: AcceptanceView | PromiseLike<AcceptanceView>) => void, reject!: (error: unknown) => void;
+    const promise = new Promise<AcceptanceView>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
   };
-  return (target: AcceptanceTarget): Promise<AcceptanceView> => {
+  type Ask = { target: AcceptanceTarget; key: string; result: ReturnType<typeof pending> };
+  const latest = new Map<string, Ask>();
+  const queued = new Map<string, Ask>();
+  const flush = async () => {
+    const batch = [...queued.values()];
+    if (!batch.length) return;
+    queued.clear();
+    let reply: AcceptanceReadResult | undefined, failure: unknown;
+    try { reply = await request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as AcceptanceReadResult; }
+    catch (error) { failure = error; }
+    batch.forEach(({ key, target, result }, index) => {
+      // A later read or a local write already supplied this caller's answer.
+      if (latest.get(key)?.result !== result) return;
+      latest.delete(key);
+      const view = reply?.views[index], cached = known.get(key);
+      if (view) { known.set(key, { target, view }); result.resolve(view); }
+      else if (cached) { cached.stale = true; result.resolve(cached.view); }
+      else result.reject(failure);
+    });
+  };
+  const read = (target: AcceptanceTarget) => {
     const key = acceptanceKey(target), waiting = queued.get(key);
-    if (waiting) return waiting.reply;
+    if (waiting) return waiting.result.promise;
     if (!queued.size) queueMicrotask(flush);
-    let done!: (view: AcceptanceView) => void, failed!: (error: unknown) => void;
-    const reply = new Promise<AcceptanceView>((resolve, reject) => { done = resolve; failed = reject; });
-    queued.set(key, { target, reply, done, failed });
-    return reply;
+    const ask = { target, key, result: pending() };
+    latest.get(key)?.result.resolve(ask.result.promise);
+    latest.set(key, ask);
+    queued.set(key, ask);
+    return ask.result.promise;
   };
+  const written = (key: string, target: AcceptanceTarget, view: AcceptanceView) => {
+    known.set(key, { target, view });
+    latest.get(key)?.result.resolve(view);
+    latest.delete(key);
+    queued.delete(key);
+  };
+  return { read, written };
 }
 
 function drawAcceptanceColumn(
@@ -56,7 +79,7 @@ function drawAcceptanceColumn(
 ): [string, string] {
   if (now?.view.review_reference) { column.dataset.reviewReference = now.view.review_reference.id; column.dataset.reviewVersion = now.view.review_reference.version; }
   else { delete column.dataset.reviewReference; delete column.dataset.reviewVersion; }
-  const html = now ? renderRequirementColumn(now.view, ui) : "";
+  const html = now ? staleNote(now) + renderRequirementColumn(now.view, ui) : "";
   if (html === prevDrawn) return [prevDrawn, prevForm];
   const prevField = nextForm && nextForm === prevForm ? column.querySelector<HTMLTextAreaElement>("textarea") : null;
   const draft = prevField ? { value: prevField.value, focus: document.activeElement === prevField, start: prevField.selectionStart, end: prevField.selectionEnd } : null;
@@ -75,7 +98,7 @@ function drawAcceptanceColumn(
 }
 
 /** `after`: what of the column's forms is still open when it is done; none, unless it says. */
-type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
+type Act = (work: (shown: KnownAcceptance, latest: AcceptanceView) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
@@ -94,7 +117,8 @@ function bindAcceptanceColumnInputs(
     if (!one || !field) return;
     if (getUi().returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
     else if (!words) field.focus();
-    else void act(now => post("requirements", { subject: now.target, merge: true, requirements: now.view.requirements.filter(each => each.id === one.id).map(each =>
+    // A text edit changes just the words. Keep the latest values for the other fields.
+    else void act((now, latest) => post("requirements", { subject: now.target, merge: true, requirements: latest.requirements.filter(each => each.id === one.id).map(each =>
       ({ id: each.id, statement: words, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
   };
   column.addEventListener("click", event => {
@@ -107,7 +131,7 @@ function bindAcceptanceColumnInputs(
     else if (target.matches("[data-acceptance-new-send]")) { const field = column.querySelector<HTMLTextAreaElement>("[data-acceptance-new]"); if (field) add(field); }
     else if (target.matches("[data-acceptance-note-send], [data-acceptance-text-send]")) send(target);
     else if (!one) return;
-    else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }));
+    else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }), ui => ui);
     else if (target.matches("[data-acceptance-evidence]")) open({ kind: ARTIFACT_SUBJECT_KIND, id: target.dataset.acceptanceEvidence! });
     else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), now => now);
     else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
@@ -168,10 +192,9 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
  */
 export function installAcceptance(route: (path: string) => string, request: UiRequest, openObject: (subject: ActionSubject) => void): { overview(slot: HTMLElement, targets: () => AcceptanceTarget[]): AcceptanceOverview; refresh(): void } {
   const known = new Map<string, KnownAcceptance>(), slots = new Set<() => void>();
-  let writeSeq = 0;
   const paintSlots = () => { for (const paint of slots) paint(); };
   const post = (path: string, body: unknown) => request(route(`/api/acceptance/${path}`), { body }) as Promise<AcceptanceView>;
-  const read = createAcceptanceReader(route, request, known, () => writeSeq);
+  const { read, written } = createAcceptanceReader(route, request, known);
   const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
   const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
   let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
@@ -180,7 +203,10 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
   const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
   const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
-  const draw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, open ? known.get(open) : undefined, uiOf(open), formKey(), drawn, drawnForm); };
+  // Overview cards may already know of a newer delivery. Form changes stay on the one in the column.
+  let displayed: KnownAcceptance | undefined;
+  const redraw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), formKey(), drawn, drawnForm); };
+  const draw = () => { displayed = open ? known.get(open) : undefined; redraw(); };
   const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
   const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
   /** Opens the block on a deliverable already read. */
@@ -219,13 +245,13 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   });
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
-  const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
-    const targetKey = open, now = targetKey ? known.get(targetKey) : undefined;
+  const act: Act = async (work, after = none) => {
+    const targetKey = open, now = displayed;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
-    forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); draw();
+    forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); redraw();
     try {
-      const updated = await work(now);
-      writeSeq++; known.set(targetKey, { target: now.target, view: updated });
+      const updated = await work(now, known.get(targetKey)!.view);
+      written(targetKey, now.target, updated);
       forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
     } catch (error) {
       await read(now.target).catch(() => undefined);
@@ -234,8 +260,8 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, post, openObject);
-  bindEvidence(column, () => uiOf(open), setUi, draw, act, post, async file => {
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, redraw, act, post, openObject);
+  bindEvidence(column, () => uiOf(open), setUi, redraw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };
   });
@@ -253,7 +279,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     overview(slot, targets) {
       let html = "", gone = false;
       const paint = () => {
-        const next = targets().map(target => known.get(acceptanceKey(target))).map(now => now ? renderAcceptanceOverview(now.view, acceptanceKey(now.target)) : "").join("");
+        const next = targets().map(target => known.get(acceptanceKey(target))).map(now => now ? staleNote(now) + renderAcceptanceOverview(now.view, acceptanceKey(now.target)) : "").join("");
         if (next === html) return;
         const held = slot.contains(document.activeElement);
         html = next; slot.hidden = !next; slot.innerHTML = next;
@@ -263,8 +289,15 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       return { update() { paint(); void Promise.all(targets().map(target => read(target).catch(() => undefined))).then(() => { if (!gone) paint(); }); }, destroy() { gone = true; slots.delete(paint); } };
     },
     refresh() {
-      const now = open ? known.get(open) : undefined, ui = uiOf(open);
-      if (now && column.checkVisibility?.() && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching) void read(now.target).then(() => { draw(); paintSlots(); }, () => undefined);
+      const current = displayed;
+      const canRefresh = () => {
+        const ui = uiOf(open);
+        return displayed === current && !ui.busy && !ui.returning && !ui.editing && !ui.adding && !ui.attaching;
+      };
+      if (current && column.checkVisibility?.() && canRefresh()) void read(current.target).then(() => {
+        if (canRefresh()) draw();
+        paintSlots();
+      }, () => undefined);
     },
   };
 }

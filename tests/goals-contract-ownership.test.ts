@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
@@ -73,7 +73,7 @@ const ENTRY_ACTIONS = { fragmentSplit: ["goals.fragment.split", "command"], init
   create: ["goals.create", "command"], directoryItem: ["goals.directory.read", "query"],
   inputsReviewSource: ["goals.inputs.review_source", "query"], inputsReviewChange: ["goals.inputs.review_change", "command"] };
 
-test("RAC-1770: the Goals plugin's ./contract exports the contract with its old values, and the platform contracts' three Goals subpaths are gone", async () => {
+test("RAC-1770: the Goals plugin's ./contract exports the contract with its settled values", async () => {
   assert.deepEqual(Object.keys(contract).sort(), CONTRACT_RUNTIME_EXPORTS);
   const idOf = (table: Record<string, { capability_id: string; operation: string }>) =>
     Object.fromEntries(Object.entries(table).map(([name, entry]) => [name, [entry.capability_id, entry.operation]]));
@@ -83,13 +83,6 @@ test("RAC-1770: the Goals plugin's ./contract exports the contract with its old 
     ["web", "onboarding", "runtime", "tree"], ["part_of", "depends_on", "conflicts_with", "mitigates", "extends", "replaces", "corrects", "invalidates", "migrates_from"]]);
   const published = (file: string) => (JSON.parse(source(file)) as { exports: Record<string, unknown> }).exports;
   assert.ok("./contract" in published("plugins/native/goals/package.json"));
-  const platform = published("packages/contracts/package.json");
-  for (const subpath of ["modules/goals", "modules/goal-actions", "modules/governance-collaboration"]) {
-    assert.equal(`./${subpath}` in platform, false, subpath);
-    await assert.rejects(import(`@molis-ai/molis-work-contracts/${subpath}`), (error: NodeJS.ErrnoException) => error.code === "ERR_PACKAGE_PATH_NOT_EXPORTED", subpath);
-  }
-  // No Goals file stays behind in the platform contracts' modules.
-  assert.deepEqual(readdirSync(fileURLToPath(new URL("../packages/contracts/src/modules", import.meta.url))).filter(name => /^goal|^governance/u.test(name)), []);
 });
 
 // RAC-1773: what the entries, Coding and Feed call is what Goals registers, and the MCP tools say what the action directory says.

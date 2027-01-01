@@ -1,24 +1,34 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { EvaluationRoundDetail, EvaluationRunView, EvaluationSampleListOutput } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { madePlugin, STUDIO_RESULTS, studioId, studioRound, studioRun } from "./fixtures/evaluation-studio-results.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // 63-2b: 设置 › 评测. Its program is fetched only by a page that shows it; a question of the person's own is kept word for word as they wrote it
 // (decision 91), and a round starts with what the sentence above its button says.
 
+// Keep the dedicated browser requirement and the previous ChromeHarness command timeout.
+const chrome = sharedGoalChrome({ executable: requiredHeadlessTestBrowser, commandTimeoutMs: 20_000 });
+
+async function evaluationPage(t: TestContext, width = 1280, height = 860) {
+  const home = await serveHomeRuntime(t);
+  const browser = await chrome.harness();
+  assert.ok(browser);
+  const context = await browser.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  await page.viewport(width, height);
+  return { home, page };
+}
+
 const PROGRAM = "performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/assets/molis-work-evaluation.js')).length";
 const own = async (web: Awaited<ReturnType<typeof serveHomeRuntime>>["web"]) =>
   (await web.post<EvaluationSampleListOutput>("/api/evaluation/samples/list", { purpose: "own" })).samples;
 
 test("a completed round supplies the retry count but cannot predict the current question bank", { timeout: 120_000 }, async t => {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(820, 860);
+  const { home, page } = await evaluationPage(t, 820, 860);
   const tally = { total: 1, passed: 0, failed: 1, unknown: 0 };
   const round = { round_id: "previous", scope: { kind: "all" }, state: "completed", times: 1,
     model: { provider_id: "p1", model_id: "m1" }, platform_version: "1.0.0", started_at: "2026-12-18T10:00:00Z", tally,
@@ -59,11 +69,7 @@ test("a completed round supplies the retry count but cannot predict the current 
 });
 
 test("设置 › 评测 loads only when shown and writes, changes and deletes a question of the person's own as they typed it", { timeout: 120_000 }, async t => {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(1280, 860);
+  const { home, page } = await evaluationPage(t);
   await page.command("Page.navigate", { url: home.origin + "/settings/appearance" });
   await page.wait("document.readyState === 'complete'");
   assert.equal(await page.evaluate(PROGRAM), 0);
@@ -119,11 +125,7 @@ test("设置 › 评测 loads only when shown and writes, changes and deletes a 
 });
 
 test("a round starts with what its sentence says, and with work records kept from evaluation the page offers to allow them first", { timeout: 120_000 }, async t => {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(1280, 860);
+  const { home, page } = await evaluationPage(t);
   await home.web.post("/api/observation/settings/set", { uses: { evaluation: false } });
   await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
   await page.click("[data-ev-allow]");
@@ -165,11 +167,7 @@ test("a round starts with what its sentence says, and with work records kept fro
 });
 
 test("a person who has only run one set can open the experiment without doing every question", { timeout: 120_000 }, async t => {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(1280, 860);
+  const { home, page } = await evaluationPage(t);
   const round = { round_id: "set-only", state: "completed", scope: { kind: "set", set_id: "documents" },
     started_at: "2026-12-23T05:00:00Z", tally: { passed: 1, failed: 0, unknown: 0, total: 1 } };
   const question = { sample_id: "bank.documents.seats", title: "按人数预留座位", verdict: "passed" };
@@ -208,11 +206,7 @@ test("a person who has only run one set can open the experiment without doing ev
 });
 
 test("a reply kept as a question opens with what the person sent, word for word, and what the round was given", { timeout: 120_000 }, async t => {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(1280, 860);
+  const { home, page } = await evaluationPage(t);
   const sent = "整理一下  上周的报名表，\n按学校分开";
   const capability = { capability_id: "sheet.read", provider_id: "sheets", provider_title: "表格", title: "读表格", description: "读一张表", effect: "read",
     input_schema: { type: "object", properties: {} }, answers: [{ output: { rows: 12 } }] };
@@ -245,11 +239,7 @@ test("a reply kept as a question opens with what the person sent, word for word,
 });
 
 test("My questions imports a past conversation turn with error recovery, empty state, Escape focus return, and project-scoped pagination", { timeout: 120_000 }, async t => {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(1280, 860);
+  const { home, page } = await evaluationPage(t);
   const sent = "把上周  客户反馈汇总，\n按模块列出";
   const capability = { capability_id: "notes.read", provider_id: "notes", provider_title: "笔记", title: "读笔记", description: "读一条笔记", effect: "read",
     input_schema: { type: "object", properties: {} }, answers: [{ output: { items: 4 } }] };
@@ -329,12 +319,8 @@ test("My questions imports a past conversation turn with error recovery, empty s
 });
 
 /** The page over a Home whose evaluation answers with these rounds, newest first. What the page asks to change is kept in `window.asked`. */
-async function studioPage(t: import("node:test").TestContext, rounds: readonly EvaluationRoundDetail[], runs: readonly EvaluationRunView[], installed: readonly string[] = []) {
-  const home = await serveHomeRuntime(t);
-  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page();
-  await page.viewport(1280, 1000);
+async function studioPage(t: TestContext, rounds: readonly EvaluationRoundDetail[], runs: readonly EvaluationRunView[], installed: readonly string[] = []) {
+  const { home, page } = await evaluationPage(t, 1280, 1000);
   await page.command("Page.enable");
   await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
     const original = window.fetch.bind(window), rounds = ${JSON.stringify(rounds)}, runs = ${JSON.stringify(runs)};

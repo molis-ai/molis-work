@@ -141,7 +141,7 @@ export type {
   AgentSessionList,
   AgentSessionListed,
 } from "./agent-host-run-view.js";
-export { agentConversationRounds, AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
+export { agentConversationRounds, AGENT_ACTIVITY_KINDS, AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage, capabilityStepName, combineAgentUsageCoverage, isMiswrittenCall, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, agentRoundMessages, personalSupplement, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
 export { agentRunForOthers, agentRunPatch, applyAgentRunFrame, deepFreeze, freezeAgentRunView, PLUGIN_RUN_PICTURE_PATH } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, AGENT_REVIEW_LATER_SCHEMA, AGENT_REVIEW_REMEMBER, type AgentReviewLaterAnswer, type AgentReviewLaterStep, type AgentReviewRemember, readReviewWords, refusedAsUnreadable } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";

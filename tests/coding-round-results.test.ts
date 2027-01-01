@@ -1,8 +1,9 @@
+import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
-import { fixWords, roundChecks, waitsForCommit } from "../plugins/native/coding/src/round-checks.js";
+import { fixWords, waitsForCommit } from "../plugins/native/coding/src/round-checks.js";
 import type { RunView } from "../plugins/native/coding/src/browser/main/shapes.js";
 import { roundChangesHtml } from "../plugins/native/coding/src/browser/change-view.js";
 import { command, drawRound, ended, inWords, line, readRound, round, rows, step, wrote } from "./fixtures/coding-round.js";

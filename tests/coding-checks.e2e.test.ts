@@ -31,6 +31,8 @@ test("115-3: a repository's checks are asked about after the round and looked at
   const home = await codingProductHost(t, request => {
     const aside = asideReply(JSON.stringify(request));
     if (aside) return cogniaModelResponse(aside);
+    // What nothing has looked at, or a check that did not pass, is told once before a round ends (115-7); the script stays about the rounds' own work.
+    if (JSON.stringify(request.messages.at(-1)).includes("You are about to end your turn")) return cogniaModelResponse("I leave it as it is.");
     const step = steps.shift() ?? "Nothing left.";
     return typeof step === "string" ? cogniaModelResponse(step) : cogniaScriptedResponse(step);
   }, { memoryExtractAside: true });

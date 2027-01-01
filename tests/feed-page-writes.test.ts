@@ -201,7 +201,7 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
-    moveOn: async () => { root.dispatch("molis-work:select-item", event(root, { detail: { view: "source-2", intent: "open" } })); await settle(); },
+    moveOn: async (view = "source-2") => { root.dispatch("molis-work:select-item", event(root, { detail: { view, intent: "open" } })); await settle(); },
     /** The request that was sent last, checked to be the one expected and still under way. */
     underWay(method: string, url: string): Sent {
       const request = sent.at(-1);
@@ -286,6 +286,7 @@ test("adding the next source keeps both schedules with their source, including a
   assert.deepEqual(next.body, { kind: "web_query", name: "", query: "release notes" });
   next.answer({ source: { source_id: "second" } });
   await settle();
+  await page.moveOn("source-1");
   page.underWay("PUT", "/sources/second/schedule").refuse(new Error("no reply"));
   await settle();
   frequency.value = "manual";

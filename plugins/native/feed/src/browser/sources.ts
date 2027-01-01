@@ -283,6 +283,8 @@ export function feedSources(page: FeedPage) {
     void run(button, async () => {
       const check = page.guard();
       submitted.set(form, check);
+      const dialog = form.closest<HTMLElement>("[data-feed-sources-dialog]"), setup = dialog?.dataset.setupKind;
+      const ownsForm = () => submitted.get(form) === check && dialog?.dataset.setupKind === setup;
       const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
       const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
       const panel = q('[data-feed-setup-kind="' + CSS.escape(kind) + '"]', form);
@@ -300,15 +302,18 @@ export function feedSources(page: FeedPage) {
       catch (error) {
         const uncertain = stepOf(error) === "check_result";
         const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
-        if (page.holds(check)) { form.dataset.createdSourceId = id; show("setup", kind); }
+        if (ownsForm()) {
+          form.dataset.createdSourceId = id;
+          if (page.holds(check)) show("setup", kind);
+        }
         await page.reread(check, changed(id)).catch(page.error);
         page.failed(check, error, () => status(form, error)?.prepend(lead, " "), lead);
         return;
       }
-      if (submitted.get(form) === check) { form.reset(); delete form.dataset.createdSourceId; }
+      if (ownsForm()) { form.reset(); delete form.dataset.createdSourceId; }
       await page.reread(check, changed(id));
       // A person who moved on stays where they are and is told; one still here is taken to the source.
-      if (!page.holds(check)) { host.showToast(uiText.text("feed.sources.source-added")); return; }
+      if (!ownsForm() || !page.holds(check)) { host.showToast(uiText.text("feed.sources.source-added")); return; }
       page.select(id, "open", account ? "settings" : "messages");
       host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
     });

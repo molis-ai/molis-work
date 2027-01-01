@@ -916,7 +916,8 @@ test("114-2 a draft is tried on a copy of a project, kept and added to it: what 
   const pick = async (value: string) => {
     await page.click("[data-act=data]");
     await page.waitFor(`Boolean(document.querySelector('[data-act=use][data-value="${value}"]')?.checkVisibility())`, WAIT_MS);
-    assert.equal(await browser.evaluate(`!!document.querySelector(${JSON.stringify(VIEW)})?.checkVisibility()`), false, "the list has the tool's place to itself");
+    // The list has the tool's place to itself, as soon as the workbench has drawn again.
+    await browser.waitFor(`!document.querySelector(${JSON.stringify(VIEW)})?.checkVisibility()`, WAIT_MS);
     await page.click(`[data-act=use][data-value="${value}"]`);
   };
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));

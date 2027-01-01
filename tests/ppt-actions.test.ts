@@ -1469,6 +1469,7 @@ test("P1-21 PPT: createDeck checks fresh version before data-stage-new, 409 disc
   freshDeck = deckOf("d-stale", "别处已改", 2);
   await clickNew();
   assert.equal(root.hasAttribute("data-stage-new"), false, "stale version after loadList does not set data-stage-new");
+  assert.equal(docRoot.querySelector("[data-ppt-title]")!.value, freshDeck.title);
 
   // 2. Fresh create sets data-stage-new; 409 discard-changed removes data-stage-new.
   createdDeck = deckOf("d-409", "", 1);

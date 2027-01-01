@@ -1907,8 +1907,11 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     { show: (node: StubNode, _err: unknown, fallback?: string) => { node.textContent = fallback ?? ""; } },
   );
 
+  const checks = new Map<number, () => void>();
+  let nextCheck = 0;
   const win = Object.assign(new EventTarget(), {
     molisShellStreams: streams,
+    setTimeout(check: () => void) { checks.set(++nextCheck, check); return nextCheck; },
     open: () => ({ opener: null, closed: false, close: noop, location: { replace: noop } }),
   });
 
@@ -1918,6 +1921,7 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     encodeURIComponent,
     document: { activeElement: null, querySelector: () => null },
     window: win,
+    clearTimeout: (id: number) => checks.delete(id),
     molisWorkRequest,
     molisWorkOpenExternalUrl: async () => {},
     t: { text: tr },
@@ -1987,12 +1991,14 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     card.press("connect");
     await flush();
     assert.equal(card.surface.dataset.stage, "running");
+    assert.equal(checks.size, 1, "a pending login has one scheduled check");
     const beforeFallback = card.unread();
     authStatus = terminal;
     for (const reader of [...readers]) reader.frame({ kind: "platform", topic: "connections", seq: 2 });
     await flush();
     assert.equal(card.surface.dataset.stage, "ask", `${terminal} returns stage to ask`);
     assert.equal(card.unread(), beforeFallback + 1, `${terminal} watch fallback calls area.unread()`);
+    assert.equal(checks.size, 0, `${terminal} stops the scheduled check`);
     assert.equal(card.isSettled(), false, `${terminal} marks area unready`);
   }
 

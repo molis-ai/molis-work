@@ -28,7 +28,7 @@ const isDue = (next: AgentContinuationView | undefined): boolean => next?.state 
 
 type Ports = Pick<AssistantHostParts, "serveStarts"> & {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
-  /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. `changes`: the waits for something to appear or change that it takes up. `persons_part`: it was the person's to bring about. `handed`: the runtime has the round. */
+  /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. `changes`: the waits for something to appear or change that it takes up. `persons_part`: all of it was the person's to bring about. `handed`: the runtime has the round. */
   start(work: StoredWork, from: { readonly rounds: readonly string[]; readonly changes?: readonly AgentCollaborationWait[]; readonly persons_part?: true; handed(): void } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
   nothingBack?: AssistantDelegations["nothingBack"];
@@ -244,7 +244,7 @@ export class AssistantContinuations {
     const notNow = () => { if (!paused()) return laterAnswer("assistant.work_changed"); this.ports.afterPause?.(work); return laterAnswer("assistant.automatic_paused"); };
     if (paused()) return notNow();
     // It never goes on by itself from something it waited for past what they said: that may be just what changes it. What it handed out comes back all the same.
-    if (all.some(one => one.by !== "app" && !one.background_subtasks && !one.conditions.some(personsPart))) {
+    if (all.some(one => one.by !== "app" && !one.background_subtasks && !personsAlone(one))) {
       // A queue nobody could read says nothing of what is in it. A note of the Host's in it has no text: only what the person wrote is asked about.
       if (!session.queued_inputs) return { later: { code: "assistant.queue_unread", again: true } };
       if (session.queued_inputs.some(({ text }) => text)) { this.ports.held?.(work, unreadFirst(work.title)); return { refused: { code: "assistant.unread_words", text_key: "workbench.assistant.error.unread-words" } }; }
@@ -273,7 +273,7 @@ export class AssistantContinuations {
     this.enter(work.work_id);
     entered = true;
     try {
-      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(changes.length ? { changes } : {}), ...(wait?.conditions.some(personsPart) ? { persons_part: true as const } : {}), handed: () => { handed = true; }, ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
+      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(changes.length ? { changes } : {}), ...(all.length && all.every(personsAlone) ? { persons_part: true as const } : {}), handed: () => { handed = true; }, ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : laterAnswer("assistant.not_started");
     } catch (error) {
@@ -288,6 +288,9 @@ export class AssistantContinuations {
 
 /** What only the person can bring about: their answer, or an account they connect. Any other wait ends by itself, and is told as work that goes on. */
 const personsPart = ({ kind, ref }: AgentCollaborationCondition): boolean => kind === "pending" || kind === "external" && ref === CONNECTOR_SETUP_CHECKER;
+
+/** It waits for nothing else: what begins from it the person began. Beside something that ends by itself, either may be what it goes on from. */
+const personsAlone = ({ conditions }: AgentCollaborationWait): boolean => conditions.length > 0 && conditions.every(personsPart);
 
 /** Something that is to appear or change is among what it waits for. */
 const waitsForChange = ({ conditions }: AgentCollaborationWait): boolean => conditions.some(({ change_id }) => change_id !== undefined);

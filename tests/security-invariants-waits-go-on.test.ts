@@ -3,10 +3,12 @@
  * itself holds it back, it can do no more than the turn that waited, and the person sees and stops it. Only the model's replies are written here.
  */
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService, AssistantStore, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Call, conversation, lists, type Reply, takesUp, until } from "./fixtures/assistant-conversation.js";
@@ -197,4 +199,27 @@ test("R-46 120-4 what a conversation waits for is in the list of what runs by it
   await c.done(); await c.fire(3);
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await c.read()).rounds.length, 1);
+});
+
+test("S-continuation-start 120-4 an account the person connects has the turn begin as theirs only where nothing else was waited for with it", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "报价", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r", text: "报价", materials: [], context: null, started_at: work.created_at });
+  const account = { kind: "external", ref: "molis.connector-setup" }, quote = { kind: "external", ref: "molis.change-arrived", change_id: "c" };
+  let conditions: Record<string, { conditions: object[] }> = {}, unread: object[] = [];
+  const views = (id: string) => ({ session_id: "s", wait: { wait_id: id, session_id: "s", run_id: "r", for_rounds: ["r"], by: "agent", reason: "报价", state: "satisfied", ...conditions[id]! }, continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "b", node_id: "n" } });
+  const adapter = { readSession: async () => ({ latest_run: null, queued_inputs: unread }), collaboration: { read: async (_project: string, _session: string, id?: string) => (id ? [id] : Object.keys(conditions)).map(views) } };
+  const service = new AssistantService(store, { personalSpace: async () => assert.fail(), host: async () => ({ adapter: () => adapter }) as never, authority: async () => assert.fail("not reached") }, LOCAL_PERSON_ACTOR_ID);
+  t.after(() => service.close());
+  const begun: unknown[] = [];
+  service.dispatcher.dispatch = async (...[, , , , , , , , intent]: Parameters<typeof service.dispatcher.dispatch>) => { begun.push([intent?.persons_part === true, intent?.given !== undefined]); return { run_id: "next" } as never; };
+  const goOn = async (waits: typeof conditions, ...together: string[]) => {
+    conditions = waits; begun.length = 0;
+    const answer = await service.continuations.startFor({ runtime_id: "prologue", project_id: "board", session_id: "s", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, request_key: "k", wait_id: "w", ...(together.length ? { together } : {}), taskboard_id: "b", node_id: "n", rounds_alone: 0 });
+    return begun[0] ?? ("refused" in answer ? answer.refused.code : answer);
+  };
+  const alone = { w: { conditions: [account] } }, both = { w: { conditions: [account, quote] } }, beside = { w: { conditions: [account] }, v: { conditions: [quote] } };
+  assert.deepEqual([await goOn(alone), await goOn(both), await goOn(beside, "v")], [[true, false], [false, true], [false, true]]);
+  unread = [{ input_id: "q", text: "先别发。" }];
+  assert.deepEqual([await goOn(alone), await goOn(both), await goOn(beside, "v")], [[true, false], "assistant.unread_words", "assistant.unread_words"]);
 });

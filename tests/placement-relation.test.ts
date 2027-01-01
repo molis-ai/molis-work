@@ -256,7 +256,7 @@ test("RAC-638 what a conversion made says which plugin keeps it, from the owner'
   const kept = await into();
   assert.equal(kept?.target.kind, "object");
   assert.deepEqual(kept?.target.kind === "object" ? kept.target.plugin : undefined, { plugin_id: "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", title: "话题" });
-  assert.equal(kept?.label, "已创建 话题《第一个话题》 · 项目「Q4」");
+  assert.equal(kept?.label, "已创建 话题「第一个话题」 · 项目「Q4」");
   // The keeper is gone (a disabled plugin): the end still shows, with no plugin to name.
   views.splice(views.findIndex(entry => entry.capability_id === "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.read.topic"), 1);
   const gone = await into();

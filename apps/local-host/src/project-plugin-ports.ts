@@ -16,6 +16,7 @@ import { currentInstalledPluginHost, ensureInstalledPlugins, runningInstalledPlu
 import { installedPluginEntries, installedPluginManifest } from "./installed-stage-identity.js";
 import { recordBuildMemberPermissions } from "./permission-host.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
+import { assertTrialMayJoin } from "./plugin-trial.js";
 import type { InstalledPluginEntry } from "./installed-stage-identity.js";
 import type { InstalledPackageControl, InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
@@ -317,6 +318,23 @@ export async function settleInProject(source: ProjectPluginHost, projectId: stri
   });
 }
 
+/** A trial is over and the plugin stands: the projects that list it have it again, the open ones at once (S-plugin-trial). That it is over is settled: one that cannot start it now does on its next opening. */
+export async function trialOverInProjects(source: ProjectPluginHost, pluginId: string): Promise<void> {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return;
+  const unmet = (error: unknown, project_id?: string) => hostLog.warn("projects", "project_plugins_refresh_failed", error, { ...(project_id ? { project_id } : {}), plugin_id: pluginId });
+  const listing = await runner({ homeDirectory: home }, catalog => catalog.listPartitions().map(row => row.project_id).filter(id => id !== PERSONAL_SPACE_PROJECT_ID && catalog.enabledPartitionPlugins(id).includes(pluginId)))
+    .catch((error: unknown) => { unmet(error); return []; });
+  for (const projectId of listing) {
+    partitionMembersMoved(home, projectId, [], [pluginId]);
+    const reference = source.host.projects().find(row => row.project_id === projectId);
+    if (reference) await source.host.withExistingRuntime(reference, async runtime => {
+      await refreshRunningProjectPlugins(runtime.store, projectId);
+      await currentInstalledPluginHost(runtime.store, projectId)?.refreshPublicActions();
+    }).catch((error: unknown) => unmet(error, projectId));
+  }
+}
+
 /** Reloads a newly installed package in an already-open project runtime so its live activation picks up post-commit grants (e.g. `services.predecessor`). */
 export async function reloadInstalledPackageInProject(source: ProjectPluginHost, projectId: string, pluginId: string): Promise<void> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
@@ -352,6 +370,8 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         manage.assertCurrent();
         if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.project.error.reopen" });
         const record = read();
+        // Switched on, it would start here before the catalog could refuse it.
+        assertTrialMayJoin(record?.trial, projectId);
         // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))

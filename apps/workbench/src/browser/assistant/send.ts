@@ -109,7 +109,7 @@ function createReceiptStore(
   const { inPartition, api, readText, store, scoped, session, targeting, materials, editorState, host, reload, showError } = opts;
   const retryable = new Map<string, { work: string | null; intent?: Intent }>();
   let landed: { place: string; work_id: string } | null = null;
-  const unsentSlot = () => scoped("unsent") + ":" + encodeURIComponent(session.curId || (session.curEvent ? "event:" + session.curEvent : "new"));
+  const unsentSlot = (slot?: "new") => scoped("unsent") + ":" + encodeURIComponent(slot ?? (session.curId || (session.curEvent ? "event:" + session.curEvent : "new")));
   const unsent = (key: string): Partial<Stored> => { try { return JSON.parse(store.get(key) || "null") || {}; } catch { return {}; } };
   const sendTarget = () => session.curId || JSON.stringify([session.project?.id, targeting.nextScope, targeting.nextChar, session.curEvent, session.currentWorkItem?.id || null]);
   const forgetIntent = ({ body, unsentKey }: { body: Pick<Body, "request_id" | "submission_id">; unsentKey: string }) => {
@@ -173,7 +173,7 @@ function createReceiptStore(
       const { captured_at, ...context } = materials.pageContext();
       return JSON.stringify([sendTarget(), targeting.pendingChar, editorState.itemScopeDismissed, session.view && inputRound(session.view)?.run_id, context, materials.sendMaterials().map(item => item.draft ? item : [item.material_id, item.object])]);
     },
-    checkingReceipt: () => { const kept = unsent(unsentSlot()); return Boolean(kept.id && (kept.page !== page || !retryable.has(kept.id))); },
+    checkingReceipt: (slot?: "new") => { const kept = unsent(unsentSlot(slot)); return Boolean(kept.id && (kept.page !== page || !retryable.has(kept.id))); },
   };
 }
 
@@ -181,6 +181,12 @@ export function createSend(options: Options) {
   const { entered, leaveCard, said, writeDoneWhen, inPartition, drafts, paintList, showError, readText, getWork, materials, targeting, heading, scoped, tray, host, remember, setPanel, conversation, store, api, session, reload, streaming, renderer, poll } = options;
   const page = crypto.randomUUID();
   const receipts = createReceiptStore(options, page);
+  if (session) {
+    session.newDraftStatus = () => ({
+      sending: Boolean(drafts?.draftAdapters?.get(scoped("new-drafts"))?.sending ?? (!session.curEvent && drafts?.draftFor?.(null)?.sending)),
+      checkingReceipt: receipts.checkingReceipt("new"),
+    });
+  }
   const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
   const retainSent = (work: AssistantWork) => {
     const index = session.works.findIndex(row => row.work_id === work.work_id), cached = session.works[index];
@@ -246,7 +252,7 @@ export function createSend(options: Options) {
     // An unchanged retry keeps the request, but consumes the picks present at this click.
     const intent: Intent = {
       ...(again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character }),
-      tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined],
+      tray: tray.files, files: tray.files.slice(), selection: materials.includedSelection ? materials.includedSelection() : (tray.sel?.included ? tray.sel : null), removed: [...tray.removed], joined: [...tray.joined],
     };
     if (recovering && !again) {
       const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);

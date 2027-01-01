@@ -232,7 +232,9 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   // Its step says who did it and that it was done there, never that nothing was done.
   const [did] = await h.parts(id);
   assert.deepEqual(did!.by, { title: "Coding", plugin: true });
-  assert.deepEqual(await h.api(`/api/assistant/works/${id}/steps/${encodeURIComponent(did!.steps![0]!.task_id)}`), { files: [], commands: [], elsewhere: true });
+  const { generation, ended, ...seen } = await h.api<{ generation: number; ended?: string }>(`/api/assistant/works/${id}/steps/${encodeURIComponent(did!.steps![0]!.task_id)}`);
+  assert.deepEqual(seen, { files: [], commands: [], elsewhere: true });
+  assert.deepEqual([generation, ended], [1, "succeeded"], "of its own step it knows how it ended");
   assert.equal(readFileSync(join(h.f.directory, "button.css"), "utf8"), "navy");
   assert.deepEqual([(await h.sessions()).length, (await h.parts(id)).length, (await h.grants()).length], [1, 1, 0], "one conversation, one part, and nothing kept by a yes for once");
   const there = await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`);

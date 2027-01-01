@@ -51,6 +51,12 @@ class FakeElement {
       this.value = first ? first.value : "";
     }
   }
+  append(...nodes: Array<FakeElement | FakeOption | string>) {
+    for (const node of nodes) {
+      if (typeof node === "string") this.textContent += node;
+      else this.children.push(node);
+    }
+  }
   register(selector: string, node: FakeElement) {
     this.bySelector.set(selector, node);
   }
@@ -61,7 +67,12 @@ class FakeElement {
     if (selector === "input[name=kind]:checked") {
       return (this.listBySelector.get("input[name=kind]") ?? []).find(input => input.checked) ?? null;
     }
-    return this.bySelector.get(selector) ?? null;
+    const direct = this.bySelector.get(selector);
+    if (direct) return direct;
+    if (selector.includes("data-knowledge-import-retry")) {
+      return this.children.find((node): node is FakeElement => node instanceof FakeElement && "knowledgeImportRetry" in node.dataset) ?? null;
+    }
+    return null;
   }
   querySelectorAll(selector: string): FakeElement[] {
     return this.listBySelector.get(selector) ?? [];
@@ -291,4 +302,121 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
   assert.equal(connectionNote.textContent, "", "other providers can still be chosen");
   assert.equal(urlInput.value, chosen.url);
   assert.equal(submit.disabled, true);
+});
+
+test("P2-11 knowledge import offers retry when /import/sources fails and disables controls while online import is in flight", async () => {
+  const enText = pageText("en");
+  const root = new FakeElement("SECTION");
+  const dialog = new FakeElement("DIALOG");
+  const status = new FakeElement("P");
+  const pickedList = new FakeElement("UL");
+  const submit = new FakeElement("BUTTON");
+  const cancel = new FakeElement("BUTTON");
+  const headerClose = new FakeElement("BUTTON");
+  const localPane = new FakeElement("DIV");
+  const onlinePane = new FakeElement("DIV");
+  const sourcePicker = new FakeElement("SELECT");
+  const connectionSelect = new FakeElement("SELECT");
+  const connectionNote = new FakeElement("P");
+  const urlInput = new FakeElement("INPUT");
+  const dropZone = new FakeElement("DIV");
+  const pickInput = new FakeElement("INPUT");
+  const folderInput = new FakeElement("INPUT");
+  const openButton = new FakeElement("BUTTON");
+  const refreshButton = new FakeElement("BUTTON");
+  const kindFiles = new FakeElement("INPUT");
+  kindFiles.value = "files";
+  kindFiles.checked = true;
+  const kindOnline = new FakeElement("INPUT");
+  kindOnline.value = "online";
+  kindOnline.checked = false;
+
+  dialog.register("[data-knowledge-import-status]", status);
+  dialog.register("[data-knowledge-import-picked]", pickedList);
+  dialog.register("[data-knowledge-import-submit]", submit);
+  dialog.register("footer [data-knowledge-import-close]", cancel);
+  dialog.register("[data-knowledge-import-local]", localPane);
+  dialog.register("[data-knowledge-import-online]", onlinePane);
+  dialog.register("[data-knowledge-import-source]", sourcePicker);
+  dialog.register("[data-knowledge-import-connection]", connectionSelect);
+  dialog.register("[data-knowledge-import-connection-note]", connectionNote);
+  dialog.register("[data-knowledge-import-url]", urlInput);
+  dialog.register("[data-knowledge-import-drop]", dropZone);
+  dialog.register("[data-knowledge-import-pick]", pickInput);
+  dialog.register("[data-knowledge-import-folder]", folderInput);
+  dialog.registerAll("input[name=kind]", [kindFiles, kindOnline]);
+  dialog.registerAll("header [data-knowledge-import-close]", [headerClose]);
+  root.register("[data-knowledge-import-dialog]", dialog);
+  root.register("[data-knowledge-import-open]", openButton);
+  root.register("[data-side-files-action=refresh]", refreshButton);
+
+  let failSources = true;
+  const importGate = Promise.withResolvers<{ title: string; warnings: string[]; reused: boolean }>();
+  const sourcesPayload: SourcesResponse = {
+    sources: { notion: true },
+    offered: [{ source: "notion", service_id: "notion", plugin_id: "00000000-0000-4000-8000-000000000001", label_ref: { owner: "workbench", key: "Notion" } }],
+    connections: [{ connection_id: "conn-notion", service_id: "notion", display_name: "Notion", state: "connected" }],
+  };
+
+  const fakeRequest = Object.assign(
+    async (url: string) => {
+      if (url.endsWith("/import/sources")) {
+        if (failSources) throw new Error("sources unavailable");
+        return sourcesPayload;
+      }
+      if (url.endsWith("/import")) return importGate.promise;
+      throw new Error(`Unexpected URL: ${url}`);
+    },
+    { text: (error: unknown, fallback = "Failed") => error instanceof Error ? error.message : fallback },
+  );
+
+  const documentMock = {
+    body: { dataset: { routePrefix: "/projects/proj-1" } },
+    createElement: (tag: string) => new FakeElement(tag.toUpperCase()),
+    createDocumentFragment: () => new FakeElement("FRAGMENT"),
+  };
+  const fakeGlobal = { t: { text: enText }, say: { text: (ref: { key: string }) => ref.key }, Option: FakeOption, document: documentMock, window: {}, molisWorkRequest: fakeRequest };
+  const factory = new Function("globalThis", "document", "window", "Option", "molisWorkRequest", `${BUNDLED_IMPORT}\nreturn knowledgeImport.bindKnowledgeImport;`);
+  const bindKnowledgeImport = factory(fakeGlobal, documentMock, {}, FakeOption, fakeRequest) as (node: unknown) => void;
+  bindKnowledgeImport(root);
+
+  openButton.click();
+  kindFiles.checked = false;
+  kindOnline.checked = true;
+  kindOnline.dispatch("change");
+  await flush();
+
+  // Failure renders a working Retry button.
+  assert.equal(sourcePicker.disabled, true);
+  assert.equal(connectionSelect.disabled, true);
+  assert.equal(submit.disabled, true);
+  const retryButton = connectionNote.querySelector("[data-knowledge-import-retry]");
+  assert.ok(retryButton, "failed /import/sources renders a retry button");
+  assert.equal(retryButton.textContent, enText("common.control.retry"));
+
+  failSources = false;
+  retryButton.click();
+  await flush();
+  assert.equal(sourcePicker.disabled, false);
+  assert.equal(connectionSelect.disabled, false);
+  assert.equal(submit.disabled, false);
+
+  // While importOnline is active, form inputs are disabled and restored when done.
+  urlInput.value = "https://notion.so/page-1";
+  submit.click();
+  assert.equal(sourcePicker.disabled, true);
+  assert.equal(connectionSelect.disabled, true);
+  assert.equal(urlInput.disabled, true);
+  assert.equal(kindFiles.disabled, true);
+  assert.equal(kindOnline.disabled, true);
+  assert.equal(submit.disabled, true);
+
+  importGate.resolve({ title: "Loaded Doc", warnings: [], reused: false });
+  await flush();
+  assert.equal(sourcePicker.disabled, false);
+  assert.equal(connectionSelect.disabled, false);
+  assert.equal(urlInput.disabled, false);
+  assert.equal(kindFiles.disabled, false);
+  assert.equal(kindOnline.disabled, false);
+  assert.equal(submit.disabled, false);
 });

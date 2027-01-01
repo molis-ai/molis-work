@@ -1,6 +1,6 @@
 # 架构重组基线：基础包合同
 
-状态：架构重组时的设计与合同记录（2026-09，含正文注明的后续补充），2026-11-03 从需求书分出，保留原章节编号。这里的“已确认”“未实现”、目录与接口示例属于当时基线，不是当前包/API 清单；实际层次、成熟度和依赖以[SSOT](../../docs/SSOT-MATRIX.md)与[现行架构](../../docs/system/ARCHITECTURE.md)为准。原 §20.12/§20.14 两个模块及其他已删除机制的说明见[总需求书开头](spec.md)。
+状态：架构重组时的设计与合同记录（2026-09，含正文注明的后续补充），2026-11-03 从需求书分出，保留原章节编号。这里的“已确认”“未实现”、目录与接口示例属于当时基线，不是当前包/API 清单；实际层次、成熟度和依赖以[SSOT](../../../docs/SSOT-MATRIX.md)与[现行架构](../../../docs/system/ARCHITECTURE.md)为准。原 §20.12/§20.14 两个模块及其他已删除机制的说明见[总需求书开头](spec.md)。
 
 [总需求书与验收](spec.md) · [§19 基础包](contracts-foundation.md) · [§20 模块](contracts-modules.md) · [§21 服务](contracts-services.md) · [§22 插件](contracts-plugins.md) · [§23 应用与工具](contracts-apps.md)
 
@@ -337,9 +337,9 @@ Installed Plugin
 - 测试必须覆盖 Token / theme、关键组件状态、键盘与焦点、无障碍语义、响应式和声明式 Schema 渲染。
 - UI 重组验收需要真实 Workbench 切片的视觉与交互检查；类型或快照通过不能替代页面级验证。
 
-**AP3 当前实现事实：** `apps/workbench` 已接管稳定文档 Shell、三个命名 Slot 和分层 browser assets；`packages/ui-host` 已接管 contribution/surface/Slot mount 校验；`packages/design-system` 已接管主题偏好、browser bootstrap 和分层视觉样式。旧 `src/web/visual-foundation.ts` 与 `src/web/i18n.ts` 分别缩成 15 行和 140 行兼容边界，`src/web/render.ts` 从 14,028 行降至 6,239 行。AP3 验收时剩余 renderer 是 GW5/AR3/EX4/WK3/AP4 的产品页面兼容实现，不属于 AP3 可吸收的 Shell/UI 平台职责；后续 Goal 仍须按各自 Contract 迁移，不能以改名或横向搬运伪装完成。完整对账与回归证据见 [`ap3-validation.md`](ap3-validation.md)。
+**AP3 当前实现事实：** `apps/workbench` 已接管稳定文档 Shell、三个命名 Slot 和分层 browser assets；`packages/ui-host` 已接管 contribution/surface/Slot mount 校验；`packages/design-system` 已接管主题偏好、browser bootstrap 和分层视觉样式。旧 `src/web/visual-foundation.ts` 与 `src/web/i18n.ts` 分别缩成 15 行和 140 行兼容边界，`src/web/render.ts` 从 14,028 行降至 6,239 行。AP3 验收时剩余 renderer 是 GW5/AR3/EX4/WK3/AP4 的产品页面兼容实现，不属于 AP3 可吸收的 Shell/UI 平台职责；后续 Goal 仍须按各自 Contract 迁移，不能以改名或横向搬运伪装完成。完整对账与回归证据见 [`ap3-validation.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap3-validation.md)。
 
-**AP4 当前实现事实：** `apps/desktop` 已接管原生 Shell 检测、Runtime launch、Goal advance prompt、Desktop Panel lifecycle 和 Capsule presentation；Panel 只依赖 Repository/Project-context ports，不导入 SQLite 或 Projects implementation。生产 caller 已使用公开 Desktop entrypoint，旧 `src/desktop/`、`src/web/desktop-shell.ts` 和 Catalog Panel 方法只转发。`src/projects/catalog.ts` 从 2,392 行降至 2,104 行，`src/web/capsule.ts` 从 1,044 行降至 496 行；原 1,473 行 Tauri `main.rs` 已删除并按窗口/Capsule、PTY、本地 Web service、Runtime environment 拆分到 `apps/desktop/adapters/tauri/src/`。当前基线真实存在的是内置 Runtime 升级/修复、Tauri permission、菜单栏/Capsule、Onboarding/i18n 兼容和恢复；系统通知按钮原本禁用，Desktop Keychain/系统通知/App 自动更新器不在基线中，AP4 不注册假能力。完整边界与回归证据见 [`ap4-validation.md`](ap4-validation.md)。
+**AP4 当前实现事实：** `apps/desktop` 已接管原生 Shell 检测、Runtime launch、Goal advance prompt、Desktop Panel lifecycle 和 Capsule presentation；Panel 只依赖 Repository/Project-context ports，不导入 SQLite 或 Projects implementation。生产 caller 已使用公开 Desktop entrypoint，旧 `src/desktop/`、`src/web/desktop-shell.ts` 和 Catalog Panel 方法只转发。`src/projects/catalog.ts` 从 2,392 行降至 2,104 行，`src/web/capsule.ts` 从 1,044 行降至 496 行；原 1,473 行 Tauri `main.rs` 已删除并按窗口/Capsule、PTY、本地 Web service、Runtime environment 拆分到 `apps/desktop/adapters/tauri/src/`。当前基线真实存在的是内置 Runtime 升级/修复、Tauri permission、菜单栏/Capsule、Onboarding/i18n 兼容和恢复；系统通知按钮原本禁用，Desktop Keychain/系统通知/App 自动更新器不在基线中，AP4 不注册假能力。完整边界与回归证据见 [`ap4-validation.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap4-validation.md)。
 
 ### 19.8 `packages/observability`（已确认）
 

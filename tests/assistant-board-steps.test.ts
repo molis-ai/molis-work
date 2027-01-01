@@ -56,7 +56,7 @@ test("a step the Assistant listed is reworded and taken on by the person while i
   // Over, so nothing is told; the step can still be handled, and one that ended cannot be reworded.
   assert.deepEqual(await change(work, { kind: "resolve", node: mine, state: "succeeded" }), { node: mine, told: false });
   await assert.rejects(change(work, { kind: "rename", node: "read", title: "再读一遍" }), { code: "agent.board_step_started" });
-  assert.deepEqual(await home.web.get<AgentBoardStepWork>(`${works}${work}/steps/read`), { files: [], commands: [] });
+  assert.deepEqual(await home.web.get<AgentBoardStepWork>(`${works}${work}/steps/read`), { generation: 1, ended: "succeeded", said: "读完了", files: [], commands: [] });
   // The door is the panel's own: what is not a change is refused there, and a work that is not there has no board.
   await assert.rejects(change(work, { kind: "finish", node: "read" } as never), { code: "actions.input_invalid" });
   await assert.rejects(change(randomUUID(), { kind: "add", title: "再加一步" }), { code: "assistant.not_found" });

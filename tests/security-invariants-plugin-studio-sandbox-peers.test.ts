@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { importIdOf, isNote, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
@@ -611,12 +611,18 @@ test("114-2 where nothing tells how far a table came, that is said, until it is 
   assert.deepEqual(await said(), [false, [{ code: "import-untold", capability_id: "expenses.take" }]]);
 });
 
-test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 120_000 }, async t => {
-  const h = await studioHome(t), signIn = await h.built("Sign in", SIGN_IN, signInManifest);
+test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 240_000 }, async t => {
+  const [add, list] = signInManifest.actions, strict = `import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";\n${SIGN_IN.replace("async handle(_caller: any, input: any) {", `async handle(_caller: any, input: any) {
+    if (input.name === "nobody") throw new ActionError("signin.unknown", "No such person", { kind: "invalid", text_key: "common.error.invalid" });`)}`;
+  const h = await studioHome(t), signIn = await h.built("Sign in", strict, { ...signInManifest, actions: [{ ...add, action: { ...add!.action, input_schema: { type: "object", properties: { name: { type: "string", minLength: 1 } } } } }, list] });
   await h.install((await h.drafts.package(signIn.build_uuid)).bundle);
-  const draftCode = (write: boolean) => `export default { start({ services }: any) {
+  const draftCode = (write: boolean) => `import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+  export default { start({ services }: any) {
     const ask = (capability_id: string, input = {}) => services.actions.dependencies.invoke({ capability_id }, input);
-    return { actions: [{ capability_id: "weekly.follow", async handle() {
+    return { actions: [{ capability_id: "weekly.follow", async handle(_caller: any, { who, hands_on }: any) {
+      if (who) await ask("signin.add", { name: who }).catch((error: unknown) => {
+        throw hands_on ? error : new ActionError("weekly.unknown", "No such person", { kind: "invalid", text_key: "common.error.invalid" });
+      });
       const { people } = await ask("signin.list");
       const missing = ["A", "B", "C", "D"].filter(name => !people.includes(name));
       const { items } = await ask("todo.items.list", { view: "all" });
@@ -629,11 +635,11 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
   } };`;
   const manifest = {
     permissions: [{ permission: "actions:invoke", reason: "Check attendance and add a reminder" }],
-    requires: ["signin.list", "todo.items.list", "todo.items.create"].map(capability_id => ({ capability_id, optional: true, reason: "Check for absences" })),
+    requires: ["signin.add", "signin.list", "todo.items.list", "todo.items.create"].map(capability_id => ({ capability_id, optional: true, reason: "Check for absences" })),
     actions: [declaredAction("weekly.follow", { permissions: ["actions:invoke"], scheduling: "concurrent" })],
   };
   const draft = await h.built("Weekly", draftCode(true), manifest), { build_uuid } = draft;
-  const [need] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }]);
+  const [need, unknown] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }, { statement: "Nobody unknown is followed up", expected: "It is refused", via: "refused" }]);
   h.speaksFor(build_uuid, true);
   const check = async () => {
     const { version, beside } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
@@ -650,6 +656,21 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
   };
   const good = await check();
   assert.equal(good.result, "passed", JSON.stringify(good.verification));
+  const refusing = async (...run: object[]) => {
+    const { requirements, problems } = await h.studio<StudioQaState & { problems?: StudioQaProblem[] }>("qa.record", { build_uuid, version: h.drafts.version(build_uuid), findings: [{ requirement_id: unknown!.requirement_id, result: "passed", evidence: "Tried", run }] }, true);
+    return { ...requirements[1]!, recorded: problems?.[0]?.recorded, problem: problems?.[0]?.problem };
+  };
+  const follow = (input: object, refused: string) => ({ kind: "invoke", capability_id: "weekly.follow", input, refused });
+  // A plugin beside it that is named refuses in its own name as the draft does.
+  const refuses = (name: string, refused: string) => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name }, refused });
+  // It has no query that could tell what it kept.
+  const own = await refusing(follow({ who: "nobody" }, "weekly.unknown"), refuses("nobody", "signin.unknown"), refuses("", "actions.input_invalid"));
+  assert.equal(own.result, "passed", JSON.stringify(own));
+  assert.deepEqual(own.verification?.steps[2]?.fields, [{ path: "/name", rule: "minLength" }]);
+  assert.equal((await refusing(refuses("nobody", "signin.unknown"))).recorded, false, "the draft itself was not tried");
+  const handed = await refusing(follow({ who: "nobody", hands_on: true }, "signin.unknown"));
+  assert.equal(handed.result, "failed", "what it only hands on is no refusal of its own");
+  assert.match(handed.problem!, /a plugin beside this draft/u);
   await h.built("Weekly", draftCode(false), manifest, {}, draft);
   const dropped = await check();
   assert.equal(dropped.result, "failed");
@@ -685,6 +706,19 @@ test("114-2 QA repeats a real import, restarts on the same database and reads ev
   assert.equal(good.verification?.steps[0]?.kept, 9);
   assert.deepEqual(good.verification?.steps.at(-1)?.counts, [{ expected: 9, actual: 9 }]);
   assert.deepEqual(new StudioQa(h.f.home).state(build_uuid, h.drafts.version(build_uuid)).requirements[0], good);
+  // Another table went in as well, and the next version is not to keep that kind any more: it is listed, and the first is checked as before.
+  const both = kinds(["expenses", "trips"]), alone = kinds(["expenses"]);
+  await h.built("Travel", both.code, both.manifest, {}, draft);
+  await h.studio("files.attach", { build_uuid, file_name: "walks.csv", data_base64: Buffer.from("Park,3\n").toString("base64") });
+  h.speaksFor(build_uuid);
+  await h.studio("tables.place", { build_uuid, file: "walks.csv", ...takenBy("trips") }, true);
+  h.speaksFor(build_uuid, true);
+  await h.built("Travel", alone.code, alone.manifest, {}, draft);
+  const { version, placed } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
+  assert.deepEqual(placed?.map(({ sheet, kept, problem, left_out }) => [sheet, kept, problem, left_out !== undefined]), [["trips", 10, undefined, false], ["walks", undefined, undefined, true]]);
+  const { requirements: [rest] } = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{ requirement_id: need!.requirement_id, result: "passed", evidence: "Nine amounts and the title row", run: [{ kind: "tables" }, { kind: "reopen" }, { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["amounts", "length"], equals: 10 }] }] }] }, true);
+  assert.partialDeepStrictEqual(rest, { result: "passed", verification: { steps: [{ kind: "tables", kept: 10, left_out: 1 }, { ok: true }, { ok: true }] } });
+  // What it does not take on purpose is nobody's failure; what it takes twice is.
   const duplicate = expenses({ careless: true });
   await h.built("Travel", duplicate.code, duplicate.manifest, {}, draft);
   const bad = await check();

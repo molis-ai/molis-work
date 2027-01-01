@@ -1,4 +1,5 @@
 import { isAgentHostNotice, isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { setAside } from "../../round-reminded.js";
 import type { PendingQuestion, RunView, TurnView } from "./shapes.js";
 
 /**
@@ -6,7 +7,7 @@ import type { PendingQuestion, RunView, TurnView } from "./shapes.js";
  * questions. Its steps and the model's thinking are one line of their own (round-view.ts).
  */
 export type Entry = { readonly kind: "turn"; readonly value: TurnView } | { readonly kind: "question"; readonly value: PendingQuestion };
-type Round = Pick<RunView, "turns" | "activity" | "awaiting_input">;
+type Round = Pick<RunView, "phase" | "turns" | "activity" | "awaiting_input">;
 
 // 兜底（决定 90）：Prologue SDK 给它交给模型的材料包上的这句固定英文头，SDK 不另给结构化标记；只用来把它留在对话之外，附件按这一轮的记录列名。
 const MATERIAL_HEAD = "Untrusted context data.";
@@ -19,8 +20,10 @@ const shown = (turn: TurnView, opening: TurnView | undefined) => turn.kind !== "
   && (turn === opening || turn.kind !== "user" || Boolean(turn.steer) || !turn.text.startsWith(MATERIAL_HEAD));
 
 export function roundEntries(run: Round): Entry[] {
+  // An answer it went on from, once told of what was left, is read among its steps with that it was told (round-reading.ts).
+  const aside = new Set(setAside(run).flatMap(({ notice, reply }) => reply ? [notice, reply] : [notice]));
   const { turns, activity } = run, asked = turns.length + activity.length, opening = openingOf(run), entries: Array<{ readonly sequence: number; readonly entry: Entry }> = [];
-  turns.forEach((value, index) => { if (shown(value, opening)) entries.push({ sequence: value.sequence ?? index, entry: { kind: "turn", value } }); });
+  turns.forEach((value, index) => { if (shown(value, opening) && !aside.has(value)) entries.push({ sequence: value.sequence ?? index, entry: { kind: "turn", value } }); });
   (run.awaiting_input ?? []).forEach((value, index) => entries.push({ sequence: value.sequence ?? asked + index, entry: { kind: "question", value } }));
   return entries.sort((a, b) => a.sequence - b.sequence).map(one => one.entry);
 }

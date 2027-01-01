@@ -2,7 +2,7 @@
 
 状态：2026-09-25 需求书。主要决定已由用户确认（§11），全文待用户审阅；尚未实现。
 
-- 这是[创作台：Agent 编写的真实插件](../../plugin-builder/work-items/agent-built-plugins/spec.md)（下称"创作台 spec"）的**首个真实插件**（D12）：由创作台从需求开始造出来，作为 S4 的验收目标。
+- 这是[创作台：Agent 编写的真实插件](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/work-items/agent-built-plugins/spec.md)（下称"创作台 spec"）的**首个真实插件**（D12）：由创作台从需求开始造出来，作为 S4 的验收目标。
 - 名字沿用 Cognia。现有 Cognia（[导入与知识库](../spec.md)）**直接下线**，不迁移资料、不做兼容，Cognia 2 也不读取它（用户 2026-09-25 确认）。
 - 学习科学部分参考了独立仓库 `~/code/cognia` 的设计文档（六层掌握、ICAP、自我解释、主动提取），但不照搬它的 Domain Compiler、Master 游戏化和 Companion 全量设计。
 

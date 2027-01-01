@@ -1,5 +1,7 @@
 # 没有 Goals 的项目：新项目首屏与移除、加回（第 44 批定样）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/project-without-goals)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：用户 2026-11-17 选定 **首屏 A（一个入口）** 与 **移除 A（就地再点一次）**。本目录是静态交互定样，不是产品实现。需求见[插件同等地位](../../../../specs/archive/plugin-equal-standing/spec.md)：
 - PEQ-02：移除后再添加，数据都在；
 - PEQ-07：首屏不再默认 Goals；
@@ -31,23 +33,6 @@
 - 提示写「Goals 已加回，原来的 2 个 Goal 和认可记录都在」；
 - 移除失败时，提示「无法移除插件。项目没有变化。」，格子回到原样；
 - 文案按插件通用来写，`{name}` 的数据会保留，不写死 Goal。
-
-## 打开
-
-从工作树根启动：
-
-```sh
-python3 -m http.server 4439 --bind 127.0.0.1 --directory docs/design
-```
-
-访问 `/project-without-goals/?surface=first&scheme=A`。可用参数：
-- `surface=first|remove`；
-- `scheme`：首屏可选 `A|B|C`，移除可选 `A|B`；
-- `scene`：首屏可选 `normal|menu|error|loading`，移除可选 `idle|asking|removed|readded|error`；
-- `lang=zh|en`；
-- `theme=light|dark`。
-
-顶部控件可以切换，不属于产品界面。按钮只改当前页的内存，刷新就重置。
 
 ## 实件与走查
 

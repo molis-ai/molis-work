@@ -145,6 +145,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
 
 /** The page acting for this request, bound to its own partition. */
 export interface AssistantCaller {
+  /** The words given for the person are not theirs, as an evaluation's own filler is not: nothing is learned from them. */
+  stand_in?: true;
   /** Only the workbench's own Send / answer can hold a folder, or go on in the one an earlier round had. */
   holdFolder?(project: string, id: string): ReturnType<typeof holdRoundFolder>;
   readonly allowConnectionChoice?: boolean;

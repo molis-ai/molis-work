@@ -156,7 +156,7 @@ function compareLists(capability_id: string, at: string, before: readonly Entry[
 }
 
 /** What the installed version said, what it says otherwise from one time to the next, and the rows it said it of. */
-interface Told { readonly answers: Answers; readonly unsteady: Unsteady; readonly ids: Ids; readonly reminders: readonly boolean[]; /** Lists that are longer or shorter once it is started again. */ readonly restless: ReadonlySet<string>; /** Reads it may answer otherwise outside a copy. */ readonly short: ReadonlySet<string>; /** How far it is with each of the tables the person handed over. */ readonly had: Had }
+interface Told { readonly answers: Answers; readonly unsteady: Unsteady; readonly ids: Ids; readonly reminders: readonly boolean[]; /** Lists that are longer or shorter once it is started again. */ readonly restless: ReadonlySet<string> }
 
 function compareAnswers(capability_id: string, before: Answer, now: Answer, told: Told, declared: ReadonlySet<string>): RehearsedFinding[] {
   const { unsteady } = told;
@@ -359,6 +359,8 @@ function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean
 // ---- the versions on a copy ------------------------------------------------------------------------------------------------------------
 
 type Had = Awaited<ReturnType<StudioSandboxTables["had"]>>;
+/** `short`: reads it may answer otherwise outside a copy. `had`: how far it is with each of the tables the person handed over. */
+interface ToldOnCopy extends Told { readonly short: ReadonlySet<string>; readonly had: Had }
 /** The platform's services that a copy has. Of all others, and of this computer, it has none (S-studio-sandbox-contained). */
 const ON_A_COPY: ReadonlySet<string> = new Set(["storage:private", "notifications:write"]);
 const missingOnCopy = (permission: string): boolean => !ON_A_COPY.has(permission) && (hostServiceEffect(permission) !== undefined || DECLARED_SERVICES.has(permission) || leavesRoom(permission));
@@ -458,7 +460,7 @@ const sizes = (answers: Answers) => new Map([...answers].flatMap(([id, answer]) 
 const resized = (before: Answers, now: Answers): string[] => { const again = sizes(now); return [...sizes(before)].flatMap(([at, size]) => again.get(at) === size ? [] : [at]); };
 
 /** What the installed version says of what is there, asked on a copy of its own; undefined where it does not start on it. */
-async function saysNow(copy: PluginCopy, options: RehearsalOptions): Promise<Told | undefined> {
+async function saysNow(copy: PluginCopy, options: RehearsalOptions): Promise<ToldOnCopy | undefined> {
   const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   try {
     try { await here.start(options.installed); } catch { options.signal?.throwIfAborted(); return undefined; }

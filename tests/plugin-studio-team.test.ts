@@ -142,6 +142,22 @@ test("S-agent-handout what a member asks the person the lead cannot settle, what
   assert.deepEqual([(await asks()).map(({ question }) => question.pending_id), world.calls.filter(({ who }) => who === "backend").length], [[theirs!.question.pending_id], 1]);
 });
 
+test("114-3 a turn that ended because a file was too long for one call: the next is told that nothing of it was written, and only that one", { timeout: 60_000 }, async t => {
+  const heard: string[] = [], hear = (next: StudioTurn): StudioTurn => body => { heard.push(saidIn(body)); return next(body); };
+  const world = await studioWorld(t, { lead: [() => ({ ...file("src/long.ts", "export const rows = 1;\n".repeat(50)), cut: true }), hear(() => file("src/short.ts", "export const rows = 1;\n")), () => "In parts now.", hear(() => "Still there.")] });
+  const { build_uuid } = await world.draft("Long page");
+  const ended = (phase: string) => world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at && latest_run.phase === phase ? latest_run : undefined; }, 30_000);
+  await world.send(build_uuid, "Make it");
+  assert.equal((await ended("failed")).model_failure, "output_truncated");
+  await world.send(build_uuid, "Go on");
+  await ended("completed");
+  await world.send(build_uuid, "Is it there?");
+  await world.until(() => heard.length === 2, 30_000);
+  const note = "nothing of it was written or sent";
+  assert.ok(heard[0]!.includes(note));
+  assert.equal(heard[1]!.split(note).length, heard[0]!.split(note).length, "it is not said anew");
+});
+
 test("114-3 a draft that was built without a requirement list is not done either", { timeout: 60_000 }, async t => {
   let draft = "";
   const world = await studioWorld(t, { lead: [() => act("plugin_builder.build", { build_uuid: draft }), () => "It is ready.", body => saidIn(body).includes("the requirement list saved with")

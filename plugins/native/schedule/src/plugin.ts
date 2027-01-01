@@ -176,19 +176,31 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       if (input.reviewed_at && (input.reviewed_at !== before.updated_at || !sameHand(input.reviewed_hand, before.hand_to)))
         throw scheduleErrors.invalid("The reviewed task changed", { key: "schedule.setup.changed" });
       const words = input.instructions === undefined ? before.instructions : input.instructions.trim();
+      const changesHand = input.hand_to !== undefined ? Boolean(input.hand_to || before.hand_to) : Boolean(before.hand_to && before.instructions !== words);
       // Chosen before the task is written: a refusal leaves both as they were. Whoever may not choose leaves nobody chosen for the new words.
       const chosen = await arrange({ ...mustTask(runtime.db, input.task_id), instructions: words, title: input.title?.trim() ?? before.title }, before, input.hand_to, caller).catch(async (error: unknown) => {
         if (input.hand_to !== undefined || !(error instanceof ActionError) || error.code !== "actions.forbidden") throw error;
         await runtime.assistant(assistantScheduledActions.arrange, { line: input.task_id, text: words, hand_to: null }, authorityOf(caller));
         return {};
       });
-      const change_id = await runtime.write(caller, (tx, touched) => {
-        const kept = mustTask(tx, input.task_id);
-        const saved = saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
-          ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: !kept.needs_review } : {}) }, nowIso());
-        touched(kept.task_id);
-        return keepChange(tx, { task_id: kept.task_id, before: kept, after: saved, hand_to: before.hand_to }, nowIso());
-      });
+      let change_id: string;
+      try {
+        change_id = await runtime.write(caller, (tx, touched) => {
+          const kept = mustTask(tx, input.task_id);
+          const saved = saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+            ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: !kept.needs_review } : {}) }, nowIso());
+          touched(kept.task_id);
+          return keepChange(tx, { task_id: kept.task_id, before: kept, after: saved, hand_to: before.hand_to }, nowIso());
+        });
+      } catch (error) {
+        if (changesHand) {
+          const gone = error instanceof ActionError && error.code === "schedule.not_found";
+          const authority = authorityOf(caller);
+          await authority.beforeEffect().then(() => runtime.assistant(assistantScheduledActions.arrange,
+            { line: input.task_id, text: before.instructions, hand_to: gone ? null : before.hand_to }, authority)).catch(() => undefined);
+        }
+        throw error;
+      }
       const lets = before.needs_review ? chosen : await askToLet(chosen, input.task_id, caller);
       return { ...await one(input.task_id, caller), ...lets, change_id };
     }),

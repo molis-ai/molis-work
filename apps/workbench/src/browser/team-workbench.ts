@@ -331,7 +331,10 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
             epoch++;
             main.replaceChildren(button(t("common.control.back"),load));
             attachment(row,true);
-            if(!state.readOnly)main.append(button(t("workbench.desk.retry"),()=>write(row,Boolean(row.trashed))));
+            if(!state.readOnly){
+              const discard=row.operationId?mutation(t("common.control.delete"),row.title,{action:"discard",item:row.item,operationId:row.operationId}):null;
+              main.append(actions(button(t("workbench.desk.retry"),()=>write(row,Boolean(row.trashed))),...(discard?[discard]:[])));
+            }
           }));
         }
         await showList();

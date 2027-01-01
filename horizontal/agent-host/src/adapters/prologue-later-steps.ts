@@ -1,8 +1,9 @@
 import { isTerminalEventType, type ModelEvent } from "@prologue/sdk";
 import type { AgentReviewLaterAnswer } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { DecisionBoundary } from "../review-helpers.js";
 
 export interface AskedStep { readonly id: string; readonly name: string; readonly input: unknown }
-export type GivenAnswer = AgentReviewLaterAnswer & { readonly actor_id: string };
+export type GivenAnswer = AgentReviewLaterAnswer & { readonly actor_id: string; readonly boundary?: DecisionBoundary };
 interface Asked { readonly steps: Map<string, AskedStep>; readonly answers: Map<string, GivenAnswer> }
 
 /**
@@ -30,9 +31,16 @@ export class LaterSteps {
     return at < 0 ? [] : steps.slice(at + 1);
   }
 
-  keep(run: string, answers: readonly AgentReviewLaterAnswer[], actor_id: string): void {
+  keep(run: string, answers: readonly AgentReviewLaterAnswer[], actor_id: string, boundary?: DecisionBoundary): void {
     const asked = this.#runs.get(run);
-    for (const answer of answers) if (asked?.steps.has(answer.step_id)) asked.answers.set(answer.step_id, { ...answer, actor_id });
+    for (const answer of answers) if (asked?.steps.has(answer.step_id)) asked.answers.set(answer.step_id, { ...answer, actor_id, ...(boundary ? { boundary } : {}) });
+  }
+
+  /** Drop kept later-step answers for specific steps (on first-step rollback) or the entire run (on round end/dispose). */
+  drop(run: string, stepIds?: readonly string[]): void {
+    if (!stepIds) { this.#runs.delete(run); return; }
+    const answers = this.#runs.get(run)?.answers;
+    for (const stepId of stepIds) answers?.delete(stepId);
   }
 
   /** The answer given beforehand, once. */

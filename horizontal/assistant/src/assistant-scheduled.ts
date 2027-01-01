@@ -147,8 +147,9 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
       // Asked where the person is: in the conversation their Assistant sets this in, else on the keeper's page.
       const work = by === "person" ? undefined : whenThere(() => ports.store.get(ports.actorId, by.work_id));
       if (by !== "person" && (!work || workPartition(work) !== projectId)) throw notTheirs();
-      if (work) await (await ports.letAhead(work.work_id, { title, brief: hand.text }, [characterRefKey({ kind: "plugin", plugin_id: to.plugin_id, role_id: to.roles[0]!.role_id })], caller.signal, { workspace_id: hand.hand_to.folder ?? null }))();
-      else await letChosen(await ports.reviews(), owner(projectId), to, { request_id: line, asked_on: keeper, title, brief: hand.text, sends: await ports.takers?.sends?.(projectId, to.plugin_id, hand.hand_to.folder ?? null).catch(() => undefined), folder: hand.hand_to.folder ?? to.folders[0]?.workspace_id },
+      const folder = hand.hand_to.folder ?? to.folders[0]?.workspace_id;
+      if (work) await (await ports.letAhead(work.work_id, { title, brief: hand.text, ...(folder !== undefined ? { folder } : {}) }, [characterRefKey({ kind: "plugin", plugin_id: to.plugin_id, role_id: to.roles[0]!.role_id })], caller.signal, { workspace_id: hand.hand_to.folder ?? null }))();
+      else await letChosen(await ports.reviews(), owner(projectId), to, { request_id: line, asked_on: keeper, title, brief: hand.text, sends: await ports.takers?.sends?.(projectId, to.plugin_id, hand.hand_to.folder ?? null).catch(() => undefined), folder },
         { signal: caller.signal ?? new AbortController().signal, assertCurrent: () => { assertCallerCurrent(caller); } });
       return { lets: await lets(projectId, to) };
     },

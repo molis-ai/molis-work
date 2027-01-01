@@ -39,15 +39,24 @@ export class SessionBoardPins {
   async connect(): Promise<void> {
     if (this.closed) return;
     await this.reach();
-    for (const { project_id } of this.store.followed()) for (const session of await filedSessions(project_id, this.store, this.ports)) await this.news(session);
+    for (const { project_id } of this.store.followed()) for (const session of await filedSessions(project_id, this.store, this.ports)) this.tellNews(session, project_id);
     await this.recheck();
+  }
+
+  private tellNews(session: StoredExternalSessionRow, project: string | null): void {
+    const tool = findTopLevelTool(session.entry_id), news = this.store.news(session.session_key);
+    const followed = Boolean(project && this.store.follow(project)?.following && !news?.skipped);
+    if (tool) this.board?.tell(refOf(session), { tool: tool.display_name, new_count: followed ? news?.new_count ?? 0 : 0 });
   }
 
   /** How much is new in a session, for wherever a board shows it: nothing once it is left out or its project no longer followed. */
   async news(session: StoredExternalSessionRow): Promise<void> {
-    const tool = findTopLevelTool(session.entry_id), project = await this.filed(session), news = this.store.news(session.session_key);
-    const followed = project && this.store.follow(project)?.following && !news?.skipped;
-    if (tool) this.board?.tell(refOf(session), { tool: tool.display_name, new_count: followed ? news?.new_count ?? 0 : 0 });
+    this.tellNews(session, await this.filed(session));
+  }
+
+  /** Populates `told` with the tool name for a followed session whose project is already verified (even with 0 new messages). */
+  tellFollowed(session: StoredExternalSessionRow, project_id: string): void {
+    this.tellNews(session, project_id);
   }
 
   disconnect(): void { this.board = null; this.told.clear(); }

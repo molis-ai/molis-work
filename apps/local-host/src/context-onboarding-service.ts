@@ -31,7 +31,8 @@ import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROP
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
-import { readCatalogAccess } from "./team-spaces.js";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { readCatalogAccess, teamPolicyDenied, teamReadOnlyError } from "./team-spaces.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -785,6 +786,15 @@ export const contextOnboardingActions = {
     // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
     if (input.project_id) {
       await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
+      if (readStorageSpace(entry.home)?.kind === "team") {
+        const { status } = await readCatalogAccess(entry.home);
+        if (!status) throw teamPolicyDenied();
+        if (status.readOnly) throw teamReadOnlyError();
+        if (input.project_id !== PERSONAL_SPACE_PROJECT_ID) {
+          const grant = status.projectAccess.find(project => project.projectId === input.project_id && !project.deleted);
+          if (!grant || grant.role === "viewer") throw teamPolicyDenied();
+        }
+      }
       await checkCallerEffect(caller);
     } else assertOnboardingCallerCurrent(caller);
     return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));

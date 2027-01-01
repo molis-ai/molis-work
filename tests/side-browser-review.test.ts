@@ -4,7 +4,9 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { matchRuleGrant } from "../horizontal/agent-host/dist/review-helpers.js";
 import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -376,4 +378,87 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
   said.length = 0;
   clickHandler!({ isTrusted: true, target: makeBtn("handback") });
   assert.deepEqual(said, [text("workbench.side-panel-browser.not-connected")], "nothing went out while the connection is made again, and it does not say that the page was given back");
+});
+
+test("P2-3①: revoking operate:local-page invalidates an already-matched local_page policy assertCurrent closure", async () => {
+  const permissions = testPermissionService();
+  const permission = {
+    scope: { kind: "partition" as const, partitionId: "proj-1" },
+    subject: { kind: "assistant" as const },
+    capability: capability.exec("local-page"),
+    effect: "exec" as const,
+    local_page: true as const,
+  };
+  // Default efficient workspace + unasked local pages: matches via tier_default (no stored grant) and holds until revoked.
+  const matchedDefault = await matchRuleGrant(permissions, permission, false, () => new Date());
+  assert.ok(matchedDefault, "local_page should match under default efficient workspace when unasked");
+  matchedDefault.assertCurrent();
+  const queue = new AgentReviewQueue({ permissions });
+  const req = {
+    review_id: "r-local", project_id: "proj-1", plugin_id: "assistant",
+    run: { session_id: "s-1", run_id: "run-1" }, requested_at: new Date().toISOString(),
+    kind: "tool-operation" as const,
+    reference: { owner: { kind: "agent-review" as const, project_id: "proj-1", plugin_id: "assistant", install_id: "i" }, id: "r-local", version: "1" },
+    document: { kind: "tool-operation" as const, tool: "surface-act", summary_text: ["http://127.0.0.1:3000"], fields: [] },
+  };
+  const held = queue.holdForRun(matchedDefault.source, req, permission, async () => undefined);
+  held.assertCurrent();
+
+  const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  permissions.patchToggleSync(person, {
+    scope: { kind: "home" },
+    subjectKey: subjectKeyOf({ kind: "assistant" }),
+    capability: capability.operateLocalPage,
+    enabled: false,
+  });
+  assert.throws(
+    () => matchedDefault.assertCurrent(),
+    { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
+    "assertCurrent must re-check operate:local-page to close revocation TOCTOU",
+  );
+  assert.throws(
+    () => held.assertCurrent(),
+    { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
+    "holdForRun.assertCurrent must also re-check operate:local-page",
+  );
+  // Decision 138: disabling operate:local-page asks on the next step without aborting an already-running round,
+  // whereas switching the project tier to cautious still invalidates assertRoundCurrent.
+  held.assertRoundCurrent();
+  await permissions.setProjectTrustTier({ ...person, project_id: "proj-1" }, "proj-1", "cautious");
+  assert.throws(
+    () => held.assertRoundCurrent(),
+    { code: "agent.review_not_permitted" },
+    "turning project cautious must still invalidate holdForRun.assertRoundCurrent",
+  );
+  await permissions.setProjectTrustTier({ ...person, project_id: "proj-1" }, "proj-1", "workspace-auto");
+  queue.close();
+
+  // Also test the stored workspaceAuto grant branch (when decision.grantId is present).
+  permissions.patchToggleSync(person, {
+    scope: { kind: "home" },
+    subjectKey: subjectKeyOf({ kind: "assistant" }),
+    capability: capability.operateLocalPage,
+    enabled: true,
+  });
+  await permissions.recordGrant(person, {
+    scope: { kind: "partition", partitionId: "proj-1" },
+    subjectKey: "space:proj-1",
+    capability: capability.workspaceAuto,
+    origin: "explicit_grant",
+    source: "ui_toggle",
+  });
+  const matchedGrant = await matchRuleGrant(permissions, permission, false, () => new Date());
+  assert.ok(matchedGrant, "local_page should match with explicit workspaceAuto grant");
+  matchedGrant.assertCurrent();
+  permissions.patchToggleSync(person, {
+    scope: { kind: "home" },
+    subjectKey: subjectKeyOf({ kind: "assistant" }),
+    capability: capability.operateLocalPage,
+    enabled: false,
+  });
+  assert.throws(
+    () => matchedGrant.assertCurrent(),
+    { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
+    "stored-grant assertCurrent must also re-check operate:local-page",
+  );
 });

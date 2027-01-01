@@ -29,7 +29,7 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
   const source = after === "switch" ? { kind: "saved", setup_id: "film" } : after === "busy" ? { kind: "draft", draft_id: "draft" } : { kind: "package", plugin_id: "film" };
   const open = { id: "plan", proposal: { title: "河岸放映会", understanding: "筹备放映", source, gaps: [] } };
   const parts = [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } },
-    ...after === "needs connection" ? [{ part_id: "mail", decision: "needs_connection", proposal: { kind: "connection", purpose: { literal: "接收报名" } } }] : [],
+    ...after === "needs connection" ? [{ part_id: "mail", decision: "reuse", proposal: { kind: "connection", purpose: { literal: "接收报名" } } }] : [],
     ...source.kind === "saved" ? [{ part_id: "proof", decision: "update", proposal: { kind: "skill", name: { literal: "校对" }, state: "off" } }] : []];
   let taken = false;
   const interrupted = after === "undo interrupted";
@@ -42,7 +42,7 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
       await apply.promise;
       return { adoption_id: "reserved", steps: body.part_ids.map(part_id => ({ part_id, state: part_id === "mail" ? "needs_connection" : "applied" })) };
     }
-    if (path.endsWith("/adopt")) { taken = true; return after === "adoption failed" ? { phase: "failed", error: "未能放入资料" } : { phase: "complete" }; }
+    if (path.endsWith("/adopt")) { taken = true; return after === "adoption failed" ? { phase: "failed", error: "未能保存设置" } : { phase: "complete" }; }
     if (path.endsWith("/revert")) {
       assert.equal(body.adoption_id, "reserved"); reverted.push(body.request_id); await undo.promise;
       if (interrupted && reverted.length === 1) throw new Error("offline");
@@ -87,7 +87,7 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
   assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
   if (after === "new round" || after === "stopped" || after === "finishing" || busy) return assert.deepEqual(sent, []);
   if (after === "adoption failed") {
-    assert.ok(card.innerHTML.includes("未能放入资料"));
+    assert.ok(card.innerHTML.includes("未能保存设置"));
     assert.deepEqual(sent, []);
     click("undo"); undo.resolve(); await tick();
     return assert.deepEqual(reverted, ["reserved:revert"]);

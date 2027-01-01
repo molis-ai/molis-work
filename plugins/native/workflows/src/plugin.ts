@@ -30,7 +30,8 @@ export function createWorkflowsPlugin(): PluginDefinition {
     const ports: WorkflowsActionPorts = { ...stores, fixedVersions, background, agents,
       reach: control => reachThrough(directory, agents, control),
       textModel: () => modelAvailabilityOf(model, "No text model service for a workflow step"),
-      moved: run => ui.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id: run.workflow_id }] }),
+      // A run goes on though its workflow was deleted meanwhile: the pages read it again, and the workflow stays gone.
+      moved: run => ui.invalidate({ topics: ["self"], ...(stores.read(store => store.has(run.workflow_id)) ? { subjects: [{ kind: "workflow", id: run.workflow_id }] } : {}) }),
       report: stepReport(services.actions!),
       ...(services.unattended ? { unattended: services.unattended } : {}), ...(services.due ? { due: services.due } : {}),
       ...(services.notifications ? { notifications: services.notifications } : {}),

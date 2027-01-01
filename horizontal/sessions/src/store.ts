@@ -7,6 +7,7 @@ import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/ext
 import type {
   ExternalSessionActivity,
   ExternalSessionControlMessage,
+  ExternalSessionFollowView,
   ExternalSessionHandoffView,
   ExternalSessionListInput,
   ExternalSessionSourceReason,
@@ -435,17 +436,34 @@ export interface AllowedListSource {
   matchesTool: boolean;
 }
 
-export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapshot, options: {
-  sources: AllowedListSource[]; linkedDirectories: string[]; project: string | null; person: boolean;
-  view: ExternalSessionListInput["view"]; entries: readonly string[]; needle: string;
-  position: readonly [string, string] | null; limit: number;
-}) {
+type ListScope = { sources: AllowedListSource[]; linkedDirectories: string[] };
+
+function visibleSessions(snapshot: SessionProjectSnapshot, options: ListScope) {
   const visible = `WITH ${ATTRIBUTION_CTE},
     allowed AS MATERIALIZED (SELECT value->>'entry' AS entry, value->>'location' AS location,
       value->>'allDirectories' AS all_dirs, value->>'matchesTool' AS matches_tool FROM json_each($sources)),
     visible AS (SELECT a.*, allowed.matches_tool FROM attributed a CROSS JOIN allowed
       WHERE allowed.entry = a.entry_id AND allowed.location = a.location_key AND a.subagent = 0 AND (allowed.all_dirs OR a.directory_key IN (SELECT value FROM json_each($directories))))`;
   const params = { ...attributionParams(snapshot), $sources: JSON.stringify(options.sources), $directories: JSON.stringify(options.linkedDirectories) };
+  return { visible, params };
+}
+
+export function readFollowCounts(db: DatabaseSync, snapshot: SessionProjectSnapshot, scope: ListScope, project: string) {
+  const { visible, params } = visibleSessions(snapshot, scope);
+  return db.prepare(`${visible} SELECT
+    count(*) FILTER (WHERE filed = $project AND skipped IS NOT 1) AS sessions,
+    count(*) FILTER (WHERE filed = $project AND skipped = 1) AS skipped,
+    count(*) FILTER (WHERE filed IS NULL) AS unfiled
+    FROM visible LEFT JOIN session_news USING (session_key)`)
+    .get({ ...params, $project: project }) as Pick<ExternalSessionFollowView, "sessions" | "skipped" | "unfiled">;
+}
+
+export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapshot, options: ListScope & {
+  project: string | null;
+  view: ExternalSessionListInput["view"]; entries: readonly string[]; needle: string;
+  position: readonly [string, string] | null; limit: number;
+}) {
+  const { visible, params } = visibleSessions(snapshot, options);
   const counts = db.prepare(`${visible} SELECT entry_id, location_key, count(*) AS total,
     count(*) FILTER (WHERE filed IS NULL) AS unfiled,
     count(*) FILTER (WHERE filed = $project) AS own FROM visible GROUP BY entry_id, location_key`)

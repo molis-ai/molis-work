@@ -5,12 +5,12 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceRequestId,
-  type AcceptanceDecideRequest, type AcceptanceReadResult, type AcceptanceSubject, type AcceptanceView,
+  type AcceptanceDecideRequest, type AcceptanceReadResult, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { ACCEPTANCE_DECIDE_ACTION } from "./acceptance-review.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
-import { bindLocalWebActions } from "./local-web-actions.js";
+import { ACCEPTANCE_DECIDE_ACTION, acceptanceStateDigest } from "./acceptance-review.js";
+import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
@@ -48,31 +48,30 @@ async function attachReviewReference(host: HostPersonEntry, project: LocalHostPr
 }
 
 async function submitAcceptanceDecision(host: HostPersonEntry, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
-  const requestId = acceptanceRequestId(input.subject);
+  const lookup = { action: ACCEPTANCE_DECIDE_ACTION, request_id: acceptanceRequestId(input.subject) };
+  const read = async () => (await host.actionClient(project).invoke(entry.caller,
+    { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
+  const submit = async ({ reference }: ReviewRequest, choice_id: string) => {
+    const decided = await decideProjectReview(host, project, { reference, choice_id, request_key: requestKey }, entry);
+    const result = "result" in decided && decided.result ? decided.result as AcceptanceView : await read();
+    return attachReviewReference(host, project, result, entry);
+  };
   if (input.returns.length === 0 && input.accepts.length > 0) {
-    const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
+    const current = await read();
     if (current && current.version === input.version.trim() && input.accepts.every(selected => current.requirements.some(item => item.id === selected.id && item.version === selected.version))) {
-      const standing = await readProjectReview(host, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
+      const standing = await readProjectReview(host, project, lookup, entry);
       const choiceId = input.accepts.length === 1 ? `accept:${input.accepts[0]!.id}` : "accept_all";
       const match = standing.choices.find(choice => choice.id === choiceId && choice.availability.available
         && choice.accepts.length === input.accepts.length && input.accepts.every(item => choice.accepts.includes(item.id)));
-      if (match) {
-        const decided = await decideProjectReview(host, project, { reference: standing.reference, choice_id: match.id, request_key: requestKey }, entry);
-        const result = "result" in decided && decided.result ? decided.result as AcceptanceView
-          : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
-        return attachReviewReference(host, project, result, entry);
-      }
+      // IDs can be identical on the next delivery. Reuse the standing choice only for the state we checked.
+      if (match && standing.target.version === acceptanceStateDigest(current)) return submit(standing, match.id);
     }
   }
   const prepared = await readProjectReview(host, project, {
-    action: ACCEPTANCE_DECIDE_ACTION,
-    request_id: requestId,
+    ...lookup,
     draft: { version: input.version, accepts: input.accepts, returns: input.returns },
   }, entry);
-  const decided = await decideProjectReview(host, project, { reference: prepared.reference, choice_id: "apply", request_key: requestKey }, entry);
-  const result = "result" in decided && decided.result ? decided.result as AcceptanceView
-    : (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject] }) as AcceptanceReadResult).views[0]!;
-  return attachReviewReference(host, project, result, entry);
+  return submit(prepared, "apply");
 }
 
 /** The workbench's own doors to requirements and acceptance in one project, as the person (S-acceptance-person-decides, S-work-line-person-doors). */

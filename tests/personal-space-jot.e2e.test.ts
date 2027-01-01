@@ -91,7 +91,7 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await waitFor("document.querySelector('[data-first-run]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
   const zh = pageText("zh");
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-first-run] .mw-btn')].map(way => [way.textContent.trim(), way.getAttribute('href')])`),
-    [[zh("workbench.first-run.start"), "/onboarding"], [zh("workbench.first-run.own"), "/onboarding?mode=new-project"], [zh("workbench.first-run.later"), null]]);
+    [[zh("workbench.first-run.start"), "/onboarding"], [zh("workbench.chooser.new-project"), "/onboarding?mode=new-project"], [zh("workbench.first-run.later"), null]]);
   assert.equal(await evaluate("document.querySelector('[data-home-group=start]')"), null, "the card asks; the page does not ask again under it");
   await assertLayoutClean(evaluate, "the first card on a phone");
   await setViewport(1440, 900);
@@ -125,8 +125,8 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await click("[data-jot-text]");
   await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选择后将在我的工作台自动启用'");
   await choose("[data-jot]", "待办");
+  assert.equal(await evaluate("document.activeElement === document.querySelector('[data-jot-text]')"), true);
   await waitFor("document.querySelector('[data-jot-note]').textContent === '已在我的工作台启用「待办」。'", 30_000);
-  await click("[data-jot-text]");
   assert.equal(await evaluate(`document.querySelector("[data-jot-text]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true, bubbles: true }))`), true, "a candidate being confirmed is not a save");
   await press("Enter");
   await waitFor(`${CARDS}.includes('已保存到「待办」')`, 20_000);
@@ -207,7 +207,7 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   await evaluate("window.keepAgain()");
   // The answer is lost after it was saved: the sentence stays, and the same one sent again is not a second to-do.
   await evaluate(LOSE_ANSWER);
-  await evaluate(`${text}.focus()`);
+  assert.equal(await evaluate(`document.activeElement === ${text}`), true);
   await press("Enter");
   await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('保存结果未确认')`, 20_000);
   assert.equal(await evaluate(`${text}.value`), "买放映机灯泡");

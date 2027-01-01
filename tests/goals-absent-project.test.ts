@@ -180,11 +180,38 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const projectRef = { project_id: project.project_id, storage_key: project.database_path };
   const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["acceptance:report", "acceptance:read", "goals:read"] };
   await host.actionClient(projectRef).invoke(personCaller, acceptanceActions.deliver, { subject: acceptanceSubject, version: "v1", summary: "初次交付" });
-  const decideRes = await fetch(`${prefix}/api/acceptance/decide`, {
+  const decide = (version: string) => fetch(`${prefix}/api/acceptance/decide`, {
     method: "POST",
     headers: writeHeaders(),
-    body: JSON.stringify({ subject: acceptanceSubject, version: "v1", accepts: [{ id: "req-keep-1", version: 1 }], returns: [] }),
+    body: JSON.stringify({ subject: acceptanceSubject, version, accepts: [{ id: "req-keep-1", version: 1 }], returns: [] }),
   });
+  const readAcceptance = async () => {
+    const response = await fetch(`${prefix}/api/acceptance/read`, {
+      method: "POST", headers: writeHeaders(), body: JSON.stringify({ subjects: [acceptanceSubject] }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json() as { views: AcceptanceView[] }).views[0]!;
+  };
+  // The requirement ID and version stay the same when a new delivery arrives between checking and accepting.
+  const clientFor = host.actionClient.bind(host);
+  const during = t.mock.method(host, "actionClient", (...args: Parameters<typeof clientFor>) => {
+    const client = clientFor(...args);
+    return { ...client, invoke: async (...call: Parameters<typeof client.invoke>) => {
+      const result = await client.invoke(...call);
+      if (call[1].capability_id === acceptanceActions.read.capability_id) {
+        during.mock.restore();
+        await client.invoke(personCaller, acceptanceActions.deliver, { subject: acceptanceSubject, version: "v2", touches: ["req-keep-1"] });
+      }
+      return result;
+    } };
+  });
+  const stale = await decide("v1");
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json() as { code: string }).code, "acceptance.selection_changed");
+  const latest = await readAcceptance();
+  assert.equal(latest.version, "v2");
+  assert.equal(latest.requirements[0]?.person, "pending");
+  const decideRes = await decide(latest.version);
   const decideBody = await decideRes.text();
   assert.equal(decideRes.status, 200, `Platform acceptance decide: ${decideBody}`);
   const decidedView = JSON.parse(decideBody) as AcceptanceView;
@@ -249,16 +276,11 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal(timelineRes.status, 200);
   assert.match(await timelineRes.text(), new RegExp(noteText), "PEQ-02: Goal event note history preserved across remove and re-add");
 
-  const accReadRes = await fetch(`${prefix}/api/acceptance/read`, {
-    method: "POST",
-    headers: writeHeaders(),
-    body: JSON.stringify({ subjects: [acceptanceSubject] }),
-  });
-  assert.equal(accReadRes.status, 200);
-  const accRead = await accReadRes.json() as { views: AcceptanceView[] };
-  assert.equal(accRead.views[0]?.requirements[0]?.id, "req-keep-1", "PEQ-02: platform acceptance requirement preserved");
-  assert.equal(accRead.views[0]?.requirements[0]?.person, "accepted", "PEQ-02: platform acceptance decision preserved");
-  assert.equal(accRead.views[0]?.requirements[0]?.satisfied, true, "PEQ-02: platform acceptance remains satisfied");
+  const kept = (await readAcceptance()).requirements[0]!;
+  assert.equal(kept.id, "req-keep-1", "PEQ-02: platform acceptance requirement preserved");
+  assert.equal(kept.person, "accepted", "PEQ-02: platform acceptance decision preserved");
+  assert.equal(kept.decision?.version, "v2");
+  assert.equal(kept.satisfied, true, "PEQ-02: platform acceptance remains satisfied");
 
   const shellRestored = await fetch(prefix + "/").then(r => r.text());
   assert.ok(shellRestored.includes(`data-plugin-client="${builtinPluginUuid("goals")}"`));

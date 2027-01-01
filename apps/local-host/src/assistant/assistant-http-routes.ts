@@ -341,6 +341,12 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
   const subtask = parts.length === 4 && parts[2] === "subtasks" ? subtaskOfSegment(workId, parts[3]!) : undefined;
   if (subtask) return { status: 200, body: await service.subtasks.read(subtask) };
   if (parts.length === 3 && parts[2] === "changes") {
+    if (url.searchParams.has("files")) {
+      if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench shows what a round wrote", { key: "common.error.forbidden" });
+      const body = await service.fileChanges(workId, url.searchParams.get("run") ?? "");
+      signal?.throwIfAborted(); control.assertCurrent();
+      return { status: 200, body };
+    }
     const [run_id, kind, id] = ["run", "kind", "id"].map(name => url.searchParams.get(name) ?? "") as [string, string, string];
     return { status: 200, body: await service.changes(workId, { run_id, kind, id }) };
   }

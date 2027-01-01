@@ -18,6 +18,8 @@ import type { AssistantSubtaskReports, AssistantWorkSubtasks, PartTakeBack } fro
 export interface SubtaskCaller {
   readonly send: AssistantSendCaller;
   readonly control: AgentActionReviewControl;
+  /** The person pressed it themselves in the workbench: a sub-task stopped so is theirs, and the round that sent it is told. */
+  readonly by_person?: true;
   stillCurrent?(): boolean;
 }
 
@@ -48,7 +50,7 @@ export class AssistantSubtasks {
     if (ref.helper) {
       if (command.kind === "take-back") throw notOffered();
       return this.link.helpers.command(ref.work_id, ref.helper.parent_run_id, ref.helper.child_id, command,
-        { ...direct(caller.control), ...(caller.send.original_input ? { original: caller.send.original_input } : {}) });
+        { ...direct(caller.control), ...(caller.by_person ? { by_person: true as const } : {}), ...(caller.send.original_input ? { original: caller.send.original_input } : {}) });
     }
     const { work_id } = ref, { request_id } = command, subtask = seen(work_id, { child_run: command.child_run, part }), applied = { state: "applied" as const, run: subtask.run };
     try {

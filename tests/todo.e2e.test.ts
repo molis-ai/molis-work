@@ -4,7 +4,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import assert from "node:assert/strict";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { pageText } from "./fixtures/page-text.js";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -32,7 +32,7 @@ const quickDatesModel = async (prompt: string) => {
   return line === lineWithSpacing ? wrappedDates : JSON.stringify({ dates: QUICK_DATES[line] ?? [] });
 };
 
-test("Todo batch shift rejects repeated presses while saving and unlocks on error", { timeout: 90_000 }, async t => {
+async function openBatch(t: TestContext) {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!b) return;
   const todo = builtinPluginUuid("todo"), frame = await pluginFrameBrowser(t, b, todo);
@@ -47,9 +47,19 @@ test("Todo batch shift rejects repeated presses while saving and unlocks on erro
   finally { store.close(); }
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${todo}` }, b.sessionId));
   await frame.waitFor("document.querySelectorAll('[data-todo-row]').length === 2");
-  for (const id of await frame.evaluate<string[]>("[...document.querySelectorAll('[data-todo-row]')].map(row => row.dataset.todoRow)")) {
-    await frame.click(`[data-todo-row="${id}"] [data-todo-pick]`);
-  }
+  const pick = async () => {
+    for (const id of await frame.evaluate<string[]>("[...document.querySelectorAll('[data-todo-row]')].map(row => row.dataset.todoRow)")) {
+      await frame.click(`[data-todo-row="${id}"] [data-todo-pick]`);
+    }
+  };
+  return { b, frame, pick, dates };
+}
+
+test("Todo batch shift rejects repeated presses while saving and unlocks on error", { timeout: 90_000 }, async t => {
+  const page = await openBatch(t);
+  if (!page) return;
+  const { b, frame, pick, dates } = page;
+  await pick();
   const shift = "[data-todo-batch-action=shift]";
   const gate = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/batch*", requestStage: "Request" }], "POST");
   try {
@@ -704,44 +714,46 @@ test("the Assistant's work on a to-do that cannot be read is not taken for none:
 });
 
 test("Todo third receipt survives a list error, a refused undo and an uncertain undo", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
-  if (!b) return;
-  const todo = builtinPluginUuid("todo"), frame = await pluginFrameBrowser(t, b, todo);
-  const access = { actor: "user" as const, actorId: "test" };
-  const open = () => openTodoStore(b.homeDirectory, undefined, b.projectId!);
-  const dates = () => {
-    const store = open();
-    try { return store.list(access).map(item => item.planned_date); } finally { store.close(); }
-  };
-  const store = open();
-  try { for (const title of ["取物料", "核对发票"]) store.create({ title, planned_date: "2026-12-31" }, access); }
-  finally { store.close(); }
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${todo}` }, b.sessionId));
-  await frame.waitFor("document.querySelectorAll('[data-todo-row]').length === 2");
-  const pick = async () => {
-    for (const id of await frame.evaluate<string[]>("[...document.querySelectorAll('[data-todo-row]')].map(row => row.dataset.todoRow)")) {
-      await frame.click(`[data-todo-row="${id}"] [data-todo-pick]`);
-    }
-  };
+  const page = await openBatch(t);
+  if (!page) return;
+  const { b, frame, pick, dates } = page;
   const shift = "[data-todo-batch-action=shift]", undo = "[data-todo-note] [data-todo-undo]", retry = "[data-todo-note] [data-todo-read-back]";
   const visible = (selector: string) => frame.waitFor(`document.querySelector('${selector}')?.checkVisibility()`);
-  for (let i = 0; i < 2; i++) {
-    await pick(); await frame.click(shift); await visible(undo);
-    await frame.click(undo);
-    await frame.waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
-  }
+  const missList = async (button: string) => {
+    const gate = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/items*", requestStage: "Request" }], "GET");
+    try {
+      await frame.click(button);
+      await gate.drop(await gate.next());
+      await visible(retry);
+    } finally { await gate.close(); }
+    await visible(undo);
+  };
+  const refresh = async () => {
+    await frame.click(retry);
+    await frame.waitFor(`!document.querySelector('${retry}')`);
+    await visible(undo);
+  };
+  await frame.evaluate(`(() => {
+    const input = document.querySelector("[data-todo-quick-input]");
+    input.value = "确认东门放映时间"; input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await missList("[data-todo-quick-submit]");
+  const added = pageText("zh", "todo")("todo.note.added", { title: "确认东门放映时间" });
+  assert.ok((await frame.evaluate<string>("document.querySelector('[data-todo-note-text]').textContent")).includes(added));
+  assert.equal(dates().length, 3);
+  await refresh();
+  assert.equal(dates().length, 3);
+  await frame.click(undo);
+  await frame.waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
+  assert.deepEqual(dates(), ["2026-12-31", "2026-12-31"]);
+
+  await pick(); await frame.click(shift); await visible(undo);
+  await frame.click(undo);
+  await frame.waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
   await pick();
-  const gate = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/items*", requestStage: "Request" }], "GET");
-  try {
-    await frame.click(shift);
-    await gate.drop(await gate.next());
-    await visible(retry);
-  } finally { await gate.close(); }
-  await visible(undo);
+  await missList(shift);
   assert.deepEqual(dates(), ["2027-01-01", "2027-01-01"]);
-  await frame.click(retry);
-  await frame.waitFor(`!document.querySelector('${retry}')`);
-  await visible(undo);
+  await refresh();
   assert.deepEqual(dates(), ["2027-01-01", "2027-01-01"]);
   const refusal = await sendBarrier(b, [{ urlPattern: "*/api/plugins/*/revert*", requestStage: "Request" }], "POST");
   try {

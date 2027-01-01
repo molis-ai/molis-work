@@ -136,7 +136,7 @@ function fillTabMenu(
     ),
     "x",
     "close",
-    () => workspace.places.closeTabBack(pane.id, tab.id),
+    () => workspace.places.closeByPerson(pane.id, tab.id),
   );
 }
 

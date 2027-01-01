@@ -311,6 +311,19 @@ const ROUTES: RouteMaker[] = [
       return { stopped: await codingActions(a.context, beforeWrite).invoke(agent.stopBackground, [record.runtime_id, text(request.params.taskId, "coding.field.background-command")]) };
     });
   },
+  (a) => {
+    const { route } = a;
+    return route("coding.end-session", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), actions = codingActions(a.context, beforeWrite);
+      if (!record.runtime_session_id) return { cancelled: 0 };
+      // The round first, so that it starts nothing more; what it left running on its own is stopped after it.
+      const { cancelled } = await actions.invoke(agent.endConversation, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]);
+      for (const command of await actions.invoke(agent.readBackground, [record.runtime_id, record.runtime_session_id])) {
+        if (command.state === "running") await actions.invoke(agent.stopBackground, [record.runtime_id, command.task_id]);
+      }
+      return { cancelled: cancelled.length };
+    });
+  },
 ];
 
 /** The timeline routes of one activation. */

@@ -1,6 +1,6 @@
 import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginActionClient, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishCursorPage, type Page, type PageRequest, type InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
+import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
 import { codingErrors, sessionTitleFor } from "./words.js";
 import { createCodingInputs, type CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import { stateFromStatus, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
@@ -650,6 +650,8 @@ const STANDING: ReadonlySet<string> = new Set(["running", "paused", "waiting-ans
 export const codingStanding = (state: string) => STANDING.has(state) ? runStateText(state) : undefined;
 /** The standings in which the session waits on the person, not on the model. */
 const WAITING = new Set(["paused", "waiting-answer", "waiting-approval", "reconcile-required", "queued"]);
+/** The standings in which a round would go on by itself or once the person answers. One whose write is to be checked has come to its end. */
+const UNDER_WAY: ReadonlySet<string> = new Set(["running", "paused", "waiting-answer", "waiting-approval", "queued"]);
 /** The state ring's value for each standing; a round that ended with steps still held shows as ended. */
 export const CODING_RING: Readonly<Record<string, StateRingState>> = { running: "running", paused: "paused", "waiting-answer": "answer", "waiting-approval": "approval", "reconcile-required": "verify", queued: "queued" };
 
@@ -693,7 +695,10 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
       executor: { kind: "plugin", label: uiText.text("coding.directory.name") }, serves: [subject], scope: "project",
       // Stopping one is the same reviewed stop the session's own panel offers, as Coding's own action.
       commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
-        input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary })),
+        input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary }) as BackgroundTaskCommand).concat(
+        // Steps that are only left over are not under way: the session keeps them for when the person goes on.
+        !beforeRestart && UNDER_WAY.has(session.state) || session.commands?.length || subtasks
+          ? [{ role: "end", action: { capability_id: "coding.sessions.end" }, input: { session_id: session.session_id }, summary: title || uiText.text("coding.home-background.open-session") }] : []),
       decisions: [],
       ...(agentSession && ids?.length ? { held_reviews: { session_id: agentSession, ids } } : {}),
       open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || uiText.text("coding.home-background.open-session"), label: uiText.text("coding.home-background.open-session") } };

@@ -1,6 +1,7 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
+import { closeAsked } from "./close-working.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 
 type PlacesWorkspace = Workspace;
@@ -384,6 +385,14 @@ export function createPlaces(workspace: PlacesWorkspace) {
     coverLabel,
     leaveCoverDirectory,
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
+    /** The person's own close, which asks first where work would stop with the tab. `after`: once it is closed. */
+    closeByPerson(paneId: string, tabId: string | undefined, after?: () => void) {
+      const pane = workspace.panes.paneById(paneId);
+      closeAsked(workspace.state, workspace.ops, workspace.host.route, pane, pane?.tabs.find((tab) => tab.id === tabId), () => {
+        closeTabBackInWorkspace(workspace, paneId, tabId);
+        after?.();
+      });
+    },
     rememberTab,
     announcePlace,
     // Only applying the saved place is a restore. A press while its source is loading is still a new visit.
@@ -494,8 +503,8 @@ function bindTabStripAndCoverShortcuts(workspace: ShortcutsWorkspace) {
       : tabs[n === 9 ? tabs.length - 1 : n - 1];
     if (!paneId || !tab) return;
     event.preventDefault();
-    if (close) places.closeTabBack(paneId, tab.dataset.tabId);
-    else strip.activate(paneId, tab.dataset.tabId);
+    if (close) return places.closeByPerson(paneId, tab.dataset.tabId, () => strip.focusActiveTab());
+    strip.activate(paneId, tab.dataset.tabId);
     strip.focusActiveTab();
   });
   window.addEventListener("mousedown", (event) => {

@@ -334,6 +334,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.background", method: "GET", path: "/sessions/:sessionId/background" },
     { route_id: "coding.priority", method: "POST", path: "/sessions/:sessionId/priority" },
     { route_id: "coding.background-stop", method: "POST", path: "/sessions/:sessionId/background/:taskId/stop" },
+    { route_id: "coding.end-session", method: "POST", path: "/sessions/:sessionId/end" },
     { route_id: "coding.control-run", method: "POST", path: "/sessions/:sessionId/control" },
     { route_id: "coding.card-run", method: "POST", path: "/sessions/:sessionId/cards/:cardId/run" },
     { route_id: "coding.card-dismiss", method: "POST", path: "/sessions/:sessionId/cards/:cardId/dismiss" },

@@ -937,9 +937,9 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
   const { draft } = await actions.invoke(studio.create, { title: "Units" });
   const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
-  // Only what the tool does is added: the page is the one the draft started with.
+  // Only what the tool does is added: the page is the one the draft started with. None says who may call it, so all of them are on it (decision 155).
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
-  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
+  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project",
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
   const measurements = ["Name", "Symbol", "System", "Quantity", "Country", "Plural", "Meters per unit"];
   const columns = Object.fromEntries(measurements.map((title, i) => [`field${i}`, { title, type: "string" }]));

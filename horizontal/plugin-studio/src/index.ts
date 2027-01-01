@@ -1,6 +1,6 @@
 export * from './manifest.js';
 export * from './workbench.js';
-export { answersUnnamed, buildDraft, STUDIO_BUILD_MAP, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
+export { answersUnnamed, buildDraft, outOfReach, STUDIO_BUILD_MAP, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
 export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, studioDraftPlugin, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
 export {
   StudioPlans, type StudioPlan, type StudioPlanChoice, type StudioPlanContent, type StudioPlanOption, type StudioPlanPage, type StudioPlanRule, type StudioPlanState, type StudioPlanStep, type StudioPlanUse,

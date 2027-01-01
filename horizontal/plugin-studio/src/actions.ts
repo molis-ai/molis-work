@@ -781,7 +781,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const matches = built && ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }), current = matches !== false;
       // One on trial is tried once more as the work ends, and `renewal` says what came of that. What only could not be told is nothing to mend, but for whether it starts.
       const last = current || installed.trial || renewal ? undefined : replacing.get(build_uuid), wrong = last?.versions === standing(build_uuid, installed)
-        && last.tried.spaces.some(({ held_back, findings }) => !held_back && findings.some(worthSaying));
+        && last.tried.spaces.some(({ held_back, findings }) => !held_back && worthSaying(findings));
       return { draft: found, installed: { trial: installed.trial, content: installed.content, current, version: matches ? built.version : null,
         renewal, found: wrong ? last.tried.problems.find(({ held_back }) => !held_back)?.text ?? null : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
         // An earlier version takes it once the latest is in its place.

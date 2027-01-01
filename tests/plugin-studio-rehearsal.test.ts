@@ -319,7 +319,10 @@ test("where the installed version does not run on a copy, that is what is said, 
   // Every plugin that is installed has this service, and no sandbox does.
   const needs = { start: "services.projects.exist([]);" }, h = await using(t, needs), tried = await h.next({ ...needs, shown: "id, title, amount, note, 1 AS more" });
   assert.deepEqual([tried.ok, tried.alike, found(tried)], [true, false, [{ code: "installed-does-not-start" }, { code: "start-untold", kind: "internal" }]]);
-  assert.equal(tried.problems[0]!.text, readWorkbenchText("workbench.plugin-studio.error.rehearsal-start-untold", "en"));
+  assert.equal(tried.problems[0]!.text, readWorkbenchText("workbench.plugin-studio.error.rehearsal-untold", "en"));
+  // It would be told before every update of such a plugin, and say nothing of the version.
+  await h.studio("sandbox.test", { build_uuid: h.draft.build_uuid });
+  assert.equal((await h.studio<{ installed: { found: string | null } }>("drafts.get", { build_uuid: h.draft.build_uuid })).installed.found, null);
 });
 
 test("that a version did not start on a copy and nobody knows why is told before the person puts it in, and nothing else that could not be told is", { timeout: 300_000 }, async t => {

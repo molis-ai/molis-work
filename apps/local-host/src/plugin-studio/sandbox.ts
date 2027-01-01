@@ -15,7 +15,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, isPluginRaised, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isDifference, isNote, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, isNote, mayNotStart, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
@@ -330,8 +330,8 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
   const foundIn = (held: boolean) => spaces.flatMap(({ held_back, findings }) => held === !!held_back ? findings.filter(finding => !isNote(finding)) : []);
-  const first = (all: readonly StudioRehearsalFinding[]) => all.find(stopsReplacement) ?? all.find(({ code }) => code === "start-untold") ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
-  const all = foundIn(false), now = first(all), once_kept = first(foundIn(true));
+  const first = (all: readonly StudioRehearsalFinding[], held: boolean) => all.find(stopsReplacement) ?? spaces.find(one => held === !!one.held_back && mayNotStart(one.findings))?.findings.find(({ code }) => code === "start-untold") ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
+  const all = foundIn(false), now = first(all, false), once_kept = first(foundIn(true), true);
   return {
     ok: !all.some(stopsReplacement), alike: !all.length,
     problems: [...(now ? [rehearsalProblem(now, locale)] : []), ...(once_kept ? [{ ...rehearsalProblem(once_kept, locale), held_back: true as const }] : [])],

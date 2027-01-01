@@ -259,7 +259,13 @@
       }
     },
     "workbench.assistant-reading.hide-changes": "Hide changes",
-    "workbench.assistant-reading.files-more": "{names} and others, {n} files in all",
+    "workbench.assistant-reading.files-more": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{names} and others, {n} file in all",
+        "other": "{names} and others, {n} files in all"
+      }
+    },
     "workbench.assistant-reading.changes-failed": "Couldn’t load changes. Select “See changes” to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
     "workbench.assistant-reading.held-by": "Stopped by “{name}”: {said}",

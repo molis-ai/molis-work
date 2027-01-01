@@ -77,7 +77,7 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   assert.equal((await line("receive", { title, text: "你好，\n有折叠椅，还有幕布，还有音响", place: "station:dataset", source: { kind: "feed_item", id: message!.item_id } })).code, "placement.target_unavailable");
 
   // The choices read in the person's language.
-  for (const [lang, names] of [["en", ["Form", "Jelly Notes", "Pages", "Presentation"]], ["ja", ["フォーム", "Jelly メモ", "Pages", "プレゼンテーション"]]] as const) {
+  for (const [lang, names] of [["en", ["Form", "Lingguang", "Pages", "Presentation"]], ["ja", ["フォーム", "Lingguang", "Pages", "プレゼンテーション"]]] as const) {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FEED}`)}` }, browser.sessionId));
     await browser.surfaceReady(FEED);
     await waitFor("document.querySelector('[data-feed-entry-id]')?.checkVisibility()");

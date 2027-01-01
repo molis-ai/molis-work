@@ -24,7 +24,7 @@ const ROUTE = /^\/api\/plugin-studio\/sandbox-copy\/([^/]+)\/(told|look)$/u;
 export async function handlePluginStudioCopyHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string | undefined, localHost: MolisWorkLocalHost): Promise<boolean> {
   const match = ROUTE.exec(url.pathname), look = match?.[2] === "look";
   if (!match || !isUuid(match[1]) || request.method !== "POST") return false;
-  const abort = requestAbortSignal(request, response, new ActionError("actions.cancelled", "The page went away", { text_key: "common.error.cancelled" }));
+  const abort = requestAbortSignal(request, response, "The page went away");
   try {
     if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot read what the Studio tried", { text_key: "common.error.forbidden" });
     const caller = await localWebActionContext(localHost, undefined, look ? [PLUGIN_STUDIO_RUN_PERMISSION] : [PLUGIN_STUDIO_READ_PERMISSION], abort.signal);

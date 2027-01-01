@@ -11,6 +11,7 @@ import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { WorkspaceDocumentSymbol } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -174,9 +175,12 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
     const deadline = resolved?.timeoutMs ?? timeoutMs;
     const id = nextId++;
     let timer: NodeJS.Timeout | undefined;
+    // Whoever asks next should not wait behind an answer nobody waits for any more.
+    const callOff = () => { try { send({ method: "$/cancelRequest", params: { id } }); } catch { /* the server is gone */ } };
     const onAbort = () => {
       if (!pending.delete(id)) return;
       if (timer !== undefined) clearTimeout(timer);
+      callOff();
       reject(abortReason(signal!));
     };
     const cleanup = () => {
@@ -187,6 +191,7 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
       timer = setTimeout(() => {
         if (!pending.delete(id)) return;
         signal?.removeEventListener("abort", onAbort);
+        callOff();
         reject(new Error(`the language server did not answer ${method} within ${deadline} ms`));
       }, deadline);
     }
@@ -322,9 +327,73 @@ interface DiagnosticLike { readonly range?: { readonly start?: Position }; reado
 const MAX_ERRORS = 20;
 const SETTLE_MS = 400;
 const WAIT_MS = 4_000;
+/** A look at written files takes its time where a check before a write may not: a server that pushes may first repeat what it found before another of them changed. */
+const SETTLE_LANDED_MS = 1_500;
+/** The longest such a look goes on. A round does not end before it is over, and a slow server is no reason to hold it: the files left then count as not looked at. */
+const LANDED_MS = 15_000;
 const TS_REQUEST = "typescript.tsserverRequest";
 /** gofmt and rustfmt are the language's own form, so the whole file is theirs; elsewhere only what the change touched is formatted. */
 const WHOLE_FILE = new Set(["go", "rust"]);
+
+/** One file as a server is shown it, and the errors it finds in exactly the text it was shown last. */
+function shownDocument({ client, languageId, capabilities }: Pick<Awaited<ReturnType<WriteCheckDeps["clientFor"]>>, "client" | "languageId" | "capabilities">, absolute: string) {
+  const uri = fileUri(absolute);
+  let revision = 0, since = 0;
+  let newest: { errors: readonly DiagnosticLike[]; at: number } | undefined;
+  let updated: (() => void) | undefined;
+  const stop = client.onNotification((method, params) => {
+    const report = params as { uri?: string; version?: number; diagnostics?: readonly DiagnosticLike[] } | null;
+    if (method !== "textDocument/publishDiagnostics" || report?.uri !== uri || report.version !== revision || !Array.isArray(report.diagnostics)) return;
+    newest = { errors: report.diagnostics.filter(isError), at: performance.now() };
+    updated?.();
+  });
+  return {
+    uri,
+    show(text: string) {
+      newest = undefined;
+      since = performance.now();
+      revision = revision ? client.changeDocument({ path: absolute, text }) : client.openDocument({ path: absolute, text, languageId });
+    },
+    /** `landed`: one of several shown together, so a server that pushes has had since then to say something of it. */
+    async errors({ landed = false, signal }: { readonly landed?: boolean; readonly signal?: AbortSignal } = {}): Promise<readonly DiagnosticLike[]> {
+      if (!client.alive) throw new Error("the language server stopped");
+      const options = { timeoutMs: WAIT_MS, ...(signal ? { signal } : {}) };
+      if (capabilities.diagnosticProvider) {
+        const report = await client.request<{ kind?: string; items?: readonly DiagnosticLike[] } | null>("textDocument/diagnostic", { textDocument: { uri } }, options);
+        if (report?.kind !== "full" || !Array.isArray(report.items)) throw new CheckCauseError("silent", "the language server gave no diagnostics for this version");
+        return report.items.filter(isError);
+      }
+      if (/^(typescript|javascript)(react)?$/u.test(languageId) && capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST)) {
+        return pullTypeScriptErrors(client, uri, options);
+      }
+      const pushed = new Promise<readonly DiagnosticLike[]>((resolve, reject) => {
+        let settle: NodeJS.Timeout | undefined;
+        const finish = () => {
+          updated = undefined;
+          clearTimeout(settle);
+          clearTimeout(limit);
+          if (!client.alive) reject(new Error("the language server stopped"));
+          else if (newest) resolve(newest.errors);
+          else reject(new CheckCauseError("silent", "the language server gave no diagnostics for this version"));
+        };
+        updated = () => {
+          if (!newest) return;
+          clearTimeout(settle);
+          settle = setTimeout(finish, Math.max(0, (landed ? SETTLE_LANDED_MS : SETTLE_MS) - (performance.now() - newest.at)));
+        };
+        const limit = setTimeout(finish, landed ? Math.max(0, WAIT_MS - (performance.now() - since)) : WAIT_MS);
+        updated();
+      });
+      return signal ? untilAborted(pushed, signal) : pushed;
+    },
+    /** The server goes by the disk again for it. */
+    hide() {
+      if (revision) try { client.closeDocument({ path: absolute }); } catch { /* the server is gone */ }
+      revision = 0;
+    },
+    close() { stop(); this.hide(); },
+  };
+}
 
 /** The proposed text, formatted when the server can, with the facts for the review card. */
 export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly absolute: string; readonly before: string | undefined; readonly after: string }): Promise<{ readonly text: string; readonly checks: AgentWriteChecks }> {
@@ -335,65 +404,23 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
     return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "unavailable", cause, reason } } };
   }
   const { client, languageId, name, capabilities } = server;
-  const uri = fileUri(input.absolute);
-  let revision = 0;
-  let newest: { errors: readonly DiagnosticLike[]; at: number } | undefined;
-  let updated: (() => void) | undefined;
-  const stop = client.onNotification((method, params) => {
-    const report = params as { uri?: string; version?: number; diagnostics?: readonly DiagnosticLike[] } | null;
-    if (method !== "textDocument/publishDiagnostics" || report?.uri !== uri || report.version !== revision || !Array.isArray(report.diagnostics)) return;
-    newest = { errors: report.diagnostics.filter(isError), at: performance.now() };
-    updated?.();
-  });
-  const show = (text: string) => {
-    newest = undefined;
-    revision = revision ? client.changeDocument({ path: input.absolute, text }) : client.openDocument({ path: input.absolute, text, languageId });
-  };
-  const errorsFor = async (): Promise<readonly DiagnosticLike[]> => {
-    if (!client.alive) throw new Error("the language server stopped");
-    if (capabilities.diagnosticProvider) {
-      const report = await client.request<{ kind?: string; items?: readonly DiagnosticLike[] } | null>("textDocument/diagnostic", { textDocument: { uri } }, WAIT_MS);
-      if (report?.kind !== "full" || !Array.isArray(report.items)) throw new CheckCauseError("silent", "the language server gave no diagnostics for this version");
-      return report.items.filter(isError);
-    }
-    if (/^(typescript|javascript)(react)?$/u.test(languageId) && capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST)) {
-      return pullTypeScriptErrors(client, uri);
-    }
-    return new Promise((resolve, reject) => {
-      let settle: NodeJS.Timeout | undefined;
-      const finish = () => {
-        updated = undefined;
-        clearTimeout(settle);
-        clearTimeout(limit);
-        if (!client.alive) reject(new Error("the language server stopped"));
-        else if (newest) resolve(newest.errors);
-        else reject(new CheckCauseError("silent", "the language server gave no diagnostics for this version"));
-      };
-      updated = () => {
-        if (!newest) return;
-        clearTimeout(settle);
-        settle = setTimeout(finish, Math.max(0, SETTLE_MS - (performance.now() - newest.at)));
-      };
-      const limit = setTimeout(finish, WAIT_MS);
-      updated();
-    });
-  };
+  const document = shownDocument(server, input.absolute);
   try {
     deps.closeDocument(input.absolute);
     // What the server already finds wrong in the file as it is, so only what the change brings is reported.
     let baseline: readonly DiagnosticLike[] | Unchecked = [];
     if (input.before !== undefined) {
-      show(input.before);
-      baseline = await errorsFor().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics for the file as it is" }));
+      document.show(input.before);
+      baseline = await document.errors().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics for the file as it is" }));
     }
-    show(input.after);
-    const formatted = await format(client, uri, languageId, input, capabilities, name);
-    if (formatted.text !== input.after) show(formatted.text);
+    document.show(input.after);
+    const formatted = await format(client, document.uri, languageId, input, capabilities, name);
+    if (formatted.text !== input.after) document.show(formatted.text);
     // A server silent about the file as it is cannot say what the change brings: no second wait for an answer that cannot count.
     if ("cause" in baseline) {
       return { text: formatted.text, checks: { diagnostics: { state: "unchecked", ...baseline }, formatting: formatted.fact } };
     }
-    const after = await errorsFor().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }));
+    const after = await document.errors().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }));
     const diagnostics: AgentWriteChecks["diagnostics"] = "cause" in after
       ? { state: "unchecked", ...after }
       : newErrors(baseline, after, name);
@@ -402,18 +429,64 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
     const { cause, reason } = unchecked(error, { cause: "failed", reason: "the language server stopped" });
     return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "failed", source: name, reason } } };
   } finally {
-    stop();
-    if (revision) try { client.closeDocument({ path: input.absolute }); } catch { /* the server is gone */ }
+    document.close();
+  }
+}
+
+/** A file a round has written: the server for it as it runs now (none: it went away), the text from before the round's first write of it (none: it is new), and the text on disk (none: it is gone, which others may have errors from). */
+export interface LandedText {
+  readonly absolute: string;
+  readonly server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>> | undefined;
+  readonly before: string | undefined;
+  readonly text: string | undefined;
+  /** The errors it had then, once the server has said so. */
+  had?: readonly DiagnosticLike[];
+  /** The server was asked for those and did not answer in time. */
+  missed?: boolean;
+}
+
+/**
+ * The files as they are now, each with the errors that were not there before the round changed any of them. All are shown to the server before it is
+ * asked about one, as they were and then as they are: it goes by what it is shown, and a change to one file brings errors to another. It is asked about
+ * one at a time, the newest first, so whoever needs it meanwhile waits for one answer and not for all of them. Those whose errors from before are known
+ * go first, and those the server was too slow for go last: one file it takes long over keeps nothing of the others from being told.
+ */
+export async function checkLandedFiles(files: readonly LandedText[], { closeDocument, signal }: Pick<WriteCheckDeps, "closeDocument"> & { readonly signal: AbortSignal }): Promise<readonly AgentWriteChecks["diagnostics"][]> {
+  const until = performance.now() + LANDED_MS, looks = files.map(file => ({ file, document: file.server ? shownDocument(file.server, file.absolute) : undefined,
+    found: { state: "unchecked", ...(file.server ? { cause: "silent", reason: "the language server was too slow to look at every file" } : { cause: "failed", reason: "the language server stopped" }) } as AgentWriteChecks["diagnostics"] }));
+  const show = (text: (file: LandedText) => string | undefined) => { for (const { file, document } of looks) { const shown = text(file); if (shown === undefined) document?.hide(); else document?.show(shown); } };
+  const ask = async ({ document }: typeof looks[number]): Promise<readonly DiagnosticLike[] | Unchecked | undefined> => {
+    if (!document || performance.now() > until) return undefined;
+    return document.errors({ landed: true, signal }).catch((error: unknown) => { signal.throwIfAborted(); return unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }); });
+  };
+  try {
+    for (const { file } of looks) { closeDocument(file.absolute); if (file.before === undefined) file.had = []; }
+    const newest = looks.filter(({ file }) => file.text !== undefined).reverse();
+    for (const group of [newest.filter(({ file }) => file.had), newest.filter(({ file }) => !file.had && !file.missed), newest.filter(({ file }) => !file.had && file.missed)]) {
+      if (!group.length) continue;
+      if (group.some(({ file }) => !file.had)) {
+        show(file => file.before);
+        for (const one of group) { const had = await ask(one); if (had && "cause" in had) { one.file.missed = true; one.found = { state: "unchecked", ...had }; } else if (had) one.file.had = had; }
+      }
+      show(file => file.text);
+      for (const one of group) {
+        const { had, server } = one.file, now = had && await ask(one);
+        if (now) one.found = "cause" in now ? { state: "unchecked", ...now } : newErrors(had!, now, server!.name);
+      }
+    }
+    return looks.map(({ found }) => found);
+  } finally {
+    for (const { document } of looks) document?.close();
   }
 }
 
 /** TypeScript Language Server offers a synchronous pull through its advertised tsserver request. Its push has no version. */
-async function pullTypeScriptErrors(client: LspClient, uri: string): Promise<readonly DiagnosticLike[]> {
+async function pullTypeScriptErrors(client: LspClient, uri: string, options: LspRequestOptions): Promise<readonly DiagnosticLike[]> {
   interface TypeScriptDiagnostic { readonly category: string; readonly code: number; readonly message: string; readonly startLocation?: { readonly line: number } }
   const reports = await Promise.all(["syntacticDiagnosticsSync", "semanticDiagnosticsSync"].map(command =>
     client.request<{ success?: boolean; body?: readonly TypeScriptDiagnostic[] }>("workspace/executeCommand", {
       command: TS_REQUEST, arguments: [command, { file: uri, includeLinePosition: true }],
-    }, WAIT_MS)));
+    }, options)));
   return reports.flatMap(report => {
     if (report?.success !== true || !Array.isArray(report.body)) throw new CheckCauseError("silent", "the language server gave no diagnostics for this version");
     return report.body.filter(item => item.category === "error").map(item => ({

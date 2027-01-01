@@ -459,6 +459,17 @@ test("what a check of the person's found or stopped, and a file kept from the AI
   assert.deepEqual([folded([wrote("w"), command("c", "npm test", 1)]), folded([kept("STORAGE_UNAVAILABLE")]), folded([kept("STORAGE_UNAVAILABLE")], [ran("failed", { exit_code: 1 })]), folded([kept("STORAGE_UNAVAILABLE")], [guard("not-run", { reason: "turned-off" })])], [true, true, true, true]);
 });
 
+test("what the language server finds in the changed files is a row with a name of the page's own, that can be handed to the AI and has no setting; once it finds nothing there is no row", () => {
+  const found = (state: string, more: object = {}) => ran(state, { check_id: "language-server", display_name: "gopls", origin: "platform", ...more }), failed = found("failed", { output: "a.go:3 missing" });
+  const [row, ...rest] = readRound(ended([wrote("w")], { checks: { runs: [failed] } }), {}).results;
+  assert.deepEqual([row!.name, row!.changes?.html?.includes("a.go:3 missing"), row!.actions?.map(action => action.label), rest.some(one => "own" in one)], ["「代码错误检查」未通过", true, ["让 AI 修复"], false]);
+  assert.equal(inWords("zh", () => fixWords([failed] as never, "language-server")), "「代码错误检查」检查未通过，请修复发现的问题。输出如下：\n\na.go:3 missing");
+  const good = readRound(ended([wrote("w")], { checks: { runs: [failed, found("passed")] } }), { goesOn: true });
+  assert.deepEqual(good.results.filter(one => "own" in one), [], "it is no check of what the change does");
+  assert.deepEqual(good.results, readRound(ended([wrote("w")]), { goesOn: true }).results, "and the page still offers to run one");
+  assert.ok(JSON.stringify(good.process).includes("「代码错误检查」已通过"));
+});
+
 test("a check that did not pass shows what it wrote and can be handed to the AI, only from the round that can be gone on from", () => {
   const run = ended([wrote("w")], { checks: { runs: [ran("failed", { exit_code: 1, output: "a.ts:3 <wrong>" })] } }), [row] = readRound(run).results;
   assert.ok(row!.changes?.html?.includes("a.ts:3 &lt;wrong&gt;"));

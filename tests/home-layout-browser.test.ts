@@ -860,18 +860,7 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
   const handle = homeView.mountHome({
     shown: () => true,
     root,
-    read: async (suffix: string, body: { layout?: { change: string; layout?: HomeLayout } }) => {
-      if (suffix === "/click") {
-        return {
-          kind: "peek",
-          row: {
-            owner: "plugin-a",
-            subject: { kind: "task", id: "t-1" },
-            declaration: { fields: [] },
-            read: { state: "unreadable" },
-          },
-        };
-      }
+    read: async (_suffix: string, body: { layout?: { change: string; layout?: HomeLayout } }) => {
       if (body.layout?.change === "save" && body.layout.layout) {
         savedPayloads.push(body.layout.layout);
         const deferred = Promise.withResolvers<unknown>();

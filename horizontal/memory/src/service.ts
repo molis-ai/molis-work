@@ -215,13 +215,16 @@ export class MemoryService {
     return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);
   }
 
-  /** At night the platform's own model is the Assistant (`MemoryReader`): it is shown what that may open wherever the memory is used. */
+  /**
+   * At night the platform's own model is the Assistant (`MemoryReader`): what the person closed to that, all of it or a card, it is not shown. What a
+   * plugin keeps for itself is no such thing: it is tidied like the rest, and stays that plugin's.
+   */
   private givenAtNight(actorId: string): (one: Pick<Located, "entry" | "meta">) => boolean {
     const readers = new Map<string, ((one: Pick<Located, "entry" | "meta">) => boolean) | undefined>();
     const readerIn = (space: string) => {
       if (!readers.has(space)) {
         const reader = { actor_id: actorId, project_id: space === MEMORY_EVERYWHERE || space === PERSONAL_SPACE_PROJECT_ID ? null : space, consumer: "assistant" as const }, access = this.filing.access(reader);
-        readers.set(space, this.bindableSpaces(reader).includes(space) ? ({ entry, meta }) => readableBy(reader, meta, access(entry.memory_id)) : undefined);
+        readers.set(space, this.bindableSpaces(reader).includes(space) ? ({ entry, meta }) => readableBy(reader, { ...meta, plugin_id: null }, access(entry.memory_id)) : undefined);
       }
       return readers.get(space);
     };

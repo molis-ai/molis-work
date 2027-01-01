@@ -209,8 +209,8 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
   // What sums up others says the same as they do, and is looked after below.
   await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta) && given(one)), allowed);
   if (!ask || !allowed()) return;
-  // As it stands once the duplicates are merged.
-  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place) && given(one));
+  // As it stands once the duplicates are merged. An earlier pattern's words go into no question, so it is there for what it rests on, also while that holds it back.
+  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place) && (isPattern(one.entry.meta) || given(one)));
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
   const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
     keeps: () => spaces.every(space => ports.preferences.formAllowed(caller.actor_id, space) && ports.preferences.prefsIn(caller.actor_id, space).auto) },

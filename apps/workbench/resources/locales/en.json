@@ -5646,11 +5646,11 @@
     "workbench.agent-review.deck-title": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} item from this turn needs your decision",
-        "other": "{n} items from this turn need your decision"
+        "one": "Review {n} card",
+        "other": "Review {n} cards"
       }
     },
-    "workbench.agent-review.deck-chosen": "{n} chosen",
+    "workbench.agent-review.deck-chosen": "{n} answered",
     "workbench.agent-review.deck-collapse": "Collapse",
     "workbench.agent-review.deck-expand": "Expand",
     "workbench.agent-review.deck-in-project": "In the project folder",
@@ -5735,11 +5735,11 @@
     "workbench.agent-review.deck-other-send": "Skip and send this note to the AI",
     "workbench.agent-review.deck-later": "Decide later",
     "workbench.agent-review.deck-later-title": "Leave this item pending for now",
-    "workbench.agent-review.deck-prev": "Previous item",
-    "workbench.agent-review.deck-next": "Next item",
+    "workbench.agent-review.deck-prev": "Previous page",
+    "workbench.agent-review.deck-next": "Next page",
     "workbench.agent-review.deck-page": "{i} of {n}",
-    "workbench.agent-review.deck-pager": "Browse pending items",
-    "workbench.agent-review.deck-pip": "Item {i}: {state}",
+    "workbench.agent-review.deck-pager": "Browse review cards",
+    "workbench.agent-review.deck-pip": "Card {i}: {state}",
     "workbench.agent-review.deck-state-none": "Not chosen",
     "workbench.agent-review.deck-quote": "“{text}”",
     "workbench.agent-review.deck-state-approve": "Approve",
@@ -5787,8 +5787,8 @@
     "workbench.agent-review.deck-returned": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} item wasn’t submitted. Review the returned card.",
-        "other": "{n} items weren’t submitted. Review the returned cards."
+        "one": "{n} item wasn’t submitted. Review it again.",
+        "other": "{n} items weren’t submitted. Review them again."
       }
     },
     "workbench.agent-review.deck-returned-changed": "This item changed, so your earlier choice wasn’t applied to the new version. Review it again.",

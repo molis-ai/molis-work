@@ -1,6 +1,6 @@
 {
-  "revision": "14cd18e1aeee80ca8ba1efd03eb2d7160420c8ed",
-  "generatedAt": "2027-01-01T00:58:01Z",
+  "revision": "6627922b820ad33de0d96751f8a8c574dcb7d7c2",
+  "generatedAt": "2027-01-01T01:00:34Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9193,7 +9193,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/14cd18e1aeee80ca8ba1efd03eb2d7160420c8ed/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6627922b820ad33de0d96751f8a8c574dcb7d7c2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10190,16 +10190,8 @@
       "title": "补齐工作台、插件和桌面端 21 组操作的等待、失败提示与重试"
     },
     {
-      "number": 4912,
-      "title": "对话中补充、撤回和停止，省掉重复的进度读取"
-    },
-    {
       "number": 4924,
       "title": "演示文稿 · 一次读取图表分组和合计，数据对不上时保留原图"
-    },
-    {
-      "number": 4925,
-      "title": "测试 · 四份目标历史共用建库语句，原始数据逐字节不变"
     },
     {
       "number": 4926,
@@ -10240,6 +10232,10 @@
     {
       "number": 4936,
       "title": "长选文交给助理时，逐段核对正文和段间空行"
+    },
+    {
+      "number": 4937,
+      "title": "订阅按你写的条件收集消息，去掉额外的关注价值判断"
     }
   ]
 }

@@ -117,7 +117,7 @@ abstract class AssistantRuntimeOperations {
   /** The person checks what became of one round's steps: the receipts answer for each, and what they say is kept with the step. Nothing is replayed. */
   async checkSteps(workId: string, runId: string, control: AgentActionReviewControl): Promise<AssistantRecovery> {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter(RUNTIME), { recovery } = adapter;
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    if (!work.session_id || !this.store.round(work.work_id, runId)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     if (!recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     const ref = { session_id: work.session_id, run_id: runId }, steps = await inAssistantWorkEffect(adapter, control, () => recovery.checkSteps(ref));
     if (steps.some(step => step.outcome !== "unknown")) {
@@ -131,7 +131,8 @@ abstract class AssistantRuntimeOperations {
   /** A picture one of the Assistant's own rounds took of a page, for the person. No action answers with it (S-round-pictures). */
   async roundPicture(workId: string, runId: string, pictureId: string): Promise<{ media_type: string; data: string }> {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter(RUNTIME);
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === runId && round.executor !== "plugin")) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    const round = work.session_id && this.store.round(work.work_id, runId);
+    if (!work.session_id || !round || round.executor === "plugin") throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     if (!adapter.readPicture) throw assistantErrors.unsupported("This runtime keeps no pictures", { key: "common.error.invalid" });
     const { media_type, bytes } = await adapter.readPicture({ session_id: work.session_id, run_id: runId }, pictureId);
     this.store.get(this.actorId, workId);
@@ -153,7 +154,7 @@ abstract class AssistantRuntimeOperations {
    */
   async closeInterrupted(workId: string, input: { run_id: string; version: number }): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
+    if (!work.session_id || !this.store.round(work.work_id, input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     // The page shows the round alone. Left open, one of its sub-tasks would keep the conversation from going on; one that only waits for an answer from here does not.

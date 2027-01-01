@@ -74,8 +74,14 @@ function installDecisionKeys(close: () => boolean): void {
   const imeTail = createImeGuard();
   imeTail.bind(document);
   document.addEventListener("keydown", event => {
-    const note = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-decision-note]") : null, part = note?.closest<HTMLElement>("[data-task-decision]");
-    if (note && part && !imeTail.isActive(event) && (event.key === "Escape" || event.key === "Enter" && !event.shiftKey)) {
+    const part = event.target instanceof Element ? event.target.closest("[data-decision-note]")?.closest("[data-task-decision]") : null;
+    if (!part) return;
+    if (imeTail.isActive(event)) {
+      // Escape dismisses candidates. Leave its default action alone and keep it from closing the list.
+      if (event.key === "Escape") event.stopPropagation();
+      return;
+    }
+    if (event.key === "Escape" || event.key === "Enter" && !event.shiftKey) {
       event.preventDefault(); event.stopPropagation();
       part.querySelector<HTMLElement>(event.key === "Escape" ? "[data-decision-cancel]" : "[data-decision-send]")?.click();
     }

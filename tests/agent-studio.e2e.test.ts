@@ -490,6 +490,54 @@ test("Studio tells drafts with the same title apart, and deletes the one that is
   assert.deepEqual((await call<{ drafts: StudioDraft[] }>("drafts.list", {})).drafts.map(draft => draft.build_uuid), [kept.build_uuid]);
 });
 
+test("Studio shows nothing of a draft that was left: what was still being read of it when another was opened stays out", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, sessionId } = browser;
+  assert.ok(localHost);
+  await browser.setViewport(1440, 960);
+  const made: StudioDraft[] = [];
+  for (const title of ["Slow Ledger", "Quick Ledger"]) made.push((await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title }) as { draft: StudioDraft }).draft);
+  const [slow, quick] = made as [StudioDraft, StudioDraft], held: (() => void)[] = [];
+  let holding = true;
+  const off = browser.on("Fetch.requestPaused", (params, session) => {
+    const { requestId, request } = params as { requestId: string; request: { postData?: string } };
+    const go = () => { void browser.command("Fetch.continueRequest", { requestId }, session).catch(() => undefined); };
+    if (holding && request.postData?.includes("plugin_builder.drafts.get") && request.postData.includes(slow.build_uuid)) held.push(go); else go();
+  });
+  t.after(off);
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/host/plugin-page-action*" }] }, sessionId);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), title = "document.querySelector('[data-studio-title]').textContent", opened = "document.querySelector('#as-more [data-act=delete]').hidden === false";
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+  await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 2", WAIT_MS);
+  const bar = "document.querySelector('[data-assistant-island]')", field = `${bar}.querySelector('.mw-composer__input')`;
+  const ready = `globalThis.molisBarReceivers.front()?.options.entry === 'studio' && !!globalThis.molisBarReceivers.front().box?.() && !${field}.disabled`;
+  const unsent = `${field}.value === '做报销工具' && ${bar}.querySelector('.mw-upload:not(.is-reading,.is-failed) .mw-composer__name')?.textContent === '报销表.csv' && ${bar}.querySelector('[data-composer-send]')?.disabled === false`;
+  await browser.waitFor(ready, WAIT_MS);
+  await browser.evaluate(`(() => {
+    const box = ${field}, data = new DataTransfer();
+    box.value = '做报销工具'; box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    data.items.add(new File(['code,total'], '报销表.csv', { type: 'text/csv' }));
+    box.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
+  })()`);
+  await browser.waitFor(unsent, WAIT_MS);
+  await frame.click(`[data-act=open][data-value="${slow.build_uuid}"]`);
+  for (const until = Date.now() + WAIT_MS; !held.length && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(held.length, "the first one is being read");
+  await browser.waitFor(`${field}.disabled && !${field}.value && !${bar}.querySelector('.mw-upload')`, WAIT_MS);
+  await frame.click("[data-act=home]");
+  await frame.waitFor(`document.querySelector('[data-act=open][data-value="${quick.build_uuid}"]')?.checkVisibility()`, WAIT_MS);
+  await browser.waitFor(`${ready} && ${unsent}`, WAIT_MS);
+  await frame.click(`[data-act=open][data-value="${quick.build_uuid}"]`);
+  await frame.waitFor(`${title} === ${JSON.stringify(quick.title)}`, WAIT_MS);
+  holding = false;
+  for (const go of held.splice(0)) go();
+  await frame.waitFor(opened, WAIT_MS);
+  await browser.waitFor(`${ready} && !${field}.value && !${bar}.querySelector('.mw-upload')`, WAIT_MS);
+  await frame.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
+  assert.equal(await frame.evaluate(title), quick.title);
+});
+
 test("B13 The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
@@ -826,7 +874,7 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
   const { draft } = await actions.invoke(studio.create, { title: "Units" });
   const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
-  // Only what the tool does is added: the page is the one the draft started with. None says who may call it, so all of them are on it (decision 153).
+  // Only what the tool does is added: the page is the one the draft started with. None says who may call it, so all of them are on it (decision 155).
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
   const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project",
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
@@ -837,7 +885,10 @@ test("A new draft has a page from its first action on: what each takes to fill i
     declared("units.convert", "Convert", { value: { type: "number", title: "Value" }, to: { title: "To", oneOf: [{ const: "mi", title: "Miles" }, { const: "ft", title: "Feet" }] }, note: { type: "string", title: "Note" } }, ["value", "to"], { result_view: { summary: "Converted", title_pointer: "/said" } }),
     declared("units.list", "All units", { cursor: { type: "string" } }, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: columns } }, next_cursor: { type: ["string", "null"] } } } }),
     { ...declared("units.keep", "Remember one", { name: { type: "string", title: "Name" } }, ["name"], { kind: "operation", effect: "local_write", output_schema: { type: "object", properties: { id: { type: "string" } } } }), operation: "command" },
-    { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive" }), operation: "command" },
+    { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive", description: "Empties the units table. Written for the model." }), operation: "command" },
+    declared("units.count", "How many", { open: { type: "boolean", title: "Only the open ones" } }, []),
+    declared("units.one", "One of them", { name: { type: "string", title: "Name" } }, ["name"], { output_schema: { type: "object", properties: { unit: { type: "object", properties: {
+      meters: { type: "number", title: "Meters" }, symbol: { type: "string", title: "Symbol" }, made: { type: "object", title: "Made", properties: { country: { type: "string", title: "Country" } } } } } } } }),
     declared("units.read", "Read a file", { pages: { type: "array", items: { type: "object" } } }, ["pages"]),
   ];
   await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest));
@@ -847,6 +898,8 @@ test("A new draft has a page from its first action on: what each takes to fill i
     { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [${JSON.stringify(listed(["mile", "mi", "Imperial", "Length", "US", "miles", "1609.344"]))}], next_cursor: null } : { units: [${JSON.stringify(listed(["kilometre", "km", "Metric", "Length", "France", "kilometres", "1000"]))}], next_cursor: "2" } },
     { capability_id: "units.keep", version: 1, handle: () => ({ id: "5f0c0a52-kept" }) },
     { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
+    { capability_id: "units.count", version: 1, handle: (_caller: unknown, input: object) => ({ note: "asked " + JSON.stringify(input) }) },
+    { capability_id: "units.one", version: 1, handle: () => ({ unit: { meters: 1852, symbol: "nmi", made: { country: "Monaco" } } }) },
     { capability_id: "units.read", version: 1, handle: () => ({}) },
   ],`).replace("export default", "let cleared = 0;\nexport default"));
   const input = { build_uuid: draft.build_uuid }, build = await actions.invoke(studio.build, input);
@@ -896,8 +949,23 @@ test("A new draft has a page from its first action on: what each takes to fill i
   await frame.evaluate(`document.querySelector("form").requestSubmit()`);
   await frame.waitFor("document.querySelector('[data-page-dialog=confirm][open]')?.checkVisibility()");
   assert.equal(await frame.evaluate(answer), "", "nothing goes before the person said so");
+  assert.doesNotMatch(String(await frame.evaluate("document.querySelector('[data-page-dialog=confirm][open]').innerText")), /Written for the model/u);
   await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
   await frame.waitFor(`${lead} === "gone 1"`);
+
+  // A choice nobody made is no answer, as the page opens and when it is asked again; made, it is one.
+  await choose("How many");
+  await frame.waitFor(`${lead} === "asked {}"`);
+  await frame.evaluate(`document.querySelector("form").requestSubmit()`);
+  await frame.waitFor(`${lead} === "asked {}" && !document.querySelector("[type=submit]").disabled`);
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.open.checked = true; form.requestSubmit(); })()`);
+  await frame.waitFor(`${lead} === 'asked {"open":true}'`);
+
+  // An answer that is one thing under its name is that thing, with what belongs to it under theirs.
+  await choose("One of them");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.name.value = "knot"; form.requestSubmit(); })()`);
+  await frame.waitFor(`/1,?852/u.test(${lead} ?? "")`);
+  assert.match(String(await frame.evaluate(answer)), /Symbol\s+nmi\s+Made\s+Country\s+Monaco/u);
 
   await choose("Read a file");
   assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "what nobody can fill in by hand is left to the assistant, and says so");

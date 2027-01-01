@@ -311,8 +311,9 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
   const fresh = recent.events.filter(event => after(event.occurred_at, view.since));
   const since = Boolean(view.since && fresh.length), pool = since ? fresh : recent.events;
   const defaultRows = since ? BLOCK_ROWS.since : BLOCK_ROWS.recent;
-  const opening = count ?? defaultRows;
-  const rows = view.showAll ? recent.events : pool.slice(0, opening), more = recent.events.length - rows.length;
+  const opening = Math.min(pool.length, count ?? defaultRows), more = recent.events.length - opening;
+  const rows = view.showAll ? recent.events : pool.slice(0, opening);
+  const onlySince = since && (!view.showAll || fresh.length === recent.events.length);
   const list = rows.map(event => {
     const key = "recent:" + event.id;
     if (event.open) controls.set(key, { owner_plugin_id: event.source.provider_id!, target: { kind: "recent_event",
@@ -321,10 +322,10 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
     const summary = event.summary && event.summary !== event.title ? `<small>${e(event.summary)}</small>` : "";
     return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(globalThis.format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}${summary}</div></div>`;
   }).join("");
-  const fold = more > 0 ? { key: "more", label: home("workbench.home.since-more", more) } : view.showAll && rows.length > opening ? { key: "less", label: home("workbench.home.show-less") } : null;
+  const fold = !more ? null : view.showAll ? { key: "less", label: home("workbench.home.show-less") } : { key: "more", label: home("workbench.home.since-more", more) };
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map((_, index) => `<p class="mw-first-page__quiet" data-home-recent-issue="${index}">${e(home("workbench.home-event-actions.source-unavailable"))}</p>`).join("");
-  const body = renderFirstPageSection({ title: name ?? home(since ? "workbench.home.since" : "workbench.home.recent"), note: since ? homeAt("workbench.home.since-after", view.since!) : undefined,
+  const body = renderFirstPageSection({ title: name ?? home(onlySince ? "workbench.home.since" : "workbench.home.recent"), note: onlySince ? homeAt("workbench.home.since-after", view.since!) : undefined,
     attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`}</div>` + quiet });
   return { body, defaultRows };
 }

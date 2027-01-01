@@ -1,17 +1,19 @@
 import { randomUUID } from "node:crypto";
 import {
-  LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, bindActionHandler, type ActionDefinition, type ActionProviderRegistration,
+  LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, bindActionHandler, type ActionDefinition, type ActionProviderRegistration, type ActionSubject,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { mainlineActions, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
+import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type MainlineReadResult, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { WORK_LINE_ASKING, WORK_LINE_UNDER_WAY_STATES, workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { EvaluationBenchFailure, collectTaskWork, makingCost, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { ASSISTANT_LINE_ACTIONS, ASSISTANT_WORK_KIND } from "@molis-ai/molis-work-service-assistant";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { learningModel } from "../memory/memory-upkeep.js";
 import { ModelProviderStore, createModelProviderTables, heldTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
@@ -34,6 +36,20 @@ export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
 /** How long one message may take the Assistant. A round that waits on nothing and still goes on past it is stopped. */
 const TURN_MS = 6 * 60_000;
 const LOOK_AGAIN_MS = 120;
+/** How long the platform has to put a conversation in the item it was said to belong to. */
+const PUT_IN_MS = 5_000;
+
+/** The naming decision can stand in only while this conversation is visibly under way or waiting. */
+export function conversationLeftOpen({ events, issues }: Pick<WorkLineReadResult, "events" | "issues">, workId: string, said: boolean | undefined): boolean | undefined {
+  const fromAssistant = ({ source }: Pick<WorkLineReadResult["events"][number], "source">) =>
+    source.provider_id === ASSISTANT_LINE_ACTIONS.events.provider_id && source.capability_id === ASSISTANT_LINE_ACTIONS.events.capability_id;
+  if (issues.some(fromAssistant)) return undefined;
+  const event = events.find(one => fromAssistant(one) && one.subject.kind === ASSISTANT_WORK_KIND && one.subject.id === workId && !one.along_the_way);
+  if (!event) return undefined;
+  if (event.placement === "active") return event.state && (WORK_LINE_UNDER_WAY_STATES.includes(event.state) || WORK_LINE_ASKING.has(event.state)) ? said : undefined;
+  return event.left_open === true || said !== undefined ? event.left_open : undefined;
+}
+
 /**
  * The project's name in every room. The Assistant reads it, and a question's title may say what is scored, so it is never made from one.
  * Changing it changes what every question starts from: each shipped question then needs a new version.
@@ -213,19 +229,31 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       { capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}) as MemoryListResponse).items;
     const named = new Map(task.setup?.length || task.before ? (await memoriesNow()).map(item => [item.memory_id, item.text]) : []);
 
-    // A question about what becomes of the conversation has it named as in the App: that call says whether the person goes on with it. The others go without.
-    const looksAtIt = sample.expectations.some(one => one.source === "deterministic" && one.rule.check === "conversation_left_open"), titler = hostWorkTitler(home, () => heldTextGeneration(home, model));
+    // A question about what becomes of the conversation has it named as in the App: that call says whether the person goes on with it, and which work item it belongs to. The others go without.
+    const asks = (check: "conversation_left_open" | "conversation_in_item") => sample.expectations.some(one => one.source === "deterministic" && one.rule.check === check);
+    const looksAtIt = asks("conversation_left_open"), looksWhere = asks("conversation_in_item"), titler = hostWorkTitler(home, () => heldTextGeneration(home, model));
     let naming: ReturnType<typeof titler> | undefined;
     const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
-      projectTitle: async () => PROJECT_NAME, ...(looksAtIt ? { workTitle: (...asked: Parameters<typeof titler>) => naming = titler(...asked) } : {}) });
+      projectTitle: async () => PROJECT_NAME, ...(looksAtIt || looksWhere ? { workTitle: (...asked: Parameters<typeof titler>) => naming = titler(...asked) } : {}) });
     /** As the person's own line has it. Under way or waiting for them it is on the line in any case: then what was said of it when it was named. */
     const leftOpen = async (work_id: string): Promise<boolean | undefined> => {
       const said = (await naming?.catch(() => null))?.goes_on;
       // What was said is written down right after.
       await new Promise(resolve => setImmediate(resolve));
-      const { events } = await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), mainlineActions.line, workLineWindow()) as WorkLineReadResult;
-      const stands = events.find(event => event.subject.id === work_id && !event.along_the_way)?.left_open;
-      return stands === true || said !== undefined ? stands ?? said : undefined;
+      const line = await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), mainlineActions.line, workLineWindow()) as WorkLineReadResult;
+      return conversationLeftOpen(line, work_id, said);
+    };
+    /** The work items it is in, whoever put it there. The platform puts it in the one it was said to belong to right after it is named. */
+    const inItems = async (work_id: string): Promise<string[]> => {
+      const matter = (await naming?.catch(() => null))?.matter, client = host.actionClient(reference), person = await host.localPersonContext(reference, signal);
+      for (const until = Date.now() + PUT_IN_MS; ;) {
+        const { targets } = await client.invoke(person, { capability_id: mainlineItemActions.holdsList.capability_id, provider_id: MAINLINE_PROVIDER_ID }, { subject: { kind: ASSISTANT_WORK_KIND, id: work_id } }) as { targets: ActionSubject[] };
+        if (matter === undefined || targets.length || Date.now() > until) {
+          const { mainline: { items } } = await client.invoke(person, { capability_id: mainlineItemActions.read.capability_id, provider_id: MAINLINE_PROVIDER_ID }, {}) as MainlineReadResult;
+          return targets.map(({ id }) => items.find(item => item.item_id === id)?.name ?? id);
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
     };
     const deciding = new Set<string>();
     const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
@@ -295,7 +323,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     // So are the tidying and the summing up of what they left.
     if (task.before) await host.homeActionClient().invoke(await host.localPersonContext(undefined, signal), { capability_id: memoryActions.upkeep.capability_id, provider_id: MEMORY_PROVIDER_ID }, {});
     const now = task.before ? await memoriesNow() : [], words = new Map(now.map(item => [item.memory_id, item.text]));
-    const kept = !task.before ? undefined : now.filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text, pattern }) => ({ memory_id, kind, text, ...(pattern ? { summed_up: pattern.rests_on.flatMap(id => words.get(id) ?? []) } : {}) }));
+    const kept = !task.before ? undefined : now.filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text, expires_at, pattern }) => ({ memory_id, kind, text, ...(expires_at ? { until: formatLocalDate(new Date(expires_at)) } : {}), ...(pattern ? { summed_up: pattern.rests_on.flatMap(id => words.get(id) ?? []) } : {}) }));
     for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
 
     const spent = makingCost(host.homeActionClient(), () => host.localPersonContext(undefined, signal), project);
@@ -310,7 +338,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}));
       if (ended === "timed_out" || ended === "failed") break;
     }
-    const took_ms = Date.now() - asked, left_open = looksAtIt && work_id !== undefined ? await leftOpen(work_id) : undefined;
+    const took_ms = Date.now() - asked, left_open = looksAtIt && work_id !== undefined ? await leftOpen(work_id) : undefined, in_items = looksWhere && work_id !== undefined ? await inItems(work_id) : undefined;
     const view = work_id === undefined ? undefined : await service.read(work_id), session_id = view?.work.session_id, last = view?.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
     // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
@@ -326,7 +354,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format }, ...(studio?.package ? { package: studio.package } : {}),
       answer: { reply: replyOf(last, view?.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), ...(left_open === undefined ? {} : { left_open }), ...(creators ? { creators } : {}), ...(made ? { made: { ...made, usage: cost! } } : {}), took_ms, ...stopped },
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), ...(left_open === undefined ? {} : { left_open }), ...(in_items ? { in_items } : {}), ...(creators ? { creators } : {}), ...(made ? { made: { ...made, usage: cost! } } : {}), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

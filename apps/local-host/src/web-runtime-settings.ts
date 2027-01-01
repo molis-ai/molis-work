@@ -20,7 +20,7 @@ import { keptPluginDeclarations } from "./plugin-directory.js";
 import { ACCOUNT_SPACES_DIRECTORY, resolveConfiguredHome, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
 import type { HostProjects } from "./project-host-ports.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
-import { decodeLocalWebPathPart, readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
+import { decodeLocalWebPathPart, readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export function serviceProcessId(): number {
@@ -240,19 +240,18 @@ export async function measureStorageUse(home: string, partitions: ReturnType<typ
 export async function handleStorageUseHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
   withCatalog: LocalWebCatalogRunner, host: HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== "/api/settings/storage") return false;
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Storage use request closed", { text_key: "common.error.cancelled" }));
+  const { assertCurrent, signal, dispose } = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
-    const { assertCurrent } = authorizationSettingsControl(request, response, host, accountCurrent);
     assertCurrent();
     // A copy still being made is hidden like a recycled project, but nobody put it in the recycle bin: what it takes so far is in `shared`.
     const partitions = await withCatalog({ homeDirectory }, catalog => projectSyncCatalog(catalog).filter(row => !catalog.recycle.isStagedCopy(row.project_id)));
-    const use = await measureStorageUse(resolveConfiguredHome(homeDirectory), partitions, disconnected.signal);
+    const use = await measureStorageUse(resolveConfiguredHome(homeDirectory), partitions, signal);
     assertCurrent();
     sendJson(response, 200, use);
   } catch (error) {
     sendLocalWebRefusal(response, error);
   } finally {
-    disconnected.dispose();
+    dispose();
   }
   return true;
 }

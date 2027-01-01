@@ -1,7 +1,9 @@
-import { isTerminalOrReconcilingAgentPhase, type AgentRunView, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import type { CodingSavedRound } from "../../active-steps.js";
+import { describePlan } from "../plans.js";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { isAbortError, jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -301,13 +303,13 @@ export interface SavedHistory {
   readonly total: number;
   readonly state?: string;
   readonly offset: number;
-  readonly runs: readonly AgentSavedHistoryRun[];
+  readonly runs: readonly CodingSavedRound[];
 }
 /**
  * One round of a saved copy, read as one of this device is: the words, how it went in one line, the answer, and what is known of what came of
  * it. Nothing in it can be pressed but the folded parts: it is another device's record, and an approval in it is never live again.
  */
-function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
+function savedRound(page: Page, saved: CodingSavedRound): HTMLElement {
   const block = el("section", "", "coding-saved-round"), entries = roundEntries(saved), opening = openingOf(saved), materials = saved.materials.filter(item => !isRoundDirectory(item));
   block.dataset.savedRun = saved.ref.run_id;
   const nodes = entries.flatMap(entry => {
@@ -332,6 +334,16 @@ function savedRound(page: Page, saved: AgentSavedHistoryRun): HTMLElement {
     }));
   }
   block.replaceChildren(...(first ? nodes.slice(0, 1) : [el("p", uiText.text("coding.saved-history.no-words"), "coding-round-line")]), ...(given ? [given] : []), process, ...nodes.slice(first), after);
+  const plan = saved.original_plan;
+  if (plan) {
+    if ("error" in plan) block.append(el("p", plan.error));
+    else {
+      const details = el("details");
+      details.append(el("summary", uiText.text("coding.plan.fixed-title", { revision: plan.revision })));
+      describePlan(details, plan.content);
+      block.append(details);
+    }
+  }
   for (const node of nodes) enrichCode(page, node);
   return block;
 }

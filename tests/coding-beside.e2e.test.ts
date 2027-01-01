@@ -217,6 +217,35 @@ test("115-5: the conversation is saved from the menu it was chosen in, with its 
   assert.equal(await c.talkPage.evaluate(`document.querySelector("#coding-head-more-button").getAttribute("popovertarget")`), "coding-head-more", "the button opens its own menu again");
 });
 
+test("115-5: each overlap names its own files and the wait names exactly the conversation it follows", { timeout: 240_000 }, async t => {
+  const file = "src/signup.tsx", other = "src/schedule.ts", c = await talk(t, { file, width: 1024, dark: true });
+  const { project, home, at, words } = c, title = "夜场排期", initial = "报名页场次选择";
+  const second = (await home.call<{ session: { session_id: string } }>(project, at.slice(0, -1), { title })).body.session.session_id;
+  const task = `${LATER} 改 ${other}`;
+  const started = await home.call(project, at + second + "/runs", { task, intent: "execute", workspace_id: home.workspaceId,
+    provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: task } });
+  assert.equal(started.status, 200);
+  await untilSetup(async () => c.asked.some(request => request.includes(LATER)) || undefined, "second conversation started");
+  await c.talkPage.click("[data-coding-fork]");
+  const right = await c.half(1, 2), box = `document.querySelector("[data-coding-overlap]")`;
+  await c.receiver(words("coding.session.new-fork"));
+  await c.say(`改 ${file} 和 ${other}。${DROPDOWN}`);
+  await right.waitFor(`${box}.checkVisibility()`, 30_000);
+  const rows = await right.evaluate<string[]>(`[...${box}.querySelectorAll("li")].map(row => row.textContent)`);
+  assert.equal(rows.length, 2);
+  for (const [name, path, another] of [[initial, file, other], [title, other, file]] as const) {
+    const row = rows.find(text => text.includes(name));
+    assert.ok(row?.includes(words("coding.overlap.title", { title: name, paths: path })) && !row.includes(another));
+  }
+  const first = rows[0]!.includes(initial) ? initial : title;
+  assert.equal(await right.evaluate(`${box}.querySelector("[data-coding-overlap-choice=wait]").textContent.trim()`), words("coding.overlap.wait-for", { title: first }));
+  await c.shot("fork-overlaps");
+  await right.click("[data-coding-overlap-choice=wait]");
+  await right.waitFor(`document.querySelector("[data-coding-queued]")?.textContent.includes(${JSON.stringify(first)})`, 30_000);
+  (first === initial ? c.finishThird : c.answerLater)();
+  await right.waitFor(`document.querySelector("[data-coding-turns] > [data-run] [data-kind=assistant]")?.textContent.includes("换成下拉框了")`, 45_000);
+});
+
 test("115-5: where both would change one file the person says which way, over the box; a folder of its own is made once they approve it, and is not offered while it cannot be", { timeout: 300_000 }, async t => {
   const file = "src/signup.tsx", c = await talk(t, { file }), { words } = c;
   await c.talkPage.click("[data-coding-fork]");
@@ -241,6 +270,10 @@ test("115-5: where both would change one file the person says which way, over th
   assert.equal(await right.evaluate(`${asked}.hidden`), true);
   assert.equal(await left.evaluate(`document.querySelector("[data-coding-turns]").textContent.includes("下拉框")`), false);
   await c.shot("fork-apart");
+  // The next send uses the saved selection too, while the original is still working on this file.
+  await c.say(`再把 ${file} ${DROPDOWN}`);
+  await right.waitFor(`document.querySelectorAll("[data-coding-turns] > [data-run] [data-kind=assistant]").length >= 2`, 40_000);
+  assert.equal(await right.evaluate(`${asked}.hidden`), true);
 
   await right.click("[data-coding-fork-folder=back]");
   await right.waitFor(`${origin}.includes(${JSON.stringify(words("coding.fork.same-folder"))})`, 20_000);

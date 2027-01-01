@@ -69,9 +69,10 @@ export const CODING_STYLES = `
 /* The platform's card is a sheet of its own: it is not laid on a second one. */
 .coding-overlap[data-approving] { padding:0; background:none; }
 .coding-overlap h3 { margin:0; font-size:14px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
-.coding-overlap ul { margin:0; padding:0; list-style:none; color:var(--ink-soft); overflow-wrap:anywhere; }
+.coding-overlap ul { max-height:25vh; overflow:auto; margin:0; padding:0; list-style:none; color:var(--ink-soft); overflow-wrap:anywhere; }
 .coding-overlap p { margin:0; color:var(--muted); }
 .coding-overlap__actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.coding-overlap__actions button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .coding-overlap__actions[hidden] { display:none; }
 /* The end of a round: what branched off it stays, the way to branch off another comes with the pointer or the keyboard. */
 .coding-fork-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:var(--compact-h); max-width:var(--coding-reading); margin:-20px auto 12px; }
@@ -180,6 +181,10 @@ export const CODING_STYLES = `
 .coding-tasks .mw-task-line__name { grid-column:2; grid-row:1; white-space:normal; font-weight:var(--weight-control); overflow-wrap:anywhere; }
 .coding-tasks .mw-task-mark { margin-block-start:3px; }
 .coding-tasks .mw-task-line__more { grid-area:1/3; padding:3px 0; opacity:1; }
+.coding-tasks .mw-task-line[data-step] { padding-block:12px; }
+.coding-tasks .mw-task-line__close { grid-area:1/3; }
+.coding-tasks .mw-step-words { grid-column:2; grid-row:1; }
+.coding-plan-step > .mw-task-line[data-step] { padding-inline-start:24px; }
 .coding-tasks :is(.mw-task-line__by,.mw-task-line__note) { grid-column:2/-1; max-width:none; margin:0; padding:0; white-space:normal; }
 .coding-tasks .mw-task-line[data-phase] { grid-template-columns:minmax(0,1fr) auto; align-items:baseline; font-size:16px; }
 .coding-tasks .mw-task-line[data-phase] .mw-task-line__name { grid-column:1; font-weight:var(--weight-title); }
@@ -770,7 +775,8 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-surface-place { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 16px; }
 .coding-surface-place[hidden] { display:none; }
 
-/* The pictures a round took of pages, under its reply. */
+/* The pictures a round took of pages, under its reply. What follows a reply moves up to it by a margin below zero: the room under each keeps it off them. */
+[data-taken-views] { margin-bottom:24px; }
 [data-taken-pictures] { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 24px; }
 
 

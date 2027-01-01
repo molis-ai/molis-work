@@ -231,6 +231,34 @@ test("122-4 a word read through a translator that a neighbour file hands on is c
   assert.deepEqual(read({ ...core(), [ui]: "export const t = { text: id => id };", [UI]: 'import { t } from "./kit.js"; t.text("alpha.page.id");' }).calls, [], "a neighbour's own thing of the same name reads no word");
 });
 
+test("122-4 an indexed translator type must come from the SDK UI, even through a renamed type import", () => {
+  const scan = (types: string) => read({ ...core(),
+    [DIR + "/src/types.ts"]: types,
+    [DIR + "/src/local.ts"]: 'export const t = { text: (id: string) => id }; export const tryUiText = (id: string) => id;',
+    [DIR + "/src/kit.ts"]: 'import type { Tools as T } from "./types.js"; export let lookup: T["t"]; export let other: T["tryUiText"];',
+    [UI]: 'import { lookup, other } from "./kit.js"; lookup.text("alpha.page.id"); other("alpha.page.other");',
+  });
+  const local = scan('export type Tools = { t: { text(id: string): string }; tryUiText(id: string): string };');
+  assert.deepEqual(local.calls, []);
+  assert.deepEqual(local.problems, []);
+  const pick = 'export type Tools = Pick<typeof controls, "t" | "tryUiText">;';
+  for (const shape of [
+    pick,
+    'type Tools = Pick<typeof controls, "t" | "tryUiText">; export type { Tools };',
+    'type Ports = Pick<typeof controls, "t" | "tryUiText">; export type { Ports as Tools };',
+    'export type Tools = Readonly<Pick<typeof controls, "t" | "tryUiText">>;',
+    'export type Tools = Required<Partial<Omit<typeof controls, "icon">>>;',
+  ]) {
+    const sdk = scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; ' + shape);
+    assert.deepEqual(sdk.calls.map(call => call.key), ["alpha.page.id", "alpha.page.other"], shape);
+    assert.equal(sdk.problems.length, 2, shape);
+    assert.deepEqual(scan('import type * as controls from "./local.js"; ' + shape).calls, [], shape);
+  }
+  assert.deepEqual(scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; type Readonly<T> = typeof import("./local.js"); export type Tools = Readonly<typeof controls>;').calls, []);
+  assert.deepEqual(scan('export type Tools = typeof import("@molis-ai/molis-work-plugin-sdk/ui");').calls.map(call => call.key),
+    ["alpha.page.id", "alpha.page.other"]);
+});
+
 test("62-4B-2e a word read through a platform package's entry is checked like one read through a relative import", () => {
   const kit = "packages/alpha-kit", file = "apps/demo/src/use.ts";
   const files: Record<string, string> = {

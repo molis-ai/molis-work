@@ -9,7 +9,7 @@
 | 主链 | 全仓唯一合法路径 | 重点排查的违规旁路 |
 | --- | --- | --- |
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
-| **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
+| **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，副本试换时另多 1 个，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
 | **3. 模型链** | `horizontal/models`（选型、连接与发送前后核对）-> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk`（Local Host 仅接线与路由） | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
 | **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` 并经 `isDirectLocalPerson(caller)` / `isDirectPerson(caller)` 校验，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存；页面跟随一轮进度或任务板的流，都走窗口共用的一条连接（`plugin-shared-streams.ts`） | 新增一条长连接却没算过总数（浏览器对同一地址最多六条，左右分屏加侧栏会同时开着）、外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
@@ -169,4 +169,4 @@
 - **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。沙箱命令全盘可读可执行但硬拦凭据禁区（含云 CLI / GPG / Vault / Terraform / Git / Cargo 凭据），写入严格限定于工作区、自身临时目录与声明的包缓存，且凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写（决定 99 ⑧，详见 [SECURITY-INVARIANTS.md](../../../docs/system/SECURITY-INVARIANTS.md#process-environment-sanitizing-tiers-and-the-credential-file-boundary-c-03--c-06)）。
 - **`S-42`（检查与 Hooks）**：凡是「自动替本人跑一条命令」的改动，核四件事：命令只来自本人亲手写的或看过全文后开启的，内容一变就失效；开没开只有一处事实（统一权限服务），没有第二份开关；文件名等外来文字从输入传进去，不拼进命令；撤回时正在跑的当场停。结果要分清没跑、没过和通过，检查自己改的文件不再引出下一次检查。插件页只给位置，不画命令、不代按。**不该拦的**：本人自己改脚本；同一条已开启的命令再次运行不重新问。
 - **`C-07`（桌面操控禁区与急停）**：详见第六分册 GUI 专项。
-- **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径。
+- **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程，副本试换时另多 1 个）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径。

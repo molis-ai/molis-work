@@ -68,7 +68,7 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
     ...(transaction.journal ? { journal: transaction.journal } : {}),
     get decision() { return transaction.decision(); },
     requests: Object.freeze({
-      done: transaction.requests.done,
+      done: transaction.requests.done, doneOf: transaction.requests.doneOf, onceEach: transaction.requests.onceEach,
       once<T>(request: unknown, make: () => T) {
         let answer!: { value: T; again: boolean };
         ownErrors(call => {

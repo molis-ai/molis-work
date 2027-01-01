@@ -45,7 +45,7 @@ export const MAKE_STYLES = `
   @media (prefers-reduced-motion: reduce) { .mw-make { animation: none; } }
 `;
 
-/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `sent` is the input last tried;
+/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in.
  *  `moved` is the field standing in for words written in another entry's first field, until the person writes in it here. */
 export interface MakeRow {
   draft: ContextualDraft;
@@ -54,7 +54,7 @@ export interface MakeRow {
   names: Record<string, string>;
   keep: boolean;
   error?: string;
-  sent?: string;
+  pending?: Map<string, string>;
   moved?: string;
 }
 
@@ -81,6 +81,7 @@ export interface MakeViewSnapshot {
   readonly said: string;
   readonly rows: readonly MakeRow[];
   readonly several: boolean;
+  readonly moveMade?: number;
   readonly drafting: boolean;
   readonly destinations: readonly Destination[];
   readonly off: readonly OffPluginEntry[];
@@ -136,11 +137,7 @@ export function reread(before: MakeRow, draft: ContextualDraft, wrote: Wrote | u
   const first = stays.filter(item => item.field === before.draft.form[0]!.field);
   if (stays.length) after.draft = { ...draft, form: [...first, ...draft.form, ...stays.filter(item => !first.includes(item))] };
   after.names = before.names;
-  // A try whose answer may have been lost keeps its request, so the same words are not made twice.
-  if (before.sent !== undefined && "request_id" in before.draft.input) {
-    after.sent = before.sent;
-    after.draft = { ...after.draft, input: { ...after.draft.input, request_id: before.draft.input.request_id } };
-  }
+  after.pending = before.pending;
   return after;
 }
 
@@ -156,16 +153,16 @@ function inputOf(row: MakeRow): Record<string, unknown> {
   return input;
 }
 
-/** The input to send. Words changed since a try whose answer may have been lost are a new request: the old one would give back what it made. */
+/** A lost receipt can be retried after other edits. Identical rows still have separate requests. */
 export function sending(row: MakeRow): Record<string, unknown> {
-  let input = inputOf(row);
-  if (row.sent !== undefined && row.sent !== JSON.stringify(input) && "request_id" in input) {
-    const request_id = newRequestId();
-    row.draft = { ...row.draft, input: { ...row.draft.input, request_id } };
-    input = { ...input, request_id };
-  }
-  row.sent = JSON.stringify(input);
-  return input;
+  const input = inputOf(row);
+  if (typeof input.request_id !== "string") return input;
+  const { request_id, ...fields } = input;
+  const key = JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]));
+  const pending = row.pending ??= new Map<string, string>();
+  const id = pending.get(key) ?? (pending.size ? newRequestId() : request_id);
+  pending.set(key, id);
+  return { ...fields, request_id: id };
 }
 
 const button = (act: string, label: string, variant: "primary" | "secondary" | "ghost" = "ghost", extra: { disabled?: boolean } = {}) =>
@@ -215,8 +212,8 @@ function renderOne(row: MakeRow): string {
   return `${lead ? fieldMarkup(row, 0, lead, true) : ""}${needs.length ? `<h3>${uiText("workbench.make.needs")}</h3>${needs.map(item => fieldMarkup(row, 0, item, false)).join("")}` : ""}${row.error ? note(escapeHtml(row.error), "error") : ""}`;
 }
 
-function renderMany(rows: readonly MakeRow[]): string {
-  return `<h3>${uiText("workbench.make.found-n", { n: rows.length })}</h3><div class="mw-make__items">${rows.map((row, at) => {
+function renderMany(rows: readonly MakeRow[], heading: string): string {
+  return `<h3>${heading}</h3><div class="mw-make__items">${rows.map((row, at) => {
     const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && item.state !== "missing" && row.values[item.field]);
     return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
       lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
@@ -258,7 +255,11 @@ function renderBody(view: MakeViewSnapshot): string {
   const write = page ? `<input class="mw-input mw-make__say" data-make-say aria-label="${uiText("workbench.make.say")}" placeholder="${uiText("workbench.make.say")}" value="${escapeHtml(said)}">` : "";
   if (!rows.length) return write + (drafting ? `<div class="mw-make__wait" aria-busy="true" aria-label="${uiText("workbench.make.drafting")}"><span class="mw-skeleton"></span><span class="mw-skeleton"></span></div>`
     : failure ? note(escapeHtml(failure), "error") : page ? note(uiText("workbench.make.say-hint")) : "");
-  return write + (rows.length > 1 ? renderMany(rows) : renderOne(rows[0]!)) + renderStatus(view);
+  const progress = view.moveMade !== undefined && !saving ? uiText("workbench.make.move-progress", { made: view.moveMade, left: rows.length }) : "";
+  const fields = rows.length > 1 || !rows[0]!.keep
+    ? renderMany(rows, progress || uiText("workbench.make.found-n", { n: rows.length }))
+    : (progress && note(progress)) + renderOne(rows[0]!);
+  return write + fields + renderStatus(view);
 }
 
 export function renderMakeFoot(view: MakeViewSnapshot): string {
@@ -269,7 +270,10 @@ export function renderMakeFoot(view: MakeViewSnapshot): string {
   const chosen = rows.filter(row => row.keep), current = destinations.find(item => item.key === choice);
   // While the model is still reading, a press makes it from the words as they are; so does one after it could not.
   const plain = rows.every(row => row.draft.basis !== "model") && (drafting || Boolean(fallback));
-  const label = rows.length > 1 ? uiText.text("workbench.make.make-n", { n: chosen.length }) : uiText.text(plain ? "workbench.make.make-plain" : "workbench.make.make");
+  const retry = view.moveMade !== undefined;
+  const label = rows.length > 1
+    ? uiText.text(retry ? "workbench.make.retry-n" : "workbench.make.make-n", { n: chosen.length })
+    : uiText.text(retry ? "workbench.make.again" : plain ? "workbench.make.make-plain" : "workbench.make.make");
   return `${button("make", label, "primary", { disabled: saving || !chosen.length || chosen.some(incomplete) })}${
     several ? button("one", uiText.text("workbench.make.as-one")) : Boolean(current?.multiple || rows[0]?.draft.multiple) ? button("split", uiText.text("workbench.make.split")) : ""}${
     focus && !several ? button("attach", uiText.text("workbench.make.attach")) : ""}`;

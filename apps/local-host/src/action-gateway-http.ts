@@ -65,7 +65,7 @@ export async function handleActionGatewayHttp(request: IncomingMessage, response
 
 async function serveActions(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, owner: ActionGatewayOwner): Promise<void> {
   const { home, host, withCatalog, credentialHome } = owner;
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Gateway caller disconnected", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Gateway caller disconnected");
   const abortSignal = disconnected.signal;
   const fail = (error: unknown, options?: GatewayActionErrorOptions) => {
     const failure = gatewayActionErrorResponse(error, lastUsedLocale(home), options);

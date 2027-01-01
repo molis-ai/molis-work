@@ -16,6 +16,8 @@ export interface RelayStart {
   readonly cwd: string;
   readonly signal: SharedArrayBuffer;
   readonly mailslot: MessagePort;
+  /** Nothing the process writes is read (`ExtensionHostOptions.quiet`). */
+  readonly quiet?: true;
 }
 /** What the relay says on its own account, besides passing the ExtensionHost's messages on. */
 export type FromRelay = FromExtensionHost | { readonly t: "process_exited"; readonly code: number | null; readonly signal: string | null; readonly error?: string };
@@ -23,11 +25,11 @@ export type FromRelay = FromExtensionHost | { readonly t: "process_exited"; read
 const start = workerData as RelayStart;
 const tell = (message: FromRelay) => deliver(start.signal, start.mailslot, message);
 // No environment: the ExtensionHost process holds no secret and needs no variable. Its stdout is not read; its stderr goes to the Host's.
-const child = spawn(start.command, [...start.args], { cwd: start.cwd, stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced", env: {} });
+const child = spawn(start.command, [...start.args], { cwd: start.cwd, stdio: ["ignore", "ignore", start.quiet ? "ignore" : "pipe", "ipc"], serialization: "advanced", env: {} });
 // Plugin code writes this stream: each line is marked as the ExtensionHost's, its control characters shown, and its length bounded
 // (`stderr-lines.ts`). Written straight to the Host's descriptor, so it does not wait on the main thread while that thread blocks on a call.
 const lines = extensionHostStderrLines();
-child.stderr!.setEncoding("utf8").on("data", (text: string) => {
+child.stderr?.setEncoding("utf8").on("data", (text: string) => {
   try { writeSync(2, lines(text)); } catch { /* the Host's stderr is gone; nothing else to tell */ }
 });
 child.on("message", message => tell(message as FromExtensionHost));

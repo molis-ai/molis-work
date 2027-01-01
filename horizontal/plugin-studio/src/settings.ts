@@ -36,7 +36,7 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   }) },
   // ② Interface and experience.
   { id: "semantic-tokens", group: "interface", enabled: true,
-    text: "Style with the workbench's semantic CSS variables (`var(--…)`) where they fit, so the plugin follows the person's theme. Hard-coded colours are fine where the plugin's own look calls for them." },
+    text: "Style with the workbench's semantic CSS variables (`var(--…)`) where they fit, so the plugin follows the person's theme. Hard-code a colour only for a look the person asked for." },
   { id: "dark-mode", group: "interface", enabled: true,
     text: "Check that every view reads well in both light and dark appearance." },
   { id: "narrow-panes", group: "interface", enabled: true,

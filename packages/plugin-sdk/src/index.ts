@@ -18,7 +18,7 @@ export { parsePluginManifest } from "./manifest.js";
 export { regexPatternSafetyProblem } from "./oauth-pattern.js";
 export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories.js";
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, finishCursorPage, finishMappedPage, pageByKey, pageInOrder, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
-export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
+export { movedSchemaProblems, type NamedDeclarationProblem, PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./pagination.js";
 export { addLocalDays, firstDayOfWeek, isCalendarDate, localDate } from "./local-date.js";
 /** The calendar arithmetic of a repeat rule: which dates it falls on, and when it next comes up. */
@@ -138,7 +138,7 @@ export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, A
 export type {
   PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
-  PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginRequest, PluginRequestReader, PluginRequestWriter, PluginSqlValue, PluginSqlRow, PluginWriteOptions,
+  PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginRequest, PluginRequestReader, PluginRequestWriter, PluginSqlStatement, PluginSqlValue, PluginSqlRow, PluginStatementOutcome, PluginStatementRequest, PluginWriteOptions,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
   PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput,
@@ -359,7 +359,8 @@ export {
   type PartitionStores,
   type PartitionStoresOptions,
 } from "./partition-stores.js";
-export { moveRows, type MovedRows, type RowMove } from "./move-rows.js";
+export { movedOperation, moveRows, type MovedRows } from "./move-rows.js";
+export type { RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { ObjectChanges } from "./object-changes.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';

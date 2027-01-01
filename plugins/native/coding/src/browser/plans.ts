@@ -85,7 +85,7 @@ const path = (state: Plans) => "/sessions/" + encodeURIComponent(state.owner) + 
 const storedKey = (id: string) => "molis-coding-plan-editor:" + location.pathname + ":" + id;
 
 /** A plan's title, steps with their acceptance, and what it waits on. */
-function describe(parent: HTMLElement, content: CodingPlanContent) {
+export function describePlan(parent: HTMLElement, content: CodingPlanContent) {
   parent.append(el("h3", content.title));
   const list = el("ol");
   for (const [index, step] of content.steps.entries()) {
@@ -249,7 +249,7 @@ function edit(state: Plans) {
   if (saved && saved.revision !== plan.revision) {
     const comparison = el("details");
     comparison.append(el("summary", uiText.text("coding.plan.saved-version", { revision: plan.revision })));
-    describe(comparison, content);
+    describePlan(comparison, content);
     body.append(comparison, button(state, uiText.text("coding.plan.discard", { revision: plan.revision }), () => {
       writeStoredText(storedKey(state.owner), null, "session");
       edit(state);
@@ -281,7 +281,7 @@ async function fixed(state: Plans, versionUuid: string) {
   q("[data-coding-plan-help]").textContent = uiText.text("coding.plan.fixed-help");
   const body = q("[data-coding-plan-fields]");
   body.replaceChildren();
-  describe(body, data.plan.content);
+  describePlan(body, data.plan.content);
   q("[data-coding-plan-error]").textContent = uiText.text("coding.plan.fixed-note");
   dialog.showModal();
 }
@@ -333,7 +333,7 @@ function drawProgress(state: Plans, plan: PlanDraft, active: boolean) {
 function drawPlan(state: Plans, plan: PlanDraft, active: boolean) {
   const { region } = state;
   region.append(el("p", uiText.text("coding.board.revision", { revision: plan.revision }) + " · " + (plan.confirmed ? uiText.text("coding.board.plan.confirmed") : uiText.text("coding.board.plan.unconfirmed"))));
-  describe(region, plan.content);
+  describePlan(region, plan.content);
   const origin = el("details");
   origin.append(el("summary", uiText.text("coding.plan.source")));
   const paragraph = (text: string) => {
@@ -437,7 +437,7 @@ export function planProposalCard(run: PlanRun, previous: HTMLElement | null): HT
   const card = previous ?? el("article", "", "coding-turn coding-plan-proposal");
   card.dataset.proposal = key;
   card.replaceChildren(el("p", uiText.text("coding.plan.proposal")));
-  describe(card, content);
+  describePlan(card, content);
   return card;
 }
 

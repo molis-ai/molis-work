@@ -266,7 +266,7 @@ export interface AssistantPendingReview {
   /** The original execution owner determines which decisions this pending can still accept. */
   decisions: AgentReviewDecisions;
   /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
-  hand_over?: Pick<AgentToolOperationReviewDocument, "folders" | "lasting_only">;
+  hand_over?: Pick<AgentToolOperationReviewDocument, "folders" | "lasting_only" | "sends">;
   /** Another AI tool on this computer asks it, in the session it has for a part of this work. */
   by_tool?: true;
   /** What it asks beside its own: the same action for other things further on, answered on the same card (`AgentReviewRequest.later`). */

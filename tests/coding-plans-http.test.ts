@@ -103,6 +103,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const runs = [makeRun("initial"), makeRun("proposal", "planner", "已核对文件。", { ...content, blockers: [] }), makeRun("malformed", "planner", JSON.stringify(content), { ...content, steps: [], blockers: [] }), makeRun("ordinary", "reader")];
   runs.push(makeRun("ambiguous-prose", "planner", "说明\n" + JSON.stringify(content) + "\n" + JSON.stringify(content)), makeRun("trailing", "planner", "说明\n" + JSON.stringify(content) + "\n不是唯一正文"));
   const starts: AgentStartRequest[] = [];
+  let forkPoint: AgentRunView["ref"] | undefined;
   const readRuns: string[] = [];
   const planActions = pluginActions(store, DEMO_PROJECT_ID);
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: activeHome, projectId: DEMO_PROJECT_ID, actions: planActions, actorId: "web-user",
@@ -113,6 +114,9 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return [{ workspace_id: "work", canonical_path: home }, { workspace_id: "foreign", canonical_path: home + "-other" }] as Output;
       if (definition.capability_id === agent.availableRoles.capability_id) return ["planner", "builder", "reader"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
+      if (definition.capability_id === agent.readSession.capability_id && input[0].session_id === "sdk-other" && forkPoint) {
+        return { session: input[0], runs: [], forked_from: { session: { session_id: "sdk-app", runtime_id: "prologue" }, run: forkPoint } } as Output;
+      }
       if (definition.capability_id === agent.readSession.capability_id) return { runs: input[0].session_id === "sdk-app" ? runs.map(run => run.ref) : [] } as Output;
       if (definition.capability_id === agent.readRun.capability_id) {
         readRuns.push(input[1].run_id);
@@ -280,6 +284,13 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(board.round_plans[1].plan.revision, 3);
     assert.equal(board.round_plans[1].run_id, runs.at(-1)!.ref.run_id);
     assert.equal((await request("/plan", "POST", {content:{...adjusted,blockers:"等待产品确认"}})).status, 200);
+    // The branch ends at the first execution. It sees the pinned plan only, never the later execution or the newer blocked draft.
+    forkPoint = runs.find(run => run.ref.run_id === board.round_plans[0].run_id)!.ref;
+    const branch = (await request("?window=1", "GET", undefined, "other")).body;
+    assert.deepEqual(branch.saved_history.runs.map((run: { original_plan: unknown }) => run.original_plan), [{ revision: 1, content: fixed.content }]);
+    assert.deepEqual([branch.plan, branch.round_plans, branch.run_count], [null, [], 0]);
+    assert.equal(starts.length, 2, "a carried plan starts nothing");
+    forkPoint = undefined;
     const childRun=runs.at(-1)!;childRun.phase="failed";
     assert.equal((await request("/runs/"+childRun.ref.run_id+"/subagents/child", "POST", {action:"needs-work",notes:"需要补充负数用例",expected_revision:0})).status,200);
     const changed=(await request()).body;

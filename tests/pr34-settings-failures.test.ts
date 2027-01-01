@@ -467,6 +467,7 @@ class FakeElement {
     }
     return !event.defaultPrevented;
   }
+  requestSubmit() { this.dispatchEvent(new FakeEvent("submit")); }
   click() {
     const ev = new FakeEvent("click");
     this.dispatchEvent(ev);
@@ -869,7 +870,7 @@ test("settings assistant preferences preserves user draft on save failure and co
   const root = doc.createElement("div");
   root.innerHTML = [
     '<p data-assistant-memory-summary></p>',
-    '<form data-assistant-lookback><input name="count" data-lookback-count value="1" /><select data-lookback-unit><option value="days">days</option><option value="weeks">weeks</option></select><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
+    '<form data-assistant-lookback><input name="count" data-lookback-count value="1" /><select data-lookback-unit><option value="hours">hours</option><option value="days">days</option><option value="weeks">weeks</option></select><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
     '<span data-lookback-source></span><p data-lookback-error hidden></p>',
     '<form data-assistant-model-idle><input name="minutes" value="10" /><span data-model-idle-source></span><p data-model-idle-error hidden></p><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
     '<form data-assistant-budgets><input name="max_rounds" value="10" /><input name="max_tokens" value="1000" /><input name="max_cost_usd" value="1" /><input name="max_runtime_seconds" value="60" /><span data-budgets-source></span><p data-budgets-error hidden></p><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
@@ -877,22 +878,23 @@ test("settings assistant preferences preserves user draft on save failure and co
   doc.body.append(root);
 
   let serverRev = "rev-1";
-  let saveError: Error | null = makeError("network down", { callId: "call-pref-1" });
-  const sentRevs: string[] = [];
+  let saveError: Error | null = makeError("save refused", { recovery: "retry_save" });
+  const writes: unknown[] = [], ids: string[] = [];
+  let modelReads = 0;
+  const preference = { key: "assistant.lookback", state: "ok", source: "provider_default" };
   requestHandler = async (url, init) => {
     if (url.includes("/api/memory/overview")) throw makeError("memory down", { callId: "call-mem-1" });
     if (init?.body) {
-      const body = init.body as { expected_revision: string; change: { set?: { count: number; unit: string } } };
-      sentRevs.push(body.expected_revision);
+      const body = init.body as { request_id: string; expected_revision: string; change: { set?: { count: number; unit: string } } };
+      ids.push(body.request_id);
+      writes.push([body.expected_revision, body.change.set?.count, body.change.set?.unit]);
       if (saveError) throw saveError;
-      serverRev = "rev-3";
-      return { values: [{ key: "assistant.lookback", revision: serverRev, state: "ok", source: "personal", value: body.change.set }] };
+      serverRev = body.change.set ? "rev-3" : "rev-4";
+      return { values: [{ ...preference, revision: serverRev,
+        source: body.change.set ? "personal" : "provider_default", value: body.change.set ?? { count: 48, unit: "hours" } }] };
     }
-    return {
-      values: [
-        { key: "assistant.lookback", revision: serverRev, state: "ok", source: "provider_default", value: { count: 7, unit: "days" } },
-      ],
-    };
+    if (url === "/api/settings/model-preferences") modelReads++;
+    return { values: [{ ...preference, revision: serverRev, value: { count: 7, unit: "days" } }] };
   };
 
   readMemorySummary(root as unknown as HTMLElement, "");
@@ -910,25 +912,46 @@ test("settings assistant preferences preserves user draft on save failure and co
 
   // User edits draft -> save fails -> draft MUST stay "42".
   countInput.value = "42";
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  lookbackForm.requestSubmit();
   await flush();
   assert.equal(countInput.value, "42", "save failure must not overwrite draft with latest server value");
   assert.equal(lookbackErr.hidden, false);
   assert.equal(lookbackErr.getAttribute("role"), "alert");
 
-  // Conflict reload updates latest revision while keeping draft "42".
+  const retry = shownCalls.find(call => call.target === lookbackErr)!.steps!.retry_save as () => void;
+  retry();
+  await flush();
+
+  // Retry with the new draft. Conflict reload advances the revision without replacing the edit.
+  countInput.value = "14";
   saveError = makeError("setting conflict", { code: "assistant.setting_conflict" });
   serverRev = "rev-2";
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  retry();
   await flush();
-  assert.equal(countInput.value, "42", "conflict reload must keep dirty user draft");
+  assert.equal(countInput.value, "14", "conflict reload must keep dirty user draft");
 
-  // Next submit uses fresh rev-2 and saves draft "42".
+  // The reply for 14 arrives after the next edit, even when that edit goes back to the old default.
   saveError = null;
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  lookbackForm.requestSubmit();
+  countInput.value = "7";
   await flush();
-  assert.deepEqual(sentRevs, ["rev-1", "rev-1", "rev-2"]);
-  assert.equal(countInput.value, "42");
+  assert.equal(countInput.value, "7");
+  assert.equal(countInput.defaultValue, "14");
+  lookbackForm.requestSubmit();
+  await flush();
+  lookbackForm.querySelector("[data-inherit]")!.click();
+  countInput.value = "2";
+  await flush();
+  assert.equal(countInput.defaultValue, "48");
+  lookbackForm.requestSubmit();
+  await flush();
+  assert.equal(ids[0], ids[1]);
+  assert.equal(new Set(ids).size, ids.length - 1);
+  assert.deepEqual(writes, [
+    ["rev-1", 42, "days"], ["rev-1", 42, "days"], ["rev-1", 14, "days"],
+    ["rev-2", 14, "days"], ["rev-3", 7, "days"], ["rev-3", undefined, undefined], ["rev-4", 2, "days"],
+  ]);
+  assert.equal(modelReads, 1, "a lookback conflict leaves model settings alone");
 });
 
 test("cross-space keeps master locked and hides empty state on load failure, unlocks after retry", async () => {
@@ -987,15 +1010,17 @@ test("cross-space keeps master locked and hides empty state on load failure, unl
 test("knowledge picker does not fake 'nothing found' on load failure and preserves last good rows on same-query refresh error", async () => {
   resetEnv();
   doc.body.dataset.routePrefix = "/projects/p-1";
-  let mode: "fail" | "empty" | "items" = "fail";
-  requestHandler = async () => {
-    if (mode === "fail") throw makeError("search failed", { callId: "call-kp-1" });
-    if (mode === "empty") return { cards: [] };
-    return { cards: [{ subject: { kind: "doc", id: "d1" }, title: "Spec", plugin_title: "Pages", revision: "r1", brief: "b", excluded: false, state: "ready" }] };
+  const card = { subject: { kind: "doc", id: "d1" }, title: "Spec", plugin_title: "Pages", revision: "r1", brief: "b", excluded: false, state: "ready" };
+  let reply: object | null = null;
+  let requested = "";
+  requestHandler = async url => {
+    requested = url;
+    if (!reply) throw makeError("search failed", { callId: "call-kp-1" });
+    return reply;
   };
 
   bindKnowledgePicker();
-  doc.dispatchEvent(new FakeEvent("molis-work:knowledge-pick", { detail: { request_id: "req-1" } }));
+  doc.dispatchEvent(new FakeEvent("molis-work:knowledge-pick", { detail: { request_id: "req-1", max: 1 } }));
   await flush();
 
   const status = doc.querySelector("[data-knowledge-picker-status]")!;
@@ -1008,24 +1033,42 @@ test("knowledge picker does not fake 'nothing found' on load failure and preserv
   source.dispatchEvent(new FakeEvent("change"));
   assert.equal(list.querySelector(".knowledge-picker-empty"), null);
 
-  // Retry succeeds with genuine items.
-  mode = "items";
-  status.querySelector("button")!.click();
-  await flush();
+  const refresh = async (data: object) => {
+    reply = data;
+    status.querySelector("button")!.click();
+    await flush();
+  };
+  await refresh({ listing: true, cards: [] });
+  assert.equal(list.querySelector(".knowledge-picker-empty"), null, "the new project's list is still being prepared");
+  assert.equal(status.getAttribute("role"), "status");
+  await refresh({ listing: false, cards: [card], total: 1 });
   assert.ok(list.textContent.includes("Spec"));
+  assert.equal(requested, "/projects/p-1/api/knowledge/overview?view=cards");
+  const pick = () => {
+    const box = list.querySelector("input")!;
+    box.checked = true; box.dispatchEvent(new FakeEvent("change"));
+    return box.checked;
+  };
+  assert.equal(pick(), true);
 
-  // Refresh failure for same query keeps last good rows.
-  mode = "fail";
+  // Refresh failure for the same query keeps the last good rows.
+  reply = null;
   doc.querySelector("[data-knowledge-picker-kind]")!.dispatchEvent(new FakeEvent("change"));
   await flush();
   assert.ok(list.textContent.includes("Spec"), "last good rows stay visible on refresh failure");
   assert.equal(status.getAttribute("role"), "alert");
 
-  // Genuine empty result DOES show 'nothing found'.
-  mode = "empty";
-  status.querySelector("button")!.click();
-  await flush();
+  doc.querySelector("[data-knowledge-picker-query]")!.value = "open day";
+  await refresh({ status: "indexing", cards: [] });
+  assert.equal(list.querySelector(".knowledge-picker-empty"), null);
+  await refresh({ status: "partial", cards: [{ ...card, subject: { kind: "doc", id: "d2" }, title: "Opening" }] });
+  assert.ok(list.textContent.includes("Opening"));
+  assert.equal(pick(), false, "the first item still occupies the one place, and refresh stays available");
+  await refresh({ status: "complete", cards: [] });
+  assert.equal(requested, "/projects/p-1/api/knowledge/search?q=open%20day");
+  assert.ok(doc.querySelector("[data-knowledge-picker-chosen]")!.textContent.includes("Spec"));
   assert.ok(list.querySelector(".knowledge-picker-empty"));
+  assert.equal(status.querySelector("button"), null);
 });
 
 test("mainline switcher surfaces refresh error without wiping hydrated items", async () => {

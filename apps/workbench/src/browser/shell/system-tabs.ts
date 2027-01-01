@@ -7,6 +7,7 @@ import {
   type FileHandlerTarget,
   type MatchedFileHandler,
 } from "../../file-handlers.js";
+import { MATTER_HASH } from "../../place-hash.js";
 import { toastFailure } from "../browser-utils.js";
 import { mountAttention } from "./attention.js";
 import type { Shell } from "./initialization.js";
@@ -535,20 +536,26 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
       });
   };
 
+  // Restore the current matter's layout before opening the one the person came here to see.
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent).detail || {};
     const nextId = typeof detail.item_id === "string" && detail.item_id ? detail.item_id : null;
-    if (nextId === workspace.currentWorkItemId) {
-      if (workspace.openingSource && detail.source && !sourceReadPending)
-        openSource(detail.source, nextId!, itemSwitch);
-      return;
+    const requested = location.hash?.startsWith(MATTER_HASH) && new URLSearchParams(location.hash.slice(1)).get("matter");
+    if (nextId !== workspace.currentWorkItemId) {
+      for (const node of workspace.panes.collectMounted()) if (!node.hidden) workspace.rememberScroll(node);
+      workspace.panes.persist();
+      sourceReadPending = false;
+      workspace.places.restoreItem(() =>
+        restoreWorkItemLayout(workspace, nextId, requested ? {} : detail, activeItemStorageKey, ++itemSwitch, openSource),
+      );
+    } else if (!requested && workspace.openingSource && detail.source && !sourceReadPending) {
+      openSource(detail.source, nextId!, itemSwitch);
     }
-    for (const node of workspace.panes.collectMounted()) if (!node.hidden) workspace.rememberScroll(node);
-    workspace.panes.persist();
-    sourceReadPending = false;
-    workspace.places.restoreItem(() =>
-      restoreWorkItemLayout(workspace, nextId, detail, activeItemStorageKey, ++itemSwitch, openSource),
-    );
+    if (requested) {
+      history.replaceState(history.state, "", location.pathname + location.search);
+      workspace.openingSource = false;
+      globalThis.molisWorkMatters?.open(requested);
+    }
   });
 }
 

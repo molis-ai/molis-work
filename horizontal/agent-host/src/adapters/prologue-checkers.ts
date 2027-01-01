@@ -4,7 +4,7 @@ import { agentErrors } from "../errors.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { GATEWAY_FEEDBACK, GATEWAY_TOOLS, TOOL_PROMPTS, toolReply, WAIT_FILE, WAIT_QUERY, WAIT_SESSION } from "../gateway-prompts.js";
-import { isRecord as object } from "@molis-ai/molis-work-plugin-sdk";
+import { isNonEmptyString, isRecord as object } from "@molis-ai/molis-work-contracts/platform/json";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { exactBoundActionView, platformErrorKind, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -183,7 +183,7 @@ const notAllowed = (error: unknown) => {
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).every(key => keys.includes(key));
 
 const words = (value: unknown, min: number, max: number) => Array.isArray(value) && value.length >= min && value.length <= max
-  && value.every(item => typeof item === "string" && item.length >= 1 && item.length <= 100);
+  && value.every(item => isNonEmptyString(item, 100));
 
 // The SDK supplies the rejection and schema diagnostics. Extra validation identifies only the rejected fields.
 // Names below are schema paths, never input keys, file contents or instructions from an exception.
@@ -193,7 +193,7 @@ function actionQueryProblem(params: unknown): string | undefined {
   if (typeof params.tool !== "string" || !params.tool || params.tool.length > 200) return "$.tool";
   const status = params.status;
   if (!object(status) || !onlyKeys(status, ["path", "satisfied", "failed", "pending"])) return "$.status";
-  if (!Array.isArray(status.path) || status.path.length > 8 || !status.path.every(part => typeof part === "string" && part.length >= 1 && part.length <= 64)) return "$.status.path";
+  if (!Array.isArray(status.path) || status.path.length > 8 || !status.path.every(part => isNonEmptyString(part, 64))) return "$.status.path";
   if (!words(status.satisfied, 1, 20) || status.failed !== undefined && !words(status.failed, 0, 20) || status.pending !== undefined && !words(status.pending, 0, 20)) return "$.status.satisfied, $.status.failed, $.status.pending";
   const all = [...status.satisfied as string[], ...(status.failed as string[] | undefined ?? []), ...(status.pending as string[] | undefined ?? [])];
   return new Set(all).size === all.length ? undefined : "$.status.satisfied, $.status.failed, $.status.pending";

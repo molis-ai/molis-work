@@ -21,6 +21,7 @@ export {
 } from './team.js';
 export { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 export { drawnIn, type StudioDrawn } from "./drawn.js";
+export { movedProblems, type MovedProblem } from "./moved.js";
 export { STUDIO_LAYOUT_WIDTHS, type LayoutSample as StudioLayoutSample } from "./verification.js";
 export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaCheck, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
@@ -30,8 +31,9 @@ export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type San
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,
   pluginStudioActionProvider, pluginStudioActions,
-  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioRehearsal, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort,
+  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
 export { asked, type AskedQuestion, latestRound, type StudioProgress, toPick, tried, working } from './progress.js';
+export { isDifference, isNote, stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

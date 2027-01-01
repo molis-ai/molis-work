@@ -334,7 +334,7 @@ test("a judgment use's default rule cannot share its instruction identity with a
   assert.throws(() => parsePluginManifest(withPrompt("judgment.example-next")), { code: "plugin.declaration_invalid" });
 });
 
-test("decision 153: an action that does not say who may call it is the person's and their Assistant's; a person's own decision stays theirs", () => {
+test("decision 155: an action that does not say who may call it is the person's and their Assistant's; a person's own decision stays theirs", () => {
   const action = (more: object = {}) => ({ title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, ...more });
   const add = { capability_id: "coding.add", operation: "command", action: action() }, written = { ...currentManifest(), actions: [add,
     { capability_id: "coding.pending", operation: "query", action: action({ kind: "query", effect: "read", input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA }) },
@@ -346,7 +346,7 @@ test("decision 153: an action that does not say who may call it is the person's 
   assert.throws(() => parsePluginManifest({ ...written, actions: [{ ...add, action: action({ audiences: [] }) }] }), { code: "plugin.declaration_invalid" }, "nobody at all is a mistake, not a choice");
 });
 
-test("decision 153: a plugin whose code brings in the Manifest as it was written loads from its directory, and runs on the one that says who may call", async () => {
+test("decision 155: a plugin whose code brings in the Manifest as it was written loads from its directory, and runs on the one that says who may call", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-open-actions-"));
   try {
     const action = { title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } };

@@ -12,7 +12,7 @@
   - Manifest 不设顶层 `kind`。按需声明 `connection_services`、`integrations`、`actions`、`ui.views` 和 `settings_entries`。按实际能力核对 `permissions`，声明本身不授予权限。同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
   - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
   - Manifest 顶层与安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键及退役字段硬拒均由 `parsePluginManifest` 与 `G2` 门禁持续阻断（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦门禁是否被放宽及动态装配路径是否绕过 `parsePluginManifest`。
-- **操作默认向助理开放（[决定 153](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-153)）**：页面上本人能做的，助理也该做得到。看到 `audiences: ["user"]`，要说得出为什么不能让 AI 做；页面自己算、背后没有操作的，助理就用不了。要本人拍板的操作仍归本人；开放后先不先问，由 `effect` 和本人的权限设置决定，不为此另加限制。
+- **操作默认向助理开放（[决定 155](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-155)）**：页面上本人能做的，助理也该做得到。看到 `audiences: ["user"]`，要说得出为什么不能让 AI 做；页面自己算、背后没有操作的，助理就用不了。要本人拍板的操作仍归本人；开放后先不先问，由 `effect` 和本人的权限设置决定，不为此另加限制。
 - **服务归平台、账号归用户、插件只声明（决定 95）**：
   - 插件只声明自带外部服务与所需账号能力，绝不把账号生命周期绑定到单一插件；卸载插件不删用户账号，卸载带来服务的插件时只要还有账号在用就保留服务；外装连接器声明的 OAuth / 远端 MCP 授权在安装确认时钉死方法、公网 HTTPS 源站与回调路径（升级变更须重问），凭据永留宿主密钥库。
   - **服务与账号**：按 `S-101`、`S-104` 核对服务登记、账号使用授权与地址确认。声明方分区休眠不撤销其他使用方的授权，卸载或换主须使在途授权失效。
@@ -27,7 +27,7 @@
 ## 2. 分档 `ExtensionHost`、宿主联网转发口、独立分库、懒加载 `srcdoc` 与跨空间资产引用
 
 - **扩展进程分档隔离与联网转发口（`C-04` / `C-10` / 决定 88 `A9` / 决定 94）**：
-  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。
+  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**（创作台在副本上试换时另多一个，只跑副本）、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。
 - **独立分区 WAL 库**：
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。

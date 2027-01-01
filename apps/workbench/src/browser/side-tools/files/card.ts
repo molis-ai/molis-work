@@ -2,12 +2,12 @@ import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FileContent, FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FilePreviewContent } from "@molis-ai/molis-work-design-system";
 import type {
-  KnowledgeCard,
+  KnowledgeSearchResponse,
   KnowledgeCardFields,
   KnowledgeCardRecord,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { normalizeFileExtension, type FileHandlerMode, type FileHandlerTarget, type MatchedFileHandler } from "../../../file-handlers.js";
-import { keywordFields } from "../../knowledge/picker.js";
+import { keywordFields, knowledgeSearchNotice } from "../../knowledge/picker.js";
 import type { CardStatus, Entry, FilePage, FilesHost, FileSource, Selection } from "./sources.js";
 
 declare global {
@@ -19,11 +19,7 @@ declare global {
     | undefined;
 }
 
-export interface SearchResult {
-  query: string;
-  cards: KnowledgeCard[];
-  error?: boolean;
-}
+export type SearchResult = { query: string } & (KnowledgeSearchResponse | { error: unknown });
 
 interface FileList {
   sources: FileSource[];
@@ -131,9 +127,11 @@ export function paintFileList(
       );
     })
     .join("");
+  const result = query && found?.query === query ? found : null;
+  const failed = result && "error" in result;
   const hits =
-    query && found && found.query === query
-      ? found.cards
+    result && !failed
+      ? result.cards
           .map(
             (card) =>
               '<button class="side-files-row side-files-hit" type="button" data-knowledge-hit data-kind="' +
@@ -165,15 +163,14 @@ export function paintFileList(
       hits +
       "</section>"
     : "";
-  const searching = query && (!found || found.query !== query);
-  const issue =
-    query && !searching && found?.error
-      ? '<p class="side-files-note" role="alert">' +
-        esc(globalThis.t.text("workbench.side-panel-files.search-error")) +
-        ' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-side-files-action="retry-search">' +
-        esc(globalThis.t.text("common.control.retry")) +
-        "</button></p>"
-      : "";
+  const searching = query && !result;
+  const note = result && !failed ? knowledgeSearchNotice(result.status) : null;
+  const issue = failed || note
+    ? (failed ? '<p class="side-files-note" role="alert"><span data-search-error></span>' : '<p class="side-files-note" role="status">' + esc(note!.text)) +
+      ' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-side-files-action="retry-search">' +
+      esc(failed ? globalThis.t.text("common.control.retry") : globalThis.t.text("workbench.side-panel-files.refresh-list")) +
+      "</button></p>"
+    : "";
   list.innerHTML =
     issue + hitGroup + groups ||
     '<p class="side-files-note">' +
@@ -187,6 +184,7 @@ export function paintFileList(
               : globalThis.t.text("workbench.side-panel-files.no-pieces"),
       ) +
       "</p>";
+  if (failed) molisWorkRequest.show(list.querySelector<HTMLElement>("[data-search-error]")!, result.error, globalThis.t.text("workbench.side-panel-files.search-error"));
   for (const note of list.querySelectorAll<HTMLElement>("[data-source-error]")) {
     const failure = entries.get(note.dataset.sourceError!)?.error;
     if (failure)

@@ -452,7 +452,7 @@ test("114-1 a new draft names itself in its own words", async () => {
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("decision 153: the build says where the person's Assistant is left out, and nothing where an action is open or a decision is the person's", async () => {
+test("decision 155: the build says where the person's Assistant is left out, and nothing where an action is open or a decision is the person's", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-open-"));
   try {
     const drafts = new StudioDrafts(home, () => join(realpathSync(home), "projects", "personal")), { build_uuid } = await drafts.create("Units"), file = join(drafts.folders(build_uuid).draft, "manifest.json");

@@ -102,7 +102,9 @@ export interface CodeDefinitionPorts {
   localAccess?(manifest: PluginManifest, projectId: string | null | undefined, revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
-  /** Its errors say where in its own code they were thrown: Plugin Studio's sandbox only. */
+  /** It runs on a copy of the person's data (`copiesExtensionHost`): what it throws is not written to the Host's log (S-studio-sandbox-contained). */
+  readonly quiet?: true;
+  /** Its errors say where in its own code they were thrown: the sandboxes of Plugin Studio's team only, and none on a copy. */
   readonly traced?: boolean;
 }
 
@@ -268,7 +270,7 @@ function retireExtensionWorker(state: ExtensionCodeState, instance: Instance): P
   return instance.retiring ??= inTransition(instance, () =>
     awaitPluginStopHook({ ...instance.loaded!, manifest: state.manifest }, instance.context, instance.context.project_id ? "project" : "home", "host"))
     .catch((error: unknown) => {
-      hostLog.warn("plugins", "plugin_idle_stop_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
+      hostLog.warn("plugins", "plugin_idle_stop_failed", state.ports.quiet ? undefined : error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
     })
     .then(() => endExtensionWorker(instance))
     .finally(() => { instance.retiring = undefined; });
@@ -314,7 +316,7 @@ async function renewExtensionWorker(state: ExtensionCodeState, instance: Instanc
     await retireExtensionWorker(state, instance);
     if (!instance.stopped) await restartExtensionInstance(state, instance);
   } catch (error) {
-    if (!instance.stopped) hostLog.warn("plugins", "plugin_renew_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
+    if (!instance.stopped) hostLog.warn("plugins", "plugin_renew_failed", state.ports.quiet ? undefined : error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
   } finally { instance.renewing = false; }
 }
 

@@ -109,7 +109,8 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       const control = controlOf(schema), field = form.elements.namedItem(key);
       if (control === null || !(field instanceof HTMLElement) || !("value" in field)) continue;
       const value = String(field.value);
-      if (control === "switch") input[key] = (field as HTMLInputElement).checked;
+      // One that is off, that nothing says is off by itself, was not answered: as an answer it would leave out all that is the other way.
+      if (control === "switch") { const { checked } = field as HTMLInputElement; if (checked || needs(one, key) || typeof plain(schema).default === "boolean") input[key] = checked; }
       else if (value.trim() === "") { if (needs(one, key)) input[key] = value; }
       else input[key] = control === "number" || control === "whole" ? Number(value) : control === "datetime" ? new Date(value).toISOString() : value;
     }
@@ -127,25 +128,48 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       + deep.map(key => Array.isArray(entry[key]) ? listView(entry[key], known[key]?.items, Infinity) : "").join("")).join("");
     return renderTable({ head: flat.map(([, name]) => name), rows: entries.map(entry => flat.map(([key]) => isScalar(entry[key]) ? shown(key, entry[key], known[key]) : "")) });
   }
+  /** What an action answered. One that is one thing under its name is that thing: `at` is the way to it, `whole` what it came in. */
+  interface Answer { readonly whole: unknown; readonly output: unknown; readonly schema: Schema | undefined; readonly at: string }
+  function opened({ action }: Declared, whole: unknown): Answer {
+    let output = whole, schema = action!.output_schema, at = "";
+    while (isRecord(output)) {
+      const [[key, value] = [], ...more] = Object.entries(output);
+      if (key === undefined || more.length || !isRecord(value)) break;
+      const named = schema?.properties?.[key];
+      output = value; schema = named && plain(named); at += `${key}/`;
+    }
+    return { whole, output, schema, at };
+  }
   /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. What was filled in stands in the form and is not said again. */
-  function answerView({ action }: Declared, output: unknown, input: Readonly<Record<string, unknown>>, rows: number): string {
-    const view = action!.result_view, first = presentActionResult(view, output), schema = action!.output_schema, taken = new Set([view?.title_pointer, view?.text_pointer].map(at => at?.slice(1)));
+  function answerView({ action }: Declared, { whole, output, schema, at }: Answer, input: Readonly<Record<string, unknown>>, rows: number): string {
+    const view = action!.result_view, first = presentActionResult(view, whole), taken = new Set([view?.title_pointer, view?.text_pointer].map(at => at?.slice(1)));
     let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
     if (Array.isArray(output)) return lead + listView(output, schema?.items, rows);
     if (isScalar(output)) return lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`;
     if (!isRecord(output)) return lead || renderNote({ icon: "check", text: t.text("common.presentation.done") });
-    const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(key) && input[key] !== value), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
+    const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(at + key) && input[key] !== value), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
     const word = worded(schema, action!.input_schema?.properties), answer = said.findIndex(([key, value]) => word(key) !== null || typeof value === "number");
     // With nothing named as the answer, the first thing it says that a person can read is taken for it; an id alone only means that it is done.
     if (!lead && answer >= 0) { const [[key, value]] = said.splice(answer, 1) as [[string, unknown]]; lead = `<p data-lead class="mw-num">${escapeHtml(shown(key, value, known[key]))}</p>`; }
-    const facts = said.flatMap(([key, value]) => { const name = word(key); return name === null ? [] : [renderObjectRow({ name, action: `<span class="mw-num">${escapeHtml(shown(key, value, known[key]))}</span>` })]; });
-    return (lead + (facts.length ? `<div>${facts.join("")}</div>` : "")
+    const factsIn = (pairs: readonly [string, unknown][], word: (key: string) => string | null, known: Readonly<Record<string, Schema>>): string => {
+      const facts = pairs.flatMap(([key, value]) => { const name = word(key); return name === null ? [] : [renderObjectRow({ name, action: `<span class="mw-num">${escapeHtml(shown(key, value, known[key]))}</span>` })]; });
+      return facts.length ? `<div>${facts.join("")}</div>` : "";
+    };
+    /** Something with parts of its own stands under its name, as they do under theirs. */
+    const partsIn = (output: Readonly<Record<string, unknown>>, known: Readonly<Record<string, Schema>>, at: string): string => Object.entries(output).map(([key, value]) => {
+      if (!isRecord(value)) return "";
+      const schema = known[key] && plain(known[key]), own = schema?.properties ?? {}, here = `${at}${key}/`, inside = Object.entries(value);
+      const body = factsIn(inside.filter(([key, value]) => isScalar(value) && !taken.has(here + key)), worded(schema), own) + partsIn(value, own, here)
+        + inside.map(([key, value]) => Array.isArray(value) ? `<h3>${escapeHtml(label(key, own[key]))}</h3>${listView(value, own[key]?.items, Infinity)}` : "").join("");
+      return body && `<h3>${escapeHtml(label(key, schema))}</h3>${body}`;
+    }).join("");
+    return (lead + factsIn(said, word, known) + partsIn(output, known, at)
       + lists.map(([key, value]) => (lists.length > 1 ? `<h3>${escapeHtml(label(key, known[key]))}</h3>` : "") + listView(value, known[key]?.items, rows)).join("")) || renderNote({ icon: "check", text: t.text("common.presentation.done") });
   }
 
   return host => {
     const { root, scope } = host;
-    let at = 0, asked = 0, answered: { input: Record<string, unknown>; output: unknown; rows: number } | null = null;
+    let at = 0, asked = 0, answered: (Answer & { input: Record<string, unknown>; rows: number }) | null = null;
     root.innerHTML = `${STYLES}${renderPageHead({ title: said(manifest.name, manifest.name_text), ...(actions.length > 1 ? { views: `<span data-choose></span>` } : {}) })}<div class="tool-page" data-tool-page></div>`;
     const page = root.querySelector<HTMLElement>("[data-tool-page]")!, choose = root.querySelector<HTMLElement>("[data-choose]");
     const find = <E extends HTMLElement>(selector: string) => page.querySelector<E>(selector);
@@ -155,17 +179,17 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
     const longest = (output: unknown): number => Math.max(0, ...(Array.isArray(output) ? [output] : isRecord(output) ? Object.values(output) : []).map(value => Array.isArray(value) ? value.length : 0));
     function tell(one: Declared): void {
       const { input, output, rows } = answered!;
-      find("[data-answer]")!.innerHTML = answerView(one, output, input, rows)
+      find("[data-answer]")!.innerHTML = answerView(one, answered!, input, rows)
         + (longest(output) > rows || next(output) ? `<div>${renderButton({ label: t.text("common.directory-list.more"), variant: "secondary", size: "sm", attrs: { "data-more": true } })}</div>` : "");
     }
     async function more(one: Declared): Promise<void> {
       const held = answered!, cursor = next(held.output);
       if (longest(held.output) > held.rows || !cursor) answered = { ...held, rows: held.rows + ROWS };
       else {
-        const output = await host.invokeAction({ capability_id: one.capability_id }, { ...held.input, cursor });
+        const came = opened(one, await host.invokeAction({ capability_id: one.capability_id }, { ...held.input, cursor })), { output } = came;
         if (!scope.alive || answered !== held || !isRecord(output)) return;
         const before = held.output as Record<string, unknown>;
-        answered = { input: held.input, rows: held.rows + ROWS, output: { ...output, ...Object.fromEntries(Object.entries(output).flatMap(([key, value]) => Array.isArray(value) && Array.isArray(before[key]) ? [[key, [...before[key], ...value]]] : [])) } };
+        answered = { ...came, input: held.input, rows: held.rows + ROWS, output: { ...output, ...Object.fromEntries(Object.entries(output).flatMap(([key, value]) => Array.isArray(value) && Array.isArray(before[key]) ? [[key, [...before[key], ...value]]] : [])) } };
       }
       tell(one);
     }
@@ -175,7 +199,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       if (button) button.disabled = true;
       try {
         const output = await host.invokeAction({ capability_id: one.capability_id }, input);
-        if (scope.alive && mine === asked) { answered = { input, output, rows: ROWS }; tell(one); }
+        if (scope.alive && mine === asked) { answered = { ...opened(one, output), input, rows: ROWS }; tell(one); }
       } catch (error) {
         if (!scope.alive || mine !== asked || isAbort(error)) return;
         // What was asked before does not stand under what failed now, as if it answered it.
@@ -213,7 +237,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       event.preventDefault();
       const one = actions[at]!, title = titleOf(one), input = filled(one, event.target as HTMLFormElement);
       void (async () => {
-        if (one.action!.effect === "destructive" && !await host.confirm({ title, body: said(one.action!.description ?? "", one.action!.description_text), confirmLabel: title, tone: "danger" })) return;
+        if (one.action!.effect === "destructive" && !await host.confirm({ title, body: one.action!.description_text ? said(one.action!.description ?? "", one.action!.description_text) : t.text("common.presentation.irreversible"), confirmLabel: title, tone: "danger" })) return;
         await run(one, input);
       })();
     }, { signal: scope.signal });

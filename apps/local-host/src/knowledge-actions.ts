@@ -62,7 +62,7 @@ export interface KnowledgeHost {
   projectClosed(projectId: string): void;
   settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
-  tally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
+  tally: KnowledgeService["tally"];
   catalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): Promise<PreparedKnowledgeCatalog>;
   /** What a call that answers a model may be given of the pieces the person keeps from AI (`aiReadingAuthority`). */
   aiReading(caller: ActionCallContext, definition: ActionDefinition, input: unknown): ActionInputAuthority | undefined;
@@ -285,7 +285,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input),
     cards: store,
     cut: projectId => knowledgeCutPieces(ports.index, projectId),
-    related: (projectId, query, limit, snippets) => ports.index.related(projectId, query, limit, snippets).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })),
+    related: (projectId, query, limit, { only, snippets }) => ports.index.related(projectId, query, limit, { only: ({ kind, object_id }) => only({ kind, id: object_id }), snippets }).map(document => ({ kind: document.kind, id: document.object_id, snippet: document.snippet })),
   });
   const cards = new KnowledgeCards(store, organizer);
   const timers = new Map<string, { readonly timer: ReturnType<typeof setTimeout>; readonly done: { readonly promise: Promise<void>; resolve(): void } }>();
@@ -442,8 +442,9 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       const offset = Math.max(0, Number.parseInt(query.get("offset") ?? "0", 10) || 0);
       if (method === "GET" && route === "overview") {
         const states = (query.get("state") ?? "").split(",").filter((value): value is KnowledgeCardState => (KNOWLEDGE_CARD_STATES as readonly string[]).includes(value));
-        const [cards, receipts] = await Promise.all([call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset }),
-          call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
+        const list = call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset });
+        if (query.get("view") === "cards") return { status: 200, body: await list };
+        const [cards, receipts] = await Promise.all([list, call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
         return { status: 200, body: { ...(cards as object), recent: receipts } };
       }
       if (method === "GET" && route === "receipts") {

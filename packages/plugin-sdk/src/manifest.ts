@@ -23,7 +23,7 @@ import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "
 import { memoryDeclarationProblems, notificationDeclarationProblems, readGroupDeclarationProblems } from "./host-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./host-declarations.js";
-import { databaseDeclarationProblems } from "./database-declarations.js";
+import { databaseDeclarationProblems, movedDeclarationProblems } from "./database-declarations.js";
 import { integrationDeclarationProblems, validServiceAction } from "./integration-declarations.js";
 import { ownerFilesDeclarationProblems } from "./host-declarations.js";
 import { imageGenerationDeclarationProblems, limitsDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
@@ -285,6 +285,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...memoryDeclarationProblems(parsed.memory, parsed.plugin_uuid));
   problems.push(...validatePresentationDeclaration(parsed));
   problems.push(...partitionDeclarationProblems(parsed));
+  problems.push(...movedDeclarationProblems(parsed));
   if (problems.length) refuseDeclarations(problems);
 }
 

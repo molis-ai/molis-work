@@ -9,6 +9,11 @@ import { applySqliteBaseline, describeSqliteBaseline, ensureStorageSpace, openPa
 export const goalEventHistoryKinds = ["imported", "mixed", "approved", "approved-completed"] as const;
 export type GoalEventHistoryKind = (typeof goalEventHistoryKinds)[number];
 
+export function goalEventHistorySql(kind: GoalEventHistoryKind): string {
+  const read = (name: string) => readFileSync(new URL(`./fixtures/goal-event-history/${name}.sql`, import.meta.url), "utf8");
+  return read("before") + read(kind) + read("after");
+}
+
 /**
  * A project whose Goals carry history from before the event workflow — criteria and policies it imported as event
  * requirements, approvals and completions — as a project database at the current baseline plus Goals' own partition library.
@@ -57,7 +62,7 @@ export function materializeGoalEventHistory(kind: GoalEventHistoryKind, director
   const namespace = `${GOALS_PLUGIN_ID}:`;
   let rootProjectId: string | undefined;
   try {
-    raw.exec(readFileSync(new URL(`./fixtures/goal-event-history/${kind}.sql`, import.meta.url), "utf8"));
+    raw.exec(goalEventHistorySql(kind));
     raw.prepare("UPDATE events SET type = ? || type, object_type = ? || object_type").run(namespace, namespace);
     raw.prepare("UPDATE idempotency_records SET operation = ? || operation").run(namespace);
     const root = raw.prepare("SELECT project_id FROM project_root LIMIT 1").get() as { project_id: string } | undefined;

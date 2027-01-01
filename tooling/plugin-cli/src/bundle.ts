@@ -19,7 +19,9 @@ export type BundleProblemCode = "compile" | "import_outside_draft" | "import_out
 /** `file` is where it was found: relative to the project, or `<platform package>/…`; never an absolute path. `imported` is the import refused. */
 export interface BundleProblem { readonly code: BundleProblemCode; readonly text: string; readonly file?: string; readonly line?: number; readonly imported?: string }
 /** `map`: which file and line of the project each line of `code` came from (a source map without the sources), when asked for. */
-export type BundledEntry = { readonly code: Uint8Array | null; readonly map?: Uint8Array; readonly problems: readonly BundleProblem[]; readonly warnings: readonly BundleProblem[] };
+export type BundledEntry = { readonly code: Uint8Array | null; readonly map?: Uint8Array; readonly problems: readonly BundleProblem[]; readonly warnings: readonly BundleProblem[];
+  /** The project's own files that something of went into the code, by their path in it. */
+  readonly files?: readonly string[] };
 
 /** The packages every plugin may import. They are this installation's own, never ones a project brings along under the same name. */
 const PLATFORM_PACKAGES = ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-contracts"] as const;
@@ -306,13 +308,14 @@ export async function bundlePluginEntry(directory: string, source: string, targe
   };
   const { build } = await import("esbuild");
   try {
-    const { outputFiles, warnings } = await build({ entryPoints: [entry], absWorkingDir: root, bundle: true, write: false, format: "esm",
+    const { outputFiles, warnings, metafile } = await build({ entryPoints: [entry], absWorkingDir: root, bundle: true, write: false, metafile: true, format: "esm",
       platform: target, target: target === "node" ? "node24" : "es2022", logLevel: "silent", tsconfigRaw: "{}", plugins: [containment(root, platforms, target)],
       ...(map ? { sourcemap: "external" as const, sourcesContent: false, outfile: join(root, "bundled.mjs") } : {}) });
     const { escaped, kept } = await splitWarnings(warnings);
     if (escaped.length) return { code: null, warnings: kept.map(told), problems: await foldProblems(escaped) };
     const [code, traced] = map ? [outputFiles.find(({ path }) => !path.endsWith(".map"))!, outputFiles.find(({ path }) => path.endsWith(".map"))!] : outputFiles;
-    return { code: code!.contents, ...(traced ? { map: traced.contents } : {}), problems: [], warnings: kept.map(told) };
+    const files = Object.values(metafile.outputs).flatMap(({ inputs }) => Object.entries(inputs).flatMap(([file, { bytesInOutput }]) => bytesInOutput > 0 && !file.startsWith("platform:") ? [file] : []));
+    return { code: code!.contents, ...(traced ? { map: traced.contents } : {}), problems: [], warnings: kept.map(told), files };
   } catch (error) {
     const { errors, warnings } = error as { errors?: Message[]; warnings?: Message[] };
     const { escaped, kept } = await splitWarnings(warnings ?? []);

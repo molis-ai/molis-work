@@ -96,6 +96,8 @@ export interface PackageInstallView {
   openable?: boolean;
   /** What the person is trying and may keep (`stage: "keep"`). */
   kept?: { readonly name: string };
+  /** The plugin on trial that is to be kept, by its UUID: nothing is installed then. */
+  readonly keep?: string;
 }
 
 /** One exact address a tile lists, with the reason the package gives for it and whether this content is the first to reach it. */
@@ -284,7 +286,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       + `</div><footer class="${PART}foot" data-framed-area-foot><span class="${PART}sum is-note" role="status">${escape(view.note)}</span><span class="${PART}acts">${button("later", t("workbench.package-install-card.keep-later"), "ghost")}${button("keep", t("workbench.package-install-card.keep"), "primary")}</span></footer>`;
   }
   // Nothing became of keeping it: it is installed all the same, and still on trial.
-  if (view.stage === "failed" && view.kept) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
+  if (view.stage === "failed" && view.keep !== undefined) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   if (view.stage === "loading" || !sheet) {
     if (view.stage !== "failed") return `${band}<div class="${PART}result" data-tone="wait" data-framed-area-foot><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><p role="status">${escape(t("workbench.package-install-card.checking-the-package"))}</p></div>`;
     return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"),

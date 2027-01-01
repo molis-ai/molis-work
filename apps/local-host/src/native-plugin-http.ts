@@ -64,6 +64,8 @@ export function readRequestBytes(
       if (settled) return;
       settled = true; chunks.length = 0; reject(error);
     };
+    const aborted = () => fail(new ActionError("actions.cancelled", "Plugin request cancelled", { text_key: "common.error.cancelled" }));
+    if (request.aborted) return aborted();
     // Keep draining after a refusal so the edge can answer 413, without retaining or decoding later bytes.
     request.on("data", (chunk: Buffer | string) => {
       if (settled) return;
@@ -79,7 +81,7 @@ export function readRequestBytes(
       chunks.length = 0;
     });
     request.on("error", fail);
-    request.on("aborted", () => fail(new ActionError("actions.cancelled", "Plugin request cancelled", { text_key: "common.error.cancelled" })));
+    request.on("aborted", aborted);
   });
 }
 

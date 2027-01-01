@@ -10,6 +10,7 @@ import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type Bund
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { drawnIn } from "./drawn.js";
+import type { MovedProblem } from "./moved.js";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -84,7 +85,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out" | MovedProblem["code"];
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -325,6 +326,7 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       text: "Build ignores tsconfig.json and compiles with the platform settings",
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.tsconfig-ignored" } }] : [];
   const result: StudioBuildResult = { ok: true, outputs: [], version: "", errors: [], warnings: [...notes, ...ignored] };
+  let pages: readonly string[] = [];
   for (const { output, sources, target } of PLUGIN_ENTRIES) {
     signal?.throwIfAborted();
     const [source, ...shadowed] = await present(root, sources);
@@ -334,7 +336,8 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
     }
     for (const file of shadowed) result.warnings.push({ code: "entry_shadowed", file, text: `Not built: ${source} is there too and is taken first. Keep one of them.`,
       message: { owner: "workbench", key: "workbench.plugin-studio.warning.entry-shadowed", args: textArgs({ file: source! }) } });
-    const { code, map, problems, warnings } = await bundlePluginEntry(root, source, target, { map: target === "node" });
+    const { code, map, problems, warnings, files } = await bundlePluginEntry(root, source, target, { map: target === "node" });
+    if (output === PLUGIN_PACKAGE_FILES.client && files) pages = files;
     result.errors.push(...problems.map(buildFailure));
     result.warnings.push(...warnings.map(({ code: kind, text, file, line }) => ({ code: kind, text, ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }) })));
     if (code) { await writeFile(join(out, output), code); result.outputs.push(output); }
@@ -368,7 +371,7 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       if (source !== null) files.set(file, source);
     }
     for (const note of manifestAdvisories(authored, files)) result.warnings.push(note);
-    await checkSources(root, out, authored, result);
+    await checkSources(root, out, authored, new Set(pages), result);
   }
   result.ok = result.errors.length === 0;
   return result;
@@ -379,12 +382,13 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
  * build as it would stop the package, and anything else it says is advice. A Manifest that does not parse is reported where the plugin
  * starts, so its words are not looked at yet. Sources come from the build's own copy, the language files as they are packaged.
  * What the pages draw themselves though the component board has it is advice too: whether the person asked for it the build cannot know (`qa.ts`).
+ * That is looked for in `pages`, the files the page's code came from, and not in what only somebody else gets to see, such as a letter the plugin writes.
  */
-async function checkSources(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
+async function checkSources(root: string, out: string, authored: unknown, pages: ReadonlySet<string>, result: StudioBuildResult): Promise<void> {
   let manifest: PluginManifest;
   try { manifest = parsePluginManifest(authored); } catch { return; }
   // The checker brings the TypeScript parser with it, so it is loaded by the first build and not with the Studio.
-  const { checkPluginTranslations, isSourceDirectory, isSourceFile } = await import("@molis-ai/molis-work-translation-check");
+  const { checkPluginTranslations, isSourceDirectory, isSourceFile, withoutComments } = await import("@molis-ai/molis-work-translation-check");
   const texts = new Map<string, string>();
   const collect = async (folder: string): Promise<void> => {
     for (const item of await readdir(join(root, folder), { withFileTypes: true })) {
@@ -395,11 +399,12 @@ async function checkSources(root: string, out: string, authored: unknown, result
   };
   await collect("");
   const style = result.outputs.includes(PLUGIN_PACKAGE_FILES.style) ? await readFile(join(out, PLUGIN_PACKAGE_FILES.style), "utf8") : null;
-  for (const [path, text] of [...texts, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) if (!/(?:^|\/)tests?\//u.test(path)) for (const { file, line, what, take } of drawnIn(path, text)) {
+  const drawn = [...texts].flatMap(([path, text]) => pages.has(path) ? [[path, withoutComments(path, text)] as const] : []);
+  for (const [path, text] of [...drawn, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) for (const { file, line, what, take } of drawnIn(path, text)) {
     result.warnings.push({ code: "drawn_by_hand", file, line, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
   }
   // A figure or a chart without its group of styles is bare words on the page: the part is right, and does not look like one.
-  const charted = manifest.ui?.style_features?.includes("charts") ? undefined : [...texts].flatMap(([path, text]) => { const at = /tests?\//u.test(path) ? -1 : text.search(/\brender(?:Figure|TrendChart|ColumnChart|ShareBar)\(/u); return at < 0 ? [] : [{ file: path, line: text.slice(0, at).split("\n").length }]; })[0];
+  const charted = manifest.ui?.style_features?.includes("charts") ? undefined : drawn.flatMap(([path, text]) => { const at = text.search(/\brender(?:Figure|TrendChart|ColumnChart|ShareBar)\(/u); return at < 0 ? [] : [{ file: path, line: text.slice(0, at).split("\n").length }]; })[0];
   if (charted) {
     const what = "a figure or chart without its styles", take = `"style_features": ["charts"] under ui in ${PLUGIN_PACKAGE_FILES.manifest}`;
     result.warnings.push({ code: "drawn_by_hand", ...charted, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });

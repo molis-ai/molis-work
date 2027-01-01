@@ -236,14 +236,16 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   const adapter = ensureSystemAgentService(page.localHost, page.homeDirectory).agentHost.adapter("prologue"), read = adapter.read.bind(adapter), asked: string[] = [];
   const drawn: Record<string, string> = {};
   for (const [id, width, height, full, cut] of [["d1", 1280, 800, false, false], ["d2", 1280, 800, true, false], ["m1", 780, 1688, true, true], ["m2", 780, 1688, true, false]] as const) drawn[id] = await page.evaluate(signup(width, height, full, cut));
-  const picture = (id: string, width?: number) => ({ picture_id: id, call_id: "look-" + id, media_type: "image/png", site: "http://localhost:4310", at: "2026-12-30T00:00:00.000Z",
-    ...(width ? { view: { width, ...(width === 390 ? { phone: true as const } : {}), page: "signup" } } : {}) });
+  const picture = (id: string, width?: number, page = "signup") => ({ picture_id: id, call_id: "look-" + id, media_type: "image/png", site: "http://localhost:4310", at: "2026-12-30T00:00:00.000Z",
+    ...(width ? { view: { width, ...(width === 390 ? { phone: true as const } : {}), page } } : {}) });
   // Two looks at the desktop with a change of the files between them, then two at the phone with none; and one picture at the person's own width.
   const pictures = [picture("d1", 1280), picture("d2", 1280), picture("m1", 390), picture("m2", 390), picture("own")];
   const steps = ["d1", "d2", "m1", "m2"].map((id, index) => ({ call_id: "look-" + id, name: "surface-observe", target: "", state: "completed" as const, summary: "", at: null, sequence: 10 + index * 10 }));
+  const edit = { call_id: "edit", name: "edit", activity_kind: "file-change" as const, target: "src/signup.tsx", state: "completed" as const, summary: "", at: null, sequence: 14 };
+  let changes = [{ turn: 1, sequence: 15, at: null, files: [{ path: "src/signup.tsx", byte_length: 1, digest: "x", checkpoint_id: "c", file_number: 1 }] }];
   t.mock.method(adapter, "read", async (ref: AgentRunRef) => {
     const view = await read(ref);
-    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, ...steps], turn_changes: [{ turn: 1, sequence: 15, at: null, files: [{ path: "src/signup.tsx", byte_length: 1, digest: "x", checkpoint_id: "c", file_number: 1 }] }] };
+    return ref.run_id !== runId ? view : { ...view, pictures, activity: [...view.activity, steps[0]!, edit, ...steps.slice(1)], turn_changes: changes };
   });
   adapter.readPicture = async (_ref, id) => { asked.push(id); return { media_type: "image/png", bytes: new Uint8Array(Buffer.from(drawn[id] ?? ONE_PIXEL, "base64")) }; };
   const keep = async (name: string) => {
@@ -268,8 +270,29 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   await page.evaluate(`${views}.querySelector('[data-views-close]').click()`);
   await page.waitFor(`${shots}.length===2 && !${views}.querySelector('[data-views-close]')`, 15_000);
   assert.equal(await page.evaluate(`document.activeElement===${shots}[0].querySelector('button')`), true, "the keyboard is back where it was");
+  // Escape folds it as well.
+  await page.evaluate(`${shots}[0].querySelector('button').click()`);
+  await page.waitFor(`document.activeElement===${views}.querySelector('[data-views-close]')`, 15_000);
+  await page.evaluate("void document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  assert.equal(await page.evaluate(`${shots}.length===2 && document.activeElement===${shots}[0].querySelector('button')`), true);
   // Nothing changed between the two looks at the phone, so there is no before and after to show: it opens larger.
   await page.evaluate(`${shots}[1].querySelector('button').click()`);
   await page.waitFor(`document.querySelector('dialog.mw-picture[open] img')?.src===${shots}[1].querySelector('img').src`, 15_000);
   assert.equal(asked.length, new Set(asked).size, "each picture is read once");
+  // Another page at the same width has a name of its own.
+  drawn.s1 = drawn.d2!; pictures.push(picture("s1", 1280, "settings"));
+  await page.comeBack();
+  await page.waitFor(`${views} && ${shots}.length===3`, 30_000);
+  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('b').textContent)`), ["电脑 1280 · 页面 1", "手机 390 · 页面 1", "电脑 1280 · 页面 2"]);
+  // With no thumbnail after them, what stands next is below the words under a page, never over them: the files it changed, and the way to branch off where there are none.
+  pictures.splice(pictures.findIndex(one => one.picture_id === "own"), 1);
+  for (const [files, next] of [[changes, "coding-reading--after"], [[], "coding-fork-line"]] as const) {
+    changes = [...files];
+    await page.comeBack();
+    // Told to read again, the page still shows the round as it was: measured only once what is to stand next does.
+    const below = `(()=>{let next=${views};do next=next?.nextElementSibling;while(next&&!next.getBoundingClientRect().height);return next;})()`;
+    await page.waitFor(`${below}?.matches('.${next}') && ${loaded}`, 30_000);
+    const room = await page.evaluate<number>(`${below}.getBoundingClientRect().top-Math.max(...${shots}.map(one=>one.querySelector('figcaption').getBoundingClientRect().bottom))`);
+    assert.ok(room >= 0, `${next} stands ${room}px under the words`);
+  }
 });

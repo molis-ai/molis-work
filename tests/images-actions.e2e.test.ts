@@ -114,7 +114,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await removeImageService(homeDirectory, chosen.model.provider_id); await click("[data-images-workspace] [data-images-refresh]");
   await waitFor("document.querySelector('[data-images-model-gone]') && document.querySelector('[data-images-generate]').disabled");
   assert.equal(await evaluate("document.querySelector('[data-images-model-unavailable]').checkVisibility()"), false, "a service that is gone has no key to look at");
-  assert.match(await picked(), locale === "en" ? /The image model you picked is gone/ : /所选的生图模型已经不在了/);
+  assert.match(await picked(), locale === "en" ? /The selected image model is no longer available/ : /所选的生图模型已移除或不可用/);
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "雨后树叶上的水珠");
   assert.equal(calls, 0); await screenshot("missing");
   await pick(backup.model);

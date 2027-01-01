@@ -10,8 +10,9 @@ export const ISSUES_STYLES = `
 .issues textarea{display:block;width:100%;resize:none;overflow:hidden;max-height:none;font:inherit;font-size:15px;line-height:1.65;color:var(--ink);background:transparent}
 .issues-composer textarea{border:0!important;outline:0!important;box-shadow:none!important;border-radius:0;padding:0;min-height:69px}
 .issues-bar{display:flex;align-items:center;gap:6px;margin-top:6px}
+.issues-bar:has(.issues-tip.is-error){flex-wrap:wrap}
 .issues-tip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
-.issues-tip.is-error{color:var(--red)}
+.issues-tip.is-error{color:var(--red);flex-basis:100%;order:1;white-space:normal;overflow-wrap:anywhere}
 .issues-shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.issues-shots:empty{display:none}
 .issues-shots figure{position:relative;margin:0}
 .issues-shots figure>button:first-child{display:block;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-soft);cursor:zoom-in}

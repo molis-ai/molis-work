@@ -624,7 +624,7 @@ test("S-sessions-untrusted-text 2: binary attachments stay unread markers, overs
       }
       assert.ok(totalBytes <= 256 * 1024, "single page obeys 256 KiB cap");
       assert.ok(page.older_cursor !== null, "older_cursor is set when page stops at byte budget");
-      assert.ok(page.entries.some(e => e.text === "[附件未读取]"));
+      assert.ok(page.entries.some(e => e.text === "[Attachment not read]"));
     } finally {
       svc.close();
     }

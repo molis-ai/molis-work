@@ -3,7 +3,7 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "en",
   "messages": {
-    "slack.message.send": "Send a message",
+    "slack.message.send": "Send a Slack message",
     "slack.message.description": "Post or reply using the selected Slack account.",
     "slack.connection.auth-help": "Use a bot or user token. Message search requires a user token with search:read.",
     "slack.connection.inbound": "Feed reads the channel list",
@@ -15,7 +15,7 @@
     "slack.guide.token-note": "Install the app in the workspace to get the corresponding bot or user token.",
     "slack.oauth.note": "Use the installed app’s bot authorization. Message access depends on workspace permissions and which channels the bot has joined.",
     "slack.setup.open-slack-app-dashboard": "Open Slack app dashboard",
-    "slack.permission.network.reason": "Read Slack channels and messages and, with your confirmation, send messages and replies",
+    "slack.permission.network.reason": "Read Slack channels and messages and, with your approval, send messages and replies",
     "slack.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "slack.permission.secret.reason": "Use your securely stored Slack connection credentials",
     "slack.message.search": "Search Slack messages",

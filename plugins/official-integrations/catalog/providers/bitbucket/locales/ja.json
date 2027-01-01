@@ -4,8 +4,8 @@
   "locale": "ja",
   "messages": {
     "bitbucket.connection.auth-help": "Atlassian のメールアドレスと Bitbucket の API トークンを別々の欄に入力します。OAuth を利用する場合は OAuth 認証を選んでください。",
-    "bitbucket.connection.inbound": "必要に応じてプルリクエストとコメントを取得します。フィード購読には対応していません。",
-    "bitbucket.connection.summary": "リポジトリと PR。",
+    "bitbucket.connection.inbound": "プルリクエストとコメントの都度取得（フィード購読は非対応）",
+    "bitbucket.connection.summary": "リポジトリとプルリクエスト。",
     "bitbucket.connection.token-label": "Bitbucket トークン",
     "bitbucket.connection.token-placeholder": "Atlassian メールアドレスと API トークン",
     "bitbucket.credential.atlassian-email": "Atlassian メールアドレス",
@@ -16,16 +16,16 @@
     "bitbucket.guide.token-note": "Atlassian メールアドレスと Bitbucket API トークンを別々の欄に入力してください。",
     "bitbucket.oauth.note": "Consumer で account、repository、pullrequest を設定してください。この接続でコメントを投稿するには pullrequest:write も選択します。",
     "bitbucket.setup.create-atlassian-api-token": "Atlassian API トークンを作成",
-    "bitbucket.permission.network.reason": "Bitbucket のアカウントデータを読み、承認された外部操作を実行します",
+    "bitbucket.permission.network.reason": "Bitbucket のプルリクエストとコメントを読み取り、承認後にコメントを投稿します",
     "bitbucket.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
-    "bitbucket.permission.secret.reason": "安全に保存された Bitbucket の接続資格情報を使用します",
+    "bitbucket.permission.secret.reason": "安全に保存された Bitbucket の接続認証情報を使用します",
     "bitbucket.pull.list": "Bitbucket · プルリクエスト一覧",
     "bitbucket.pull.list.help": "Bitbucket リポジトリでオープン中のプルリクエストを一覧表示します。",
     "bitbucket.pull.read": "Bitbucket · プルリクエストを読む",
     "bitbucket.pull.read.help": "Bitbucket のプルリクエストの説明とコメントを読み取ります。",
     "bitbucket.pull.comment": "Bitbucket · プルリクエストにコメント",
     "bitbucket.pull.comment.help": "指定した Bitbucket のプルリクエストにコメントを投稿します。",
-    "bitbucket.does.things": "PR",
-    "bitbucket.does.writes": "PR へのコメント"
+    "bitbucket.does.things": "プルリクエスト",
+    "bitbucket.does.writes": "プルリクエストへのコメント投稿"
   }
 }

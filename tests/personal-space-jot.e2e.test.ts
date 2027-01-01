@@ -125,8 +125,8 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await click("[data-jot-text]");
   await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选择后将在我的工作台自动启用'");
   await choose("[data-jot]", "待办");
-  await waitFor("document.querySelector('[data-jot-note]').textContent === '已在我的工作台启用「待办」。'", 30_000);
   assert.equal(await evaluate("document.activeElement === document.querySelector('[data-jot-text]')"), true);
+  await waitFor("document.querySelector('[data-jot-note]').textContent === '已在我的工作台启用「待办」。'", 30_000);
   assert.equal(await evaluate(`document.querySelector("[data-jot-text]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true, bubbles: true }))`), true, "a candidate being confirmed is not a save");
   await press("Enter");
   await waitFor(`${CARDS}.includes('已保存到「待办」')`, 20_000);

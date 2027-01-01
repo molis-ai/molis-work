@@ -56,6 +56,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
   };
 
+  const adoptLabel = () => readText(session.view && atRest(session.view) ? "workbench.assistant-setup.adopt" : "workbench.arrange.plan.go");
   function paint() {
     const state = adopted?.state ?? "idle";
     let html = "";
@@ -68,18 +69,13 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
         + (preview ? `<ul class="assistant-setup__parts" aria-label="${esc(readText("workbench.assistant-setup.parts"))}">${preview.parts.map(row).join("")}</ul>` : problem ? "" : `<p class="assistant-setup__wait" role="status">${esc(readText("workbench.assistant-setup.reading"))}</p>`)
         + (proposal.gaps.length ? `<p class="assistant-setup__gaps">${esc(readText("workbench.assistant-setup.gaps", { list: globalThis.format.list.text(proposal.gaps) }))}</p>` : "")
         + (problem ? `<p class="assistant-setup__problem" role="alert">${esc(problem)}</p>` : "")
-        + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: readText("workbench.assistant-setup.adopt"), disabled: !preview?.parts.some(chosen), loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
+        + `<div class="assistant-setup__acts">${renderButton({ variant: "primary", label: adoptLabel(), disabled: !preview?.parts.some(chosen), loading: state === "adopting", attrs: { "data-setup-act": "adopt" } })}`
         + `${renderButton({ variant: "ghost", label: readText("workbench.assistant-setup.later"), disabled: state !== "idle", attrs: { "data-setup-act": "later" } })}</div>`;
     }
     node.hidden = !html;
     node.innerHTML = html;
-    place();
-  }
-
-  function place() {
-    // An open proposal stands after everything the conversation has said: it is its latest word on the space. Once taken it stays where
-    // it was taken, and what is said afterwards goes under it.
-    if (!node.hidden && (!node.isConnected || (!adopted?.adoption_id && thread.lastElementChild !== node))) thread.append(node); else if (node.hidden && node.isConnected) node.remove();
+    // The conversation places rounds before this card. Moving it past the compact task list on every update loses keyboard focus.
+    if (!html) node.remove(); else if (!node.isConnected) thread.append(node);
   }
 
   async function look() {
@@ -93,12 +89,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       if (!found || [...receipts.values()].some(one => one.project === here && one.proposal === found.id)) {
         open = null; preview = null; paint(); return;
       }
-      if (open && sameProposal(open, found) && preview) { place(); return; }
+      if (open && sameProposal(open, found) && preview) return;
       if (adopted) receipts.delete(adopted.work_id);
       adopted = undefined; open = found; preview = null; left = new Set(); problem = ""; paint();
       const { source } = found.proposal;
       const part_ids = source.kind === "draft"
-        ? (await molisWorkRequest<BlueprintDraftResult>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id)
+        ? (await molisWorkRequest<Pick<BlueprintDraftResult, "draft">>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id)
         : (await molisWorkRequest<BlueprintLibraryResult>(scenes(here) + "library", { signal })).packs
           .find(pack => pack.source.kind === source.kind && sceneIdOf(pack.source) === sceneIdOf(source))?.part_ids;
       if (mine !== seq) return;
@@ -131,6 +127,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     const here = project(), work_id = session.curId, run = session.view?.rounds.at(-1)?.run_id;
     if (!here || !work_id || !run || !open || !preview || adopted) return;
     const taken = open, part_ids = preview.parts.filter(chosen).map(part => part.part_id);
+    if (!part_ids.length) return;
     const receipt: Adoption = { work_id, project: here, title: taken.proposal.title, proposal: taken.id, offers, state: "adopting" };
     receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; paint();
     try {
@@ -183,7 +180,13 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       const receipt = previous && receipts.get(previous);
       adopted = receipt && receipt.project === here ? receipt : undefined;
       open = null; preview = null; problem = ""; aside = null; paint();
-    } else if (offers === count) { place(); return; }
+    } else if (offers === count) {
+      if (preview && !adopted && node.isConnected) {
+        const label = node.querySelector('[data-setup-act="adopt"] [data-slot="button-label"]')!, next = adoptLabel();
+        if (label.textContent !== next) label.textContent = next;
+      }
+      return;
+    }
     offers = count; void look();
   };
   return { sync, forget: (id: string) => receipts.delete(id) };

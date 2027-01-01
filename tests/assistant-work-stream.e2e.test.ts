@@ -342,12 +342,18 @@ test("a proposed project template shows its parts before the first task, then co
   await browser.waitFor(`document.querySelector('${adopt}')?.checkVisibility()`);
   const chosen = () => browser.evaluate(`molisWorkRequest('/projects/${browser.projectId}/api/blueprints/library').then(r => r.adoptions.map(a => a.request.part_ids))`);
   assert.deepEqual(await chosen(), []);
+  await browser.setViewport(390, 844, true);
+  await browser.waitFor(`document.querySelector('${adopt}')?.checkVisibility()`);
   const todo = `document.querySelector('[data-setup-part="todo"]')`;
   await browser.evaluate(`${todo}.focus()`);
   const space = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
   await browser.command("Input.dispatchKeyEvent", { type: "keyDown", ...space, text: " " }, browser.sessionId);
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...space }, browser.sessionId);
   assert.deepEqual(await browser.evaluate(`[document.activeElement === ${todo}, ${todo}.checked]`), [true, false]);
+  const toggleOthers = `document.querySelectorAll('[data-setup-part]:enabled:not([data-setup-part="todo"])').forEach(el => el.click())`;
+  await browser.evaluate(toggleOthers);
+  assert.equal(await browser.evaluate(`!!document.querySelector('${adopt}')`), false);
+  await browser.evaluate(toggleOthers);
   await browser.click(adopt);
   await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
   assert.deepEqual(await chosen(), [["coding", "diff", "git", "source-control"]]);

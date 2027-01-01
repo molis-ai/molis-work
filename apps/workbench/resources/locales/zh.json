@@ -6216,7 +6216,7 @@
     "workbench.assistant-review.step-not-now": "暂不执行",
     "workbench.assistant-review.value.reversible": "此操作会更改数据",
     "workbench.assistant-setup.adopt": "应用设置并继续任务",
-    "workbench.assistant-setup.go-on": "已按这套配置好了，请接着做我一开始说的事。",
+    "workbench.assistant-setup.go-on": "请按项目当前的设置，继续我最初交代的任务。",
     "workbench.assistant-setup.later": "先不用",
     "workbench.assistant-setup.parts": "这套配置包含的内容",
     "workbench.assistant-setup.part-open": "打开",

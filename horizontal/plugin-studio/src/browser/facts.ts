@@ -47,7 +47,7 @@ export function cutOff(facts: Pick<StudioFacts, "session" | "resting" | "stopped
 export const done = (facts: Pick<StudioFacts, "session" | "waits" | "resting" | "stopped" | "qa">): boolean => studioQaVerdict(facts.qa) !== "continue" && !working(facts) && !cutOff(facts);
 
 /** What is wrong with the person's tables where something of theirs may stay behind, unseen. With the rest, the version does not go in at all, or what is there is seen as before. */
-const STAYS_BEHIND: ReadonlySet<NonNullable<StudioQaState["moved"]>[number]["code"]> = new Set(["plugin.declaration.moved_step_missing", "plugin.declaration.moved_table_dropped", "plugin.declaration.moved_reference_deferred", "plugin.declaration.moved_conflict_rollback"]);
+const STAYS_BEHIND: ReadonlySet<NonNullable<StudioQaState["moved"]>[number]["code"]> = new Set(["plugin.declaration.moved_step_missing", "plugin.declaration.moved_reference_deferred", "plugin.declaration.moved_conflict_rollback"]);
 export const leavesBehind = ({ moved }: StudioQaState): boolean => moved?.some(({ code }) => STAYS_BEHIND.has(code)) === true;
 
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {

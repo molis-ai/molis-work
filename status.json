@@ -1,6 +1,6 @@
 {
-  "revision": "d710bd187045496afb0595d12c932510c07d9f4c",
-  "generatedAt": "2027-01-01T14:35:21Z",
+  "revision": "49eea40beb812ef1b49135200ceedb70833799b4",
+  "generatedAt": "2027-01-01T14:38:56Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9208,7 +9208,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d710bd187045496afb0595d12c932510c07d9f4c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/49eea40beb812ef1b49135200ceedb70833799b4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10245,10 +10245,6 @@
       "title": "从聊天资料列表打开同名文档时，读回当时附上的那一版"
     },
     {
-      "number": 5039,
-      "title": "跟进项目会话只读需要的列表，省去两次统计"
-    },
-    {
       "number": 5041,
       "title": "认可一条要求时，保留另一条还没发出的退回理由"
     },
@@ -10291,6 +10287,10 @@
     {
       "number": 5056,
       "title": "订阅设置区分续费和升档，显示剩余服务及积分损失"
+    },
+    {
+      "number": 5057,
+      "title": "测试精简 · 合并弹窗焦点和提交的重复遍历，提交前重新打开弹窗"
     }
   ]
 }

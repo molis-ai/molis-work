@@ -300,8 +300,8 @@ function takeOriginalInput(body: unknown, installId: string | null | undefined, 
   if (unknown !== undefined) throw badOriginalInput(`original_input.${unknown}`, "is not taken: send { input_id, text } alone");
   if (typeof value.input_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id)) throw badOriginalInput("original_input.input_id", "must be an id of 1 to 128 letters, digits and . _ ~ -");
   if (typeof value.text !== "string" || !value.text.trim()) throw badOriginalInput("original_input.text", "must be the person's words, and not empty");
-  if (value.use !== undefined && value.use !== "supplement") throw badOriginalInput("original_input.use", 'must be "supplement", or left out for words that begin a turn');
-  offerRoutedOriginalInput(control, { ...(value.use === "supplement" ? { use: "supplement" as const } : {}), install_id: installId, input_id: value.input_id, text: value.text, written_by: "person", occurred_at: new Date().toISOString() });
+  if (value.use !== undefined && value.use !== "supplement" && value.use !== "answer") throw badOriginalInput("original_input.use", 'must be "supplement" or "answer", or left out for words that begin a turn');
+  offerRoutedOriginalInput(control, { ...(value.use ? { use: value.use } : {}), install_id: installId, input_id: value.input_id, text: value.text, written_by: "person", occurred_at: new Date().toISOString() });
   return input;
 }
 

@@ -3,6 +3,7 @@ import type { ExactRef, Runtime } from "@prologue/sdk";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { KNOWLEDGE_STANDING_WAIT_MS } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
 import { goesUnder, type ToldOpening } from "../rounds/going-on.js";
@@ -27,8 +28,8 @@ export type ReadFrom = readonly Omit<MountedOpening, "stays">[];
 
 type Rounds = Pick<SessionIndex, "attempts" | "forked_from">;
 
-/** How old an answer that a source stands may be, once all have answered, before it is asked again. */
-const FRESH_MS = 1_000;
+/** How old an answer that a source stands may be, once all have answered, before it is asked again. With what an answer about several was held for, a second at most. */
+const FRESH_MS = 1_000 - KNOWLEDGE_STANDING_WAIT_MS;
 
 /** What the conversation was told as its rounds opened, those of the rounds a branch took over included. A start that was refused, or came to no run, said nothing. */
 export const toldBefore = ({ attempts, forked_from }: Rounds, runs?: readonly string[]): ToldOpening[] => [...forked_from?.told ?? [],

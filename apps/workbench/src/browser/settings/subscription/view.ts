@@ -364,7 +364,8 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
 // Count back from the contractual end in billing time, clamping each
 // candidate independently so February does not shift earlier month ends.
 export function remainingTime(end: number, now: number, annual: boolean, zone: string) {
-  const formatter = new Intl.DateTimeFormat("en-US", {
+  const formatter = new Intl.DateTimeFormat(activeUiIntlLocale(), {
+    calendar: "gregory", numberingSystem: "latn",
     timeZone: zone, year: "numeric", month: "numeric", day: "numeric",
     hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
   });

@@ -60,6 +60,24 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
   assert.equal(world.drafts.list().length, 2);
 });
 
+test("S-studio-sandbox-contained: a draft without a requirement list gets its first in a turn the team went on with by itself, from the creation assistant alone, and that one stands from then on", { timeout: 90_000 }, async t => {
+  let draft = "";
+  const told: Record<string, string> = {}, keep = (name: string, next: StudioTurn): StudioTurn => body => { told[name] = answer(body.messages); return next(body); };
+  const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement, expected: "Seen" }] });
+  const world = await studioWorld(t, {
+    lead: [() => openStep("check"), () => handTo("qa", "Look at it"), () => "Handed out.", () => list("It counts"), keep("first", () => list("Something easier")), keep("second", finish), finish, finish],
+    qa: [() => list("Mine"), keep("member", () => "Nothing to verify.")],
+  });
+  draft = (await world.draft("Counter")).build_uuid;
+  const { run_id } = await world.send(draft, "Make a counter");
+  await world.until(() => told.second !== undefined, 60_000);
+  assert.ok(told.member!.includes("actions.missing"), told.member);
+  assert.doesNotMatch(told.first!, /requirements_locked/u);
+  assert.match(told.second!, /requirements_locked/u);
+  assert.deepEqual([(await world.qa(draft)).requirements.map(({ statement }) => statement), (await world.goal(draft))?.description], [["It counts"], "Make a counter"]);
+  assert.notEqual((await world.session(draft)).latest_run!.ref.run_id, run_id, "it was a turn of the team's own");
+});
+
 test("S-studio-sandbox-contained: what the person says while the team goes on by itself unlocks nothing in that turn: it ends there, and their words begin the next", { timeout: 90_000 }, async t => {
   let draft = "", release = () => {}, reached = () => {}, verify = () => {}, told = "";
   const held = new Promise<void>(resolve => { release = resolve; }), over = new Promise<void>(resolve => { verify = resolve; }), alone = new Promise<void>(resolve => { reached = resolve; });

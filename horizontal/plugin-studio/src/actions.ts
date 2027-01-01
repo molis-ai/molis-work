@@ -315,7 +315,7 @@ export const pluginStudioActions = {
       pending_id: idString, subagent_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
     }, required: ["kind"] } }, required: ["build_uuid", "run_id", "control"] }, okOutput),
   requirementsSave: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.requirements.save", "local_write", "Save the requirement list",
-    "Replace the draft's list of what the plugin must do. Specify how each requirement is verified. Keeping the wording, expectation, route and action preserves the id and prior findings. Changing any of those requires verification again. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
+    "Replace the draft's list of what the plugin must do. Specify how each requirement is verified. Keeping the wording, expectation, route and action preserves the id and prior findings. Changing any of those requires verification again. Saving the list sets what this conversation works towards. Only the creation assistant can save it: the first list in any of its turns, and a change to one that stands only in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, title: planContent.title, requirements: { type: "array", minItems: 1, items: { type: "object", properties: {
       via: verificationRoute, capability_id: { ...idString, description: "The draft action that must be exercised, when agreed. For page_saved name the command called by the control. For table name the final query." }, statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected", "via"] } },
       look: { type: ["string", "null"], minLength: 1, pattern: "\\S", description: "Only when the person asked for a look of the plugin's own, in words, with a picture or by drawing: what they asked for, in their words. Left out, it stays as it is; null goes back to the workbench's component board. Without one every control, list and table on its pages is a part of the board." } }, required: ["build_uuid", "requirements"] }, qaState),
@@ -635,6 +635,11 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const speaker = speakerIn(buildId) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
     return !speaker || speaker.member || speaker.words === null || speaker.mayEditRequirements === false ? undefined : { session_id: speaker.session_id, words: speaker.words };
   };
+  /** A list that stands is changed in the person's own turn alone. While there is none nothing can be lowered, and without one nothing is ever done: any turn of the creation assistant's writes the first. */
+  const turnOfFirstList = (buildId: string) => {
+    const speaker = speakerIn(buildId), words = agent().lastSaid(buildId);
+    return !speaker || speaker.member || words === null || qa.requirements(buildId).length ? undefined : { session_id: speaker.session_id, words };
+  };
   /** The team never moves its own goal, nor the plan it works to. */
   const leadInTurn = (buildId: string, what: string) => {
     const turn = turnOfLead(buildId);
@@ -910,7 +915,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid), plans.state(speaker.build_uuid)) };
     }),
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), speaker = leadInTurn(build_uuid, "The requirement list");
+      const { build_uuid } = drafts.get(input.build_uuid), speaker = turnOfFirstList(build_uuid) ?? leadInTurn(build_uuid, "The requirement list");
       await caller.beforeEffect();
       qa.save(build_uuid, input.requirements, callGuard(caller).assertCurrent, input.look);
       if (input.title !== undefined) drafts.rename(build_uuid, input.title);

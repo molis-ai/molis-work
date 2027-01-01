@@ -79,6 +79,8 @@ test("S-27 a plugin that is off is no permission taken back: what it keeps is no
   await c.done();
   await c.plugin(false);
   await c.restarts();
+  // The Assistant is there by the time it answers.
+  await c.read();
   await c.quiet();
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual([(await c.waits()).length, c.told()], [1, []]);

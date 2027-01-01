@@ -386,10 +386,12 @@ function shownDocument({ client, languageId, capabilities }: Pick<Awaited<Return
       });
       return signal ? untilAborted(pushed, signal) : pushed;
     },
-    close() {
-      stop();
+    /** The server goes by the disk again for it. */
+    hide() {
       if (revision) try { client.closeDocument({ path: absolute }); } catch { /* the server is gone */ }
+      revision = 0;
     },
+    close() { stop(); this.hide(); },
   };
 }
 
@@ -431,12 +433,12 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
   }
 }
 
-/** A file a round has written: the server for it as it runs now (none: it went away), the text from before the round's first write of it (none: it is new), and the text on disk. */
+/** A file a round has written: the server for it as it runs now (none: it went away), the text from before the round's first write of it (none: it is new), and the text on disk (none: it is gone, which others may have errors from). */
 export interface LandedText {
   readonly absolute: string;
   readonly server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>> | undefined;
   readonly before: string | undefined;
-  readonly text: string;
+  readonly text: string | undefined;
   /** The errors it had then, once the server has said so. */
   had?: readonly DiagnosticLike[];
   /** The server was asked for those and did not answer in time. */
@@ -452,14 +454,14 @@ export interface LandedText {
 export async function checkLandedFiles(files: readonly LandedText[], { closeDocument, signal }: Pick<WriteCheckDeps, "closeDocument"> & { readonly signal: AbortSignal }): Promise<readonly AgentWriteChecks["diagnostics"][]> {
   const until = performance.now() + LANDED_MS, looks = files.map(file => ({ file, document: file.server ? shownDocument(file.server, file.absolute) : undefined,
     found: { state: "unchecked", ...(file.server ? { cause: "silent", reason: "the language server was too slow to look at every file" } : { cause: "failed", reason: "the language server stopped" }) } as AgentWriteChecks["diagnostics"] }));
-  const show = (text: (file: LandedText) => string | undefined) => { for (const { file, document } of looks) { const shown = text(file); if (shown !== undefined) document?.show(shown); } };
+  const show = (text: (file: LandedText) => string | undefined) => { for (const { file, document } of looks) { const shown = text(file); if (shown === undefined) document?.hide(); else document?.show(shown); } };
   const ask = async ({ document }: typeof looks[number]): Promise<readonly DiagnosticLike[] | Unchecked | undefined> => {
     if (!document || performance.now() > until) return undefined;
     return document.errors({ landed: true, signal }).catch((error: unknown) => { signal.throwIfAborted(); return unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }); });
   };
   try {
     for (const { file } of looks) { closeDocument(file.absolute); if (file.before === undefined) file.had = []; }
-    const newest = [...looks].reverse();
+    const newest = looks.filter(({ file }) => file.text !== undefined).reverse();
     for (const group of [newest.filter(({ file }) => file.had), newest.filter(({ file }) => !file.had && !file.missed), newest.filter(({ file }) => !file.had && file.missed)]) {
       if (!group.length) continue;
       if (group.some(({ file }) => !file.had)) {

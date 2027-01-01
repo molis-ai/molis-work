@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,6 +104,21 @@ test("a lookup goes by the files as they are, also while a look shows the server
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(await where(), "src/b.ts:4:14");
   assert.deepEqual(found(await look)?.map(([, what]) => what), ["clean", "clean"]);
+});
+
+test("a look goes by what a command has changed since a lookup, and by a written file that is gone", { timeout: 60_000 }, async t => {
+  const { root, intelligence, write, had } = folder(t, {}, TYPESCRIPT), call = (args: string) => `import { greet } from "./b";\ngreet(${args});\n`;
+  had("src/b.ts", "export const greet = (name: string) => name;\n"); had("src/a.ts", call('"x"'));
+  await intelligence.symbolIndex({ args: { path: "src/b.ts", symbol: "greet" } } as never);
+  writeFileSync(join(root, "src/b.ts"), "export const greet = (name: string, loud: boolean) => [name, loud];\n");
+  await write("src/a.ts", call('"x", true'));
+  assert.deepEqual(found(await intelligence.checkLanded()), [["src/a.ts", "clean"]], "not by what the lookup was shown");
+  const moved = folder(t, {}, TYPESCRIPT);
+  moved.had("src/b.ts", "export const greet = (name: string) => name;\n"); moved.had("src/a.ts", call('"x"'));
+  await moved.write("src/b.ts", "export const greet = (name: string) => name + 1;\n");
+  renameSync(join(moved.root, "src/b.ts"), join(moved.root, "src/k.ts"));
+  await moved.write("src/a.ts", call('"y"'));
+  assert.deepEqual(found(await moved.intelligence.checkLanded()), [["src/a.ts", ["1 Cannot find module './b' or its corresponding type declarations."]]]);
 });
 
 test("a file the server takes too long over keeps nothing of the others from being told, now or the next time", { timeout: 90_000 }, async t => {

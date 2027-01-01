@@ -504,20 +504,21 @@ export function createCodeIntelligence(input: {
     // A server is not handed more than a round may hold open.
     const all = [...written.values()], known = all.slice(-MAX_OPEN_DOCUMENTS), left = all.slice(0, -MAX_OPEN_DOCUMENTS);
     return withDocuments(known.map(one => one.absolute), async () => {
-      const files = (await Promise.all(known.map(async one => {
+      // What lookups left open is as it was then, and a command may have changed it since.
+      for (const file of [...texts.keys()]) closeDocument(file);
+      const files = await Promise.all(known.map(async one => {
         // Asked again: a command may have put a link in its place, or taken it away.
         const there = await insideRootForWrite(input.rootPath, one.path, input.protectedPath).catch(() => undefined);
         const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
-        if (text === undefined || text.length > MAX_TEXT_CHARS) return [];
         // By the same program as it runs now: the next write may have started it again. A look starts none.
         const client = clients.get(one.server.key), server = client?.alive ? { ...one.server, client, capabilities: abilities.get(client) ?? {} } : undefined;
-        return [{ one, landed: { ...one, text, server } as LandedText }];
-      }))).flat();
+        return { one, landed: { ...one, text: text === undefined || text.length > MAX_TEXT_CHARS ? undefined : text, server } as LandedText };
+      }));
       signal.throwIfAborted();
       try {
         const found = await checkLandedFiles(files.map(({ landed }) => landed), { closeDocument, signal });
         return [...left.map(({ path: name }): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "incomplete", reason: "more files were written than are looked at together" } })),
-          ...files.map(({ one }, at): LandedFile => ({ path: one.path, diagnostics: found[at]! }))];
+          ...files.flatMap(({ one, landed }, at): LandedFile[] => landed.text === undefined ? [] : [{ path: one.path, diagnostics: found[at]! }])];
       } finally {
         // What a file had before the round does not change: it is asked for once, even by a look that is cut short.
         for (const { one, landed } of files) { if (landed.had) one.had = landed.had; if (landed.missed) one.missed = true; }

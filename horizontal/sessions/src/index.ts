@@ -99,7 +99,7 @@ export {
   type SessionSuggestProjectMaterial,
   type SessionsPorts,
 } from "./ports.js";
-export { SESSIONS_TOLD_AFTER_MS, type SessionNewsRead } from "./follow.js";
+export { SESSIONS_TOLD_AFTER_MS, type SessionNewsRead, type SessionStanding } from "./follow.js";
 export type { SessionHandEnd, SessionHands } from "./hands.js";
 export type { SessionsCaller } from "./runtime-view.js";
 export { createCodexProtocolsPort, createSessionFilesPort, sourceFailure } from "./tools/sessions-codex-rpc.js";

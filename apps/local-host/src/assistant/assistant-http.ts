@@ -55,7 +55,9 @@ import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assertNotInTheWay, assertPersonSaid } from "../relation-gate.js";
 import { registerKeptRounds, registerWorkAuthority } from "../agent-continuation-starts.js";
+import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
+import { assistantWaitedThings } from "./assistant-waited-things.js";
 import { scheduledRoundReport, stillReadsBy } from "../agent-host-start-authority.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
@@ -209,6 +211,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     surfaces: () => { const browser = browserSurfacesFor(ports.localHost); return [...(browser && !browser.off?.() ? ["browser" as const] : []), ...(computerSurfacesFor(ports.localHost)?.desktop() ? ["desktop" as const] : [])]; },
+    waitedThings: assistantWaitedThings(ports.localHost),
+    pluginRuns: (project, plugin) => plugin.startsWith("system.") || existingPartitionPluginHost(ports.homeDirectory)?.platform(plugin, project) !== undefined,
     onRevoked: listener => onHomePermissionRevoked(ports.homeDirectory, listener),
     changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
     judge: work => hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),

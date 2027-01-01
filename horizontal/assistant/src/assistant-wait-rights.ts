@@ -45,6 +45,8 @@ export function createWaitRights(ports: {
   /** The conversation of that session, while it may wait; throws where it may not. None: no conversation of the Assistant's. */
   workOf(sessionId: string): StoredWork | undefined;
   authority(work: StoredWork, runId: string): Promise<AgentStartAuthority>;
+  /** Whether the person holds back what runs by itself where the work is. */
+  paused(work: StoredWork): boolean;
   readonly runtime: string;
 }): WaitRights {
   const { store: { waitChecks: records, changeWaits, policies } } = ports, held = new Map<string, { readonly project_id: string; readonly name: string; check(): void }>();
@@ -68,6 +70,7 @@ export function createWaitRights(ports: {
     async of({ session_id, run_id }) {
       const work = ports.workOf(session_id);
       if (!work) return undefined;
+      if (ports.paused(work)) return { paused: true, may: () => false, actor_id: ports.actorId, assertCurrent: () => undefined };
       const authority = limited(await ports.authority(work, run_id), work.limited_to), as_given = ports.store.round(work.work_id, run_id)?.report_only ? reportOnlyAuthority(authority) : authority;
       const client: AgentActionClient | undefined = await as_given.actions?.(ports.runtime);
       return { may: look => records.has(run_id, nameOf(look)), ...(client ? { actions: { client } } : {}), ...(as_given.readCharacter ? { readCharacter: ref => as_given.readCharacter!(ref, ports.actorId) } : {}), actor_id: ports.actorId,

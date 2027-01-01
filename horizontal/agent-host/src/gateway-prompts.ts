@@ -419,7 +419,7 @@ export const WAIT_CHANGE = {
 
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "A file written since the run started, by its path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
+    "A file written since the run started, by its relative path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
     "The file."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",

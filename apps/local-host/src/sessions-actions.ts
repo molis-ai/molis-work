@@ -9,13 +9,14 @@ import {
   type ExternalSessionHistoryInput, type ExternalSessionListInput, type ExternalSessionListOutput,
   type ExternalSessionScopeSource, type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { SessionsService } from "@molis-ai/molis-work-service-sessions";
+import { type SessionStanding, SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { liveObservation } from "./observation-live.js";
 import { platformChanged } from "./platform-sync-catalog.js";
+import { partitionObjectsChanged, runningPartitionPlatformServices } from "./partition-platform-services.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";
@@ -23,6 +24,9 @@ import { createHostSessionsPorts, type HostSessionsOptions } from "./sessions-po
 import { localizedToolName } from "./sessions-tool-name.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+
+/** How the platform's change register has a session: one that says more, or stops or goes on, stands otherwise. */
+export const sessionStands = ({ total, stopped }: Pick<SessionStanding, "total" | "stopped">) => { const state = stopped ? "stopped" : "working"; return { state, revision: `${total}:${state}` }; };
 
 // ---- Live sessions registry ----
 
@@ -140,6 +144,12 @@ export function createHostSessions(
   // The pages that show them read them again then, and ask nothing in between.
   service.follows.onChecked(project_id => platformChanged(homeDirectory, "sessions-checked", project_id));
   service.follows.onChanged(project_id => platformChanged(homeDirectory, "sessions", project_id));
+  // What a session was like when it was first looked at is no news, unless somebody was told of it before the Host was started again.
+  service.follows.onStands((stands, first) => {
+    const { session_key, project_id } = stands, due = runningPartitionPlatformServices(homeDirectory)?.due;
+    if (!due || first && !due.lastOf(project_id, { plugin_uuid: SESSIONS_PROVIDER_ID, kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session_key })) return;
+    partitionObjectsChanged(homeDirectory, project_id, SESSIONS_PROVIDER_ID, [{ kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session_key }], undefined, sessionStands(stands));
+  });
   service.follows.onNews(({ session, project_id, news, added }) => {
     if (!added) return;
     try {

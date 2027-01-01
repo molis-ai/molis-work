@@ -14,6 +14,7 @@ import { type LookReads, readThing } from "./assistant-proactive-looks.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { actionKey } from "./change-undos.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import type { Standing, WaitedThing } from "./assistant-waited-things.js";
 import { type AssistantUsageLedger, CALL_USE, callUsage } from "./assistant-usage-ledger.js";
 
 /**
@@ -59,6 +60,8 @@ export interface ChangeWait {
   readonly title?: string;
   /** The owner's words for where the one object stands that end the wait, without a model. */
   readonly states?: readonly string[];
+  /** Nobody reports its changes: the platform looks at it while it is waited for (`lookAfter`). */
+  readonly looked_after?: true;
   /**
    * What the round that waits could do (`assistant-given.ts`): the one that goes on from it can do nothing else, whatever was let since. What the person took back
    * while it waited is out of it for good (`createWaitRights`).
@@ -117,10 +120,16 @@ export interface ChangeWaitsPorts {
     cancel(partitionId: string, entryKey: string): void;
     /** What was told last of one object there, whoever did that; `own`: that piece of this owner's work did. */
     last(partitionId: string, subject: Subject, own: string): (ObjectChange & { readonly own?: true }) | undefined;
+    /** Tells the platform's register how a thing stands that nobody else reports; told again as it was, it is no change. */
+    report(partitionId: string, change: { readonly subject: Subject; readonly gone?: true; readonly made?: true; readonly state?: string; readonly revision?: string }): void;
     attach(owner: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void }): () => void;
   };
   /** What of the project lists its objects and what reads one, as the person has them: which kinds tell of their changes, and what there is to take back. */
   kinds(work: StoredWork): Promise<readonly ActionView[]>;
+  /** What can be waited for that no plugin lists. */
+  readonly things: readonly WaitedThing[];
+  /** Whether that plugin runs there just now: one that does not changes nothing, and is not started to be looked at. */
+  awake(work: StoredWork, plugin_uuid: string): boolean;
   /** What the round under way may do at most, by the names of `assistant-given.ts`. */
   given(work: StoredWork): Promise<readonly string[]>;
   /** The Assistant's own reads there, with what it may read now; none when it may read nothing. */
@@ -190,7 +199,7 @@ interface SoFar { readonly worked: Set<string>; readonly told: Set<string>; read
 
 export type ChangeWaits = ReturnType<typeof createChangeWaits>;
 export function createChangeWaits(ports: ChangeWaitsPorts) {
-  const { store: { changeWaits: records }, store, due, now } = ports;
+  const { store: { changeWaits: records }, store, due, now, things } = ports, thingOf = (kind: string | undefined) => things.find(one => one.kind === kind);
   const queue = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController();
   const failures = repeatingFailure("assistant", "change_wait_not_looked_at");
   const later = (ms: number) => new Date(now().getTime() + ms).toISOString();
@@ -225,7 +234,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     /** Read by what the round that waits was given and was not taken back since, whatever else may be read by now. */
     const withGiven = (given: readonly string[], subject: Subject) => readers(subject).filter(view => given.includes(nameOf(view)));
     return { reads, views, withGiven, /** Nobody here reads things of its kind at all. */ unreadable: (subject: Subject) => !!reads && !readers(subject).length,
-      may: (subject: Subject, given?: readonly string[]) => !ports.keptFromAi(work, subject) && (given ? withGiven(given, subject) : readers(subject)).some(view => view.availability.available) };
+      may: (subject: Subject, given?: readonly string[]) => !ports.keptFromAi(work, subject) && (!!thingOf(subject.kind)?.unread || (given ? withGiven(given, subject) : readers(subject)).some(view => view.availability.available)) };
   }
 
   /** What may be read and what is still waited for, as it stands now. */
@@ -408,35 +417,89 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     soon(wait.work_id);
   };
 
+  /** Tells the register of a thing nobody else reports. One that is not there is told of only where it was. `news`: it came to be there just now. */
+  const tell = (partition: string, { subject, absent, state, revision }: Standing, news = true): void => {
+    const last = due.last(partition, subject, "");
+    if (!absent) due.report(partition, { subject, ...(last || !news ? {} : { made: true }), ...(state === undefined ? {} : { state }), ...(revision === undefined ? {} : { revision }) });
+    else if (last && last.what !== "gone") due.report(partition, { subject, gone: true });
+  };
+  /** How one thing that nobody reports stands now, as far as this conversation may read it. */
+  async function standsThere(work: StoredWork, subject: Subject, given: readonly string[]): Promise<Standing | undefined> {
+    const thing = thingOf(subject.kind);
+    if (!thing && !ports.awake(work, subject.plugin_uuid)) return undefined;
+    const { reads, views, may } = await access(work);
+    if (!reads || !may(subject, given)) return undefined;
+    if (thing) return thing.stands(work, subject.id, subject.plugin_uuid);
+    const found = await readThing(reads, views, workPartition(work), subject, stopped.signal, subject.plugin_uuid);
+    return !found ? undefined : found === "gone" ? { subject, title: "", absent: true } : { subject, title: found.title, revision: found.revision };
+  }
+
+  /** What a watch is for. `told`: others report it. `moved_on`: it is another version than the round read. */
+  interface Watched { readonly to?: DueSubscription["to"]; readonly stands?: Standing; readonly until?: readonly string[]; readonly again?: true; readonly looked_after?: true; readonly told?: true; readonly moved_on?: boolean }
+  const unreadHere = (kind: string) => assistantErrors.invalid(`The Assistant cannot read ${kind} here`, { key: "workbench.assistant.error.watch-unread", args: { kind } });
+  const noneHere = () => assistantErrors.not_found("There is no such object to wait for", { key: "common.error.not-found" });
+
+  async function thingToWatch(work: StoredWork, thing: WaitedThing, { id, plugin_id, revision }: WatchInput): Promise<Watched> {
+    if (id === undefined) throw assistantErrors.invalid(`A watch for ${thing.kind} needs its id`, { key: "workbench.assistant.error.watch-which", args: { kind: thing.title } });
+    const stands = await thing.stands(work, id, plugin_id), { reads, views, may } = await access(work);
+    if (!stands) throw noneHere();
+    if (!may(stands.subject)) throw unreadHere(thing.kind);
+    const read = revision === undefined || stands.absent || thing.unread ? undefined : await readThing(reads!, views, workPartition(work), stands.subject, undefined, stands.subject.plugin_uuid);
+    return { stands, moved_on: !!read && read !== "gone" && read.revision !== revision, ...(thing.until ? { until: thing.until } : {}), ...(thing.again ? { again: true } : {}), ...(thing.looked_after ? { looked_after: true } : { told: true }) };
+  }
+
+  async function objectToWatch(work: StoredWork, { kind, id, plugin_id, revision }: WatchInput & { readonly kind: string }): Promise<Watched> {
+    const partition = workPartition(work), kinds = watchable(await ports.kinds(work)), { reads, views, may } = await access(work);
+    const told = kinds.filter(one => one.kind === kind && (plugin_id === undefined || one.plugin_uuid === plugin_id));
+    // One object of a plugin that does not say what changes is looked at by the platform, as long as somebody can read it.
+    const owners = told.length || id === undefined ? told : findSubjectReaders(views, kind, plugin_id === undefined ? undefined : { plugin_id }).map(({ provider }) => ({ plugin_uuid: provider.plugin_id ?? provider.provider_id, owner: provider.title, kind }));
+    if (owners.length !== 1) throw assistantErrors.invalid(`${owners.length ? "Several plugins have" : "Nobody tells of"} the kind ${kind}`, { key: owners.length ? "workbench.assistant.error.watch-whose" : "workbench.assistant.error.watch-kind",
+      args: { kind, kinds: listArg([...new Set(owners.length ? owners.map(one => `${one.owner} (${one.plugin_uuid})`) : [...kinds, ...things].map(one => `${one.title} (${one.kind})`))].sort()) } });
+    const { plugin_uuid } = owners[0]!, looked_after = told.length ? {} : { looked_after: true as const };
+    if (!findSubjectReaders(views, kind, { plugin_id: plugin_uuid }).some(view => view.availability.available)) throw unreadHere(kind);
+    if (id === undefined) return { to: { plugin_uuid, kind } };
+    const subject = { plugin_uuid, kind, id }, found = may(subject) ? await readThing(reads!, views, partition, { kind, id }, undefined, plugin_uuid) : undefined;
+    if (!found || found === "gone") throw noneHere();
+    const last = due.last(partition, subject, work.work_id);
+    return { stands: { subject, title: found.title, revision: found.revision, ...(last && last.what !== "gone" && last.state !== undefined ? { state: last.state } : {}) }, moved_on: revision !== undefined && found.revision !== revision, ...looked_after };
+  }
+
   return {
     /** Begins to watch, from when the round began: what came in since is looked at like what comes later. Refused for what cannot be watched, so that nobody waits for what will never be told. */
     async watch(work: StoredWork, input: WatchInput, beforeEffect: () => Promise<void>): Promise<{ change_id: string }> {
-      const partition = workPartition(work), kinds = watchable(await ports.kinds(work)), { waits_for, kind, id, plugin_id, states, revision } = input;
+      const partition = workPartition(work), { waits_for, kind, id, plugin_id, states, revision } = input;
       if (!waits_for.trim() || (id ?? plugin_id) !== undefined && kind === undefined || (states ?? revision) !== undefined && id === undefined) throw assistantErrors.invalid("A watch needs what it is for, and a kind for one object", { key: "common.error.invalid" });
-      const owners = kinds.filter(one => one.kind === kind && (plugin_id === undefined || one.plugin_uuid === plugin_id));
-      if (kind !== undefined && owners.length !== 1) throw assistantErrors.invalid(`${owners.length ? "Several plugins have" : "Nobody tells of"} the kind ${kind}`, { key: owners.length ? "workbench.assistant.error.watch-whose" : "workbench.assistant.error.watch-kind",
-        args: { kind, kinds: listArg([...new Set((owners.length ? owners.map(one => `${one.owner} (${one.plugin_uuid})`) : kinds.map(one => `${one.title} (${one.kind})`)))].sort()) } });
-      const owner = owners[0];
-      let title: string | undefined, since: DueSubscription["since"] = { at: store.rounds(work.work_id, 1).at(-1)?.started_at ?? now().toISOString() };
-      if (owner) {
-        const { reads, views, may } = await access(work);
-        if (!findSubjectReaders(views, owner.kind, { plugin_id: owner.plugin_uuid }).some(view => view.availability.available)) throw assistantErrors.invalid(`The Assistant cannot read ${owner.kind} here`, { key: "workbench.assistant.error.watch-unread", args: { kind: owner.kind } });
-        if (id !== undefined) {
-          const found = may({ ...owner, id }) ? await readThing(reads!, views, partition, { kind: owner.kind, id }, undefined, owner.plugin_uuid) : undefined;
-          if (!found || found === "gone") throw assistantErrors.not_found("There is no such object to wait for", { key: "common.error.not-found" });
-          title = found.title;
-          // As it was read: only what happens from here on is news. Another version by now: what happened since that one, also before this round began.
-          if (revision !== undefined) since = found.revision === revision ? undefined : { revision };
-        }
-      }
+      const before = now().toISOString(), watched = kind === undefined ? undefined : await (thingOf(kind) ? thingToWatch(work, thingOf(kind)!, input) : objectToWatch(work, { ...input, kind }));
+      const until = states ?? watched?.until, stands = watched?.stands;
+      // It would be waited for to come to stand there once more.
+      if (until && !watched?.again && stands && !stands.absent && until.includes(stands.state ?? "")) throw assistantErrors.invalid("It stands there already", { key: "workbench.assistant.error.watch-there", args: { title: stands.title } });
       const given = await ports.given(work);
       await beforeEffect();
-      const to: DueSubscription["to"] = owner ? { plugin_uuid: owner.plugin_uuid, kind: owner.kind, ...(id === undefined ? {} : { id }) } : "project";
-      const change_id = randomUUID();
-      records.add({ change_id, work_id: work.work_id, project_id: partition, created_at: now().toISOString(), waits_for, to, ...(title ? { title } : {}), ...(states?.length ? { states: [...states] } : {}), given, pending: [], declined: [] });
+      let since: DueSubscription["since"] = { at: store.rounds(work.work_id, 1).at(-1)?.started_at ?? before };
+      if (stands) {
+        // As it was read: only what happens from here on is news. Another version by now: what happened since that one, also before this round began.
+        since = watched.moved_on ? { revision: revision! } : undefined;
+        // Nobody else told how it stands, or nobody did so far: that is no news. One that is told of by its owner may have been told of since it was looked at.
+        if (watched.looked_after || watched.told && !due.last(partition, stands.subject, work.work_id)) tell(partition, stands, false);
+        else if (watched.told) since ??= { at: before };
+      }
+      const change_id = randomUUID(), to: DueSubscription["to"] = stands?.subject ?? watched?.to ?? "project";
+      records.add({ change_id, work_id: work.work_id, project_id: partition, created_at: now().toISOString(), waits_for, to, ...(stands ? { title: stands.title } : {}), ...(until?.length ? { states: [...until] } : {}), ...(watched?.looked_after ? { looked_after: true } : {}), given, pending: [], declined: [] });
       ports.hold(partition, given);
       due.subscribe(partition, change_id, { to, ...(since ? { since } : {}), not_of: work.work_id, ...QUIET });
       return { change_id };
+    },
+
+    /** Looks once at each thing that is waited for and that nobody reports, and tells the register how it stands. */
+    async lookAfter(signal?: AbortSignal): Promise<void> {
+      for (const wait of records.all()) {
+        const work = wait.looked_after && !wait.answer ? workOf(wait.work_id) : undefined, { to } = wait;
+        if (signal?.aborted || stopped.signal.aborted) return;
+        if (!work || !isOne(to) || ports.paused(work)) continue;
+        // Where it could not be looked at just now it stands as it did: the next look tells.
+        const stands = await standsThere(work, to, wait.given).catch(() => undefined);
+        if (stands) tell(workPartition(work), stands);
+      }
     },
 
     /** What its waits were given is less now: one that can be read by nothing that is left of it is over, and giving it again brings it not back. */
@@ -456,8 +519,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     arrivedMaterial(work: StoredWork): AgentTextMaterial | undefined {
       const here = records.of(work.work_id).flatMap(({ waits_for, answer }) => {
         if (!answer) return [];
-        const { subject: { kind, id }, title, at } = answer.object, of = { waited_for: waits_for, outcome: answer.outcome === "arrived" ? "here" : "deleted", at };
-        return [ports.keptFromAi(work, answer.object.subject) ? { ...of, kept_from_ai: true } : { ...of, kind, id, ...(title ? { title } : {}) }];
+        const { subject: { kind, id }, title, state, at } = answer.object, of = { waited_for: waits_for, outcome: answer.outcome === "arrived" ? "here" : "deleted", at };
+        return [ports.keptFromAi(work, answer.object.subject) ? { ...of, kept_from_ai: true } : { ...of, kind, id, ...(title ? { title } : {}), ...(state ? { state } : {}) }];
       });
       return here.length ? { material_id: "waits-here", title: "What came of what this conversation waited for", text: JSON.stringify(here) } : undefined;
     },

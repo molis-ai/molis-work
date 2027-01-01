@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { type ActionView, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
-import { actionKey, ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type StoredWork } from "@molis-ai/molis-work-service-assistant";
+import { actionKey, ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type Standing, type StoredWork } from "@molis-ai/molis-work-service-assistant";
 import { DueTimer, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { type ChangeWaitsPorts, createChangeWaitRecords, createChangeWaits } from "../horizontal/assistant/dist/assistant-change-waits.js";
@@ -22,6 +22,10 @@ const reader = (plugin_id: string, kind: string, available = true) => ({ capabil
 
 const readerName = (kind: string, plugin: string) => actionKey({ capability_id: `${kind}.read`, provider_id: plugin });
 
+/** As the host gives them: a file is looked at by the platform, a task and another tool's session are told of. */
+const FILE = { kind: "workspace_file", title: "Project folder file", looked_after: true } as const, JOB = { kind: "background_job", title: "Background task", until: ["done", "failed"], unread: true } as const, SESSION = { kind: "external_session", title: "Session", until: ["stopped"], again: true, unread: true } as const;
+const FILES = "system.materials", SKETCHES = "11111111-2222-4333-8444-555555555555", OWNERS: Record<string, string> = { note: NOTES, workspace_file: FILES, sketch: SKETCHES }, subjectOf = (plugin_uuid: string, kind: string, id: string) => ({ plugin_uuid, kind, id });
+
 type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string }> };
 /** Says which thing it is by the words in it, or that none is. */
 type Judge = (waits_for: string, things: Asked["things"], among: readonly string[]) => string | Promise<string>;
@@ -35,7 +39,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
   const instructions: string[] = []; let began = START;
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), held: [] as readonly string[], on: [] as ActionView[], may: ["a", "b", readerName("note", NOTES), readerName("task", TASKS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), held: [] as readonly string[], stands: new Map<string, Standing>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, on: [] as ActionView[], may: ["a", "b", readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -57,9 +61,10 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     let platform: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void };
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
-      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; } },
-      kinds: async () => [...views, ...s.on], keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => s.may, hold: (_project, names) => { s.held = names; },
-      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
+      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; }, report: (partition, change) => { due.report(partition, [change]); } },
+      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; return s.stands.get(id); } })), awake: () => s.runs,
+      kinds: async () => [...views, ...s.on], keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => { s.given?.(); return s.may; }, hold: (_project, names) => { s.held = names; },
+      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
         invoke: async (_reference, input) => {
           s.reads += 1;
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
@@ -75,12 +80,14 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const timer = new DueTimer(due, { now, wake: entry => host.platform().due(entry), expired: entries => host.platform().missed(entries.filter(({ plugin_id }) => plugin_id === CHANGE_WAITS_DUE_OWNER)) });
   t.after(async () => { host.waits.close(); timer.close(); due.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const quiet = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 2)); };
-  const report = (one: Omit<ReportedChange, "subject">, id: string, kind = "note", own = false) => { due.report(PROJECT, [{ subject: { plugin_uuid: kind === "note" ? NOTES : TASKS, kind, id }, ...one }], own ? [{ plugin_uuid: CHANGE_WAITS_DUE_OWNER, work: "w" }] : []); };
+  const report = (one: Omit<ReportedChange, "subject">, id: string, kind = "note", own = false) => { due.report(PROJECT, [{ subject: { plugin_uuid: OWNERS[kind] ?? TASKS, kind, id }, ...one }], own ? [{ plugin_uuid: CHANGE_WAITS_DUE_OWNER, work: "w" }] : []); };
   return { s, asked, used, records, due, owner, now, quiet, instructions, begin: () => { began = clock; }, rename: (id: string, title: string) => { objects.get(id)!.title = title; },
     get waits() { return host.waits; },
     /** The round asks for it and lets its step wait, and is over. */
     watch: async (input: Parameters<typeof host.waits.watch>[1]) => { const { change_id } = await host.waits.watch(work, input, async () => undefined); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
     write: (id: string, text: string, what: Omit<ReportedChange, "subject"> = { made: !objects.has(id) }, kind = "note") => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); report(what, id, kind); },
+    /** Its plugin says nothing of it. */
+    rewrite: (id: string, text: string) => { objects.set(id, { ...objects.get(id)!, text, revision: `r${clock}-again` }); },
     remove: (id: string, kind = "note", own = false) => { objects.delete(id); report({ gone: true }, id, kind, own); },
     /** The conversation does it itself. */
     itself: (id: string, what: Omit<ReportedChange, "subject">, kind = "note") => { report(what, id, kind, true); },
@@ -354,4 +361,86 @@ test("S-27 120-4 what came is told only by what the round that waits was given, 
   for (const id of [any, note]) r.records.change(id, row => ({ ...row, given: [] }));
   await r.waits.rightsChanged("w");
   assert.deepEqual(r.s.ended.toSorted(), [any, note].toSorted());
+});
+
+test("120-4 a file nobody reports is looked at once a minute while it is waited for: it is there, it is as it should be, it is gone again", async t => {
+  const r = await rig(t), file = subjectOf(FILES, "workspace_file", "w:out/report.txt"), stands = (now: Partial<Standing>) => { r.s.stands.set("out/report.txt", { subject: file, title: "report.txt", ...now }); r.s.stands.set(file.id, { subject: file, title: "report.txt", ...now }); };
+  const look = async (minutes: number) => { await r.waits.lookAfter(); await r.pass(minutes); };
+  stands({ absent: true });
+  const there = await r.watch({ waits_for: "导出的报表", kind: "workspace_file", id: "out/report.txt", states: ["present"] });
+  await look(3);
+  assert.deepEqual([r.records.get(there)!.answer, r.due.lastOf(PROJECT, file)], [undefined, undefined], "that it is not there yet is no change");
+  stands({ state: "present", revision: "1" });
+  await look(3);
+  assert.deepEqual([r.records.get(there)!.answer?.outcome, r.records.get(there)!.answer?.object.subject.id, r.asked.length], ["arrived", file.id, 0], "no model is asked whether it is there");
+  await assert.rejects(r.watch({ waits_for: "导出的报表", kind: "workspace_file", id: "out/report.txt", states: ["present"] }), { code: "assistant.invalid" });
+  // What is in it counts: as it stands now is no news, what it becomes is.
+  r.s.under_way = true;
+  const final = await r.watch({ waits_for: "定稿", kind: "workspace_file", id: "out/report.txt" });
+  await look(3);
+  assert.equal(r.asked.length, 0);
+  r.write(file.id, "定稿：三万", {}, "workspace_file"); stands({ state: "present", revision: "2" });
+  await look(1); await look(3);
+  assert.deepEqual([r.asked.length, r.records.get(final)!.answer?.outcome], [1, "arrived"]);
+  const gone = await r.watch({ waits_for: "盖过章", kind: "workspace_file", id: "out/report.txt" });
+  stands({ absent: true });
+  await look(3);
+  assert.equal(r.records.get(gone)!.answer?.outcome, "gone");
+  const looks = r.s.looks;
+  await r.waits.lookAfter();
+  assert.equal(r.s.looks, looks, "nothing that is not waited for is looked at");
+});
+
+test("120-4 a background task ends its wait however it ends, also where it ended while the round was still asking, and one that ended before is not waited for", async t => {
+  const r = await rig(t), job = subjectOf(NOTES, "background_job", "job-1"), stands = (state: string) => { r.s.stands.set(job.id, { subject: job, title: "导出", state, revision: state }); };
+  stands("running");
+  const first = await r.watch({ waits_for: "导出做完", kind: "background_job", id: job.id });
+  await r.pass(3);
+  assert.equal(r.records.get(first)!.answer, undefined);
+  r.due.report(PROJECT, [{ subject: job, state: "failed", revision: "failed" }]);
+  await r.pass(3);
+  assert.deepEqual([r.records.get(first)!.answer?.outcome, r.records.get(first)!.answer?.object.state, r.asked.length], ["arrived", "failed", 0]);
+  // It was looked at as running, and had ended by the time the wait stood.
+  r.s.under_way = true;
+  const second = subjectOf(NOTES, "background_job", "job-2");
+  r.due.report(PROJECT, [{ subject: second, state: "running", revision: "running" }]);
+  r.s.stands.set(second.id, { subject: second, title: "导出", state: "running", revision: "running" });
+  r.s.given = () => { r.due.report(PROJECT, [{ subject: second, state: "done", revision: "done" }]); };
+  const late = await r.watch({ waits_for: "导出做完", kind: "background_job", id: second.id });
+  await r.pass(3);
+  assert.equal(r.records.get(late)!.answer?.object.state, "done");
+  r.s.given = undefined; stands("failed");
+  await assert.rejects(r.watch({ waits_for: "导出做完", kind: "background_job", id: job.id }), { code: "assistant.invalid" });
+  await assert.rejects(r.watch({ waits_for: "导出做完", kind: "background_job", id: "another" }), { code: "assistant.not_found" });
+  await assert.rejects(r.watch({ waits_for: "导出做完", kind: "background_job" }), { code: "assistant.invalid" });
+});
+
+test("120-4 another tool's session that has stopped is waited for until it says more and stops again", async t => {
+  const r = await rig(t), session = subjectOf("system.sessions", "external_session", "s-1"), told = (total: number, state: string) => { r.due.report(PROJECT, [{ subject: session, state, revision: `${total}:${state}` }]); };
+  r.s.stands.set(session.id, { subject: session, title: "修登录", state: "stopped", revision: "4:stopped" });
+  const wait = await r.watch({ waits_for: "那边有了新进展", kind: "external_session", id: session.id });
+  await r.pass(3);
+  assert.equal(r.records.get(wait)!.answer, undefined);
+  told(6, "working");
+  await r.pass(3);
+  assert.equal(r.records.get(wait)!.answer, undefined);
+  told(7, "stopped");
+  await r.pass(31);
+  assert.deepEqual([r.records.get(wait)!.answer?.outcome, r.asked.length], ["arrived", 0]);
+});
+
+test("120-4 one thing of a plugin that does not say what changes is looked at by the platform, and only while that plugin runs", async t => {
+  const r = await rig(t);
+  r.write("sketch-1", "草图", {}, "sketch");
+  const reads = () => r.s.reads, wait = await r.watch({ waits_for: "标了尺寸", kind: "sketch", id: "sketch-1" });
+  await assert.rejects(r.watch({ waits_for: "新草图", kind: "sketch" }), { code: "assistant.invalid" }, "a new one is told of by nobody");
+  await r.pass(1);
+  r.rewrite("sketch-1", "草图：标了尺寸");
+  r.s.runs = false;
+  const before = reads();
+  await r.waits.lookAfter(); await r.pass(3);
+  assert.deepEqual([reads(), r.records.get(wait)!.answer], [before, undefined], "one that does not run is not started");
+  r.s.runs = true;
+  await r.waits.lookAfter(); await r.pass(3);
+  assert.equal(r.records.get(wait)!.answer?.outcome, "arrived");
 });

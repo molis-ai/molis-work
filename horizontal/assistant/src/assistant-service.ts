@@ -21,7 +21,7 @@ import { AssistantFollowUps } from "./assistant-followups.js";
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import type { HostedPlacePorts, HostedPorts } from "./assistant-hosted.js";
 import { inputsOf, withdrawInput } from "./assistant-inputs.js";
-import { AssistantJobs } from "./assistant-jobs.js";
+import { AssistantJobs, JOB_ENDS } from "./assistant-jobs.js";
 import { lineEventsFor } from "./assistant-line-actions.js";
 import { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { AssistantNotices } from "./assistant-notices.js";
@@ -39,6 +39,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { givenNow } from "./assistant-given.js";
 import { createWaitRights, type WaitRights } from "./assistant-wait-rights.js";
+import { BACKGROUND_JOB_KIND } from "./assistant-waited-things.js";
 import { AssistantReportRounds, REPORT_SURFACE, reportOnlyAuthority } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
@@ -53,7 +54,7 @@ export { titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./as
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
 const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
-const NO_CHANGE_DUE: NonNullable<AssistantServicePorts["changeDue"]> = { subscribe: noDue, register: noDue, cancel: () => undefined, last: () => undefined, attach: () => () => undefined };
+const NO_CHANGE_DUE: NonNullable<AssistantServicePorts["changeDue"]> = { subscribe: noDue, register: noDue, cancel: () => undefined, last: () => undefined, report: () => undefined, attach: () => () => undefined };
 
 /** Whether the person stopped this work or brought it back from the archive: their own act goes on with it. A part of another conversation has its own way on. */
 async function goesOnByAct(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
@@ -463,7 +464,8 @@ function wireAssistantCollaborators(
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, "host", current, undefined, undefined,
       { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from, ...(from.persons_part ? { persons_part: true as const } : {}) }), ...givenBy(from.changes), handed: from.handed })),
     changed: async (work, alive) => { const current = store.get(actorId, work.work_id), state = await service.reads.stateSafely(current); if (alive() && store.get(actorId, work.work_id).revision === current.revision) service.notices.notice(current, state); ports.roundOver?.(work.work_id); changeWaits.soon(work.work_id); void continuations.waits(current).then(waits => store.waitChecks.keepOnly(work.work_id, waits.flatMap(({ wait }) => wait.run_id ?? []))).catch(() => undefined); void delegations.roundEnded(current).catch(() => undefined); } });
-  const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
+  const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME),
+    ended: (work, { subject, state, revision }) => { ports.changeDue?.report(workPartition(work), { subject, ...(state ? { state } : {}), ...(revision ? { revision } : {}) }); } });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
     personUndo: (work, view, output) => service.outcomes.recordUndo(work, view, output),
     readSubject: (work, subject) => materials.readSubject(work, subject),
@@ -534,6 +536,8 @@ function wireAssistantCollaborators(
   const onlyReads = async (work: StoredWork) => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME);
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
+    things: [...ports.waitedThings ?? [], { kind: BACKGROUND_JOB_KIND, title: "Background task", until: JOB_ENDS, unread: true, stands: (work, id, plugin_id) => jobs.stands(work, id, plugin_id) }],
+    awake: (work, plugin_uuid) => ports.pluginRuns?.(workPartition(work), plugin_uuid) ?? false,
     hold: (projectId, names) => { for (const name of names) waitRights.hold(projectId, name); },
     end: async (work, ids, why) => {
       const of = ({ change_id }: AgentCollaborationWait["conditions"][number]) => change_id !== undefined && ids.has(change_id), live = () => background.signal.throwIfAborted();
@@ -550,7 +554,7 @@ function wireAssistantCollaborators(
       return { open: new Set(waits.map(one => one.change_id)), waiting: new Set(waits.filter(one => one.waiting).map(one => one.change_id)), under_way: !!latest && !agentRoundOver(latest) };
     } });
   continuations.signal.addEventListener("abort", () => changeWaits.close(), { once: true });
-  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, authority: (work, run_id) => ports.authority(work, { source: "host", goes_on_from: [run_id] }),
+  const waitRights = createWaitRights({ actorId, store, runtime: RUNTIME, paused, authority: (work, run_id) => ports.authority(work, { source: "host", goes_on_from: [run_id] }),
     workOf: session_id => {
       const work = store.ofSession(actorId, session_id);
       if (work && !mayWait(work)) throw new ActionError("actions.forbidden", "This conversation waits for nothing", { text_key: "workbench.assistant.error.work-unavailable" });

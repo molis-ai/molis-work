@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
-  ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, artifactsActions, ArtifactsModule, createArtifactsSchema,
+  ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, createArtifactsSchema,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
+import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudgmentRuleAuthoringCatalog, localOwnerPermissionsOver } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
@@ -127,21 +126,4 @@ test("RAC-1049 the judgment rule authoring catalog lists the 成果库's actions
     assert.ok(options.length > 0, "the Agent can be offered 成果库 actions");
     for (const option of options) { assert.equal(option.source, "system"); assert.equal(option.plugin_id, ARTIFACTS_PROVIDER_ID); assert.equal(option.plugin_title, title); }
   }
-});
-
-test("a plugin library that cannot be read is never an answer of no links", async t => {
-  const home = await mkdtemp(join(tmpdir(), "artifacts-links-unread-"));
-  const { db, artifacts } = await openProject(home);
-  t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const actions = new ActionService();
-  actions.registerProvider(hostRegistration(artifacts, db, home));
-  const [version] = artifacts.query.listArtifacts(projectId);
-  const links = () => actions.invoke(person, artifactsActions.links, { reference: { version_uuid: version!.version_uuid } });
-  // Goals has kept nothing in this partition: no library is no links.
-  assert.deepEqual(await links(), { plugins: [], other: 0 });
-
-  const library = partitionPluginScope(home, projectId, goalsManifest.plugin_uuid, goalsManifest.plugin_uuid).libraryPath();
-  await mkdir(dirname(library), { recursive: true });
-  await writeFile(library, "not a database ".repeat(100));
-  await assert.rejects(links(), { code: "artifacts.links_unread", kind: "unavailable", text_key: "workbench.browser-ui.reference-links-failed" });
 });

@@ -55,7 +55,7 @@ export const NAMES_SETTINGS_STYLES = `${LOOK_PICKER_STYLES}
     background: none; color: inherit; font: inherit; font-size: 14px; text-align: start; cursor: pointer;
     & > small { font-size: inherit; font-weight: 530; }
     & > span { color: var(--muted); }
-    &:hover { background: var(--hover); }
+    &:hover { background: var(--nav-hover); }
     &[aria-checked=true] > span { color: var(--ink); }
     &[aria-checked=true]::after { content: ""; inline-size: 10px; block-size: 5px; border-inline-start: 2px solid; border-block-end: 2px solid; transform: translateY(-2px) rotate(-45deg); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }

@@ -95,7 +95,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     form: () => `<div class="meet-giant is-small"><span class="meet-letters">${esc(me.name || say("common.assistant.name"))}</span></div>`,
     voice: () => `<div class="meet-voices" role="radiogroup" aria-label="${t("workbench.names.manner")}">${ASSISTANT_MANNERS.map(one => `<button type="button" role="radio" data-meet="manner:${one}" aria-checked="${me.manner === one}"><small>${t(MANNER_WORD[one][0])}</small><span>${t(MANNER_WORD[one][1])}</span></button>`).join("")}</div>`,
     you: () => giant("meet-call", me.call || (options.accountName ?? ""), say("workbench.names.call-label")) + (options.accountName ? under(`<span>${t("workbench.meet.account-name", { name: options.accountName })}</span>`) : ""),
-    about: () => `<textarea class="meet-about" id="meet-about" data-mw-plain-input rows="1" aria-label="${t("workbench.meet.about-label")}" placeholder="${t("workbench.meet.about-hint")}">${esc(intro)}</textarea>`,
+    about: () => `<textarea class="meet-about" id="meet-about" data-mw-plain-input data-fit rows="1" aria-label="${t("workbench.meet.about-label")}" placeholder="${t("workbench.meet.about-hint")}">${esc(intro)}</textarea>`,
     keep: () => `<div class="meet-noted">${rows().map((one, index) => `<button type="button" data-meet="drop:${index}" aria-pressed="${!dropped.has(index)}" style="--at:${index}">${esc(one.text)}</button>`).join("")}</div>${
       under(`<span>${asked ? t("workbench.meet.taking-apart") : noted ? t("workbench.meet.drop-hint") : t("workbench.meet.as-written")}</span>`)}`,
     end: () => `<div class="meet-credits">${([me.name && [say("workbench.meet.i-am"), me.name], me.call && [say("workbench.meet.you-are"), me.call],

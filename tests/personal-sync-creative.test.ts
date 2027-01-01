@@ -341,7 +341,7 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
     [source.home, owner, () => { throw new Error('TEST_LEASE_REVOKED'); }]] as const) {
     const registrations = personalConfigRegistrations({ home, actor, spaceId: space.spaceId, authorize, catalog: source.withCatalog,
       readCatalog: source.readCatalog, selected: () => ({ revision: 1, selections }) });
-    assert.equal(registrations.length, 9, "the six of M1-B2, the person settings of batch 106, the home layout of batch 113 and what the person put on it");
+    assert.equal(registrations.length, 10, "the six of M1-B2, the person settings of batch 106, the home layout of batch 113, what the person put on it, and who the Assistant is to them");
     const refusal = authorize === noop ? { code: 'actions.forbidden', text_key: 'common.error.forbidden' } : { message: 'TEST_LEASE_REVOKED' };
     for (const registration of registrations) {
       await assert.rejects(registration.refresh(), refusal);

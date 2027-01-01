@@ -252,6 +252,8 @@ test("122-4 an indexed translator type must come from the SDK UI, even through a
     'type Port<K extends keyof typeof controls> = Pick<typeof controls, K>; export type Tools = Port<"t"> & Port<"tryUiText">;',
     'type Frozen<T> = Readonly<T>; type WithIcons<R> = Frozen<R & Pick<typeof controls, "icon">>; export type Tools = WithIcons<Pick<typeof controls, "t" | "tryUiText">>;',
     'type Icons = { icon: unknown }; export type Tools = Omit<typeof controls, keyof Icons> & Icons;',
+    'interface Base { t: unknown; tryUiText: unknown } interface Fields extends Base { icon: unknown } export type Tools = Pick<typeof controls, keyof Fields>;',
+    'interface Base { t: unknown; tryUiText: unknown } interface Fields extends Base {} export type Tools = Pick<typeof controls, keyof Fields> & { icon: unknown };',
   ]) {
     const sdk = scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; ' + shape);
     assert.deepEqual(sdk.calls.map(call => call.key), ["alpha.page.id", "alpha.page.other"], shape);
@@ -266,6 +268,7 @@ test("122-4 an indexed translator type must come from the SDK UI, even through a
     'type Fields<K extends keyof typeof sdk> = K | "icon"; export type Tools = Pick<typeof sdk, Fields<"icon">> & Local;',
     'type Hidden<K extends keyof typeof sdk> = K | "tryUiText"; export type Tools = Omit<typeof sdk, Hidden<"t">> & Local;',
     'export type Tools = Omit<typeof sdk, keyof Local> & Local;',
+    'interface Base { t: unknown; tryUiText: unknown } interface Fields extends Base { icon: unknown } export type Tools = Omit<typeof sdk, keyof Fields> & Local;',
   ]) assert.deepEqual(mixed(shape).calls, [], shape);
   assert.deepEqual(mixed('export type Tools = Pick<typeof sdk, keyof Local> & Pick<typeof sdk, "icon">;').calls.map(call => call.key),
     ["alpha.page.id", "alpha.page.other"]);

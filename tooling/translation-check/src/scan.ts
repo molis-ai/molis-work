@@ -787,48 +787,58 @@ function sdkUiType(type: ts.TypeNode, member: string, readModule: ReadModule): b
   type Query = "sdk" | "field" | "key";
   type Argument = { type: ts.TypeNode; scope: Scope; seen: ReadonlySet<ts.TypeNode> };
   type Scope = ReadonlyMap<string, Argument>;
+  const anyMatch = (choices: (boolean | undefined)[]) => choices.includes(true) ? true : choices.includes(undefined) ? undefined : false;
+  function hasField(members: ts.NodeArray<ts.TypeElement>) {
+    return anyMatch(members.map(field => {
+      if (ts.isIndexSignatureDeclaration(field)) return field.parameters[0]?.type?.kind === ts.SyntaxKind.StringKeyword ? true : undefined;
+      if (!field.name) return false;
+      const name = nameOf(field.name);
+      return name === null ? undefined : name === member;
+    }));
+  }
   // A type argument (including an entire intersection) belongs to its caller. A default belongs to the alias.
   function visit(node: ts.TypeNode, query: Query, scope: Scope, seen: ReadonlySet<ts.TypeNode>, inPart = false): boolean | undefined {
     if (seen.has(node)) return;
     const next = new Set(seen).add(node);
     const check = (child: ts.TypeNode) => visit(child, query, scope, next, inPart);
     if (ts.isParenthesizedTypeNode(node)) return check(node.type);
-    if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName)) {
-      const argument = scope.get(node.typeName.text);
+    if (ts.isTypeReferenceNode(node) || ts.isExpressionWithTypeArguments(node)) {
+      const name = ts.isTypeReferenceNode(node) ? node.typeName : node.expression;
+      if (!ts.isIdentifier(name)) return;
+      const argument = scope.get(name.text);
       if (argument) return visit(argument.type, query, argument.scope, argument.seen, inPart);
-      const alias = declaration(node.typeName, readModule);
-      if (alias && ts.isTypeAliasDeclaration(alias)) {
+      const alias = declaration(name, readModule);
+      if (alias && (ts.isTypeAliasDeclaration(alias) || ts.isInterfaceDeclaration(alias))) {
         const params = new Map<string, Argument>();
         alias.typeParameters?.forEach((param, i) => {
           const arg = node.typeArguments?.[i];
           if (arg) params.set(param.name.text, { type: arg, scope, seen: next });
           else if (param.default) params.set(param.name.text, { type: param.default, scope: new Map(params), seen: next });
         });
-        return visit(alias.type, query, params, next, inPart);
+        if (ts.isTypeAliasDeclaration(alias)) return visit(alias.type, query, params, next, inPart);
+        if (query !== "field") return;
+        const bases = alias.heritageClauses?.flatMap(clause => clause.types.map(base => visit(base, "field", params, next))) ?? [];
+        return anyMatch([hasField(alias.members), ...bases]);
       }
-      if (query === "field" && alias && ts.isInterfaceDeclaration(alias)) return alias.members.some(item => nameOf(item.name) === member);
       if (alias || query === "key") return;
-      const utility = node.typeName.text, [base, keys] = node.typeArguments ?? [];
+      const utility = name.text, [base, keys] = node.typeArguments ?? [];
       if (!base || !["Pick", "Omit", "Readonly", "Partial", "Required"].includes(utility)) return;
-      if (keys) {
+      // An indexed member of a single port must come from that port. Only a choice between sources needs proof of membership.
+      if (keys && (inPart || query === "field")) {
         const chosen = visit(keys, "key", scope, next);
-        // In a single SDK port, any member that can be indexed comes from it. In an intersection another part may supply it.
-        if (chosen === undefined && (inPart || query === "field")) return;
-        if (chosen !== undefined && chosen !== (utility === "Pick")) return false;
+        if (chosen === undefined) return;
+        if (chosen !== (utility === "Pick")) return false;
       }
       return check(base);
     }
     if (query === "key") {
       if (ts.isLiteralTypeNode(node)) return nameOf(node.literal) === member;
       if (ts.isTypeOperatorNode(node) && node.operator === ts.SyntaxKind.KeyOfKeyword) return visit(node.type, "field", scope, next);
-      if (ts.isUnionTypeNode(node)) {
-        const choices = node.types.map(check);
-        return choices.includes(true) ? true : choices.includes(undefined) ? undefined : false;
-      }
+      if (ts.isUnionTypeNode(node)) return anyMatch(node.types.map(check));
       return;
     }
-    if (ts.isIntersectionTypeNode(node)) return node.types.some(part => visit(part, query, scope, next, true));
-    if (query === "field" && ts.isTypeLiteralNode(node)) return node.members.some(item => nameOf(item.name) === member);
+    if (ts.isIntersectionTypeNode(node)) return anyMatch(node.types.map(part => visit(part, query, scope, next, true)));
+    if (query === "field" && ts.isTypeLiteralNode(node)) return hasField(node.members);
     let specifier: string | undefined;
     if (ts.isImportTypeNode(node) && node.isTypeOf && !node.qualifier && ts.isLiteralTypeNode(node.argument)
       && ts.isStringLiteral(node.argument.literal)) specifier = node.argument.literal.text;

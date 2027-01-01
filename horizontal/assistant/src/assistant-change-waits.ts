@@ -36,8 +36,11 @@ const DECLINED_KEPT = 50;
 const AGAIN = "again:", AFTER_PAUSE = "after-pause:";
 
 type Subject = ObjectChange["subject"];
-/** `refused`: a model would not be asked about it alone, and nothing else was judged beside it that time. It is asked about after all the others. */
-type Came = ObjectChange & { readonly refused?: true };
+/**
+ * `refused`: a model would not be asked about it alone in an earlier look, `itself` where something else was judged for the same watch then. It is asked about after
+ * all the others, once more: one bad answer is no reason to leave it to the person.
+ */
+type Came = ObjectChange & { readonly refused?: "once" | "itself" };
 export interface ChangeWaitObject { readonly subject: Subject; readonly title?: string; readonly what: ObjectChange["what"]; readonly state?: string; readonly at: string }
 /** Why what changed has not been looked at yet: no text model is set up, the call did not succeed, or it cannot be read now. */
 export type ChangeWaitProblem = "no_model" | "failed" | "unreadable";
@@ -164,7 +167,7 @@ export function arrivalAsk(waits: readonly { readonly waits_for: string; /** One
  * as `vision_unsupported`, and there is no picture in this one.
  */
 const REFUSED_AS_ASKED: ReadonlySet<string> = new Set(["model_provider.content_refused", "model_provider.context_overflow", "model_provider.output_truncated", "model_provider.request_refused",
-  "model_provider.response_invalid", "model_provider.vision_unsupported", "actions.output_invalid"]);
+  "model_provider.response_invalid", "model_provider.vision_unsupported", "actions.output_invalid", "agent.inference.empty", "MODEL_STRUCTURED_INVALID"]);
 /** So many things refused one by one, and none that was judged: it is not these things, and no more is asked for that watch in this look. */
 const REFUSED_ALONE = 2;
 /** What one look has come to, by watch: which a model has answered for, and told that something was not it, and what it would not be asked about even alone. */
@@ -231,7 +234,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       if (!reply.answers) throw new ActionError("actions.output_invalid", `The judgment gave no usable answer: ${reply.kept}`, { text_key: "common.error.upstream" });
       answers = reply.answers;
     } catch (error) {
-      if (stopped.signal.aborted || !(error instanceof ActionError) || !REFUSED_AS_ASKED.has(error.code)) throw error;
+      if (stopped.signal.aborted || !REFUSED_AS_ASKED.has((error as { code: string }).code)) throw error;
       so_far.failure = error;
       const half = Math.ceil(things.length / 2);
       if (asking.length > 1) for (const wait of asking) await judge(work, judgment, [wait], mine(wait), so_far);
@@ -293,7 +296,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     /** What is left of these is looked at later. After a "no" nothing is asked for a while, whatever else there is still to look at. */
     const later_on = (problem?: ChangeWaitProblem) => {
       for (const wait of left()) {
-        const told = so_far.told.has(wait.change_id), why = problem ?? (failed(wait) ? "failed" : wait.pending.some(one => changes.some(same(one))) ? "unreadable" : undefined);
+        const told = so_far.told.has(wait.change_id), why = problem ?? (so_far.alone.has(wait.change_id) && wait.pending.some(({ refused }) => refused) ? "failed" : wait.pending.some(one => changes.some(same(one))) ? "unreadable" : undefined);
         if (told || why) again(wait, partition, why, told ? NOT_AGAIN_MS : undefined);
         else records.change(wait.change_id, ({ problem: _problem, tries: _tries, ...row }) => row);
       }
@@ -319,9 +322,10 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         const { may, waiting } = await now_so(work);
         for (const wait of left()) {
           const alone = (so_far.alone.get(wait.change_id) ?? []).filter(({ change }) => waiting.has(wait.change_id) && may(change.subject));
-          // Something else was judged for it in the same look: it is the thing that cannot be asked about, and it is left to the person.
-          if (!failed(wait)) setAside(wait, alone, true);
-          else records.change(wait.change_id, row => ({ ...row, pending: row.pending.map(one => alone.some(({ change }) => same(change)(one)) ? { ...one, refused: true } : one) }));
+          // Refused once more, and then or now something else was judged for it: it is the thing that cannot be asked about, and it is left to the person.
+          const worked = so_far.worked.has(wait.change_id), again = alone.filter(({ change: { refused } }) => refused && (worked || refused === "itself"));
+          if (again.length) setAside(wait, again, true);
+          records.change(wait.change_id, row => ({ ...row, pending: row.pending.map(one => alone.some(({ change }) => same(change)(one)) ? { ...one, refused: worked ? "itself" as const : "once" as const } : one) }));
         }
       }
       if (left().some(failed)) failures.failed(workId, so_far.failure); else failures.worked(workId);

@@ -323,7 +323,7 @@ export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, propertie
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
-const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
+const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume", "end"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
   required: ["role", "action", "input", "summary"] } as const;
 
 const count = { type: "integer", minimum: 0 } as const;
@@ -424,10 +424,10 @@ export const mainlineActions = {
    * The command's action is then called as the caller, so its own audience, permissions and diagnostics apply; only the person may ask.
    */
   command: { capability_id: "background.tasks.command", operation: "command", action: { ...metadata,
-    title: "Control a background task", description: "Recheck that the task provider still offers this stop, pause or resume command, then invoke its specified action as the person.",
+    title: "Control a background task", description: "Recheck that the task provider still offers this stop, pause, resume or end command, then invoke its specified action as the person.",
     kind: "operation", effect: "local_write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"] } as const),
-    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
+    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume", "end"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
   /**
    * Answer what a task asks: the provider is asked again, and the answer is run only if the task still asks exactly this and still
    * offers it. The answer's action is the provider's own and is called as the caller; only the person may ask.

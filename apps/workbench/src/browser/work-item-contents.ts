@@ -90,10 +90,17 @@ function paintWorkItemContents(
 async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, items: () => readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
   try {
     const candidates = await workItemTargets(api, subject);
-    const names = new Map(items().map(item => [item.item_id, item.name]));
+    const labels = () => new Map(items().map(item => [item.item_id, item.name]));
+    let names = labels();
+    const missing = () => candidates.some(({ subject }) => !names.get(subject.id));
+    if (missing()) {
+      await host.refreshMainline();
+      names = labels();
+      if (missing()) return host.showToast(uiText.text("workbench.mainline.error.items-unavailable"), true);
+    }
     const dlg = document.createElement("dialog");
     dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlineHoldDialog = "";
-    const rows = candidates.map(({ subject, current }) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(subject.id)}"${current ? " checked" : ""}><span>${e(names.get(subject.id) || subject.id)}</span></label>`).join("");
+    const rows = candidates.map(({ subject, current }) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(subject.id)}"${current ? " checked" : ""}><span>${e(names.get(subject.id)!)}</span></label>`).join("");
     dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.hold-dialog-title"))}${title ? ` · ${e(title)}` : ""}</h2>`
       + `<p>${e(uiText.text("workbench.mainline.hold-dialog-desc"))}</p>`
       + `<div class="ml-hold-list" data-hold-list>${rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`}</div>`

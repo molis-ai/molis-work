@@ -114,7 +114,7 @@ function createLandingActions(
   };
   const putFirstTask = () => {
     const { firstTask, scene } = readState();
-    const task = page.tidy ? "" : firstTask().trim();
+    const task = page.tidy || journeyOf().adoption?.blank ? "" : firstTask().trim();
     if (handedOver()) forgetFirstTask();
     else if (task) keepFirstTask(landing(), task);
     else if (!page.tidy && journeyOf().pick && scene?.ask && !scene.first_task && readFirstTask(landing())) forgetFirstTask();

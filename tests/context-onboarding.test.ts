@@ -499,17 +499,30 @@ test('partial failure can be adjusted and retried while successful material snap
   assert.equal(browserReads,2);assert.equal(chatReads,2,'unselected chat must not be read');assert.equal(adoptedReferences(j).length,1);assert.match(await contextReferenceText(dir,id,adoptedReferences(j)[0]!.text.sha256),/Changed scope/);assert.notEqual(adoptedReferences(j)[0]!.source_id,savedId);
 });
 
+const screening = {
+  target: 'new_project' as const, wish: '办放映会',
+  proposal: { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: '像是一次线下放映的筹备', title: '河岸放映会', first_task: 'x', plugins: [], put_away: [], unknown_plugins: [], gaps: [] }
+};
+
 test('interrupted blank adoption resumes persisted acceptance without requiring a nonexistent summary',async t=>{
   const dir=await home(t),id=randomUUID();
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
-  withContextJourneys(dir,s=>s.create(id));
+  withContextJourneys(dir, store => {
+    const journey = store.create(id);
+    journey.phase = 'arranging';
+    journey.arrangement = screening;
+    store.save(journey);
+  });
   const failAfterCreate:typeof withCatalog=async(options,operation)=>{await withCatalog(options,operation);throw Error('Lost creation response');};
-  const accepted=await adoptContextJourney(dir,id,{title:'Accepted blank project',blank:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.equal(accepted.phase,'failed');assert.equal(accepted.summary,null);
+  const accepted=await adoptContextJourney(dir,id,{title:'New  計画',blank:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.equal(accepted.phase,'failed');assert.equal(accepted.summary,null);
   withContextJourneys(dir,s=>{const j=s.get(id);j.phase='adopting';s.save(j);});
-  const recovered=readContextJourney(dir,id);assert.equal(recovered.phase,'failed');assert.equal(recovered.adoption!.title,'Accepted blank project');
+  const recovered=readContextJourney(dir,id);assert.equal(recovered.phase,'failed');assert.equal(recovered.adoption!.title,'New  計画');
   assert.throws(()=>reopenContextJourney(dir,id),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });assert.throws(()=>startContextJourney(dir,id,{...pagesPorts(dir)}),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   const saved=await adoptContextJourney(dir,id,{}, {...pagesPorts(dir)});assert.equal(saved.phase,'complete');assert.equal(saved.project_id,accepted.project_id);
-  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.equal(catalog.listProjects().length,1));
+  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.deepEqual(catalog.listProjects().map(p => p.display_name), ['New  計画']));
+  assert.equal(saved.adoption?.body, '');
+  assert.equal(withContextJourneys(dir, store => store.get(id)).arrangement?.proposal?.understanding, screening.proposal.understanding);
+  assert.equal(readProjectArrival(dir).projects[saved.project_id]?.description ?? null, null);
   assert.deepEqual([saved.summary_open??null,saved.adoption!.documents??null],[null,null],'an empty project gets no document and no plugin');
 });
 
@@ -969,11 +982,11 @@ test("118-3 a folder brought as material and gone by the time the new project is
 });
 
 test("118-3 a ready-made scene picked after a talk with the Assistant does not take over what was said there: the project's introduction, and what is left to go on with", async t => {
-  const dir = await home(t), ports = pagesPorts(dir), proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: '像是一次线下放映的筹备', title: '河岸放映会', first_task: 'x', plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
+  const dir = await home(t), ports = pagesPorts(dir);
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   for (const pick of [undefined, { scene_id: 'scene' }]) {
     const id = randomUUID();
-    withContextJourneys(dir, store => { const journey = store.create(id); Object.assign(journey, { phase: 'arranging', arrangement: { target: 'new_project', proposal, wish: '办放映会' }, ...(pick && { pick }) }); store.save(journey); });
+    withContextJourneys(dir, store => { const journey = store.create(id); Object.assign(journey, { phase: 'arranging', arrangement: screening, ...(pick && { pick }) }); store.save(journey); });
     assert.equal(withContextJourneys(dir, store => store.latestIncomplete())?.title, pick ? '办放映会' : '河岸放映会');
     const done = await adoptContextJourney(dir, id, { adoption_id: await ports.land(pick ? '写代码' : '河岸放映会') }, ports);
     assert.equal(done.phase, 'complete', done.error ?? '');
@@ -981,34 +994,6 @@ test("118-3 a ready-made scene picked after a talk with the Assistant does not t
   }
 });
 
-
-test("starting blank after a proposal keeps the chosen name without adopting the suggestion, even on retry", async t => {
-  const dir = await home(t), id = randomUUID(), ports = pagesPorts(dir), title = "New  計画";
-  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
-  const proposal = { source: { kind: "draft" as const, draft_id: "d", revision: 1 }, understanding: "A screening in July", title: "Screening", first_task: "Check dates", plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
-  withContextJourneys(dir, store => {
-    const journey = store.create(id);
-    journey.phase = "arranging";
-    journey.arrangement = { target: "new_project", proposal };
-    store.save(journey);
-  });
-  const failAfterCreate: typeof withCatalog = async (options, operation) => {
-    await withCatalog(options, operation);
-    throw new Error("Creation reply lost");
-  };
-  const accepted = await adoptContextJourney(dir, id, { blank: true, title }, { ...ports, withCatalog: failAfterCreate });
-  assert.equal(accepted.phase, "failed");
-  const done = await adoptContextJourney(dir, id, {}, ports);
-  assert.equal(done.phase, "complete", done.error ?? "");
-  assert.equal(done.project_id, accepted.project_id);
-  await ports.withCatalog({ homeDirectory: dir }, catalog => {
-    assert.deepEqual(catalog.listProjects().map(project => project.display_name), [title]);
-  });
-  const saved = withContextJourneys(dir, store => store.get(id));
-  assert.equal(saved.arrangement?.proposal?.understanding, proposal.understanding);
-  assert.equal(saved.adoption?.body, "");
-  assert.equal(readProjectArrival(dir).projects[done.project_id]?.description ?? null, null);
-});
 
 test("BCD-16-onboarding-takers: a test plugin that declares a code root is found by its Manifest, and one that does not declare takes nothing", () => {
   // The declaration is the action's intake accepting `code_root` (contract-design §2.5); the Manifest's `onboarding.takes` is gone.

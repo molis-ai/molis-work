@@ -96,10 +96,16 @@ function blobWithin(call: HostCall, blob: BlobSource): BlobSource {
     }]))) as unknown as BlobSource;
 }
 
-/** From now on, a plugin database, a routed execution control or a file's handle crosses the ExtensionHost as its bridged form. */
+const watched = new WeakMap<object, (name: string) => void>();
+/** `missed` hears of each service the plugin looks for in these and does not find, by its name, and of a look at which there are (`""`). */
+export function watchServices(services: object, missed: (name: string) => void): void { watched.set(services, missed); }
+
+/** From now on, a plugin database, a routed execution control, a file's handle or services that are watched cross the ExtensionHost as their bridged form. */
 export function sendDatabaseBridges(): void {
   sendBridgesAs((value, binding, onDrop) => {
     const channel = (binding as { readonly channel?: string } | undefined)?.channel ?? "";
+    const missed = watched.get(value);
+    if (missed) return { tag: "services", form: { members: { ...value }, missed } };
     const writes = pluginDatabaseWrites(value);
     if (writes) return { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) };
     if (channel && (isRoutedControl(value) || isActivePluginRouteControl(value))) {

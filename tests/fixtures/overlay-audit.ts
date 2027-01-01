@@ -1,27 +1,5 @@
-// The bar's circles disclose non-modal regions. Exercise them in both walks, including when the list is empty.
+// The bar's circles disclose non-modal regions. Include them even when the list is empty.
 export const OVERLAY_TRIGGER_SELECTOR = "[aria-haspopup]:not([aria-haspopup=false]), [popovertarget], [data-bar-menu], [data-work-state]";
-
-/**
- * The overlay audit (specs/visual-ui-experience §adaptive-focus, VUX-29), run with real clicks and keys.
- * `OVERLAY_TRIGGERS` tags each shown control that opens a layer (the bar's circles, `aria-haspopup`, `popovertarget`) with `data-ov-trigger`
- * (a closed `<details>` whose content floats counts too). `OVERLAY_BEFORE` marks what is on screen, the test presses the
- * trigger, `OVERLAY_OPEN` finds the layer that came up and its box against the screen, and `OVERLAY_AFTER` reads it again after Escape.
- */
-export const OVERLAY_TRIGGERS = `(() => {
-  const shown = (el) => { const box = el.getBoundingClientRect(); if (!box.width || !box.height) return false;
-    const style = getComputedStyle(el); return style.visibility !== 'hidden' && !el.closest('[hidden], [inert], [aria-hidden=true]')
-      && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight; };
-  document.querySelectorAll('[data-ov-trigger]').forEach(el => el.removeAttribute('data-ov-trigger'));
-  const triggers = [];
-  const floats = (el) => { const pos = getComputedStyle(el).position; return pos === 'absolute' || pos === 'fixed'; };
-  const summaries = [...document.querySelectorAll('details:not([open]) > summary')].filter(summary => [...summary.parentElement.children].some(child => child !== summary && floats(child)));
-  for (const el of [...document.querySelectorAll('${OVERLAY_TRIGGER_SELECTOR}'), ...summaries]) {
-    if (el.dataset.ovTrigger) continue;
-    if (!shown(el) || el.matches(':disabled, [aria-disabled=true]')) continue;
-    const index = triggers.length; el.dataset.ovTrigger = String(index);
-    triggers.push({ index, name: (el.getAttribute('aria-label') || el.textContent || el.className.toString()).trim().replace(/\\s+/g, ' ').slice(0, 40), kind: el.getAttribute('aria-haspopup') ?? (el.matches('summary') ? 'details' : 'popover') });
-  }
-  return triggers; })()`;
 
 /** Layers on screen now: open popovers and dialogs, and any shown element that floats (fixed or absolute) with a box of
  * its own; a layer inside another counts as part of it. */
@@ -56,5 +34,4 @@ export const OVERLAY_AFTER = `(() => { const layer = document.querySelector('[da
   return { open: !!box && box.width > 0 && box.height > 0 && getComputedStyle(layer).visibility !== 'hidden' && !layer.closest('[hidden]') && (!layer.parentElement?.matches('details') || layer.parentElement.open),
     back: !!trigger && (trigger === document.activeElement || trigger.contains(document.activeElement)), on: document.activeElement?.outerHTML.slice(0, 80) ?? 'none' }; })()`;
 
-export type OverlayTrigger = { index: number; name: string; kind: string };
 export type OverlayLayer = { side: string; originY: number; animated: boolean; tag: string; left: number; top: number; right: number; bottom: number; focusInside: boolean; modal: boolean };

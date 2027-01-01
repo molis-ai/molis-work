@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "adobe.connection.auth-help": "Adobe アプリの Client ID（API キー）と Adobe IMS のユーザーアクセストークンを別々の欄に入力してください。",
-    "adobe.connection.inbound": "API で Adobe IMS アカウントを確認",
+    "adobe.connection.inbound": "Adobe IMS アカウントの確認",
     "adobe.connection.summary": "クリエイティブツール。",
     "adobe.connection.token-label": "Adobe IMS アクセストークン",
     "adobe.connection.token-placeholder": "Client ID とアクセストークン",
@@ -16,6 +16,6 @@
     "adobe.setup.open-adobe-developer-console": "Adobe Developer Console を開く",
     "adobe.permission.network.reason": "接続確認のために Adobe のアカウント情報を読み取ります",
     "adobe.permission.connections.reason": "選択したアカウントの接続状態を確認します",
-    "adobe.permission.secret.reason": "安全に保存された Adobe の接続資格情報を使用します"
+    "adobe.permission.secret.reason": "安全に保存された Adobe の接続認証情報を使用します"
   }
 }

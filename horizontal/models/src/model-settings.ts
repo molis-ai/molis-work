@@ -93,6 +93,22 @@ export function transaction<R>(home: string, scope: SettingsOwnerScope, run: (tx
 export const readSettings = (home: string, actor: string, keys: readonly string[]): SettingSnapshot[] =>
   withHomeDatabase<SettingSnapshot[]>(home, MODEL_SETTINGS_HOME_TABLES, ({ reader }) => keys.map(key => snapshot(reader, actor, key)));
 
+/** Read several model settings in one Home borrow without creating the database when absent. */
+export function readModelSettingSnapshots(home: string, keys: readonly string[]): SettingSnapshot[] {
+  if (!existsSync(homeSqlitePath(home, "home"))) {
+    return keys.map(key => ({ key, revision: "0", layer_revisions: { personal: "0" }, state: "ok", layers: { provider_default: settingOf(key).fallback } }));
+  }
+  return readSettings(home, LOCAL_PERSON_ACTOR_ID, keys);
+}
+
+/** Resolve one already-read setting snapshot into a model choice, matching `selected()`. */
+export function resolveModelChoiceSnapshot(currentSnapshot: SettingSnapshot): ModelChoice | null {
+  const current = resolveEffectiveSetting(currentSnapshot);
+  const value: unknown = current.state === "ok" ? current.value : undefined;
+  if (!isModelChoice(value)) throw modelSettingErrors.unavailable("Cannot read the stored model setting", { key: "common.error.conflict" });
+  return value.provider_id === undefined ? null : value;
+}
+
 /** One setting as it holds now; its default before the Home has a database. */
 function effective<T>(home: string, key: string, valid: (value: unknown) => value is T): T {
   const current = existsSync(homeSqlitePath(home, "home")) ? resolveEffectiveSetting(readSettings(home, LOCAL_PERSON_ACTOR_ID, [key])[0]!) : undefined;

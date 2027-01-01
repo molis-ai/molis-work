@@ -33,28 +33,17 @@ async function exported(t: import("node:test").TestContext, title: string) {
   return { page: await filename(formActions.fillPage), table: await filename(formActions.csv) };
 }
 
-test("RAC-1873 the fill page's file name keeps a title that runs past 80 UTF-16 units whole: no half character is left in it", async t => {
-  // "a" and 40 🟢 are 41 characters and 81 units: the 80th unit is the first half of the last 🟢, where a cut by units stopped.
+test("RAC-1873 RAC-1875 both export names keep the last character across the 80th UTF-16 unit", async t => {
   const title = "a" + wide(40);
-  const { page } = await exported(t, title);
-  assert.ok(whole(page), "the name has no half of a character in it");
-  assert.equal(page, title + PAGE, "the title is kept whole");
+  const { page, table } = await exported(t, title);
+  assert.ok(whole(page), "the fill page name has no half character");
+  assert.ok(whole(table), "the results table name has no half character");
+  assert.equal(page, title + PAGE);
+  assert.equal(table, title + TABLE);
 });
 
-test("RAC-1874 the fill page's file name is cut at 80 characters, not 80 units: a title of exactly 80 characters is kept whole", async t => {
-  // 80 🟢 are 80 characters and 160 units; a cut by units kept 40 of them.
-  assert.equal((await exported(t, wide(80))).page, wide(80) + PAGE, "80 two-unit characters are kept whole");
-  assert.equal((await exported(t, "x".repeat(80))).page, "x".repeat(80) + PAGE, "and 80 one-unit characters, as before");
-});
-
-test("RAC-1875 the results table's file name keeps a title that runs past 80 UTF-16 units whole: no half character is left in it", async t => {
-  const title = "a" + wide(40);
-  const { table } = await exported(t, title);
-  assert.ok(whole(table), "the name has no half of a character in it");
-  assert.equal(table, title + TABLE, "the title is kept whole");
-});
-
-test("RAC-1876 the results table's file name is cut at 80 characters, not 80 units: a title of exactly 80 characters is kept whole", async t => {
-  assert.equal((await exported(t, wide(80))).table, wide(80) + TABLE, "80 two-unit characters are kept whole");
-  assert.equal((await exported(t, "x".repeat(80))).table, "x".repeat(80) + TABLE, "and 80 one-unit characters, as before");
-});
+for (const title of [wide(80), "x".repeat(80)]) {
+  test(`RAC-1874 RAC-1876 both export names keep all 80 characters (${title.length} UTF-16 units)`, async t => {
+    assert.deepEqual(await exported(t, title), { page: title + PAGE, table: title + TABLE });
+  });
+}

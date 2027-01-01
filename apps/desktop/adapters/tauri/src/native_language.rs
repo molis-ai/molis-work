@@ -370,7 +370,7 @@ impl NativeLanguage {
             .expect("compiled dialog words")
             .choose_folder_message
             .as_str();
-        template.replace("{folder}", &folder)
+        fill(template, &[("folder", &folder)])
     }
 }
 

@@ -4,8 +4,7 @@ import { OVERLAY_AFTER, OVERLAY_BEFORE, OVERLAY_OPEN, OVERLAY_TRIGGER_SELECTOR, 
 export const EDITOR_POPOVER = '[data-ov-layer][role="dialog"][aria-modal="false"][popover="auto"]:popover-open:not(dialog)';
 
 /**
- * Opens every menu, popover and dialog a screen offers, one at a time, and hands each to `read` while it is up, scoped
- * to the layer (`data-audit-scope`). Used by tests/dialog-submit-rules, so every layer is reached the way a person reaches it.
+ * Opens every menu, popover and dialog a screen offers. The dialog tests reach each one by its real trigger.
  *
  * The controls on screen that open a layer include the bar's circles, `aria-haspopup`, `popovertarget`, a closed `<details>`
  * whose content floats, buttons whose label asks for something that takes a dialog (create, rename, delete, archive,
@@ -71,21 +70,17 @@ export interface LayerWalkBrowser {
 }
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Walks the layers of each screen at `path`. `shell` collects the shell's own triggers (the dock, the tab strip, the project
- * button), which are the same on every screen: pass one set per width so each is read once there. `read(where)` reads the
- * open layer; it is marked `data-audit-scope` while `read` runs, and in a plugin's own frame `read` is given that frame's `evaluate`
- * and `point` (the page's coordinates of a selector inside it). `moreVerbs` are words besides the usual ones (create, rename, delete…)
- * that a button asks for a dialog with. Returns the browser's own dialogs that were answered No.
- */
-export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[where: string, path: string]>, names: string[], shell: Set<string>,
-  read: (where: string, evaluate: Evaluate, point?: (selector: string) => Promise<{ x: number; y: number }>) => Promise<void>, log: (line: string) => void = () => undefined, moreVerbs: string[] = []): Promise<string[]> {
+type ReadLayer = (where: string, evaluate: Evaluate, point?: (selector: string) => Promise<{ x: number; y: number }>) => Promise<void>;
+
+/** Walk the bar once, and each screen's own triggers in both the shell and the plugin frame. */
+export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[where: string, path: string]>, names: string[],
+  focus: ReadLayer, submit: ReadLayer, log: (line: string) => void, moreVerbs: string[]) {
+  const shell = new Set<string>();
   const { command, navigate, sessionId, origin } = browser;
   let active: Pick<LayerWalkBrowser, "evaluate" | "waitFor"> & {point?: (selector: string) => Promise<{x: number; y: number}>} = browser;
   const evaluate: Evaluate = (...args) => active.evaluate(...args);
   const verbs = moreVerbs.map((verb) => `|${verb}`).join("");
   const TRIGGERS = triggersOf(names, verbs), LAYER_ITEMS = layerItems(verbs);
-  const native: string[] = [];
   const press = async (point: { x: number; y: number }, button: "left" | "right") => {
     for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button, clickCount: 1 }, sessionId);
   };
@@ -106,14 +101,10 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
       same = now === before ? same + 1 : 0; before = now;
       await pause(200);
     }
-    // A browser's own confirm cannot be read, and would hold the page: it is counted and answered No.
-    await evaluate("for (const name of ['confirm', 'alert', 'prompt']) window[name] = () => { (window.__cnNative ??= []).push(name); return name === 'confirm' ? false : null; }");
+    // A browser's own confirm cannot be read, and would hold the page: answer No.
+    await evaluate("for (const name of ['confirm', 'alert', 'prompt']) window[name] = () => name === 'confirm' ? false : null");
     // Every navigation can restore a detail after the first list paint.
     return browser.content?.(path);
-  };
-  const scoped = async (where: string) => {
-    await evaluate("document.querySelector('[data-ov-layer]')?.setAttribute('data-audit-scope', '')");
-    try { await read(where, evaluate, active.point); } finally { await evaluate("document.querySelectorAll('[data-audit-scope]').forEach((el) => el.removeAttribute('data-audit-scope'))"); }
   };
   // Presses what the selector finds and returns the layer that came up.
   const raise = async (selector: string, button: "left" | "right" = "left"): Promise<OverlayLayer | null> => {
@@ -136,7 +127,6 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
       await evaluate("[...document.querySelector('[data-ov-layer]')?.querySelectorAll('button') ?? []].find((el) => /^(取消|关闭|Cancel|Close)$/.test((el.getAttribute('aria-label') || el.textContent || '').trim()))?.click()");
       await pause(300);
     }
-    native.push(...(await evaluate<string[] | undefined>("window.__cnNative?.splice(0)") ?? []).map((name) => `${url} ${name}`));
     return !(await evaluate<{ open: boolean }>(OVERLAY_AFTER)).open && await browser.evaluate<string>("location.href") === url;
   };
   for (const [screen, path] of screens) {
@@ -157,7 +147,19 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
       const button = trigger.kind === "context" ? "right" : "left";
       const layer = await raise(triggerSelector(trigger.key), button);
       if (!layer) { fresh = await close(url); continue; }
-      await scoped(where);
+      // Tabbing can blur fields and trigger validation. Open the same dialog afresh for the submit check.
+      const inspect = async (opened: OverlayLayer | null, item?: string) => {
+        const label = item ? `${where} › 「${item}」` : where;
+        await focus(label, evaluate, active.point);
+        if (opened?.tag.split(".")[0] !== "dialog") return;
+        if (!await close(url)) await open(path);
+        await evaluate(TRIGGERS);
+        const first = await raise(triggerSelector(trigger.key), button);
+        const again = first && item ? await raise(itemSelector(item)) : first;
+        if (again?.tag !== opened.tag) throw new Error(`${label}: the dialog did not reopen for submission`);
+        await submit(label, evaluate, active.point);
+      };
+      await inspect(layer);
       // A menu of the plugin's own: what in it asks for a dialog (rename, delete) is opened too. The shell's menus add and
       // remove plugins and projects, and are read, not pressed.
       const items = trigger.shell ? [] : await evaluate<string[]>(LAYER_ITEMS);
@@ -174,11 +176,10 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
           ${triggerSelector(trigger.key)}?.setAttribute('data-ov-active', '');
           return true;
         })()`);
-        if (dialog || reused) await scoped(`${where} › 「${item}」`);
+        if (dialog || reused) await inspect(dialog, item);
         fresh = await close(url);
       }
     }
     }
   }
-  return native;
 }

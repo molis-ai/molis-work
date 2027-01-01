@@ -8,12 +8,13 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 
 const readText = pageTextForPacks("zh", chinesePagePacks());
 
-for (const after of ["stay", "switch", "another project", "new round", "busy", "back", "undo interrupted"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+for (const after of ["stay", "finishing", "stopped", "switch", "another project", "new round", "busy", "back", "undo interrupted"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
   const original = assistantViewFixtures.running;
   const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
     rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
   const a = view("a", "first"), b = view("b", "second"), session = { project: { id: a.work.scope.project_id }, curId: "a", view: a };
   const busy = after === "busy" || after === "back", away = after === "switch" || after === "another project" || busy;
+  if (after === "stopped") a.work.state = "stopped";
   if (after === "another project") b.work.scope = { ...b.work.scope, project_id: "other" };
   const read = Promise.withResolvers<void>(), apply = Promise.withResolvers<void>(), undo = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
   const effects: string[] = [], sent: unknown[] = [], reverted: string[] = [], opened: string[] = [], window = new EventTarget();
@@ -21,15 +22,21 @@ for (const after of ["stay", "switch", "another project", "new round", "busy", "
     const { work_id, capability_id } = (event as CustomEvent).detail;
     effects.push(work_id, capability_id ?? name);
   });
-  const card = Object.assign(new EventTarget(), { dataset: { setupAct: "" }, hidden: true, innerHTML: "", isConnected: false,
+  const label = { textContent: readText("workbench.arrange.plan.go") };
+  const card = Object.assign(new EventTarget(), { querySelector: () => label, dataset: { setupAct: "" }, hidden: true, innerHTML: "", isConnected: false,
     closest() { return this; }, remove() { this.isConnected = false; } });
   const thread = { append() { card.isConnected = true; } }, document = { createElement: () => card };
-  const open = { id: "plan", proposal: { title: "河岸放映会", understanding: "筹备放映", source: { kind: "package", plugin_id: "film" }, gaps: [] } };
+  const source = after === "switch" ? { kind: "saved", setup_id: "film" } : after === "busy" ? { kind: "draft", draft_id: "draft" } : { kind: "package", plugin_id: "film" };
+  const open = { id: "plan", proposal: { title: "河岸放映会", understanding: "筹备放映", source, gaps: [] } };
+  const parts = [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } },
+    ...source.kind === "saved" ? [{ part_id: "proof", decision: "update", proposal: { kind: "skill", name: { literal: "校对" }, state: "off" } }] : []];
   let taken = false;
   const interrupted = after === "undo interrupted";
-  const molisWorkRequest = async (path: string, { body }: { body: { adoption_id: string; request_id: string } }) => {
+  const molisWorkRequest = async (path: string, { body }: { body: { adoption_id: string; request_id: string; part_ids: string[] } }) => {
     if (path.includes("?proposal=")) return { open: taken ? null : open };
-    if (path.endsWith("/preview")) return { preview_id: "one", parts: [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } }] };
+    if (path.endsWith("/library") && source.kind !== "draft") return { packs: [{ source: { kind: "package", plugin_id: "other" }, part_ids: ["stage"] }, { source, part_ids: parts.map(part => part.part_id) }] };
+    if (path.endsWith("/draft?id=draft")) return { draft: { blueprint: { parts } } };
+    if (path.endsWith("/preview")) return { preview_id: "one", parts: parts.filter(part => body.part_ids.includes(part.part_id)) };
     if (path.endsWith("/apply")) { await apply.promise; return { adoption_id: "reserved" }; }
     if (path.endsWith("/adopt")) { taken = true; return {}; }
     if (path.endsWith("/revert")) {
@@ -53,17 +60,28 @@ for (const after of ["stay", "switch", "another project", "new round", "busy", "
     session.curId = next.work.work_id; session.project.id = next.work.scope.project_id; session.view = next; ui.sync(); await tick();
   };
   const click = (act: string) => { assert.ok(card.isConnected && card.innerHTML.includes(`data-setup-act="${act}"`)); card.dataset.setupAct = act; card.dispatchEvent(new Event("click")); };
-  await show(a); click("adopt");
+  await show(after === "finishing" || after === "stay" ? { ...a, work: { ...a.work, state: "running" } } : a);
+  if (after === "stay") {
+    assert.ok(card.innerHTML.includes(label.textContent));
+    const { activity } = a.rounds[0]!;
+    activity.push(activity[0]!);
+    await show(a);
+    assert.equal(label.textContent, readText("workbench.assistant-setup.adopt"));
+  }
+  assert.ok(card.innerHTML.includes('data-setup-part="doors"'));
+  if (source.kind === "saved") assert.ok(card.innerHTML.includes("校对") && card.innerHTML.includes(readText("workbench.skill-picks.state-off")));
+  click("adopt");
   if (away) {
     await show(b);
     assert.ok(!card.isConnected, "the same project proposal cannot be taken again from an older conversation");
   }
   if (after === "new round") await show(view("a", "later"));
+  if (after === "finishing") await show(a);
   apply.resolve(); await tick();
   if (after === "back") { await show(a); read.resolve(); await tick(); }
   assert.deepEqual(effects, ["a", "blueprints.adoption.apply"]);
   assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
-  if (after === "new round" || busy) return assert.deepEqual(sent, []);
+  if (after === "new round" || after === "stopped" || after === "finishing" || busy) return assert.deepEqual(sent, []);
   assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", true, "page", readText("workbench.assistant-setup.go-on")]]);
   if (!away) await show(b);
   reply.resolve(); await tick();

@@ -103,6 +103,9 @@ function studioPage(host: StudioHost): void {
     ]);
     await one.following.read(session);
     if (!isOpen(one)) return;
+    // Start with the person's saved choices. A refresh while they are choosing must leave their edits alone.
+    if (!one.facts || one.facts.plan.chosen.option !== plan.chosen.option)
+      one.picking = { later: new Set(plan.chosen.later), rules: { ...plan.chosen.rules } };
     one.facts = { draft, installed, session, waits, resting, stopped, plan, qa, builds, uses: one.facts?.uses ?? null };
     const usesFor = JSON.stringify([builds[0]?.version, plan.plan?.uses, installed]);
     // What was missing may have been connected in the settings meanwhile.
@@ -341,10 +344,10 @@ function studioPage(host: StudioHost): void {
     finally { seen.disconnect(); place.remove(); delete root!.dataset.agreeing; one.busy = busy; if (isOpen(one)) paint(one); }
   }
   const begin = (one: Open, { id: option, title }: StudioPlan["options"][number]) => doing(one, "begin", async () => {
-    const { later, rules } = standingPicks(one.facts!.plan.plan!, one.picking);
-    await call("plan.choose", { build_uuid: one.id, option, ...(later.length ? { later } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
+    const { later, rules } = one.picking;
+    const chosen = standingPicks(one.facts!.plan.plan!, { option, later: [...later], rules });
+    await call("plan.choose", { build_uuid: one.id, ...chosen });
     await say(one.id, t("plugin-builder.page.pick.said", { way: title }), [], crypto.randomUUID());
-    one.picking = { later: new Set(), rules: {} };
   });
   /** The sheet for the latest build that worked: it starts the trial, goes on with it, or replaces what the person uses for good. */
   const install = (one: Open, name: string, trial: boolean) => doing(one, name, async () => {

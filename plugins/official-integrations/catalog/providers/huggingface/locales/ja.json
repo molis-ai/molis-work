@@ -19,7 +19,7 @@
     "huggingface.setup.create-hugging-face-access-token": "Hugging Face アクセストークンを作成",
     "huggingface.permission.network.reason": "Hugging Face アカウントの確認、モデル一覧の取得、モデルとデータセットの検索、README の読み取りを行います",
     "huggingface.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "huggingface.permission.secret.reason": "安全に保存された Hugging Face の接続資格情報を使用します",
+    "huggingface.permission.secret.reason": "安全に保存された Hugging Face の接続認証情報を使用します",
     "huggingface.does.things": "モデル・データセット・README",
     "huggingface.does.watches": "アカウントのモデル一覧"
   }

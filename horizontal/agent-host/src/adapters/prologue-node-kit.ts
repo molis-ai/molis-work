@@ -178,6 +178,8 @@ export interface RoundState {
   readonly actionReviews: Map<string, PrologueActionReviews>;
   /** What the check before review found for a proposed write, by session, path and the exact text (prologue-write-checks.ts). */
   readonly writeChecks: Map<string, AgentWriteChecks>;
+  /** Per session, the language server's look at what the round now running has written, once it is on disk (checks/landed-look.ts). */
+  readonly landedLooks: Map<string, import("@molis-ai/molis-work-service-code-intelligence").CodeIntelligence["checkLanded"]>;
   /** Per session, whose words its round replies in; per run, the identifiers the Host issued to the model in it (prologue-reply-ids.ts). */
   readonly replyScopes: Map<string, ReplyScope>;
   readonly replyIds: Map<string, Set<string>>;
@@ -252,7 +254,7 @@ export type PersonAskListener = (run: AgentRunRef, review_id: string, asking: bo
 export function createRoundState(): RoundState {
   return {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
-    gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
+    gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), landedLooks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
     runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), askedSteps: new Set(), laterSteps: new LaterSteps(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),

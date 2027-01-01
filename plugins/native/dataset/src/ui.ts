@@ -15,6 +15,7 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
   }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
   [data-dataset-stage-workspace] {
+    /* The workbench supplies a start and an end, so this only fits an inline property, never a shorthand. */
     --sheet-edge: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2));
     @container plugin-stage (max-width: 760px) { --sheet-edge: 20px; }
     @container plugin-stage (max-width: 480px) { --sheet-edge: 14px; }
@@ -24,7 +25,7 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
     @media (pointer: coarse) { --slot: 44px; --row: 45px; }
   }
   .dataset-head.plugin-stage-detail-bar {
-    min-width: 0; flex-wrap: wrap; gap: 6px; padding: 10px var(--sheet-edge); min-height: 54px;
+    min-width: 0; flex-wrap: wrap; gap: 6px; padding-block: 10px; padding-inline: var(--sheet-edge); min-height: 54px;
     > :is([data-dataset-back], [data-panel-back]) { margin-inline-start: -8px; color: var(--ink-soft); gap: 4px; }
     .dataset-actions, .dataset-revisions { display: flex; align-items: center; gap: 4px; }
     .dataset-actions { margin-inline: auto -6px; }
@@ -37,7 +38,7 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
     :is([data-dataset-back], [data-panel-back], [data-open-history]).mw-btn--ghost { border-color: transparent; box-shadow: none; font-weight: var(--weight-control, 500); }
     > .plugin-stage-about:has([data-mw-state="failed"]) { order: 2; flex: 1 0 100%; justify-content: flex-start; flex-wrap: wrap; }
     [data-dataset-editor-status] { flex: none; white-space: nowrap; }
-    [data-dataset-editor-status][data-mw-state="failed"] { display: flex; align-items: center; max-width: 100%; gap: 6px; flex-wrap: wrap; white-space: normal; color: var(--red); }
+    [data-dataset-editor-status][data-mw-state="failed"] { display: flex; align-items: center; max-width: 100%; gap: 6px; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; color: var(--red); }
     @media (pointer: coarse) { [data-save-retry] { min-width: 44px; min-height: 44px; } }
     .mw-menu [data-sheet-undo], .mw-menu [data-sheet-redo] { display: none; }
     @container plugin-stage (max-width: 730px) {
@@ -58,11 +59,11 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
   }
   [data-stage-new] .dataset-head [data-dataset-artifact], [data-dataset-stage-workspace]:not([data-panel=grid]) .dataset-head > [data-stage-discard-new] { display: none; }
   .dataset-note { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; &.is-error, &[data-csv-problem] { color: var(--red); } }
-  .dataset-status-note { flex: none; max-block-size: 36vh; margin: 4px var(--sheet-edge) 8px; overflow: auto; }
+  .dataset-status-note { flex: none; max-block-size: 36vh; margin-block: 4px 8px; margin-inline: var(--sheet-edge); overflow: auto; overflow-wrap: anywhere; }
   .dataset-ai-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .dataset-workspace {
     display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto;
-    padding: 10px var(--sheet-edge) 40px; container: dataset-sheet / size;
+    padding-block: 10px 40px; padding-inline: var(--sheet-edge); container: dataset-sheet / size;
     > * { flex-shrink: 0; min-width: 0; }
   }
   .dataset-identity { display: grid; margin-block-end: 18px; }

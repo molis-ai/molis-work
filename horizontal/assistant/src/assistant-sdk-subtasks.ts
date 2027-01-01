@@ -367,7 +367,7 @@ export class AssistantSdkSubtasks {
   }
 
   async review(workId: string, parentRunId: string, childId: string, input: Omit<AssistantSubtaskReview, "part">,
-    caller: { beforeEffect(): Promise<void>; assertCurrent(request: AgentReviewRequest): void }) {
+    caller: { beforeEffect(): Promise<void>; assertCurrent(request: AgentReviewRequest): void; assertStanding(): void }) {
     input = structuredClone(input);
     return withSubtaskInput(this.env, workId, parentRunId, async ({ work, adapter, run, port, assertInput }) => {
       if (!port.assertCurrent) throw assistantErrors.unsupported("Approval commit guard unavailable", { key: "common.error.invalid" });
@@ -383,12 +383,13 @@ export class AssistantSdkSubtasks {
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });
       const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
       const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.env.actorId, project_id: ownerOf(work) });
+      const sameChild = () => { execution.assertBeforeStart?.(); execution.assertSubagent?.(role); port.assertCurrent!(run!, childId, input.child_run); };
       const current = () => {
         requireSynchronous(caller.assertCurrent(review), "Final authority check must be synchronous");
-        execution.assertBeforeStart?.(); execution.assertSubagent?.(role); assertInput();
-        port.assertCurrent!(run!, childId, input.child_run);
+        assertInput(); sameChild();
       };
-      const control = { beforeEffect: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); current(); }, assertCurrent: current };
+      const control = { beforeEffect: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); current(); }, assertCurrent: current,
+        laterSteps: { beforeSave: async () => { await execution.beforeStart?.(); }, assertCurrent: () => { caller.assertStanding(); assertWorkCurrent(this.env, work); sameChild(); } } };
       return host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.env.actorId,
         ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, control);
     });

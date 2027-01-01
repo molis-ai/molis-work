@@ -1,6 +1,6 @@
 {
-  "revision": "479c1d6bcaf8908ce03a07cf2770084186656516",
-  "generatedAt": "2027-01-01T21:51:39Z",
+  "revision": "3c04a76f88c04a2142b6cfb79f15d52caf962ae4",
+  "generatedAt": "2027-01-01T21:59:06Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -24,7 +24,7 @@
     "ready": [
       "57",
       "114-4",
-      "115-7"
+      "115-8"
     ],
     "design": [],
     "check": [],
@@ -6815,18 +6815,38 @@
       "batch": "115",
       "title": "长任务按目标交付、检查和自修",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "已合入",
+      "progressText": "已合入",
+      "condition": "",
+      "group": "merged",
       "prs": [
         "4991",
-        "5014"
+        "5014",
+        "5063"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "第 1 步收工前核对；还差改完后的类型错误（第 2 步）和页面（第 3 步）；第 2 步改完后的类型错误；还差页面（第 3 步，#5063）",
+      "note": "三步都齐：收工前核对、改完后的代码错误、一轮的结果和步骤记录里验收",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "115-8": {
+      "code": "115-8",
+      "anchor": "batch-115-item-8",
+      "batch": "115",
+      "title": "默认一路评审，按需深入",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8931,15 +8951,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "115-8": {
-      "code": "115-8",
-      "anchor": "batch-115-item-8",
+    "115-10": {
+      "code": "115-10",
+      "anchor": "batch-115-item-10",
       "batch": "115",
-      "title": "默认一路评审，按需深入",
+      "title": "可操作的实施计划页",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-7",
+      "condition": "等 115-8",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8947,7 +8967,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-7"
+        "115-8"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9079,15 +9099,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "115-10": {
-      "code": "115-10",
-      "anchor": "batch-115-item-10",
+    "115-11": {
+      "code": "115-11",
+      "anchor": "batch-115-item-11",
       "batch": "115",
-      "title": "可操作的实施计划页",
+      "title": "用真实老项目走通现代化改造",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-8",
+      "condition": "等 115-10",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9095,7 +9115,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-8"
+        "115-10"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9212,19 +9232,19 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/479c1d6bcaf8908ce03a07cf2770084186656516/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3c04a76f88c04a2142b6cfb79f15d52caf962ae4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
-    "115-11": {
-      "code": "115-11",
-      "anchor": "batch-115-item-11",
+    "115-13": {
+      "code": "115-13",
+      "anchor": "batch-115-item-13",
       "batch": "115",
-      "title": "用真实老项目走通现代化改造",
+      "title": "公开基准和项目真实端到端基线",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-10",
+      "condition": "等 115-8、115-10 等 3 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9232,7 +9252,9 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-10"
+        "115-8",
+        "115-10",
+        "115-11"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9302,6 +9324,32 @@
       "partial": [],
       "externalPrereqs": []
     },
+    "76": {
+      "code": "76",
+      "anchor": "batch-76-item-1",
+      "batch": "76",
+      "title": "主动助理和记忆跨周依然有用",
+      "kind": "验收运维",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "等 116-5、117-6 等 6 项",
+      "group": "proactive",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
+      "waiting": [
+        "116-5",
+        "117-6",
+        "117-7",
+        "117-8",
+        "120-4",
+        "115-13"
+      ],
+      "partial": [],
+      "externalPrereqs": []
+    },
     "89-C": {
       "code": "89-C",
       "anchor": "batch-89-item-3",
@@ -9345,25 +9393,23 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "115-13": {
-      "code": "115-13",
-      "anchor": "batch-115-item-13",
+    "115-14": {
+      "code": "115-14",
+      "anchor": "batch-115-item-14",
       "batch": "115",
-      "title": "公开基准和项目真实端到端基线",
+      "title": "Coding 效率对照",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 115-8、115-10 等 3 项",
-      "group": "proactive",
+      "condition": "等 115-13",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
       "note": "",
       "waiting": [
-        "115-8",
-        "115-10",
-        "115-11"
+        "115-13"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9413,41 +9459,15 @@
       ],
       "externalPrereqs": []
     },
-    "76": {
-      "code": "76",
-      "anchor": "batch-76-item-1",
-      "batch": "76",
-      "title": "主动助理和记忆跨周依然有用",
+    "115-15": {
+      "code": "115-15",
+      "anchor": "batch-115-item-15",
+      "batch": "115",
+      "title": "Coding 整体验收",
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-5、117-6 等 6 项",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "116-5",
-        "117-6",
-        "117-7",
-        "117-8",
-        "120-4",
-        "115-13"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "115-14": {
-      "code": "115-14",
-      "anchor": "batch-115-item-14",
-      "batch": "115",
-      "title": "Coding 效率对照",
-      "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 115-13",
+      "condition": "等 115-14",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9455,7 +9475,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "115-13"
+        "115-14"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9481,27 +9501,6 @@
       "partial": [],
       "externalPrereqs": [],
       "scope": "插件注册一次卡片、图表和交互组件，项目首页、Work Brief、助理对话和其他插件共用。"
-    },
-    "115-15": {
-      "code": "115-15",
-      "anchor": "batch-115-item-15",
-      "batch": "115",
-      "title": "Coding 整体验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 115-14",
-      "group": "local",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "115-14"
-      ],
-      "partial": [],
-      "externalPrereqs": []
     },
     "121-5": {
       "code": "121-5",
@@ -9560,7 +9559,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 34 项",
+      "condition": "等 57、73-B 等 33 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9578,7 +9577,6 @@
         "114-7",
         "114-8",
         "114-9",
-        "115-7",
         "115-8",
         "115-10",
         "115-11",
@@ -10189,16 +10187,8 @@
       "title": "订阅设置区分续费和升档，显示剩余服务及积分损失"
     },
     {
-      "number": 5063,
-      "title": "115-7 ③ · 一轮做完收成一行，步骤在记录里验收，去掉那个窗口"
-    },
-    {
       "number": 5082,
       "title": "日历只管日程，随手记归灵光（决定 146 ⑧）"
-    },
-    {
-      "number": 5084,
-      "title": "测试：共用假页面、触屏切换和一次启动，删掉门禁已守着的源码扫描（第 5～8 批）"
     },
     {
       "number": 5095,
@@ -10219,10 +10209,6 @@
     {
       "number": 5101,
       "title": "测试 · 置物架删除回执丢失时核对完整提示和单次请求"
-    },
-    {
-      "number": 5102,
-      "title": "灵光保存失败后重试，核对实际存下的正文"
     },
     {
       "number": 5103,

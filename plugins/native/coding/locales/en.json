@@ -2236,6 +2236,8 @@
     "coding.action.drafts-write.description": "Draft a commit message or a session title from the supplied material",
     "coding.action.background-stop.title": "Stop background command",
     "coding.action.background-stop.description": "Stop a running background command in the session, matching the stop action in the session panel",
+    "coding.action.sessions-end.title": "Stop work in a session",
+    "coding.action.sessions-end.description": "Stop the turn under way, its sub-tasks and background commands, and cancel unfinished steps. The session stays and can go on when it is opened again",
     "coding.action.presentation-values.title": "Coding session display fields",
     "coding.action.presentation-values.description": "Read coding session titles, statuses, and timestamps for cards and lists",
     "coding.action.presentation-overview.title": "Coding on the project home page",

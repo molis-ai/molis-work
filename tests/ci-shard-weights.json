@@ -2308,7 +2308,6 @@
   "tests/webentry-domain-actions.test.ts": 9,
   "tests/webentry-platform-actions.test.ts": 12,
   "tests/whole-units-gate.test.ts": 1,
-  "tests/whole-units.test.ts": 1,
   "tests/window-active.test.ts": 1,
   "tests/withdrawn-at-once.test.ts": 164,
   "tests/work-assets.test.ts": 10,

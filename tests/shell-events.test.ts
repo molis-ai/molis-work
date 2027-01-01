@@ -212,3 +212,13 @@ test("follower tab opened after transferHint receives the next real invalidate w
   assert.deepEqual(leaderHeard, ["invalidate:1", "transfer_hint:1", "invalidate:2"]);
   assert.deepEqual(followerHeard, ["invalidate:2"], "follower must receive the real invalidate without any spurious reset");
 });
+
+test("a page that comes back hears once of each platform topic that changed meanwhile, and what else it missed is still there", async t => {
+  const events = new ShellEvents(), missed: ShellEventFrame[] = [];
+  t.after(() => events.close());
+  const left = events.cursor;
+  events.platform("appearance");
+  for (let minute = 0; minute < 300; minute += 1) for (const project of ["a", "b"]) events.platform("sessions-checked", project);
+  t.after(events.subscribe(left, frame => missed.push(frame)));
+  assert.deepEqual(missed.map(frame => frame.kind === "platform" && [frame.topic, frame.partition_id]), [["appearance", null], ["sessions-checked", "a"], ["sessions-checked", "b"]]);
+});

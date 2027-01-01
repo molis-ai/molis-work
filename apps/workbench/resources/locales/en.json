@@ -12996,6 +12996,17 @@
     "workbench.tab-workspace-menus.close-group": "Close group",
     "workbench.tab-workspace-menus.close-tab": "Close tab",
     "workbench.tab-workspace-menus.close-tab-group": "Close tab group",
+    "workbench.tab-workspace-menus.close-working": "“{title}” is still under way",
+    "workbench.tab-workspace-menus.close-working-many": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} conversation is still under way",
+        "other": "{count} conversations are still under way"
+      }
+    },
+    "workbench.tab-workspace-menus.close-working-note": "Closing stops what is being done and cancels unfinished steps. You can go on when you open it again.",
+    "workbench.tab-workspace-menus.close-working-unread": "Could not check whether “{title}” is still under way, so it stays open.",
+    "workbench.tab-workspace-menus.close-working-confirm": "Stop and close",
     "workbench.tab-workspace-menus.didn-t-start": "Failed to start",
     "workbench.tab-workspace-menus.equal-widths": "Equal widths",
     "workbench.tab-workspace-menus.find-plugin-tab-just-closed": "Search plugins or recently closed tabs",

@@ -832,14 +832,18 @@ test("sixty projects scroll in their own place, the keys keep the one in focus i
 test("a project list that could not be read still opens on the personal space, and the line says so until it is read", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, waitFor, navigate, click, view, command, sessionId, origin } = chooser;
+  const { evaluate, waitFor, navigate, click, view, command, sessionId, origin, server } = chooser;
   for (const width of [1440, 390]) {
     await view(width, 900);
     await navigate(() => command("Page.navigate", { url: origin + "/health" }, sessionId));
-    // The read the page makes: the spaces of the catalog, the personal one among them (`listPartitions()`).
-    t.mock.method(ProjectService.prototype, "partitions", () => {
-      throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
-    }, { times: 1 });
+    // The page's own read (`catalog.listPartitions()`) fails once, from its request on: the browser's request for an icon reads the same list.
+    server.prependListener("request", function failTheRead(request) {
+      if (request.url !== "/") return;
+      server.off("request", failTheRead);
+      t.mock.method(ProjectService.prototype, "partitions", () => {
+        throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
+      }, { times: 1 });
+    });
     await chooser.open();
     assert.deepEqual(await evaluate(rowIds), ["personal"], "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，我的工作台仍可正常使用。/);

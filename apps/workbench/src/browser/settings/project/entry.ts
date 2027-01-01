@@ -173,7 +173,7 @@ interface DeleteState {
   cleanupPending: boolean;
   unsure: boolean;
   deletionKey: string | null;
-  asks: boolean;
+  output: "empty" | "unknown" | "has_files" | "shared";
   choice: string | null;
   scopeTurn: number;
 }
@@ -203,11 +203,15 @@ function queryDeleteParts(dialog: HTMLDialogElement): DeleteParts {
   };
 }
 
+function canSubmitDelete(parts: DeleteParts, state: DeleteState) {
+  return !state.busy && (state.cleanupPending || (state.output === "has_files" ? state.choice !== null : parts.confirmation.checked));
+}
+
 function paintDeleteDialog(parts: DeleteParts, state: DeleteState) {
+  const asks = state.output === "has_files";
   const locked = state.cleanupPending || state.unsure;
-  const ready = !state.busy && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
-  parts.question.hidden = !state.asks;
-  parts.confirmRow.hidden = state.asks;
+  parts.question.hidden = !asks;
+  parts.confirmRow.hidden = asks;
   parts.options.forEach((option) => {
     const on = option.dataset.ixOption === state.choice;
     option.setAttribute("aria-checked", on ? "true" : "false");
@@ -217,15 +221,16 @@ function paintDeleteDialog(parts: DeleteParts, state: DeleteState) {
   parts.confirmation.disabled = state.busy || locked;
   parts.keepInstead.disabled = state.busy || locked;
   if (state.cleanupPending) parts.busyNotice.hidden = true;
-  parts.submit.disabled = !ready;
-  const summary = state.asks
-    ? globalThis.t.text("workbench.project-settings.delete-project-data")
-    : globalThis.t.text("workbench.project-settings-folds.delete-project-data");
+  parts.submit.disabled = !canSubmitDelete(parts, state);
+  const summary = state.output === "shared"
+    ? globalThis.t.text("workbench.project-settings.delete-project-shared")
+    : asks ? globalThis.t.text("workbench.project-settings.delete-project-data")
+      : globalThis.t.text("workbench.project-settings-folds.delete-project-data");
   const label = state.cleanupPending
     ? globalThis.t.text("workbench.project-settings.retry-cleanup")
-    : state.asks && state.choice === "delete"
+    : asks && state.choice === "delete"
       ? globalThis.t.text("workbench.project-settings.delete-project-files")
-      : state.asks && state.choice === "keep"
+      : asks && state.choice === "keep"
         ? globalThis.t.text("workbench.project-settings.delete-project")
         : globalThis.t.text("workbench.project-settings.confirm-project-deletion");
   const action = state.busy ? globalThis.t.text("workbench.project-settings.deleting") : label;
@@ -241,7 +246,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     cleanupPending: false,
     unsure: false,
     deletionKey: null,
-    asks: false,
+    output: "unknown",
     choice: null,
     scopeTurn: 0,
   };
@@ -271,7 +276,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
   const loadScope = () => {
     const turn = ++state.scopeTurn;
     const language = document.documentElement.dataset.uiLanguageTag;
-    return molisWorkRequest<{ owners: { label: string }[]; default_output: string }>(
+    return molisWorkRequest<{ owners: { label: string }[]; default_output: DeleteState["output"] }>(
       "/api/settings/projects/" + encodeURIComponent(parts.form.dataset.projectDelete!) + "/delete-scope",
     )
       .then((result) => {
@@ -279,7 +284,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
         if (document.documentElement.dataset.uiLanguageTag === language)
           parts.names.textContent = globalThis.format.list.text(result.owners.map((owner) => owner.label));
         if (!state.deletionKey) {
-          state.asks = result.default_output === "has_files";
+          state.output = result.default_output;
           paint();
         }
       })
@@ -291,8 +296,8 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     parts.kept.hidden = parts.done.hidden = false;
     parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-path]")!.textContent = path;
     const note = parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-note]")!;
-    if (!state.asks)
-      note.textContent = globalThis.t.text("workbench.project-settings.had-files-so-they-were-left-alone") + note.textContent;
+    if (state.output === "shared" || state.choice === "delete")
+      note.textContent = globalThis.t.text("workbench.project-settings.shared-output-kept");
     state.busy = true;
     requestAnimationFrame(() => parts.done.querySelector("a")?.focus({ preventScroll: true }));
   };
@@ -319,7 +324,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
     if (!state.deletionKey) {
       parts.confirmation.checked = false;
       state.choice = null;
-      state.asks = false;
+      state.output = "unknown";
       parts.error.hidden = parts.busyNotice.hidden = true;
       parts.title.textContent = globalThis.t.text("workbench.project-settings-folds.delete-project");
     }
@@ -341,8 +346,7 @@ function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
 }
 
 async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (path: string) => void, paint: () => void) {
-  const ready = !state.busy && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
-  if (!ready) return;
+  if (!canSubmitDelete(parts, state)) return;
   state.deletionKey ||= crypto.randomUUID();
   state.busy = true;
   parts.cancel.disabled = true;
@@ -355,7 +359,7 @@ async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (p
         body: {
           delete_confirmed: true,
           idempotency_key: state.deletionKey,
-          ...(state.asks && state.choice ? { output_files: state.choice } : {}),
+          ...(state.output === "has_files" && state.choice ? { output_files: state.choice } : {}),
         },
         fallback: globalThis.t.text("workbench.project-settings.could-not-delete-project"),
       },

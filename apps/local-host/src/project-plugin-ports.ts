@@ -1,3 +1,4 @@
+import type { InstalledPluginPlatform } from "./installed-plugin-lifecycle.js";
 import { createProjectJudgments } from "./judgment-uses.js";
 import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
 import { hasPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
@@ -265,7 +266,7 @@ export async function resolveProjectInstallReference(source: ProjectPluginHost, 
 
 /** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
 export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void,
-  trial?: InstalledPackageControl["trial"]): Promise<void> {
+  trial?: InstalledPackageControl["trial"], undoes?: InstalledPackageControl["undoes"]): Promise<void> {
   const reference = await resolveProjectInstallReference(source, projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "Installation requires an open project", { text_key: "workbench.project.error.open-first" });
   const manage = await manageProjectPluginsGuard(source.options.homeDirectory, projectId);
@@ -284,7 +285,7 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     let enabledCompanions: readonly string[] = [];
     const enableHere = enableInPartition(source, projectId, added => { companions = true; enabledCompanions = added; }), onlyHere = leaveOtherPartitions(source, projectId);
     beforeInstall?.();
-    await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...trial === undefined ? {} : { trial }, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    await installed.installPackage(release, { consent: true, assertCurrent: assertInstallCurrent, scopeOpen, complete, ...trial === undefined ? {} : { trial }, ...undoes ? { undoes } : {}, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // Restoring a preinstalled package (or enabling preinstalled companions alongside an install) commits through a bare
     // instance without hitting partition cold-start consent recording. Fill any missing HELD_SERVICES build grants once
     // committed (`ifAbsent` guarded by live reachability never overwrites explicit user denies, C-09/C-11).
@@ -306,13 +307,13 @@ export async function installPackageInProject(source: ProjectPluginHost, project
   });
 }
 
-/** The person keeps what they were trying in the personal space: its record lets go of the trial where it runs. */
-export async function endTrialInProject(source: ProjectPluginHost, projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void> {
+/** The installation goes on as it is, and something of its record goes: written where it runs in this project. */
+export async function settleInProject(source: ProjectPluginHost, projectId: string, record: PluginInstanceRecord, settle: (runtime: InstalledPluginPlatform["runtime"]) => Promise<unknown>): Promise<void> {
   const reference = await resolveProjectInstallReference(source, projectId);
   if (!reference) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
   await source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime);
-    await (await installed.platformOf(record.plugin_id, record.install_id)).runtime.endTrial(record.install_id, record, assertCurrent);
+    await settle((await installed.platformOf(record.plugin_id, record.install_id)).runtime);
   });
 }
 

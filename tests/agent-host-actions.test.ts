@@ -585,7 +585,7 @@ test("RAC-199 113 P 0b PW-6 a round's controls, receipts, recovery, checkpoints 
   }]), { code: "agent.capability_unavailable" });
   assert.equal(seen.filter(([name]) => name === "child-command").length, childCommands, "unattested words never reach the child");
   await actions.invoke(agent.controlRun, [session, run, { kind: "pause" }]);
-  assert.deepEqual(seen.at(-1), ["control", [run, { kind: "pause" }]]);
+  assert.deepEqual(seen.at(-1), ["control", [run, { kind: "pause" }, undefined, undefined]], "from no other round, and nothing the person was heard to say");
   assert.equal((await actions.invoke(agent.readCommandOutput, [session, { run_id: "r1", call_id: "c1" }])).stdout, "ok");
   assert.deepEqual((await actions.invoke(agent.inspectRecovery, [session])).runs.map(entry => entry.run_id), ["r1"]);
   assert.deepEqual(await actions.invoke(agent.checkSteps, [session, "r1"]), [{ call_id: "w1", outcome: "completed" }]);

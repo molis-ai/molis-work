@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ObservationCleanupPreview, ObservationSettingsView } from "@molis-ai/molis-work-contracts/services/observation";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -106,42 +108,60 @@ test("cleanup waits for a preview matching the current selection and retries a f
   assert.equal(await page.evaluate("applied.length === 1 && JSON.stringify(applied[0]) === JSON.stringify(lastScope)"), true);
 });
 
-test("shortening retention below the required history waits for an explicit choice", async t => {
+test("changing to automatic cleanup waits for one explicit choice, even when the new period covers all reports", async t => {
   const home = await serveHomeRuntime(t);
+  const observation = home.host.observation;
+  assert.ok(observation);
+  const sink = observation.sink("agent").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, entry: "agent" });
+  sink.record({ fact: "agent.usage", outcome: "succeeded", occurred_at: new Date(Date.now() - 45 * 86_400_000).toISOString() });
+  observation.layer.flush();
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
   t.after(() => browser.close());
   const page = await browser.page();
-  const saved = async () => (await home.web.post<{ retention: { mode: string } }>("/api/observation/settings", {})).retention.mode;
-  const select = (days: string) => page.evaluate(`{
-    const period = document.querySelector("[data-wr-period]");
-    period.value = ${JSON.stringify(days)};
-    period.dispatchEvent(new Event("change", { bubbles: true }));
-  }`);
+  await page.viewport(1200, 900);
   await page.command("Page.navigate", { url: home.origin + "/settings/work-records" });
   await page.wait("document.querySelector('[data-wr-use]')");
   await page.click('[data-wr-tab="clean"]');
-  const ready = "document.querySelector('[data-wr-period]:enabled')";
   const apply = "[data-wr-act=applyPeriod]";
-  const initial = await saved();
+  const select = async (days: string) => {
+    await page.click("[data-wr-panel] [data-mw-select-trigger]");
+    await page.click(`[data-wr-panel] [data-mw-select-option][data-value="${days}"]`);
+  };
+  const stored = async (mode: string, remaining: number) => {
+    const { retention } = await home.web.post<ObservationSettingsView>("/api/observation/settings", {});
+    const { matching_records } = await home.web.post<ObservationCleanupPreview>("/api/observation/cleanup/preview", { time_range: "before_30d" });
+    assert.deepEqual([retention.mode, matching_records], [mode, remaining]);
+  };
+  const expectSaved = async (mode: string, remaining: number) => {
+    await page.wait(`!document.querySelector('${apply}') && document.querySelector('[data-wr-period]:enabled')?.value === '${mode}'`);
+    await stored(mode, remaining);
+  };
+  const warnings = () => page.evaluate("document.querySelectorAll('.mw-items .mw-status--attention').length");
+  await expectSaved("90", 1);
   await select("30");
-  await page.wait(ready);
-  assert.equal(await saved(), initial);
-  assert.equal(await page.evaluate("document.querySelectorAll('.mw-items .mw-status--attention').length"), 2);
+  await stored("90", 1);
+  assert.equal(await warnings(), 2);
   await page.click("[data-wr-act=cancelPeriod]");
-  assert.equal(await page.evaluate(ready + ".value"), initial);
+  await expectSaved("90", 1);
   await select("30");
   await page.click('[data-wr-tab="space"]');
   await page.click('[data-wr-tab="clean"]');
-  assert.equal(await page.evaluate(ready + ".value"), initial);
+  await expectSaved("90", 1);
   await select("30");
   await page.click(apply);
-  await page.wait(ready);
-  assert.equal(await saved(), "30");
+  await expectSaved("30", 0);
+  await select("manual");
+  await expectSaved("manual", 0);
+  await select("365");
+  assert.equal(await warnings(), 0);
+  assert.equal(await page.evaluate("document.activeElement.dataset.wrAct"), "cancelPeriod");
+  for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await expectSaved("manual", 0);
+  assert.equal(await page.evaluate("document.activeElement.matches('[data-wr-panel] [data-mw-select-trigger]')"), true);
   await select("keep");
-  await page.wait(ready);
-  assert.equal(await saved(), "keep");
+  await expectSaved("keep", 0);
   await select("90");
-  assert.equal(await page.evaluate("document.querySelectorAll('.mw-items .mw-status--attention').length"), 1);
+  assert.equal(await warnings(), 1);
   await page.click("[data-wr-act=cancelPeriod]");
-  assert.equal(await saved(), "keep");
+  await expectSaved("keep", 0);
 });

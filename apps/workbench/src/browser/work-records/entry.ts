@@ -19,7 +19,7 @@ import {
   btnHtml,
   cleanupScopePayload,
   confirmedCleanupScope,
-  needsRetentionConfirmation,
+  periodDays,
   renderCleanTab,
   renderCleanupDialog,
   renderGapsTab,
@@ -145,7 +145,18 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
   const { root, dlg, projects, S, render, showError, loadAll, fetchCoverage, refreshPreview, updateSettings } = ctx;
   const readText = globalThis.t.text;
 
+  const cancelPeriod = () => {
+    S.periodDraft = undefined;
+    render();
+    root.querySelector<HTMLElement>("[data-wr-period]")?.focus();
+  };
   root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && S.periodDraft && !S.busy && e.target instanceof Element && e.target.closest("[data-wr-act=applyPeriod], [data-wr-act=cancelPeriod]")) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelPeriod();
+      return;
+    }
     const tab = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wr-tab]") : null;
     if (!tab) return;
     const tabs = [...root.querySelectorAll<HTMLElement>("[data-wr-tab]")];
@@ -191,12 +202,7 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     const act = target.closest<HTMLElement>("[data-wr-act]")?.dataset.wrAct;
     if (!act) return;
     if (act === "reload") { void loadAll(); return; }
-    if (act === "cancelPeriod") {
-      S.periodDraft = undefined;
-      render();
-      root.querySelector<HTMLElement>("[data-wr-period]")?.focus();
-      return;
-    }
+    if (act === "cancelPeriod") { cancelPeriod(); return; }
     if (act === "applyPeriod" && S.periodDraft) { void updateSettings({ retention_mode: S.periodDraft }); return; }
     if (act === "pause") { void updateSettings({ paused: true }, readText("workbench.settings-work-records.paused-alert-title")); return; }
     if (act === "resume") { void updateSettings({ paused: false }, readText("workbench.settings-work-records.st-recording")); return; }
@@ -241,7 +247,8 @@ function bindWorkRecordsEvents(ctx: WorkRecordsActions): void {
     if (t instanceof HTMLSelectElement && t.hasAttribute("data-wr-period") && S.settings && !S.busy) {
       const next = t.value as ObservationRetentionMode;
       const current = S.settings.retention;
-      S.periodDraft = needsRetentionConfirmation(current, next) ? next : undefined;
+      // Every fixed period starts a sweep, even when it still covers all the reports.
+      S.periodDraft = next !== current.mode && periodDays(next) !== null ? next : undefined;
       if (S.periodDraft || next === current.mode) {
         render();
         root.querySelector<HTMLElement>("[data-wr-act=cancelPeriod]")?.focus();

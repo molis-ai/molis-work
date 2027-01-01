@@ -13634,9 +13634,10 @@
     },
     "workbench.settings-work-records.st-kept": "Retention period sufficient",
     "workbench.settings-work-records.st-will-lose": "Retention period too short",
-    "workbench.settings-work-records.period-warning": "Keeping only the last {days} days may delete older records.",
+    "workbench.settings-work-records.period-warning": "Keep work records for {days} days?",
+    "workbench.settings-work-records.period-scope": "Cleanup starts immediately and covers expired work records in all projects and outside projects. Deleted records can’t be recovered. Records protected for evaluation, original content and saved briefs are kept.",
     "workbench.settings-work-records.period-cancel": "Keep current setting",
-    "workbench.settings-work-records.period-apply": "Change to {days} days",
+    "workbench.settings-work-records.period-apply": "Apply and clean up",
     "workbench.settings-work-records.clean-done-title": {
       "plural_arg": "count",
       "forms": {

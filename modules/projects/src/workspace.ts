@@ -234,6 +234,9 @@ export function createWorkspaceStore(db: ProjectsSqliteDatabase, outputsDirector
       return removed;
     }),
     removeWorkspaceIfEmpty,
+    outputShared: (projectId: string) => Boolean(db.prepare(`SELECT 1 FROM workspaces w
+      JOIN workspace_project_memberships m ON m.workspace_id = w.workspace_id
+      WHERE w.canonical_path = ? AND m.project_id <> ? LIMIT 1`).get(`${PROJECT_OUTPUT_PATH_PREFIX}${projectId}`, projectId)),
     projectsOf: (workspaceId: string) =>
       (db.prepare("SELECT project_id FROM workspace_project_memberships WHERE workspace_id = ? ORDER BY project_id").all(workspaceId) as Row[]).map(row => text(row.project_id)),
     instructionSetting(projectId: string) {

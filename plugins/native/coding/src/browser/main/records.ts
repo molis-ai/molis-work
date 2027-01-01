@@ -1,6 +1,6 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { renderRecordPath, renderRecordTabs, renderStepWork, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderRecordPath, renderRecordTabs, renderStepWork, stepWorkRead, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, putRecord } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { sessionTitle } from "../dom.js";
@@ -101,28 +101,26 @@ function whoOf(page: Page, task: AgentBoardTask): string {
 function drawWork(page: Page, task: AgentBoardTask | undefined) {
   const { q, s } = page, place = q("[data-coding-record-work]"), state = s.board?.state, session = s.current;
   if (!task || state?.kind !== "board") { place.hidden = true; return; }
-  const key = JSON.stringify([session, task.id, task.generation, task.state, task.state === "running" ? state.view.version : 0]);
-  if (s.stepWork?.key !== key) {
-    // What was read of the step before stays on show until it is read anew.
-    const before = s.stepWork && JSON.parse(s.stepWork.key)[1] === task.id ? s.stepWork : undefined, next: NonNullable<typeof s.stepWork> = { ...before, key };
+  const next = stepWorkRead(s.stepWork, session, state.view, task);
+  if (next !== s.stepWork) {
     s.stepWork = next;
-    void api<ReadStep>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; delete next.failure; },
+    void api<ReadStep>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; },
       // A page that went out of sight broke the reading off: it is read when the page is drawn again.
-      error => { if (!isAbort(error)) next.failure = uiText.text("common.board.work.failed"); else if (s.stepWork === next) s.stepWork = before ?? null; }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
+      error => { if (isAbort(error)) delete next.revision; else next.failed = true; }).finally(() => { if (s.stepWork === next && next.revision !== undefined && page.lifetime.alive) drawRecords(page); });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
   const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && planStepOf(plan.entry.plan, plan.node).acceptance;
-  const { work, failure } = s.stepWork!, verdict = work ? verdictHtml(page, task, work) : "";
-  const html = work || failure ? renderStepWork({ title: task.title, who: whoOf(page, task), ...(acceptance ? { acceptance } : {}), ...(verdict ? { verdict } : {}), ...(there ? { there: { plugin: there.title,
-    open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failure ? { failure } : {}),
+  const { work, failed } = next, verdict = work ? verdictHtml(page, task, work) : "";
+  const html = work || failed ? renderStepWork({ title: task.title, who: whoOf(page, task), ...(acceptance ? { acceptance } : {}), ...(verdict ? { verdict } : {}), ...(there ? { there: { plugin: there.title,
+    open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: uiText.text("common.board.work.failed") } : {}),
     // The comparison of a round's changes can be read once the round is over.
     ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
   if (place.dataset.drawn !== html) {
     const held = place.contains(document.activeElement);
     place.dataset.drawn = html;
-    putRecord(place, html, task.id);
+    putRecord(place, html, next.step);
     keepSaying(page, place, held);
-    place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { s.stepWork = null; drawRecords(page); });
+    place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { delete s.stepWork?.revision; drawRecords(page); });
     place.querySelector("[data-step-work-there]")?.addEventListener("click", () => { if (there) openThere(page, there, task.title); });
   }
   place.hidden = !html;

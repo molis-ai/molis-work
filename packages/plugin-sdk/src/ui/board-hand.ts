@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderMenu, renderMenuItem } from "./feedback.js";
 import { isCraftStill, motionCurve, motionDuration } from "../browser/floating-and-ime.js";
 import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
@@ -351,6 +351,22 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       return true;
     },
   };
+}
+
+/** `Work`: with what a page keeps beside it. */
+export interface StepWorkRead<Work extends AgentBoardStepWork = AgentBoardStepWork> {
+  readonly step: string;
+  revision?: string;
+  work?: Work;
+  failed?: true;
+}
+
+/** Keep earlier receipts visible only while refreshing the same step. Task IDs are local to a board. */
+export function stepWorkRead<Work extends AgentBoardStepWork>(previous: StepWorkRead<Work> | null, owner: string, board: AgentConversationBoardView, task: AgentBoardTask): StepWorkRead<Work> {
+  const step = JSON.stringify([owner, board.session_id, task.id]);
+  const revision = JSON.stringify([task.generation, task.state, task.state === "running" ? board.version : 0]);
+  if (previous?.step !== step) return { step, revision };
+  return previous.revision === revision ? previous : { step, revision, work: previous.work };
 }
 
 /**

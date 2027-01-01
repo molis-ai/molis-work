@@ -1,3 +1,4 @@
+import type { StepWorkRead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -144,7 +145,7 @@ export interface State {
   records: import("./records.js").RecordTab[];
   record: string;
   /** What was done at the step whose record is on show, as last read for that handling of it. */
-  stepWork: { readonly key: string; work?: import("./step-verdict.js").ReadStep; failure?: string } | null;
+  stepWork: StepWorkRead<import("./step-verdict.js").ReadStep> | null;
   /** The step the person is writing what is wrong with, `""` for none. */
   stepSaying: string;
   /** Where the conversation was being read when a record took its place; null while it followed the newest line. */

@@ -427,7 +427,7 @@ export interface AgentSessionLifecycleCapability {
 export interface AgentConversationEnded { cancelled: Array<{ cell: string; title: string }> }
 
 /** An input of a conversation, by the session it was sent in: a round that goes on in a later session still answers this one. */
-export interface AgentSaidInput { session_id: string; kind: "original" | "supplement"; input_id: string }
+export interface AgentSaidInput { session_id: string; kind: "original" | "supplement" | "answer"; input_id: string }
 
 /** A conversation as its record has it (`AgentRuntimeAdapter.sessionsOf`). */
 export interface AgentSessionRecord { owner: AgentSessionOwner; session_id: string; title: string; changed_at: string; archived?: true }
@@ -521,7 +521,8 @@ export interface AgentRuntimeAdapter {
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
-  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer): Promise<void>;
+  /** `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`). */
+  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer, heard?: true): Promise<void>;
   readCommandOutput(
     session: AgentSessionRef,
     ref: AgentCommandOutputRef,

@@ -261,6 +261,17 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   try {
     const embedded = await embeddedPromise;
     if (panel.loading !== request || embedded === undefined) return;
+    // Following an item link can replace a cached editor just like a settings reread.
+    const lifetime = cached && env.retained.get(cached);
+    if (cached && lifetime?.beforeReplace) {
+      const replace = await lifetime.beforeReplace();
+      if (panel.loading !== request) return;
+      if (!replace) {
+        panel.showNode(cached, dir);
+        panel.active = section;
+        return;
+      }
+    }
     panel.mountSection(section, embedded, fetchPath);
   } catch (error) {
     if (panel.loading !== request) return;

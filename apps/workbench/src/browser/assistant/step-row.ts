@@ -19,6 +19,8 @@ export const createStepRow = (input: {
   other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage, unconfirmed: boolean): void;
   /** Words the person can say with one press, in place of the steps while there are any: what is new in their terminal. */
   hints(): readonly string[]; hint(text: string): void;
+  /** A new message is on its way: the steps that followed the last answer are no longer the next ones. */
+  sending?(): boolean;
 }) => {
   const { row, thread, el, setReviewWord } = input;
   let offer: { message: PageMessage; unconfirmed: boolean } | null, offerNode: HTMLElement | null, unfolded = false, shownWork: string | undefined;
@@ -114,7 +116,7 @@ export const createStepRow = (input: {
     for (const node of thread.querySelectorAll<RecordElement>("[data-ix-record]")) if (node.ixBound !== node.firstChild) { input.bindText(node); node.ixBound = node.firstChild; }
     if (work !== shownWork) { shownWork = work; unfolded = false; previous = undefined; }
     const hints = open ? input.hints() : [];
-    const html = hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
+    const html = input.sending?.() || hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
     if (previous !== html) {
       const { key, words } = rowContent(html);
       input.drawn(row, html, { onStep: (_: unknown, button: HTMLElement) => go(button.dataset.ixStepId!) }, key);

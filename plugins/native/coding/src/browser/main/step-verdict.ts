@@ -58,7 +58,7 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
     const held = s.stepWork;
     if (s.current !== session || held?.work?.generation !== generation || shown()?.task.id !== task) return;
     const { verdict: _before, ...work } = held.work;
-    s.stepWork = { ...held, work: { ...work, ...(verdict ? { verdict } : {}) } };
+    held.work = { ...work, ...(verdict ? { verdict } : {}) };
   };
   // The conversation is the one the press was made in, whatever the page has turned to since.
   const save = async (session: string, task: string, action: StepVerdict["status"] | "none", generation: number, notes = "") => {

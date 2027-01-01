@@ -5,7 +5,7 @@ import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/age
 import { createContext, runInContext } from "node:vm";
 import type { ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingModule } from "./coding-piece.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // specs/conversation-execution-ui CUI-03, CUI-21, CUI-22: what the board says when part of it is folded away, stale or not readable.
 
@@ -175,7 +175,11 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
     HTMLElement: class {},
-    molisWorkRequest: async (path: string) => { reads.push(path); return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) }; },
+    molisWorkRequest: async (path: string) => {
+      reads.push(path);
+      if (path.startsWith("/sessions/sess-2/")) throw new Error("Read failed");
+      return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) };
+    },
   });
   runInContext(pageTextScript("zh", "coding"), recPage);
   const { drawRecords } = runInContext(codingModule("main/records"), recPage) as {
@@ -312,7 +316,17 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   };
   assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /<h2>画按钮<\/h2><span>查资料<\/span>/);
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /<span>画图<\/span>[^]*data-step-work-there[^>]*>[^]*在 画图 中打开/);
+  assert.match(there, /<span>画图<\/span>[^]*data-step-work-there[^>]*>[^]*画图/);
+  assert.ok(there.slice(there.indexOf("data-step-work-there")).includes(pageText("zh", "coding")("coding.sub.open-there", { plugin: "画图" })));
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
   assert.match(await headed("sub-gone"), /<span>子任务<\/span>/, "one that cannot be found any more is called a sub-task");
+  // CUI-27. An identical step number belongs to a different session.
+  assert.match(workEl.innerHTML, /src\/a\.ts[^]*npm test/);
+  fakePage.s.current = "sess-2";
+  drawRecords(fakePage);
+  assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
+  await setImmediate();
+  assert.equal(reads.at(-1), "/sessions/sess-2/steps?step=t-who");
+  assert.match(workEl.innerHTML, /data-step-work-again/);
+  assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
 });

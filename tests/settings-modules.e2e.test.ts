@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { linkOutputFolder } from "./fixtures/project-terminal.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -219,6 +222,22 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       return count;
     })()`);
     assert.equal(loads, 1);
+
+    // A shared default folder has one confirmation and a location to take away, never a choice to delete the files.
+    const other = await home.createProject("Sales");
+    const folder = join(await realpath(home.home), "outputs", project.project_id);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "plan.md"), "Friday");
+    await home.withCatalog({ homeDirectory: home.home }, catalog => linkOutputFolder(catalog, other.project_id, folder));
+    await go("/projects/" + project.project_id + "/settings/general");
+    await page.wait("document.querySelector('[data-project-delete-dialog]')?.dataset.bound");
+    await page.click("[data-project-delete-open]");
+    await page.wait("document.querySelector('[data-project-delete-dialog][open]')?.innerText.includes(t.text('workbench.project-settings.delete-project-shared'))");
+    assert.equal(await page.evaluate("document.querySelector('[data-project-delete-output]').checkVisibility()"), false);
+    await page.click("[data-project-delete-confirm] input");
+    await page.click("[data-project-delete-actions] button[type=submit]");
+    await page.wait("document.querySelector('[data-project-delete-kept]')?.checkVisibility()");
+    assert.equal(await page.evaluate("document.querySelector('[data-project-delete-kept-path]').textContent"), folder);
   } finally {
     await browser.close();
   }

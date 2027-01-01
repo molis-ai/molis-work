@@ -69,6 +69,8 @@ export {
   type PluginRequestOptions,
 } from "./browser/content-and-dom.js";
 
+export { writtenOnCard } from "./question-rules.js";
+
 export { createAndOpen, createRecordList, showListFailure, showModelReason, type RecordListOptions, type RecordListRow } from "./browser/record-list.js";
 
 export {

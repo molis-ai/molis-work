@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRecalledMemory, AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRecalledMemory, AgentRunHandle, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
-import { memoryTokens } from "../horizontal/agent-host/dist/adapters/prologue-frozen.js";
 import { memoryDirectoryText, withRoomForMemories } from "../horizontal/agent-host/dist/adapters/prologue-memory-values.js";
 import { openAccess, policyFacts } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -145,7 +143,7 @@ test("trusted Run goal/object facts let only applicable memory of a card the AI 
 });
 
 /** The same real Node/HTTP/SQLite App wiring as above, for the cases that only need one Run and its final HTTP body. */
-async function runRig(options: { appId?: string; home?: string } = {}) {
+async function runRig(options: { appId?: string; home?: string; context_tokens?: number } = {}) {
   const ownHome = !options.home;
   const home = options.home ?? await mkdtemp(join(tmpdir(), "molis-memory-run-rig-")), requests: string[] = [];
   const server = createServer(async (request, response) => {
@@ -176,7 +174,7 @@ async function runRig(options: { appId?: string; home?: string } = {}) {
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: options.appId ?? "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"),
     memoryUsage: receipt => service.settleUses(receipt), memory: { ...memory, promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
       decide: (caller, request) => service.promotion.decide(caller, request) } },
-    modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
+    modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture", ...(options.context_tokens ? { context_tokens: options.context_tokens } : {}) }),
     resolveCredential: () => "test-only" }).catch(async error => { await close(); throw error; });
   const backend = prologueMemoryBackend(async () => adapter.memory!);
   service = new MemoryService({ access: openAccess, ledger, backend });
@@ -187,7 +185,7 @@ async function runRig(options: { appId?: string; home?: string } = {}) {
     opened: (...ids: string[]) => service.noteOpened(caller.actor_id, session.session_id, ids),
     save: (text: string, meta: Record<string, unknown>) => backend.withCaller(person).write({ text, origin: "person", operation_id: text,
       meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, applies_when: { spaces: [project] }, ...meta } as never }),
-    start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
+    start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed", text_materials?: AgentTextMaterial[]) => finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", ...(text_materials ? { text_materials } : {}), role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
     close: async () => { try { await adapter.close(); } finally { await close(); } },
   };
 }
@@ -278,7 +276,7 @@ test("116-5: what one AI notes is there for every other the person lets in: the 
   } finally { await rig.close(); }
 });
 
-test("116-5: what comes with a card that is always given goes while there is room; a card not all of which fits is not said to be given", async () => {
+test("116-5: what comes with a card that is always given goes while there is room; a card not all of which fits is not said to be given", () => {
   const cards = [{ card_id: "working", category: "Talk", name: "Ways of working", open_when: "Before any work", given: true as const }, { card_id: "notices", category: "Talk", name: "Notices", open_when: "Writing one", given: true as const }], directory = { cards, unfiled: false };
   const text = "写材料时先讲结论再讲原因，数字写清口径和日期", place = { scope: "user" as const, owner: "web-user" }, material = { material_id: "memory-cards", title: "Memory cards", text: "What is kept: " + memoryDirectoryText(directory) };
   const named = { ...place, memory_id: "marked", always: true as const, bytes: Buffer.byteLength(JSON.stringify([text, ""])) }, brought = (card: string, many: number) => Array.from({ length: many }, (_, at) => ({ ...place, memory_id: `${card}-${at}`, bytes: named.bytes, cards: [card] }));
@@ -288,9 +286,22 @@ test("116-5: what comes with a card that is always given goes while there is roo
   assert.deepEqual([all.given, all.pinned.length, all.told], [["working", "notices"], 8, material.text]);
   assert.deepEqual([some.given, some.told.startsWith("What is kept: "), (some.told.match(/"given":true/gu) ?? []).length], [["notices"], true, 1]);
   assert.ok(some.pinned.length > 3 && some.pinned.length < 60 && some.pinned[0] === named, `${some.pinned.length} of 203`);
-  // The runtime, counting what it will really send, leaves out none of those.
-  const items = some.pinned.map(({ memory_id }) => ({ source: "memory-recall", origin: "2027-01-01 · You said it in this conversation", trust: "untrusted", text, stays: { name: `memory-${memory_id}` },
-    memory: { ref: { kind: "memory", id: "00000000-0000-4000-8000-" + memory_id.padStart(12, "0"), revision: 1 }, version: 1, modelIdentity: { scope: "user" } } }));
-  const { createConservativeCounter, fitMemoryItems } = await import(createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url)).resolve("@prologue/sdk"));
-  assert.deepEqual(fitMemoryItems({ items, counter: createConservativeCounter(), budgetTokens: memoryTokens(32_768, some.told) }).omitted, []);
+});
+
+test("116-5: in a small window the runtime sends just what had room, and the directory says the card is still to be opened", { timeout: 60_000 }, async () => {
+  const rig = await runRig({ context_tokens: 32_768 });
+  try {
+    const add = (operation_id: string, change: Parameters<MemoryService["changeCards"]>[1]) => rig.service.changeCards({ ...person, operation_id }, change);
+    const category_id = (await add("category", { action: "add-category", name: "Work", keeps: "Work", open_when: "Working" })).id!, id = (await add("card", { action: "add-card", category_id, name: "Ways of working", keeps: "Habits", open_when: "Before any work" })).id!;
+    await add("always", { action: "edit", id, always: true });
+    for (let at = 0; at < 45; at++) await rig.service.write({ ...person, operation_id: `habit-${at}` }, { text: `第 ${at} 条：写材料时先讲结论再讲原因，数字写清口径和日期，不确定的单独列出来`, card_id: id });
+    const recipe = (await rig.service.forRun({ ...rig.talking, work: { work_id: "small", title: "Release" } }, {}))!;
+    assert.deepEqual([recipe.pinned.length, recipe.directory!.cards.map(one => one.given)], [45, [true]]);
+    const view = await rig.start(recipe, "completed", [{ material_id: "memory-cards", title: "Memory cards", text: memoryDirectoryText(recipe.directory!) }]);
+    const sent = view.memory_recalled!.injected.length, body = rig.requests.at(-1)!;
+    assert.ok(sent > 5 && sent < 45, `${sent} of 45`);
+    assert.deepEqual(view.memory_recalled!.contexts!.at(-1)!.references.length, sent);
+    assert.ok(body.includes("Ways of working") && !/given\\*":\s*true/u.test(body), "it is as any other card");
+    assert.deepEqual(view.memory_recalled!.omitted, [], "the runtime left out nothing it was handed");
+  } finally { await rig.close(); }
 });

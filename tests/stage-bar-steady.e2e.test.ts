@@ -30,7 +30,7 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
       cancelAnimationFrame(window.__barFrame);
       const bar = document.querySelector('[data-${plugin}-stage-workspace] > .plugin-stage-detail-bar'), seen = window.__bar = [];
       const frame = () => {
-        const at = bar.offsetWidth ? [...bar.querySelectorAll(':scope > *, [data-form-tab]')].filter(node => node.offsetWidth && !node.matches('.plugin-stage-about'))
+        const at = bar.offsetWidth ? [...bar.querySelectorAll(':scope > *, [data-form-tab], .form-tools > button, .form-tools > details > summary')].filter(node => node.offsetWidth && !node.matches('.plugin-stage-about, [data-form-progress]'))
           .map(node => (node.dataset.${plugin}Back !== undefined ? 'back' : node.textContent.trim().split(/\\s+/).slice(0, 2).join(' ')) + '@' + node.offsetLeft + ',' + node.offsetTop).join(' | ') : '';
         if (at && seen.at(-1) !== at) seen.push(at);
         window.__barFrame = requestAnimationFrame(frame);
@@ -61,6 +61,10 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
         await child.waitFor(`document.querySelector('[data-form-tab=${tab}][aria-selected=true]') &&
           document.querySelector('[data-form-pane=${tab}]')?.checkVisibility()`);
         await idle();
+        if (tab === "preview") assert.ok(await child.evaluate(`(() => {
+          const progress = document.querySelector('[data-form-progress]');
+          return progress.checkVisibility() && progress.textContent.trim() && progress.scrollWidth <= progress.clientWidth + 1;
+        })()`));
         // Include a painted frame of the selected tab in the position history.
         await child.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
       }
@@ -68,8 +72,10 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
     const seen = await child.evaluate<string[]>("window.__bar");
     assert.equal(seen.length, 1, `${plugin} at ${width}px: the buttons moved\n${seen.join("\n")}`);
     const shown = await child.evaluate<{ title: number; status: boolean; overflow: number }>(`(() => {
-      const bar = document.querySelector('[data-${plugin}-stage-workspace] > .plugin-stage-detail-bar'), status = bar.querySelector('[data-${plugin}-editor-status]');
-      return { title: bar.querySelector('h1').clientWidth, status: status.scrollWidth <= status.clientWidth + 1, overflow: bar.scrollWidth - bar.clientWidth };
+      const workspace = document.querySelector('[data-${plugin}-stage-workspace]'), bar = workspace.querySelector(':scope > .plugin-stage-detail-bar');
+      const title = workspace.querySelector('${plugin === "form" ? "[data-form-title]" : ".plugin-stage-detail-bar h1"}');
+      const status = workspace.querySelector('[data-${plugin}-editor-status]');
+      return { title: title.clientWidth, status: status.scrollWidth <= status.clientWidth + 1, overflow: bar.scrollWidth - bar.clientWidth };
     })()`);
     assert.ok(shown.title >= 60 && shown.status && shown.overflow <= 1, `${plugin} at ${width}px: title, status and the bar's width ${JSON.stringify(shown)}`);
   }

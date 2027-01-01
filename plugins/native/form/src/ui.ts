@@ -20,22 +20,24 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
     --form-space: 20px;
     --form-rule: inset 0 -1px var(--hairline, var(--line));
   }
-  [data-form-stage-workspace] > .plugin-stage-detail-bar {
-    position: relative; z-index: 3; min-width: 0; max-width: 100%; flex-wrap: wrap; gap: 4px 8px;
-    padding-inline: var(--form-inset); padding-block: 12px;
-    .plugin-stage-back { display: inline-flex; gap: 3px; width: auto; padding-inline: 3px 6px; font-size: 13px; }
-    .form-tabs { flex: none; margin: 0; }
-    .form-tabs > [role=tab]::after { content: attr(aria-label); display: block; visibility: hidden; height: 0; font-weight: var(--weight-title); }
-    .form-tools { display: flex; margin-inline-start: auto; align-items: center; gap: 6px; }
-    [data-placement-slot]:empty { display: none; }
-    [data-form-fill] span:last-child { display: none; }
-    [data-form-progress] { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .plugin-stage-more-actions { max-width: min(18rem, 84vw); width: max-content; }
-    .plugin-stage-more-actions button { white-space: normal; overflow-wrap: anywhere; text-align: start; }
+  [data-form-stage-workspace] {
+    > .plugin-stage-detail-bar {
+      position: relative; z-index: 3; min-width: 0; max-width: 100%; flex-wrap: wrap; gap: 4px 8px;
+      padding-inline: var(--form-inset); padding-block: 12px;
+      .plugin-stage-back { display: inline-flex; gap: 3px; width: auto; padding-inline: 3px 6px; font-size: 13px; }
+      .form-tabs { flex: none; margin: 0; margin-inline-end: auto; }
+      .form-tabs > [role=tab]::after { content: attr(aria-label); display: block; visibility: hidden; height: 0; font-weight: var(--weight-title); }
+      .form-tools { display: flex; align-items: center; gap: 6px; }
+      [data-placement-slot]:empty { display: none; }
+      [data-form-fill] span:last-child { display: none; }
+      [data-form-progress] { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+      .plugin-stage-more-actions { max-width: min(18rem, 84vw); width: max-content; }
+      .plugin-stage-more-actions button { white-space: normal; overflow-wrap: anywhere; text-align: start; }
+    }
+    &:not([data-view=preview]) [data-form-progress],
+    &[data-view=preview] :is([data-form-publish], [data-form-fill]),
+    &:not([data-view=results]) :is([data-form-import], [data-form-export-csv]) { display: none; }
   }
-  [data-form-stage-workspace]:not([data-view=preview]) [data-form-progress],
-  [data-form-stage-workspace][data-view=preview] :is([data-form-publish], [data-form-fill]),
-  [data-form-stage-workspace]:not([data-view=results]) :is([data-form-import], [data-form-export-csv]) { display: none; }
   .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--form-inset); font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
   .form-status-note.is-error { color: var(--red); }
   .form-workspace {
@@ -255,6 +257,7 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
       [data-form-fill] span:first-of-type { display: none; }
       [data-form-fill] span:last-child { display: inline; }
       .form-tabs { gap: 0; }
+      [data-form-progress] { order: 1; flex-basis: 100%; text-align: end; }
     }
     .form-workspace { padding-block: 10px 36px; }
     .form-brief, .form-fields { grid-template-columns: var(--kind) max-content minmax(0, 1fr); gap: 3px 8px; }

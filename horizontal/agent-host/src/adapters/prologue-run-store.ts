@@ -344,6 +344,8 @@ export class PrologueRunStore {
       // Written while the session was being read: what was read may be from before it.
       const checks = this.#heardChecks.get(run_id);
       if (checks) record.state.checks = checks;
+      // From here on the record hears for itself. Kept, this would stand over what comes later, once the round is read back again.
+      this.#heardChecks.delete(run_id);
       this.#following.delete(run_id);
       this.#runs.set(run_id, record);
     }

@@ -186,7 +186,7 @@ test("a note of the platform's in the middle of a round stands where it was read
   await f.host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "workspace-auto");
   await say("Add the package."); await say("Is all done?");
   assert.equal(script.length, 0);
-  assert.match(JSON.stringify(requests.at(-1)!.messages), /Platform notice, not from the person/);
+  assert.match(JSON.stringify(requests.at(-1)!.messages), /This turn changed the project's structure/);
   goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the next round");
 });
 

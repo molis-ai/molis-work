@@ -7,14 +7,18 @@ import test, { type TestContext } from "node:test";
 import {
   LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { onPluginActivationRevoked, pluginCallSignal, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import type { StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { homeKey, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { ownersOf } from "./fixtures/isolated-host.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
+import { studioHome } from "./fixtures/studio-home.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
 
 const pluginId = "080f81e9-82e1-416f-854a-6129b37fd6da";
 const action: ActionDefinition = { capability_id: "callbackcontext.read", operation: "query", action: {
@@ -116,17 +120,17 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
  * A running plugin whose one action waits until `release()` or until its signal ends it, and reports the signal it was handed. Either
  * way it then writes the way a plugin does, through the `beforeEffect` it was handed and only once that returns; `writes()` counts the
  * records written. `call()` goes through the handler the Runtime registered, as the action gateway does; `handler()` is the one
- * registered last.
+ * registered last. It runs in the space `project_id`, of `home` where one is named.
  */
-async function waitingPlugin(t: TestContext, pluginUuid: string) {
+async function waitingPlugin(t: TestContext, pluginUuid: string, { home, project_id = "sample" }: { readonly home?: string; readonly project_id?: string } = {}) {
   const registrations: ActionProviderRegistration[] = [], waiting: { signal: AbortSignal | undefined; release(): void }[] = [];
-  let written = 0;
+  let written = 0, context!: PluginStartContext;
   const definition: PluginDefinition = {
     manifest: { plugin_uuid: pluginUuid, name: "Waiting",
       publisher: { publisher_id: "callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] }, actions: [action] },
-    start: async () => ({ views: [], actions: [{ ...action, handle: view => new Promise<true>((resolve, reject) => {
+    start: async started => (context = started, { views: [], actions: [{ ...action, handle: view => new Promise<true>((resolve, reject) => {
       const signal = view.signal;
       const write = () => { (async () => { await view.beforeEffect!(); written++; })().then(() => resolve(true), reject); };
       waiting.push({ signal, release: write });
@@ -134,7 +138,7 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
     }) }] }),
   };
   const runtime = new PluginRuntime(undefined, undefined, {
-    owners: ownersOf(), actions: { project_id: "sample", registry: {
+    owners: ownersOf(), ...home ? { home: homeKey(home) } : {}, actions: { project_id, registry: {
       registerProvider(registration) {
         registrations.push(registration);
         return () => { registrations.splice(registrations.indexOf(registration), 1); };
@@ -144,7 +148,7 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
   const install = runtime.install({ definition: preinstalled(definition), deployment: "local" }).install;
   t.after(async () => { await runtime.stop(install.install_id); });
   assert.equal((await runtime.start(install.install_id)).install.state, "running");
-  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "sample", permissions: [], beforeEffect: async () => undefined };
+  const caller: ActionExecutionContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id, permissions: [], beforeEffect: async () => undefined };
   const handler = () => registrations.at(-1)!.handlers[0]!;
   /** Starts a call and returns it once its handler waits, with what it was handed. */
   const call = async (through = handler()) => {
@@ -153,7 +157,7 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
     while (waiting.length === index) await new Promise(resolve => setImmediate(resolve));
     return { result, ...waiting[index]! };
   };
-  return { runtime, install_id: install.install_id, handler, call, writes: () => written };
+  return { runtime, install_id: install.install_id, context: () => context, handler, call, writes: () => written };
 }
 
 test("113 N C-09 S-18 switching a plugin off ends the calls it has under way at once; switched on again, its new calls run", async t => {
@@ -197,6 +201,62 @@ test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way 
   assert.equal(await bystander.result, true);
   assert.equal(plugin.writes(), 1, "only the call begun after the revocation wrote");
   assert.equal(other.writes(), 1, "another plugin's write goes through");
+});
+
+test("C-09 S-18 a grant revoked in one Home ends what the plugin has under way in every space of that Home, and nothing it has in another Home", async t => {
+  const pluginUuid = "4f0c2a8e-6b1d-4e57-9a3c-2d8e1f7b6a04", me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
+  const grant = { scope: { kind: "partition", partitionId: "sample" }, subjectKey: `plugin:${pluginUuid}`, capability: "action:callbackcontext.read", origin: "explicit_grant" } as const;
+  const permissionsOf = (home?: string) => {
+    const { service, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
+    t.after(() => { close(); if (home) { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); } });
+    return async () => { await service.revoke(me, (await service.recordGrant(me, grant)).grantId); };
+  };
+  const [here, there] = [1, 2].map(() => realpathSync(mkdtempSync(join(tmpdir(), "molis-callback-homes-")))) as [string, string];
+  const revokeHere = permissionsOf(here), revokeThere = permissionsOf(there), revokeHomeless = permissionsOf();
+  // A copy of a space keeps its id, so the plugin runs in "sample" of both Homes. The last one is not said to be in any.
+  const places = { here: { home: here }, besides: { home: here, project_id: "second" }, there: { home: there }, unsaid: {} };
+  const running = await Promise.all(Object.entries(places).map(async ([name, place]) => ({ name, plugin: await waitingPlugin(t, pluginUuid, place) })));
+  /** Whose call, pending question to the person and kept work end as `revoke` is done. */
+  const endedBy = async (revoke: () => Promise<void>) => {
+    const begun = await Promise.all(running.map(async ({ name, plugin }) => {
+      let told = 0;
+      const stop = onPluginActivationRevoked(plugin.context(), () => { told++; });
+      return { name, plugin, stop, told: () => told, call: await plugin.call(), written: plugin.writes(),
+        question: pluginCallSignal(plugin.context(), undefined, { scopeKey: permissionScopeKey(grant.scope), capability: grant.capability })! };
+    }));
+    await revoke();
+    const ended: string[] = [];
+    for (const { name, plugin, stop, told, call, written, question } of begun) {
+      stop();
+      const over = call.signal!.aborted;
+      assert.deepEqual([question.aborted, told() > 0], [over, over], `${name}: a question to the person and kept work go as the call does`);
+      if (over) { ended.push(name); await assert.rejects(call.result, { code: "plugin.grant_denied" }, name); }
+      else { call.release(); assert.equal(await call.result, true, name); }
+      assert.equal(plugin.writes() - written, over ? 0 : 1, `${name}: only a call that was not ended writes`);
+    }
+    return ended;
+  };
+  assert.deepEqual(await endedBy(revokeHere), ["here", "besides", "unsaid"]);
+  assert.deepEqual(await endedBy(revokeThere), ["there", "unsaid"]);
+  assert.deepEqual(await endedBy(revokeHomeless), ["unsaid"], "a Host without a Home holds no grants of a Home's");
+});
+
+test("C-09 S-18 trying a draft with a plugin the person uses, which may reach less in the sandbox, leaves the call they have under way with it to its end", { timeout: 180_000 }, async t => {
+  const h = await studioHome(t), slow = { query: true, permissions: ["files:read"], scheduling: "concurrent" } as const;
+  const peer = await h.built("Peer", `export default { start() { const open: (() => void)[] = []; return { actions: [
+    { capability_id: "peer.wait", handle(caller: any) { return new Promise((done, stop) => { open.push(() => done({ ended: "by itself" })); caller.signal?.addEventListener("abort", () => stop(caller.signal.reason)); }); } },
+    { capability_id: "peer.waiting", handle() { return { calls: open.length }; } },
+    { capability_id: "peer.end", handle() { for (const end of open) end(); return {}; } },
+  ] }; } };\n`, { permissions: ["materials:fetch", "files:read"].map(permission => ({ permission, reason: "pages" })), actions: ["peer.wait", "peer.waiting", "peer.end"].map(id => declaredAction(id, slow)) });
+  await h.install((await h.drafts.package(peer.build_uuid)).bundle);
+  const user = await h.built("User", "export default { start() { return { actions: [{ capability_id: 'user.a', handle() { return {}; } }] }; } };\n", { permissions: [],
+    requires: [{ capability_id: "peer.wait", optional: true, reason: "to work with" }], actions: [declaredAction("user.a")] });
+  const call = h.installed(peer.plugin_uuid, "peer.wait").catch((error: { code?: string }) => ({ ended: error.code }));
+  while ((await h.installed(peer.plugin_uuid, "peer.waiting") as { calls: number }).calls === 0) await new Promise(resolve => setTimeout(resolve, 20));
+  const report = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid: user.build_uuid });
+  assert.deepEqual(report.beside?.map(({ ok }) => ok), [true], JSON.stringify(report.beside));
+  await h.installed(peer.plugin_uuid, "peer.end");
+  assert.deepEqual(await call, { ended: "by itself" });
 });
 
 test("113 N C-09 S-18 switching off a plugin that delegated a call through its action directory ends the nested call it is waiting on at once", { timeout: 60_000 }, async t => {

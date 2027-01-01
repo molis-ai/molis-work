@@ -967,6 +967,25 @@ test("each message is drawn on once: the ones before it say what it is about, ca
   assert.deepEqual([learned.map(one => one.outcome), (await service.list(person)).items.map(one => one.evidence[0]!.text)], [["written"], [now.text]]);
 });
 
+test("a message with a provider's key in it is left out, and the others of the round are still learned from; alone, it costs no model call", { timeout: 60_000 }, async t => {
+  const { service, sources, setGeneration, model, learn } = await memoryHome(t), prompts: string[] = [], key = ["sk-", "a1b2".repeat(8)].join("");
+  setGeneration(async (prompt, options) => { prompts.push(prompt); return model.generate(prompt, options); });
+  const wish = sources.add("wish", "以后周报都把风险放最前面"), keyed = sources.add("keyed", `接口用这个：${key}`), before = sources.add("before", `昨天那个是 ${key}`);
+  model.set([{ ...riskFirst, quote: wish.text }]);
+  const both = await learnFromWork(service, { caller: { ...inWork("work-1", "周报"), operation_id: "both" }, said: [keyed.text, wish.text], sources: [keyed, wish], earlier: [before] });
+  assert.deepEqual([both.learned.map(one => one.outcome), both.formation?.outcome], [["written"], "completed"]);
+  assert.ok(prompts.length === 1 && prompts[0]!.includes(wish.text) && !prompts[0]!.includes(key), "nor does the model see it, among what came before either");
+  const alone = await learnFromWork(service, { caller: { ...inWork("work-2", "周报"), operation_id: "alone" }, said: [keyed.text], sources: [keyed] });
+  assert.deepEqual([alone.learned, alone.formation?.outcome, prompts.length], [[], "skipped", 1]);
+  // Until it is named, a conversation goes by its first message, and what is kept from it says which one it is from.
+  const named = inWork("work-3", keyed.text), lesson = { kind: "experience" as const, text: "预热缓存后再发布，告警更少", quote: "上次预热缓存以后告警就少了", basis: "explicit" as const };
+  assert.deepEqual((await learn({ ...named, operation_id: "named" }, { said: [lesson.quote], proposals: [lesson] })).map(one => one.outcome), ["written"]);
+  const waiting = await service.propose({ ...named, operation_id: "suggest" }, { text: "发布前先跑冒烟测试", kind: "convention", basis: "inferred", why: "这周说过两次", from: "work" });
+  assert.equal((await service.accept({ ...person, operation_id: "accept" }, waiting.candidate_id, {})).candidate.state, "accepted");
+  const kept = (await service.list(person)).items;
+  assert.ok(kept.length === 3 && kept.every(one => one.origin && !one.origin.includes(key)));
+});
+
 test("whether a remark is worth keeping is the model's call in any language; only an empty round, no place, or 'don't remember' stops it", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
   const work = inWork("plain-1", "PR");

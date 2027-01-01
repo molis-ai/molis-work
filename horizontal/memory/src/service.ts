@@ -31,7 +31,7 @@ import { createMemoryScopeCommands, viewedSpaces, type MemoryHabitsRequest, type
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
-import { refusedAsNothing, formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
+import { refusedAsNothing, formatMemoryDate, memoryErrors, personOnly, withoutKeys, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { isMemoryForgotten } from "./upkeep-steps.js";
 import { createMemoryWrites } from "./writes.js";
@@ -194,6 +194,8 @@ export class MemoryService {
     return { isForgotten: phase.hidden, cleanupPending: phase.pending };
   }
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
+  /** Of these messages, those a memory may rest on: one with a provider's key in it is none (`support.ts`). */
+  withoutKeys<Source extends { readonly text: string }>(caller: MemoryCaller, sources: readonly Source[]): Promise<Source[]> { return withoutKeys(this.ports.backend, caller, sources); }
   /**
    * Whether an AI in another conversation may be shown these words of an earlier one: not what was said while that was in 无痕, or before it was
    * turned off, and not a message of the person's a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.

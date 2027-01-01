@@ -58,8 +58,16 @@ test("115-5 export includes the whole saved history before and after the first l
   const c = await codingPage(t, () => cogniaModelResponse("已核对。"));
   const source = await c.make(), received = await c.make(), project_id = c.f.project.project_id;
   const secret = "sk-" + "river".repeat(6), first = "原设备的开场", second = "原设备的追问", local = "本机接着问";
-  await c.round(source, first + " " + secret);
+  const opening = first + " " + secret, original = await c.round(source, opening);
+  const continued = await c.ok<{ run: { ref: AgentRunRef } }>(`/${source}/runs`, {
+    task: "根据前轮回执继续", continued_from: original.ref, intent: "execute", workspace_id: c.f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+  });
+  const resumed = await c.f.ended(continued.run.ref);
+  assert.equal(resumed.phase, "completed");
+  assert.deepEqual(resumed.original_input?.ref, original.original_input?.ref);
   await c.round(source, second);
+  const repeated = await c.round(source, opening);
+  assert.notEqual(repeated.original_input?.ref.input_id, original.original_input?.ref.input_id, "sending the same words again is a new request");
   const from = (await c.read(source)).session.runtime_session_id!;
   const json = await ensureSystemAgentService(c.f.host, c.f.home).savedHistory.read(from,
     { project_id, plugin_id: builtinPluginUuid("coding"), actor_id: LOCAL_PERSON_ACTOR_ID }, () => {});
@@ -67,24 +75,28 @@ test("115-5 export includes the whole saved history before and after the first l
   t.after(() => library.close());
   await library.database.transaction(tx => tx.run("INSERT INTO coding_saved_history VALUES (?,?,?)", [received, from, json]));
   const shown = await c.ok<Read>(`/${received}?window=1`);
-  assert.deepEqual([shown.saved_history.total, shown.saved_history.offset, shown.session.runtime_session_id], [2, 1, null]);
+  assert.deepEqual([shown.saved_history.total, shown.saved_history.offset, shown.session.runtime_session_id], [4, 3, null]);
   const check = async (phrases: string[]) => {
     for (const format of ["markdown", "html"]) {
       const file = await c.ok<AgentConversationExport>(`/${received}/export?format=${format}`);
-      assert.equal(file.rounds, phrases.length);
+      assert.equal(file.rounds, phrases.length + 1, "the continuation keeps its answer without repeating the opening");
       assert.ok(!file.text.includes(secret));
+      assert.equal(file.text.split("已核对。").length - 1, file.rounds);
+      for (const phrase of [first, second, local]) {
+        assert.equal(file.text.split(phrase).length - 1, phrases.filter(word => word === phrase).length, `${phrase} per distinct input (${format})`);
+      }
       let previous = -1;
       for (const phrase of phrases) {
-        const at = file.text.indexOf(phrase);
-        assert.ok(at > previous && at === file.text.lastIndexOf(phrase), `${phrase} once, in order (${format})`);
+        const at = file.text.indexOf(phrase, previous + 1);
+        assert.ok(at > previous, `${phrase} in order (${format})`);
         previous = at;
       }
     }
   };
-  await check([first, second]);
+  await check([first, second, first]);
   assert.equal((await c.read(received)).session.runtime_session_id, null);
   await c.round(received, local);
-  await check([first, second, local]);
+  await check([first, second, first, local]);
   await library.database.transaction(tx => tx.run("UPDATE coding_saved_history SET archive_json=? WHERE session_id=?", ["{}", received]));
   assert.notEqual((await c.refused(`/${received}/export?format=markdown`)).status, 200, "never pass a partial file off as complete");
 });

@@ -73,7 +73,7 @@ async function endConversationParts(
   on?: { readonly board: string; readonly node: string },
   before?: () => Promise<void>,
 ): Promise<number> {
-  const saved = await ctx.indexOf(session), own = await ctx.conversation(session);
+  const saved = await ctx.indexOf(session), own = await ctx.conversation(saved);
   // One the app was killed over is held by whoever handed it out since: whose it is its last round says, and its board this conversation's record.
   const from = saved.handed_from?.board;
   const boards = new Set([...elsewhereBoards(ctx, saved, own).map(({ ref }) => ref.id), ...(from && ctx.owners.get(from)?.kind === "conversation" ? [from] : [])]);
@@ -93,7 +93,7 @@ async function endConversationParts(
 }
 
 async function findConversationBinding(ctx: BoardRegistryContext, session: string, opens: RoundOpens): Promise<{ board: string; node?: string; requestKey?: string }> {
-  const saved = await ctx.indexOf(session), ref = await ctx.conversation(session), handed = handedStepsFor(ctx, saved, ref, opens);
+  const saved = await ctx.indexOf(session), ref = await ctx.conversation(saved), handed = handedStepsFor(ctx, saved, ref, opens);
   for (const { ref: board, node } of [...stepsOf(ctx.runtime.boards.get(ref)), ...handed]) {
     const continuation = goesOnContinuation(ctx.runtime, session, node, opens.wait);
     if (!continuation) continue;
@@ -112,7 +112,7 @@ async function findConversationBinding(ctx: BoardRegistryContext, session: strin
 }
 
 async function readConversationBoardFor(ctx: BoardRegistryContext, session: string, opens: RoundOpens): Promise<string> {
-  const saved = await ctx.indexOf(session), ref = await ctx.conversation(session), handed = handedStepsFor(ctx, saved, ref, opens);
+  const saved = await ctx.indexOf(session), ref = await ctx.conversation(saved), handed = handedStepsFor(ctx, saved, ref, opens);
   for (const { ref: board, node } of [...stepsOf(ctx.runtime.boards.get(ref)), ...handed]) {
     const continuation = goesOnContinuation(ctx.runtime, session, node, opens.wait);
     if (continuation && !await continuationUsed(ctx.runtime, continuation)) return board.id;
@@ -130,7 +130,7 @@ async function endConversationBoard(
   closing.add(session);
   try {
     await stopRound();
-    const saved = await ctx.indexOf(session), ref = await ctx.conversation(session);
+    const saved = await ctx.indexOf(session), ref = await ctx.conversation(saved);
     await endConversationParts(ctx, session, saved.owner.actor_id, tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled");
     let open: Node[] = [];
     for (let tries = 0; ; tries++) {
@@ -188,6 +188,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   /** The queued round a conversation's start took out of the queue, by its wait, until a round of it is accepted. */
   const taken = new Map<string, string>();
   const project = createProjectBoardProjection(ctx, live, closing, taken);
+  const open = async (session: string) => ctx.conversation(await ctx.indexOf(session));
 
   return {
     endParts: (session: string, actor_id: string | undefined, note: string, on?: { readonly board: string; readonly node: string }, before?: () => Promise<void>) =>
@@ -198,7 +199,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     /** The board a conversation has, once one was opened for it. */
     boardOf: (session: string): string | undefined => { for (const [board, owner] of ctx.owners) if (owner.kind === "conversation" && owner.session === session) return board; return undefined; },
     /** The conversation's board; the same key reopens it, and after a reset its first use makes it again. */
-    open: (session: string) => ctx.conversation(session),
+    open,
     /** The project's board. */
     projectBoard: ctx.projectBoard,
     /**
@@ -207,10 +208,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * conversation's board (a part of a work handed to it), whose round ends with it; else on its own board alone.
      */
     bindingFor: (session: string, opens: RoundOpens = {}) => findConversationBinding(ctx, session, opens),
-    async read(session: string): Promise<Board> { return runtime.boards.get(await ctx.conversation(session)); },
+    async read(session: string): Promise<Board> { return runtime.boards.get(await open(session)); },
     /** The conversation goes on in `to`: from now its board, what its rounds cover and who queued behind it are that session's. */
     async moved(from: string, to: string): Promise<void> {
-      const saved = await ctx.indexOf(to), ref = await ctx.conversation(to), projectId = saved.owner.project_id;
+      const saved = await ctx.indexOf(to), ref = await ctx.conversation(saved), projectId = saved.owner.project_id;
       ctx.owners.set(ref.id, { kind: "conversation", session: to, project: projectId });
       await ctx.serial(projectId, async () => {
         const held = await ctx.scopesOf(projectId), scope = held[from];
@@ -224,7 +225,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     /** This conversation's board and its project's board, by id (opaque), for the round's dynamic context. */
     async ids(session: string): Promise<{ conversation: string; project: string }> {
       const saved = await ctx.indexOf(session);
-      return { conversation: (await ctx.conversation(session)).id, project: (await ctx.projectBoard(saved.owner.project_id)).id };
+      return { conversation: (await ctx.conversation(saved)).id, project: (await ctx.projectBoard(saved.owner.project_id)).id };
     },
     /** Read-only board id this round stands on (its parent work's board when delegated, else its own conversation board). */
     boardFor: (session: string, opens: RoundOpens = {}) => readConversationBoardFor(ctx, session, opens),
@@ -232,7 +233,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     end: (session: string, stopRound: () => Promise<void>) => endConversationBoard(ctx, project.sync, closing, session, stopRound),
     /** A conversation is deleted, after its `end` cancelled its project cell: its board goes. */
     async remove(session: string): Promise<void> {
-      const saved = await ctx.indexOf(session), ref = await ctx.conversation(session);
+      const saved = await ctx.indexOf(session), ref = await ctx.conversation(saved);
       await runtime.boards.remove(ref);
       ctx.owners.delete(ref.id);
       ctx.opening.delete(conversationBoardKey(saved.conversation ?? session));

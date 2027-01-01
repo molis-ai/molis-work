@@ -260,6 +260,13 @@
       }
     },
     "workbench.assistant-reading.hide-changes": "Hide changes",
+    "workbench.assistant-reading.files-more": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{names} and others, {n} file in all",
+        "other": "{names} and others, {n} files in all"
+      }
+    },
     "workbench.assistant-reading.changes-failed": "Couldn’t load changes. Select “See changes” to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
     "workbench.assistant-reading.held-by": "Stopped by “{name}”: {said}",
@@ -10835,7 +10842,7 @@
     "workbench.settings-assistant.plugin-integration-diagnostics": "Plugin integration diagnostics",
     "workbench.settings-assistant.read": "Read",
     "workbench.settings-assistant.readable-objects": "readable objects: {kinds}",
-    "workbench.settings-assistant.reads-used-directly-each-change-asks-confirm-its": "Reads run directly. Undoable changes run directly and can be undone anytime. Other changes ask you to confirm what they do, and irreversible ones always require confirmation.",
+    "workbench.settings-assistant.reads-used-directly-each-change-asks-confirm-its": "Reads run directly. Undoable changes run directly and can be undone anytime. Files in read-write folders are changed directly and listed under the reply. Other changes ask you to confirm what they do, and irreversible ones always require confirmation.",
     "workbench.settings-assistant.remove": "Remove",
     "workbench.settings-assistant.result-links": "Result links",
     "workbench.settings-assistant.scope": "Scope",

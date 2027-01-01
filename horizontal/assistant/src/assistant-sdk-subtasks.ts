@@ -395,7 +395,7 @@ export class AssistantSdkSubtasks {
   }
 
   async command(workId: string, parentRunId: string, childId: string, input: AgentSubagentCommand,
-    caller: { original?: Omit<HostOfferedOriginalInput, "action">; beforeEffect(): Promise<void>; assertCurrent(): void },
+    caller: { original?: Omit<HostOfferedOriginalInput, "action">; by_person?: true; beforeEffect(): Promise<void>; assertCurrent(): void },
     fromParent?: AgentParentAnswer) {
     input = structuredClone(input);
     return withSubtaskInput(this.env, workId, parentRunId, async ({ work, adapter, run, port, assertInput }) => {
@@ -410,7 +410,7 @@ export class AssistantSdkSubtasks {
       if (proof && proof.reservation !== await port.admission?.(run!, input.child_run)) {
         throw assistantErrors.stale("Question authority changed", { key: "workbench.agent-host.error.handout-question" });
       }
-      const outcome = await port.command(run!, childId, input, { actor_id: this.env.actorId, original_text: text, ...(fromParent && { fromParent }), execution: { ...execution, work: assistantAgentWork(work),
+      const outcome = await port.command(run!, childId, input, { actor_id: this.env.actorId, ...(caller.by_person ? { by_person: true } : {}), original_text: text, ...(fromParent && { fromParent }), execution: { ...execution, work: assistantAgentWork(work),
         childSlot: session => this.env.delegations.dispatches.helperSlot(conversationOf(work), session, () => assertWorkCurrent(this.env, work)),
         beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
         assertBeforeStart: () => { proof?.assertCurrent(); requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },

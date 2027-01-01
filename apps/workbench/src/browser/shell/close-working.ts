@@ -25,26 +25,32 @@ export function endingWith(state: Pick<WorkspaceState, "panes" | "side">, closin
 /** The tabs that go when the person closes this one: a plugin's own tab takes its whole group. */
 export const closedWith = (ops: Pick<TabOps, "pluginGroup">, pane: Pane, tab: Tab): Tab[] => tab.kind === "plugin" ? ops.pluginGroup(pane, tab.plugin) : [tab];
 
+/** Tabs the person agreed to close, whose work is being stopped: pressed again, they are not asked about again. */
+const stopping = new WeakSet<Tab>();
+
 /**
  * The person closes a tab. What is under way in it and is open nowhere else stops with it, so they are asked first (§5.9, 32); with nothing under
  * way the tab just closes. One that could not be stopped stays open: it would go on with nobody seeing it.
  */
-export function closeAsked(state: WorkspaceState, ops: Pick<TabOps, "pluginGroup">, route: (path: string) => string, pane: Pane | undefined, tab: Tab | undefined, close: () => void): void {
+export function closeAsked(state: WorkspaceState, ops: Pick<TabOps, "pluginGroup">, host: { route(path: string): string; say?(words: string): void }, pane: Pane | undefined, tab: Tab | undefined, close: () => void): void {
+  if (tab && stopping.has(tab)) return;
   const ending = pane && tab ? endingWith(state, closedWith(ops, pane, tab), attentionStore().read().tasks?.tasks ?? []) : [];
-  if (!ending.length) { close(); return; }
+  if (!ending.length || !tab) { close(); return; }
   void (async () => {
-    const word = (name: string, values?: Record<string, string | number>) => t.text(`workbench.tab-workspace-menus.${name}`, values);
     const agreed = await openPageDialog({
-      title: ending.length === 1 ? word("close-working", { title: ending[0]!.task.title }) : word("close-working-many", { count: ending.length }),
-      body: word("close-working-note"), confirmLabel: word("close-working-confirm"),
+      title: ending.length === 1 ? t.text("workbench.tab-workspace-menus.close-working", { title: ending[0]!.task.title }) : t.text("workbench.tab-workspace-menus.close-working-many", { count: ending.length }),
+      body: t.text("workbench.tab-workspace-menus.close-working-note"), confirmLabel: t.text("workbench.tab-workspace-menus.close-working-confirm"),
     });
     if (agreed !== true) return;
+    stopping.add(tab);
+    // Stopping waits for what is running to let go, which can take seconds: say so once it is not immediate.
+    const slow = setTimeout(() => host.say?.(t.text("common.run-state.stopping")), 300);
     try {
-      await Promise.all(ending.map(({ task, command }) => molisWorkRequest(route("/api/mainline/tasks/command"), { body: { source: task.source, subject: task.subject, command } })));
+      await Promise.all(ending.map(({ task, command }) => molisWorkRequest(host.route("/api/mainline/tasks/command"), { body: { source: task.source, subject: task.subject, command } })));
     } catch (error) {
       // It may have ended by itself while the person was asked: then there is nothing left to stop, and the tab may close.
       if ((error as { code?: string }).code !== "mainline.task_changed") { toastFailure(error); return; }
-    }
+    } finally { clearTimeout(slow); stopping.delete(tab); }
     close();
   })();
 }

@@ -388,7 +388,7 @@ export function createPlaces(workspace: PlacesWorkspace) {
     /** The person's own close, which asks first where work would stop with the tab. `after`: once it is closed. */
     closeByPerson(paneId: string, tabId: string | undefined, after?: () => void) {
       const pane = workspace.panes.paneById(paneId);
-      closeAsked(workspace.state, workspace.ops, workspace.host.route, pane, pane?.tabs.find((tab) => tab.id === tabId), () => {
+      closeAsked(workspace.state, workspace.ops, { route: workspace.host.route, say: (words) => workspace.showToast?.(words) }, pane, pane?.tabs.find((tab) => tab.id === tabId), () => {
         closeTabBackInWorkspace(workspace, paneId, tabId);
         after?.();
       });

@@ -32,9 +32,9 @@ test("with nothing under way a tab closes at once, without asking and without a 
   let closed = 0;
   try {
     globalThis.molisWorkAttention = { read: () => ({ tasks: { tasks: [working("b")], issues: [] } }) } as never;
-    closeAsked(at, { pluginGroup: pane => pane.tabs }, path => path, at.panes[0], a, () => { closed += 1; });
+    closeAsked(at, { pluginGroup: pane => pane.tabs }, { route: path => path }, at.panes[0], a, () => { closed += 1; });
     assert.equal(closed, 1);
-    closeAsked(at, { pluginGroup: pane => pane.tabs }, path => path, undefined, undefined, () => { closed += 1; });
+    closeAsked(at, { pluginGroup: pane => pane.tabs }, { route: path => path }, undefined, undefined, () => { closed += 1; });
     assert.equal(closed, 2);
   } finally { globalThis.molisWorkAttention = before; }
 });

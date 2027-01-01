@@ -28,7 +28,7 @@ const WHILE_WORKING = 3000;
 /** Which draft was open here, so that coming back finds it as it was. */
 const OPEN = "studio-open";
 
-/** Which copy of a space a draft is tried on here, so that a page that is loaded again finds it while it stands. */
+/** What the person picked to try a draft with, so that a page that is loaded again goes on with it: a copy of a space only while it stands. */
 const ON_DATA = "studio-data";
 
 /** One draft as it is open on the page. */
@@ -471,7 +471,7 @@ function studioPage(host: StudioHost): void {
     use: (value, one, name) => one.tool.use(value, name),
     "data-again": (_value, one) => one.tool.renew(),
     "data-mend": (value, one) => doing(one, "data-mend", async () => { const [step, code] = value.split(" "); await say(one.id, t("plugin-builder.page.data.mend.said", { step: t(step === "start" ? "plugin-builder.page.data.step-start" : "plugin-builder.page.data.step-prepare"), code: code! }), [], crypto.randomUUID()); }),
-    join: (_value, one) => doing(one, "join", async () => { const was = triedOn.get(one.id)!; await call("spaces.join", { build_uuid: one.id, space: was.space }); was.joined = true; await one.tool.use("own"); }),
+    join: (_value, one) => doing(one, "join", async () => { const was = triedOn.get(one.id)!; await call("spaces.join", { build_uuid: one.id, space: was.space }); was.joined = true; }),
     "tool-again": (_value, one) => { one.tool.again(); paint(one); },
     "open-plugin": (_value, one) => { host.openPlugin(one.facts!.draft.plugin_uuid); },
     delete: (_value, one) => doing(one, "delete", async () => {

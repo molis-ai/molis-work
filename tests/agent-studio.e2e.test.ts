@@ -936,11 +936,12 @@ test("114-2 a plugin the person keeps is tried on a copy of a project and added 
   await page.waitFor("Boolean(document.querySelector('[data-act=join]')?.checkVisibility())", WAIT_MS);
   await page.click("[data-act=join]");
   await page.waitFor("!document.querySelector('[data-act=join]')", WAIT_MS);
-  await inUse();
   await real("notes.add", { text: "Boats at nine" });
 
-  await pick(projectId);
+  // They are on the copy still, as nobody but them goes to what is really theirs. Made again, it has what is there by now.
   await stands(true);
+  assert.deepEqual(await notes(), []);
+  await page.click("[data-act=data-again]");
   await tool.waitFor("document.querySelector('#sandbox-note-list li')?.textContent === 'Boats at nine'", WAIT_MS);
   // The draft's page never asks to hear of changes: what keeps its copy there is the page around it.
   assert.ok(streams.length > 0, "somebody is known to look at the copy");

@@ -336,7 +336,6 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
   }
 }
 
-/** Where the tool will stand, or cannot stand now: its name, alone on the page's own ground, and one line of how it is with it. */
 /** What the draft is tried with: what it is used with now (`own`), which is the start data until it is installed; the start data; or a copy of one of the person's spaces. */
 export type OnData = { readonly kind: "own" } | { readonly kind: "start" } | { readonly kind: "space"; readonly space: string; readonly name: string };
 /** The names of plugins and spaces as they stand in a sentence. */
@@ -375,6 +374,7 @@ function joinView({ join }: PanelState, busy: string | null): string {
     : `<span class="as-buttons">${press("join", t("plugin-builder.page.join", { name: join.name }), { variant: "primary", size: "md", loading: busy === "join" })}</span>`}</div>`;
 }
 
+/** Where the tool will stand, or cannot stand now: its name, alone on the page's own ground, and one line of how it is with it. */
 export const cardView = (name: string, note: string, more = ""): string => `<div class="as-card"><h2 class="as-name" aria-label="${esc(name)}">${named(name)}</h2><p class="as-note">${esc(note)}</p>${more}</div>`;
 
 export function codeView(files: readonly StudioDraftFile[], open: string | null, text: string | null): string {

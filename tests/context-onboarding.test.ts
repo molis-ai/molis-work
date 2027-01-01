@@ -973,7 +973,7 @@ test("118-3 a ready-made scene picked after a talk with the Assistant does not t
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   for (const pick of [undefined, { scene_id: 'scene' }]) {
     const id = randomUUID();
-    withContextJourneys(dir, store => { const journey = store.create(id); Object.assign(journey, { phase: 'arranging', arrangement: { target: 'new_project', proposal }, wish: '办放映会', ...(pick && { pick }) }); store.save(journey); });
+    withContextJourneys(dir, store => { const journey = store.create(id); Object.assign(journey, { phase: 'arranging', arrangement: { target: 'new_project', wish: '办放映会', proposal }, ...(pick && { pick }) }); store.save(journey); });
     assert.equal(withContextJourneys(dir, store => store.latestIncomplete())?.title, pick ? '办放映会' : '河岸放映会');
     const done = await adoptContextJourney(dir, id, { adoption_id: await ports.land(pick ? '写代码' : '河岸放映会') }, ports);
     assert.equal(done.phase, 'complete', done.error ?? '');

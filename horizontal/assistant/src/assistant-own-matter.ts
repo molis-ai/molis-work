@@ -71,9 +71,10 @@ export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
     const read = (input: object) => client.invoke(mainline(mainlineItemActions.read.capability_id), input, FOR_MODEL) as Promise<MainlineReadResult>;
     const { mainline: { items, completed } } = await read({}), open = items.filter(item => !completed.includes(item.item_id));
     // Only a plugin's own object can be done without the person having put the item away: its plugin is asked where there is one.
-    const done = new Set(open.some(item => item.source) ? (await read({ counts: true })).counts?.done : []);
+    const counts = open.some(item => item.source) ? (await read({ counts: true })).counts : undefined;
+    const closed = new Set([...(counts?.done ?? []), ...(counts?.unread ?? [])]);
     const named = await Promise.all(open.map(async ({ item_id, name, source }): Promise<OpenMatter[]> => {
-      if (done.has(item_id) || ports.keptFromAi({ kind: WORK_ITEM_KIND, id: item_id }) || source && ports.keptFromAi(source)) return [];
+      if (closed.has(item_id) || ports.keptFromAi({ kind: WORK_ITEM_KIND, id: item_id }) || source && ports.keptFromAi(source)) return [];
       // One whose owner does not give its name to a model has none to choose it by.
       const said = source ? await client.invoke(mainline(mainlineActions.open.capability_id), { subject: source }, FOR_MODEL).then(found => (found as ObjectOpenResult).title, () => undefined) : name;
       return said?.trim() ? [{ item_id, name: said }] : [];

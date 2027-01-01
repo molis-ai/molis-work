@@ -84,16 +84,24 @@ function validateSendInput(deps: SendDeps, input: AssistantSendInput, caller: As
   return { author, text, original_input, materials, context, hand_to: checkNamed(input) };
 }
 
+type ReadyGate = { readonly promise: Promise<boolean>; resolve(ready: boolean): void };
+function readyGate(): ReadyGate {
+  let resolve!: (ready: boolean) => void;
+  const promise = new Promise<boolean>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 async function handleSendFailure(
   deps: SendDeps,
   error: unknown,
-  state: { input: AssistantSendInput; text: string; work?: StoredWork; delivered?: Pick<AssistantSendResult, "outcome" | "run_id">; inputHold?: ReturnType<AssistantContinuations["begin"]>; handed: boolean; accepted: boolean; stillCurrent?: () => boolean; draftCurrent: () => boolean; assertInput?: () => void; stopAgain?: () => Promise<void> },
+  state: { input: AssistantSendInput; text: string; work?: StoredWork; delivered?: Pick<AssistantSendResult, "outcome" | "run_id">; inputHold?: ReturnType<AssistantContinuations["begin"]>; handed: boolean; accepted: boolean; stillCurrent?: () => boolean; draftCurrent: () => boolean; assertInput?: () => void; stopAgain?: () => Promise<void>; namingAbort?: AbortController; namingReady?: ReadyGate },
 ): Promise<never> {
-  const { input, text, work, delivered, inputHold, handed, accepted, stillCurrent, draftCurrent, assertInput, stopAgain } = state;
+  const { input, text, work, delivered, inputHold, handed, accepted, stillCurrent, draftCurrent, assertInput, stopAgain, namingAbort, namingReady } = state;
   // A closed page cannot undo receipt by an existing round. Store the current local
   // snapshot without another executor call. An explicitly cancelled assignment stays
   // claimed for reconciliation, since its authority to continue was withdrawn.
   if (work && delivered && !(error instanceof ActionError && error.code === "assistant.cancelled")) {
+    namingReady?.resolve(true);
     try { inputHold?.accept(); }
     finally {
       deps.store.requests.finishRequest(deps.actorId, input.request_id, {
@@ -112,7 +120,13 @@ async function handleSendFailure(
   const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
     && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found", "CONTEXT_BUDGET_EXCEEDED"].includes(String(errorCode(error)));
   const uncertain = handed && !stagingRefused;
-  if (!uncertain) deps.store.requests.releaseRequest(deps.actorId, input.request_id);
+  if (!uncertain) {
+    namingAbort?.abort();
+    namingReady?.resolve(false);
+    deps.store.requests.releaseRequest(deps.actorId, input.request_id);
+  } else {
+    namingReady?.resolve(Boolean(work && deps.store.rounds(work.work_id, 1).length > 0));
+  }
   // Begun before anything here is waited for: this Send lets go of the work's input then, and nothing could tell any more whether it is still the latest.
   const stopping = uncertain ? undefined : stopAgain?.();
   if (stillCurrent && !stillCurrent()) { await stopping; throw error; }
@@ -142,6 +156,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
   let assignment: Awaited<ReturnType<AssistantWorkSubtasks["observe"]>> | undefined;
   let work: StoredWork | undefined, inputHold: ReturnType<AssistantContinuations["begin"]> | undefined, draftCurrent = () => false;
   let originalInput: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]> | undefined, assertInput: (() => void) | undefined, stopAgain: (() => Promise<void>) | undefined;
+  let namingAbort: AbortController | undefined, namingReady: ReadyGate | undefined;
   try {
     const created = !input.work_id;
     const existing = input.work_id ? store.get(actorId, input.work_id) : undefined;
@@ -191,10 +206,13 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) {
-      const naming = titleWork(store, actorId, work, named, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
-        asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe,
+      namingAbort = new AbortController();
+      namingReady = readyGate();
+      const namingSignal = AbortSignal.any([namingAbort.signal, deps.background.signal]);
+      const naming = titleWork(store, actorId, work, named, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: namingSignal,
+        asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length, ready: namingReady.promise }, error => hostLog.warn("assistant", "work_title_failed", error), describe,
         ports.scopeActions && ports.refusedAction && ownMatter(work.work_id, { store, actorId, now: () => new Date(), refused: ports.refusedAction, runsUnasked: (one, view) => store.policies.runsUnasked(view, { kind: "assistant" }, workPartition(one)),
-          person: signal => ports.scopeActions!({ project_ref: partition }, undefined, signal ? AbortSignal.any([signal, deps.background.signal]) : deps.background.signal),
+          person: signal => ports.scopeActions!({ project_ref: partition }, undefined, signal ? AbortSignal.any([signal, namingSignal]) : namingSignal),
           remembering: one => service.memory.rememberingState(one), keptFromAi: subject => ports.keptFromAi?.(partition.project_id, subject) ?? false }));
       caller.onNaming?.(naming);
     }
@@ -264,6 +282,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
         if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
       }, only_after: input.only_if_last ? input.goes_on_run : undefined, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
     delivered = undefined;
+    namingReady?.resolve(true);
     if (input.submission_id !== undefined) result.submission_id = input.submission_id;
     try {
       inputHold?.accept();
@@ -276,8 +295,8 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
       store.requests.finishRequest(actorId, input.request_id, result);
     }
   } catch (error) {
-    return handleSendFailure(deps, error, { input, text, work, delivered, inputHold, handed, accepted, stillCurrent, draftCurrent, assertInput, stopAgain });
-  } finally { assignment?.dispose(); inputHold?.end(); originalInput?.release(); if (work?.delegated_by) service.subtaskReports.kick(work.work_id); }
+    return handleSendFailure(deps, error, { input, text, work, delivered, inputHold, handed, accepted, stillCurrent, draftCurrent, assertInput, stopAgain, namingAbort, namingReady });
+  } finally { namingReady?.resolve(false); assignment?.dispose(); inputHold?.end(); originalInput?.release(); if (work?.delegated_by) service.subtaskReports.kick(work.work_id); }
 }
 
 /** The effective role for a new work, kept as its stable choice; the Assistant itself keeps none. */
@@ -333,8 +352,9 @@ export type AssistantWorkTitler = (request: string, control: { locale?: UiLangua
  * Whether they will go on with it is kept by the same rule, whatever it is called by then, unless somebody said so before.
  * Placement and continuing the conversation are separate decisions. A failed placement cannot erase a successful naming answer.
  */
-export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void, matter?: OwnMatter): Promise<{ goes_on: boolean | undefined; placement_known: boolean } | undefined> {
+export function titleWork(store: Pick<AssistantStore, "get" | "update"> & Partial<Pick<AssistantStore, "rounds">>, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
+  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean; /** Resolves whether the first send delivered a round; omitted when called directly outside send. */ ready?: Promise<boolean> }, failed: (error: unknown) => void, onTitle?: (title: string) => void, matter?: OwnMatter): Promise<{ goes_on: boolean | undefined; placement_known: boolean } | undefined> {
+  const { ready, ...titleControl } = control;
   const kept = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
@@ -349,12 +369,15 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
     };
     const matters = control.asked && matter ? await matter.open().catch((error: unknown) => { unavailable(error); return []; }) : [];
     control.signal.throwIfAborted();
-    const drafted = await titler(request, { ...control, actorId, projectId: workPartition(work), workId: work.work_id, ...(matters.length ? { matters } : {}) });
+    const drafted = await titler(request, { ...titleControl, actorId, projectId: workPartition(work), workId: work.work_id, ...(matters.length ? { matters } : {}) });
+    control.signal.throwIfAborted();
+    if (ready && !await ready) return;
     control.signal.throwIfAborted();
     const now = drafted ? kept() : null;
     if (!drafted || !now) return;
-    const own = matters.find(one => one.item_id === drafted.matter);
-    const untouched = now.title === work.title && !now.renamed, goesOn = control.asked && drafted.goes_on && now.goes_on === undefined;
+    const hasRound = !ready || !store.rounds || store.rounds(work.work_id, 1).length > 0;
+    const own = hasRound ? matters.find(one => one.item_id === drafted.matter) : undefined;
+    const untouched = now.title === work.title && !now.renamed, goesOn = hasRound && control.asked && drafted.goes_on && now.goes_on === undefined;
     if (untouched || goesOn) store.update(actorId, work.work_id, now.revision, { ...(untouched ? { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined } : {}), ...(goesOn ? { goes_on: true } : {}) }, false);
     if (untouched && !drafted.kept) onTitle?.(drafted.title);
     if (own && matter) await matter.put(own).catch(unavailable);

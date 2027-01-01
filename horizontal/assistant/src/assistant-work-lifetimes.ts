@@ -257,11 +257,13 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     });
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
-      const given = await continuations.withdraw(member, "The user archived this conversation", assistantEndControl(store, member, control));
+      const endControl = assistantEndControl(store, member, control);
+      const given = await continuations.withdraw(member, "The user archived this conversation", endControl);
       // As when it is stopped: nobody comes back here to finish connecting what it asked for.
       if (given.length && member.session_id) ports.cancelSetups?.(member.session_id);
+      if (member.session_id) await (await (ports.outside ?? host.outside)?.stopAll(member.session_id, endControl, actorId))?.();
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,
-        { adapter: host.adapter(RUNTIME), control: assistantEndControl(store, member, control) });
+        { adapter: host.adapter(RUNTIME), control: endControl });
       assertAssistantSessionSettled(host, member);
     }
     if (archived && lifecycle) await adapter!.withEffect!({ beforeEffect, assert_current: current }, () => lifecycle.archive(sessionRef(expected)));

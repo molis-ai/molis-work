@@ -52,7 +52,7 @@ export async function startFromComposer(page: Page, id: string, task: string, se
   const choice = overlaps.length ? await askOverlap(page, overlaps, separable) : null;
   if (choice?.kind === "cancel") { status(page, uiText.text("coding.overlap.not-sent")); return false; }
   if (choice?.kind === "folder") selection = { ...selection, worktree_id: choice.worktree_id };
-  const wait = choice?.kind === "wait" ? overlaps[0] : undefined;
+  const wait = choice?.kind === "wait" ? choice.target : undefined;
   await startRound(page, id, task, intent, modelValue, selection, { command_prompt, wait_for: wait?.runtime_session_id });
   if (wait) status(page, uiText.text("coding.overlap.will-wait", { title: wait.title }));
   return true;

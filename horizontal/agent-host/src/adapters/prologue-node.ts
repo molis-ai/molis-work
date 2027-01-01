@@ -639,7 +639,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       if (!active?.live() || !active.selectPrompt || !able.length) return false;
       // A look that cannot be made leaves the round to end as it would have: what it did is worth more than the reminder.
       const found = await unsettledNow({ rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
-        checksOf: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.checks }, { session_id, run_id }).catch(() => []);
+        childRound: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id), ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls) }, { session_id, run_id }).catch(() => []);
       // One that runs no commands can still put right what a check of the person's found.
       const items = able.includes("commands") ? found : found.filter(({ what }) => what === "check");
       return items.length > 0 && active.steer(hostNote(UNSETTLED, { source: "before-stopping", items }), UNSETTLED, { reminder: { kind: "unsettled", items } }).then(() => true, () => false);

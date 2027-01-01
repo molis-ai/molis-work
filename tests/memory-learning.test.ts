@@ -967,6 +967,18 @@ test("each message is drawn on once: the ones before it say what it is about, ca
   assert.deepEqual([learned.map(one => one.outcome), (await service.list(person)).items.map(one => one.evidence[0]!.text)], [["written"], [now.text]]);
 });
 
+test("a message with a provider's key in it is left out, and the others of the round are still learned from; alone, it costs no model call", { timeout: 60_000 }, async t => {
+  const { service, sources, setGeneration, model } = await memoryHome(t), prompts: string[] = [], key = ["sk-", "a1b2".repeat(8)].join("");
+  setGeneration(async (prompt, options) => { prompts.push(prompt); return model.generate(prompt, options); });
+  const wish = sources.add("wish", "以后周报都把风险放最前面"), keyed = sources.add("keyed", `接口用这个：${key}`), before = sources.add("before", `昨天那个是 ${key}`);
+  model.set([{ ...riskFirst, quote: wish.text }]);
+  const both = await learnFromWork(service, { caller: { ...inWork("work-1", "周报"), operation_id: "both" }, said: [keyed.text, wish.text], sources: [keyed, wish], earlier: [before] });
+  assert.deepEqual([both.learned.map(one => one.outcome), both.formation?.outcome], [["written"], "completed"]);
+  assert.ok(prompts.length === 1 && prompts[0]!.includes(wish.text) && !prompts[0]!.includes(key), "nor does the model see it, among what came before either");
+  const alone = await learnFromWork(service, { caller: { ...inWork("work-2", "周报"), operation_id: "alone" }, said: [keyed.text], sources: [keyed] });
+  assert.deepEqual([alone.learned, alone.formation?.outcome, prompts.length], [[], "skipped", 1]);
+});
+
 test("whether a remark is worth keeping is the model's call in any language; only an empty round, no place, or 'don't remember' stops it", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
   const work = inWork("plain-1", "PR");

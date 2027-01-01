@@ -83,7 +83,10 @@ export function drawOrigin(page: Page, data: SessionData): void {
   const after = turns.querySelector(":scope > [data-coding-saved-history]");
   if (place.parentElement !== turns || place.previousElementSibling !== after) { if (after) after.after(place); else turns.prepend(place); }
   const title = from.session && (sessionTitle(from.session) || uiText.text("coding.session.untitled")), busy = roundActive(page) || sessionSending(page), own = from.apart && s.worktree;
-  const key = JSON.stringify([title, from.session?.archived, from.rounds, from.apart, s.worktree?.canonical_path, busy]);
+  const env = s.state.environment_readiness;
+  // Git creates a folder from the project root, never from a worktree shared with the parent.
+  const separable = !s.worktree && env?.workspace_id === s.workspaceId && env?.status !== "unavailable" && env?.separable === true;
+  const key = JSON.stringify([title, from.session?.archived, from.rounds, from.apart, s.worktree?.canonical_path, busy, separable]);
   if (place.dataset.drawn === key) return;
   place.dataset.drawn = key;
   const heading = from.session && !from.session.archived ? Object.assign(el("button", uiText.text("coding.fork.from", { title: title! }), "coding-fork-origin__of"), { type: "button" }) : el("strong", title ? uiText.text("coding.fork.from", { title }) : uiText.text("coding.fork.from-gone"));
@@ -91,7 +94,7 @@ export function drawOrigin(page: Page, data: SessionData): void {
   const note = el("p", own ? uiText.text("coding.fork.own-folder") : uiText.text(from.apart ? "coding.fork.apart" : "coding.fork.same-folder"));
   const action = document.createElement("template");
   // Once a round of its own is under way the folder is that round's; nothing is offered where there is nothing to be apart from.
-  if (!busy && (own || !from.apart)) action.innerHTML = renderButton(own ? { label: uiText.text("coding.fork.folder-back"), variant: "ghost", size: "sm", attrs: { "data-coding-fork-folder": "back" } }
+  if (!busy && (own || !from.apart && separable)) action.innerHTML = renderButton(own ? { label: uiText.text("coding.fork.folder-back"), variant: "ghost", size: "sm", attrs: { "data-coding-fork-folder": "back" } }
     : { label: uiText.text("coding.fork.folder-own"), variant: "secondary", size: "sm", attrs: { "data-coding-fork-folder": "own" } });
   const said = el("div", "", "coding-fork-origin__said"), mark = el("span", "", "coding-fork-origin__mark");
   mark.innerHTML = svgIcon("git-branch");
@@ -157,7 +160,7 @@ async function changeFolder(page: Page, button: HTMLButtonElement): Promise<void
 }
 
 /** What the person chose about work under way that names the same files. */
-export type OverlapChoice = { readonly kind: "cancel" | "parallel" | "wait" } | { readonly kind: "folder"; readonly worktree_id: string };
+export type OverlapChoice = { readonly kind: "cancel" | "parallel" } | { readonly kind: "wait"; readonly target: Overlap } | { readonly kind: "folder"; readonly worktree_id: string };
 
 /**
  * Other work under way names the same files. Asked over the box, where the words just sent stand: work in a folder of its own, wait, go ahead side by
@@ -165,14 +168,24 @@ export type OverlapChoice = { readonly kind: "cancel" | "parallel" | "wait" } | 
  */
 export function askOverlap(page: Page, overlaps: readonly Overlap[], separable: boolean): Promise<OverlapChoice> {
   const { lifetime, q, s } = page, box = q("[data-coding-overlap]"), first = overlaps[0]!;
-  const paths = [...new Set(overlaps.flatMap(one => one.paths))], names = paths.slice(0, 3).map(folderName), more = paths.length - names.length;
+  const many = overlaps.length > 1;
+  const summary = ({ title, paths }: Overlap) => {
+    if (many) return uiText.text("coding.overlap.title", { title, paths: listArg(paths) });
+    const names = paths.slice(0, 3).map(folderName);
+    return uiText.text("coding.overlap.title", { title, paths: paths.length > names.length ? uiText.text("coding.overlap.and-more", { paths: listArg(names), count: paths.length }) : listArg(names) });
+  };
   return new Promise(resolve => {
     let open = true;
-    const heading = el("h3", uiText.text("coding.overlap.title", { title: first.title, paths: more > 0 ? uiText.text("coding.overlap.and-more", { paths: listArg(names), count: paths.length }) : listArg(names) }));
+    const heading = el("h3", many ? uiText.text("coding.overlap.several") : summary(first));
     const doing = el("ul"), hint = el("p", uiText.text("coding.overlap.hint"));
     const actions = el("div", "", "coding-overlap__actions"), place = el("div");
     heading.id = "coding-overlap-title";
-    doing.append(...overlaps.map(one => el("li", (overlaps.length > 1 ? uiText.text("coding.quote", { title: one.title }) : "") + uiText.text(one.state === "running" ? "coding.overlap.running" : "coding.overlap.waiting", { task: (one.task || "").split("\n")[0]! }))));
+    for (const one of overlaps) {
+      const row = el("li");
+      if (many) row.append(el("strong", summary(one)));
+      row.append(el("div", uiText.text(one.state === "running" ? "coding.overlap.running" : "coding.overlap.waiting", { task: one.task ?? "" })));
+      doing.append(row);
+    }
     const choose = (choice: OverlapChoice) => {
       if (!open) return;
       open = false;
@@ -206,12 +219,14 @@ export function askOverlap(page: Page, overlaps: readonly Overlap[], separable: 
       const holder = document.createElement("template");
       holder.innerHTML = renderButton({ label, variant, size: "sm", attrs: { "data-coding-overlap-choice": value } });
       const node = holder.content.firstElementChild as HTMLButtonElement;
-      lifetime.listen(node, "click", () => { if (value === "folder") void separate(node); else choose({ kind: value }); });
+      lifetime.listen(node, "click", () => { if (value === "folder") void separate(node); else if (value === "wait") choose({ kind: value, target: first }); else choose({ kind: value }); });
       actions.append(node);
     };
+    // While the send is pending, only this question may start a folder review.
+    if (s.lastData?.forked_from && s.lastData.session.session_id === s.current) drawOrigin(page, s.lastData);
     const apart = separable && !s.worktree;
     if (apart) offer(uiText.text("coding.fork.folder-own"), "folder", "primary");
-    offer(uiText.text("coding.overlap.wait"), "wait", apart ? "secondary" : "primary");
+    offer(many ? uiText.text("coding.overlap.wait-for", { title: first.title }) : uiText.text("coding.overlap.wait"), "wait", apart ? "secondary" : "primary");
     offer(uiText.text("coding.overlap.parallel"), "parallel", "secondary");
     offer(uiText.text("coding.overlap.cancel"), "cancel", "ghost");
     box.setAttribute("aria-labelledby", heading.id);

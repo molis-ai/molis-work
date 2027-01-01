@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isNonEmptyString as isText } from "@molis-ai/molis-work-contracts/platform/json";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { ProjectCopyAsset, ProjectCopyIdentity, ProjectCopyOwner, ProjectCopyReference } from "@molis-ai/molis-work-contracts/services/placement";
 import { canonicalJsonText, compareCodeUnits, isRecord as isPlainObject, setOwnProperty, sha256CanonicalJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
@@ -20,7 +21,6 @@ const errors = defineErrorCodes("placement", {
 });
 
 const exact = (value: object, keys: readonly string[]) => Object.keys(value).sort().join(",") === [...keys].sort().join(",");
-const isText = (value: unknown, max = 240): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 const isHash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const unique = (values: readonly string[]) => new Set(values).size === values.length;
 
@@ -102,7 +102,7 @@ const operationOf = (journal: Journal, id: string): ProjectCopyReceipt | null =>
 
 function planValue(input: unknown, spaceId: string): ProjectCopyPlan {
   if (!isPlainObject(input) || !exact(input, ["operationId", "sourceSpaceId", "targetSpaceId", "fingerprint", "projects", "assets"])
-    || !isText(input.operationId, 200) || !isText(input.sourceSpaceId) || input.targetSpaceId !== spaceId || input.sourceSpaceId === spaceId
+    || !isText(input.operationId, 200) || !isText(input.sourceSpaceId, 240) || input.targetSpaceId !== spaceId || input.sourceSpaceId === spaceId
     || !isHash(input.fingerprint) || !Array.isArray(input.projects) || input.projects.length < 1 || input.projects.length > 100 || !Array.isArray(input.assets)) {
     throw errors.copy_journal_invalid("Invalid copy plan or target space", { key: "common.error.invalid" });
   }
@@ -154,7 +154,7 @@ function readJournal(raw: string | null, spaceId: string): Journal {
   const operations: Record<string, ProjectCopyReceipt> = {};
   for (const [id, entry] of Object.entries(value.operations)) {
     if (!isPlainObject(entry) || !exact(entry, ["plan", "planHash", "attempt", "applied", "published", "state"])
-      || !isText(entry.attempt) || !isHash(entry.planHash)
+      || !isText(entry.attempt, 240) || !isHash(entry.planHash)
       || !Array.isArray(entry.applied) || !entry.applied.every(a => isText(a, 2500)) || !unique(entry.applied)
       || !Array.isArray(entry.published) || !entry.published.every(p => isText(p, 80)) || !unique(entry.published)
       || (entry.state !== "copying" && entry.state !== "complete")) {
@@ -179,7 +179,7 @@ export function createProjectCopyJournal(
   targetSpaceId: string,
   authorize: () => void,
 ): ProjectCopyJournal {
-  if (!isText(targetSpaceId)) throw errors.copy_journal_scope("Invalid copy target space", { key: "common.error.forbidden" });
+  if (!isText(targetSpaceId, 240)) throw errors.copy_journal_scope("Invalid copy target space", { key: "common.error.forbidden" });
   const load = () => { authorize(); const raw = storage.read(); authorize(); return { raw, journal: readJournal(raw, targetSpaceId) }; };
   const get = (id: string) => { const found = operationOf(load().journal, id); return found ? structuredClone(found) : null; };
   const list = () => Object.values(load().journal.operations).map(entry => structuredClone(entry));
@@ -319,7 +319,7 @@ const canonical = (value: unknown): string => canonicalJsonText(completeJsonCopy
 const referenceKey = (ref: ProjectCopyReference) => JSON.stringify([ref.kind, ref.projectId, ref.id]);
 
 function checkedReference(input: ProjectCopyReference): ProjectCopyReference {
-  if (!input || !exact(input, ["id", "kind", "projectId"]) || typeof input.kind !== "string" || input.kind.length > 240 || !input.kind.includes(":") || !isText(input.id) || !isText(input.projectId, 80)) {
+  if (!input || !exact(input, ["id", "kind", "projectId"]) || typeof input.kind !== "string" || input.kind.length > 240 || !input.kind.includes(":") || !isText(input.id, 240) || !isText(input.projectId, 80)) {
     throw errors.copy_invalid("Invalid project copy reference", { key: "common.error.invalid" });
   }
   return { kind: input.kind, id: input.id, projectId: input.projectId };

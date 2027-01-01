@@ -144,7 +144,7 @@ test("assistant close while reading delegated results prevents a hand-back reque
   assert.deepEqual({ notices: toldNow(store.notices).length, rounds: store.rounds(work.work_id).length }, { notices: 0, rounds: 1 });
 });
 
-test("a work that waits for what ends by itself goes on, and nobody is asked anything; one that waits for the person's word, answer or account is theirs", async t => {
+test("a work that waits for what ends by itself says that it waits, and nobody is asked anything; one that waits for the person's word, answer or account is theirs", async t => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "等文件", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
   store.update("web-user", work.work_id, null, { session_id: "s" }, false);
   store.addRound(work.work_id, { run_id: "r", text: "等文件", materials: [], context: null, started_at: work.created_at });
@@ -159,9 +159,87 @@ test("a work that waits for what ends by itself goes on, and nobody is asked any
     service.notices.notice(now, state);
     return [state, toldNow(store.notices).map(({ text }) => "key" in text && text.key)];
   };
-  const file = { kind: "external", ref: "molis.file-present" }, theirs = ["waiting-input", ["workbench.assistant-notice.waiting-input"]], goesOn = ["running", []];
-  assert.deepEqual([await look(file), await look({ kind: "command", ref: "c" }), await look({ kind: "envelope", ref: "e" }), await look(file, { auto: true })], [goesOn, goesOn, goesOn, goesOn]);
+  const file = { kind: "external", ref: "molis.file-present" }, theirs = ["waiting-input", ["workbench.assistant-notice.waiting-input"]], waits = ["waiting", []];
+  assert.deepEqual([await look(file), await look({ kind: "command", ref: "c" }), await look({ kind: "envelope", ref: "e" }), await look(file, { auto: true })], [waits, waits, waits, ["running", []]]);
   assert.deepEqual([await look(file, { auto: false }), await look({ kind: "pending", ref: "q" }), await look({ kind: "external", ref: "molis.connector-setup" })], [theirs, theirs, theirs]);
+});
+
+test("an account the person has yet to connect holds up nothing else they talk about: the reply is told as done, the question stands as it was asked, and other rounds may begin", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "接入", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r1", text: "接入", materials: [], context: null, started_at: work.created_at });
+  const wait = { wait_id: "w", session_id: "s", run_id: "r1", for_rounds: ["r1"], by: "agent", state: "waiting", conditions: [{ kind: "external", ref: "molis.connector-setup" }] };
+  let status = "completed";
+  const adapter = { collaboration: { read: async () => [{ session_id: "s", wait }] }, readSessionStatus: async () => ({ status: { latest_phase: status } }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => adapter }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  const now = () => store.get("web-user", work.work_id), host = { adapter: () => adapter } as never, told = () => toldNow(store.notices).map(({ text }) => "key" in text && text.key).toSorted();
+  const look = async (phase: string) => { status = phase; service.notices.notice(now(), await service.reads.stateFor(host, now())); await new Promise(resolve => setImmediate(resolve)); return told(); };
+  const asks = "workbench.assistant-notice.waiting-input", done = "workbench.assistant-notice.completed";
+  await look("running");
+  assert.deepEqual(await look("completed"), [asks]);
+  // A timed round of its own talks of something else as well.
+  store.addRound(work.work_id, { run_id: "timed", text: "看一眼", written_by: "host", materials: [], context: null, started_at: work.created_at });
+  assert.deepEqual(await look("running"), [asks]);
+  assert.deepEqual(await look("completed"), [done, asks].toSorted());
+  store.addRound(work.work_id, { run_id: "r2", text: "二加二呢", materials: [], context: null, started_at: work.created_at, goes_on_from: { rounds: ["r1"], said: true } });
+  assert.deepEqual(await look("running"), [asks], "talking of something else answers nothing");
+  assert.deepEqual(await look("completed"), [done, asks].toSorted());
+  assert.deepEqual([await service.reads.stateFor(host, now()), await service.reads.stateBeside(host, now())], ["waiting-input", "waiting"]);
+  for (const ended of ["failed", "stopped"]) {
+    status = ended;
+    assert.deepEqual([await service.reads.stateFor(host, now()), await service.reads.stateBeside(host, now())], ["waiting-input", "waiting"], `a reply that is ${ended} holds up no more than one that is done`);
+  }
+  // A round that stopped on a question is another matter.
+  status = "awaiting-input";
+  assert.equal(await service.reads.stateBeside(host, now()), "waiting-input");
+  // They connected it: what was asked is answered.
+  Object.assign(wait, { state: "satisfied" });
+  assert.equal((await look("running")).includes(asks), false);
+});
+
+test("a reply that failed or was stopped ended, and what the work waited for before still stands: it says so, and a failure is told", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "等文件", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r2", text: "二加二呢", materials: [], context: null, started_at: work.created_at });
+  const wait = { wait_id: "w", for_rounds: ["r1"], by: "agent", state: "waiting", conditions: [{ kind: "external", ref: "molis.file-present" }] } as Record<string, unknown>;
+  let status = "running";
+  const adapter = { collaboration: { read: async () => [{ session_id: "s", wait }] }, readSessionStatus: async () => ({ status: { latest_phase: status } }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => adapter }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  const host = { adapter: () => adapter } as never, now = () => store.get("web-user", work.work_id), look = async (phase: string) => {
+    status = phase;
+    const state = await service.reads.stateFor(host, now());
+    service.notices.notice(now(), state); await new Promise(resolve => setImmediate(resolve));
+    return [state, toldNow(store.notices).map(({ text }) => "key" in text && text.key)];
+  };
+  await look("running");
+  assert.deepEqual(await look("stopped"), ["waiting", []], "they stopped it themselves");
+  await look("running");
+  assert.deepEqual(await look("failed"), ["waiting", ["workbench.assistant-notice.failed"]]);
+  // Paused and gone on with, that same reply is not told of again.
+  store.notices.over("stuck", `${work.work_id}:`);
+  store.update("web-user", work.work_id, null, { continuation_hold: "paused" }, false);
+  assert.equal((await look("failed"))[0], "paused");
+  store.update("web-user", work.work_id, null, { continuation_hold: undefined }, false);
+  assert.deepEqual(await look("failed"), ["waiting", []]);
+  // Helpers that outlive a reply are no wait of this kind: it reads as stopped, as they stopped it.
+  Object.assign(wait, { background_subtasks: [] });
+  assert.equal((await look("stopped"))[0], "stopped");
+});
+
+test("a message gives back what was held for the person and nothing else: a wait that is over but could not begin by itself is told to the round, one still open stands", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "等文件", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  const one = (wait_id: string, node_id: string, more: object, continuation?: object) => ({ wait: { wait_id, node_id, by: "agent", state: "waiting", conditions: [], for_rounds: ["r"], ...more }, ...(continuation ? { continuation } : {}) });
+  const waits = [one("open", "two", {}), one("refused", "work", { state: "satisfied" }, { state: "blocked", reason: { code: "x" } }), one("ready", "three", { state: "satisfied" }, { state: "eligible", auto: true }),
+    one("helpers-here", "work", { background_subtasks: [] }), one("helpers-there", "four", { background_subtasks: [] }), one("parts", "work", { by: "app", background_subtasks: [] })];
+  const cancelled: string[] = [];
+  const adapter = { withEffect: async (_control: unknown, run: () => unknown) => run(), collaboration: { read: async () => [{ session_id: "s", wait: waits[0]!.wait, waits }], control: async (_project: string, { wait_id }: { wait_id: string }) => { cancelled.push(wait_id); } } };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => adapter }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  const over = await service.continuations.heard(store.get("web-user", work.work_id), { beforeEffect: async () => {}, assertCurrent: () => {} });
+  assert.deepEqual([over.map(({ wait }) => wait.wait_id), cancelled], [["refused", "helpers-here"], ["refused", "helpers-here"]]);
 });
 
 test("ending an interrupted round ends the helpers cut off with it, and leaves the one that only waits for an answer", async t => {
@@ -214,7 +292,7 @@ test("PWA-134: an open round still awaiting input or review has not paused, but 
     assert.equal(shown.state, state);
     assert.equal(shown.pending_control, "pausing");
   }
-  t.mock.method(service.continuations, "view", async () => ({ wait: { wait_id: "held", state: "waiting" } }));
+  t.mock.method(service.continuations, "waits", async () => [{ session_id: "s", wait: { wait_id: "held", state: "waiting", conditions: [] } }] as never);
   const shown = service.reads.publicWork(held, await service.continuations.state(held, "completed"));
   assert.equal(shown.state, "paused");
   assert.equal(shown.pending_control, undefined);
@@ -383,8 +461,8 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
   const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async () => { throw new Error("No business round may start"); },
     cancelSetups: () => { events.push("cancel"); } }, "user");
   // The SDK wait mechanism has separate live coverage; this test isolates the control/owner ordering.
-  t.mock.method(service.continuations, "view", async () => ({ wait: { wait_id: "control-fixture", state: "waiting" } }));
-  t.mock.method(service.continuations, "withdraw", async () => { events.push("withdraw"); return true; });
+  t.mock.method(service.continuations, "waits", async () => [{ session_id: "s", wait: { wait_id: "control-fixture", state: "waiting", conditions: [] } }] as never);
+  t.mock.method(service.continuations, "withdraw", async () => { events.push("withdraw"); return []; });
   try {
     for (const keep of [true, false]) {
       const work = store.create({ actor_id: "user", title: "Waiting connection", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }); workId = work.work_id;

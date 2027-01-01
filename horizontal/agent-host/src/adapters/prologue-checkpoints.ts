@@ -8,6 +8,7 @@ import { reviewRefresh, type ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
+import { sameRef } from "./prologue-node-kit.js";
 import { savedRefusal } from "./prologue-refusals.js";
 
 type ReviewEffect = { effect: Effect | undefined; dispatch: DispatchReceipt | { state: "unknown" }; inspectionFailure?: unknown };
@@ -53,11 +54,6 @@ interface Ports {
   readResource(ref: ExactRef<"resource">): Promise<unknown>;
 }
 
-const sameRef = (a: unknown, b: ExactRef<"authorized-root">) => {
-  const value = a as Partial<ExactRef<"authorized-root">> | undefined;
-  return value?.kind === b.kind && value.id === b.id && value.revision === b.revision;
-};
-
 const safePath = (path: unknown): path is string => typeof path === "string" && path.length > 0
   && !path.startsWith("/") && !path.includes("\\") && !path.split("/").some(part => part === ".." || part === "." || !part);
 
@@ -66,7 +62,8 @@ async function rewindDocument(readResource: Ports["readResource"], effect: Effec
   if (!effect.proposal.reviewRef || effect.proposal.origin?.session !== sessionId || effect.proposal.origin.run !== undefined) throw new Error("Rewind effect does not belong to this session");
   const value = await readResource(effect.proposal.reviewRef) as Record<string, unknown>;
   if (!value || value.kind !== WORKSPACE_REWIND_KIND || value.version !== 1 || value.operationKey !== intent.operation_id
-    || value.checkpointId !== intent.checkpoint_id || value.sessionId !== sessionId || !sameRef(value.rootRef, intent.root_ref)
+    || value.checkpointId !== intent.checkpoint_id || value.sessionId !== sessionId
+    || !sameRef(value.rootRef as Partial<ExactRef<"authorized-root">> | undefined, intent.root_ref)
     || typeof value.previewFingerprint !== "string" || !Array.isArray(value.files) || value.files.length === 0) throw agentErrors.review_unreadable("Full checkpoint preview is unavailable", { key: "workbench.agent-review.change-unavailable" });
   const files = value.files.map((item: unknown) => {
     const file = item as { path?: unknown; current?: { exists?: unknown; text?: unknown }; restored?: { exists?: unknown; text?: unknown } };

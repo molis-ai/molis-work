@@ -1594,15 +1594,15 @@ test("B-05 promoted memory extraction, tidy pair parsing, and upkeep slot rules 
   };
   const { slots, payload } = prepareMemoryExtraction(request);
   assert.equal(payload.destinations.length, 2);
-  assert.deepEqual(payload.destinations[0], { slots: { preference: "d0" } });
-  assert.deepEqual(payload.destinations[1], { replacement: "m0", slots: { preference: "d1" } });
+  assert.deepEqual(payload.destinations[0], { slots: { preference: "new:preference" } });
+  assert.deepEqual(payload.destinations[1], { replacement: "m0", slots: { preference: "m0:preference" } });
   const projected = projectMemoryExtractionDrafts(request, slots, [
     // Replacement returned first by model must sort last (D-18).
-    { slot_id: "d1", text: "Prefer light mode", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "light" }] },
+    { slot_id: "m0:preference", text: "Prefer light mode", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "light" }] },
     // Duplicate of existing memory is filtered out.
-    { slot_id: "d0", text: "Always use dark mode.", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "dark" }] },
+    { slot_id: "new:preference", text: "Always use dark mode.", suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "dark" }] },
     // Distinct new draft keeps blank applies_when stripped and sorts ahead of replacement.
-    { slot_id: "d0", text: "Use concise diffs", applies_when: { task: " " }, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "concise" }] },
+    { slot_id: "new:preference", text: "Use concise diffs", applies_when: { task: " " }, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote: "concise" }] },
   ]);
   assert.deepEqual(projected.map(d => ({ slot_id: d.slot_id, text: d.text, applies_when: d.applies_when })), [
     { slot_id: "new:pref:1", text: "Use concise diffs", applies_when: undefined },

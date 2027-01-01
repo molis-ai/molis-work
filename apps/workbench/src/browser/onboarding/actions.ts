@@ -4,7 +4,7 @@ import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
 import { carryName } from "./setups.js";
 import { folderTaker, keptDrafts, partOpening, type PlanHost } from "./plan.js";
-import { directory, invalidateSource, invalidateSourceForEdit, sourceName, type Sessions } from "./selection.js";
+import { directory, invalidateSource, sourceName, type Sessions } from "./selection.js";
 import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
 import type { TalkHost } from "./talk.js";
 import type { Directories, Uploads, UploadStore } from "./uploads.js";
@@ -306,7 +306,7 @@ export function bindActions(host: ActionHost) {
       opening = false;
       if (files.length) void run(async () => { await flow.reopen(); await sourceOps.take(kind, files, asProject); await saves.save(); }, "ob-wish");
     }
-    else if (field.dataset.file) { invalidateSourceForEdit(sourceOps.source(field.dataset.file)); setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
+    else if (field.dataset.file) { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
   });
   host.frame.addEventListener("toggle", event => {
     const list = event.target as HTMLDetailsElement;

@@ -19,7 +19,7 @@ import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply, wireText } from "./fixtures/recording-text-model.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -325,19 +325,6 @@ test("query filters evidence by domain; failure and cancellation never persist a
 });
 
 
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 async function modelLibrary(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
@@ -357,7 +344,7 @@ async function modelLibrary(t: test.TestContext, answer: Parameters<typeof recor
 
 test("Cognia stops at a truncated selection and returns the entire reply without drafting", async t => {
   const raw = '  資料 🟢\n{"labels":["M1",  ';
-  const { bound, requests } = await modelLibrary(t, () => cut(raw));
+  const { bound, requests } = await modelLibrary(t, () => truncatedReply(raw));
   await assert.rejects(bound.invoke(actions.query, { question: "Which sources?" }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "cognia.model_invalid");
@@ -374,7 +361,7 @@ for (const mode of ["query", "synthesize"] as const) test(`Cognia ${mode} replay
   let pick = mode === "query";
   const expected = pick ? 2 : 1;
   const { bound, requests, material: source } = await modelLibrary(t, () => {
-    if (!pick) return cut(raw);
+    if (!pick) return truncatedReply(raw);
     pick = false;
     return cogniaScriptedResponse({ name: "submit_answer", input: { labels: ["M1"] } });
   });
@@ -506,7 +493,7 @@ for (const [stage, change] of [["selection", "stop"], ["answer", "cancel"], ["an
 for (const [mode, reply] of [["query", "complete"], ["synthesize", "complete"], ["synthesize", "truncated"]] as const) {
   test(`104-1b T3 Cognia ${mode} refuses a ${reply} draft when the model binding changes at commit`, { timeout: 30_000 }, async t => {
     const { home, bound, requests, storedDraftIds, pending, resume } = await draftAtCommit(t, mode,
-      () => reply === "truncated" ? cut("Partial answer") : citedAnswer("Old answer [S1]"));
+      () => reply === "truncated" ? truncatedReply("Partial answer") : citedAnswer("Old answer [S1]"));
     const expected = mode === "query" ? 2 : 1;
     try {
       assert.equal(requests.length, expected);

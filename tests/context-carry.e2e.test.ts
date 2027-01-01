@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { carryChrome, clean, handy, sideBySide, taken } from "./fixtures/carry-browser.js";
@@ -70,7 +71,16 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   const confirm = `[...document.querySelectorAll('.pages-pop button')].find(button => !button.hidden && button.textContent === ${JSON.stringify(words("pages.landing.put-in"))})`;
   await right.waitFor(confirm);
   assert.equal(await right.evaluate("document.querySelectorAll('.ProseMirror p')[1].textContent"), "雨天改走西门。", "nothing is written before it is confirmed");
-  await right.evaluate(`${confirm}.click()`);
+  const gate = await sendBarrier(b, [{ urlPattern: "*/api/contextual/attach", requestStage: "Request" }], "POST");
+  const apply = ".pages-pop:has(.pages-landing-preview) .mw-btn--primary";
+  try {
+    await right.click(apply);
+    await gate.drop(await gate.next());
+    await right.waitFor(`document.querySelector('${apply}:enabled')?.textContent === ${JSON.stringify(words("pages.action.retry"))}`);
+    assert.equal(await right.evaluate("document.querySelectorAll('.ProseMirror p')[1].textContent"), "雨天改走西门。");
+    await right.click(apply);
+    await gate.release(await gate.next());
+  } finally { await gate.close(); }
   await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(part + "雨天改走西门。")}`);
 
   // Let go while still moving, past the point that was last answered: it goes where it was let go.
@@ -93,6 +103,42 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await mouse("mouseReleased", box.x, box.y);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await evaluate(`${taken} === 0 && ${clean}`), true);
+});
+
+for (const fault of ["lost reply", "failed refresh"] as const) test(`document insertion after a ${fault} never writes the words again`, { timeout: 120_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { right, title, id, homeDirectory, projectId } = b;
+  const stored = () => {
+    const store = openPagesStore(homeDirectory, projectId!);
+    try { return store.get(id); } finally { store.close(); }
+  };
+  const version = stored().version;
+  const point = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
+  const frame = await b.frameAt(b.pages), to = { x: frame.left + point.x, y: frame.top + point.y };
+  await b.carry(await b.take(title), to);
+  await right.waitFor("document.querySelector('.pages-landing-aim')");
+  await b.mouse("mouseReleased", to.x, to.y);
+  await b.waitFor("document.querySelectorAll('.mw-carry-ways button').length === 2");
+  await b.click(".mw-carry-ways button");
+  const apply = ".pages-pop:has(.pages-landing-preview) .mw-btn--primary";
+  await right.waitFor(`document.querySelector('${apply}')?.checkVisibility()`);
+  const lost = fault === "lost reply";
+  const gate = await sendBarrier(b, [{ urlPattern: lost ? "*/api/contextual/attach" : `*/pages/${id}`, requestStage: "Response" }], lost ? "POST" : "GET");
+  try {
+    await right.click(apply);
+    const response = await gate.next();
+    assert.equal(response.responseStatusCode, 200);
+    assert.equal(stored().version, version + 1);
+    await gate.drop(response);
+  } finally { await gate.close(); }
+  const label = lost ? words("pages.action.retry") : words("pages.landing.reload");
+  await right.waitFor(`document.querySelector('${apply}:enabled')?.textContent === ${JSON.stringify(label)}`);
+  await right.click(apply);
+  if (lost) await right.waitFor(`document.querySelector('.pages-pop-error')?.textContent === ${JSON.stringify(words("pages.landing.changed"))}`);
+  else await right.waitFor("!document.querySelector('.pages-landing-preview')");
+  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(title + "雨天改走西门。")}`);
+  assert.equal(stored().version, version + 1);
 });
 
 /** How long after a double click ProseMirror still counts a press as the third (`handlers.mousedown`), and no more. */

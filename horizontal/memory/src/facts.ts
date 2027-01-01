@@ -18,6 +18,7 @@ import { consumerLabel } from "./preferences.js";
 import { sameSpaces, spaceOf } from "./spaces.js";
 import { memoryErrors, type MemoryCaller } from "./support.js";
 import { pendingUpkeepSteps } from "./tasks.js";
+import { sameWords } from "./text.js";
 
 /** The Molis memory package envelope version; the SDK export payload is versioned separately. */
 export const MEMORY_PACKAGE_VERSION = 1 as const;
@@ -369,3 +370,10 @@ export const pairKey = (a: string, b: string, kind: string): string => [kind, ..
 
 /** A name that went by a habit is told of for ninety days. */
 export const memoryNamesSince = (now: Date): string => new Date(now.getTime() - 90 * 86_400_000).toISOString();
+
+/**
+ * What a memory rests on once it is given these words, six pieces at most. With other words than before, what the person said for the old ones is
+ * no longer behind it and may say the opposite; its earlier versions keep that. The same words said again only add to it.
+ */
+export const evidenceAfter = <T extends { readonly kind: string }>(was: { readonly text: string; readonly evidence: readonly T[] }, text: string, added: readonly T[]): T[] =>
+  [...new Map([...sameWords(was.text, text) ? was.evidence : was.evidence.filter(one => one.kind !== "said"), ...added].map(item => [JSON.stringify(item), item])).values()].slice(-6);

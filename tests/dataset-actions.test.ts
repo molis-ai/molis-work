@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -25,7 +26,7 @@ import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPage
 import { datasetDisplayTitle } from "../plugins/native/dataset/dist/display-title.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply } from "./fixtures/recording-text-model.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -371,19 +372,6 @@ test("B-D2: an AI column name of any length is the model's answer and is added; 
   assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
 });
 
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 async function modelTable(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
@@ -397,7 +385,7 @@ async function modelTable(t: test.TestContext, answer: Parameters<typeof recordi
 
 for (const stop of ["max_tokens", "end_turn"] as const) test(`Dataset keeps an invalid column reply on ${stop} without adding a column or retrying`, async t => {
   const raw = '  {"name":"予定  日\n<未完> 🟢\n';
-  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? cut(raw) : raw);
+  const { bound, requests, dataset } = await modelTable(t, () => stop === "max_tokens" ? truncatedReply(raw) : raw);
   await assert.rejects(bound.invoke(actions.generateAi, { id: dataset.id, prompt: "Project deadline" }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "dataset.invalid");
@@ -595,257 +583,6 @@ test("B2-G5-M1: a CSV that fits the import is taken however long its table, and 
 
 // --- Non-Chrome harness for the shipped Dataset module (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---
 
-const DATASET_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
-const kebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-const decodeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
-
-function splitSelectorTop(input: string, sep: string): string[] {
-  const parts: string[] = [];
-  let depth = 0, quote = "", start = 0;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i]!;
-    if (quote) { if (ch === quote) quote = ""; continue; }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === "(" || ch === "[") depth++;
-    else if (ch === ")" || ch === "]") depth--;
-    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
-  }
-  parts.push(input.slice(start).trim());
-  return parts.filter(Boolean);
-}
-
-function datasetMatchSimple(el: DatasetDomNode, simple: string): boolean {
-  let rest = simple.trim();
-  while (rest) {
-    if (rest.startsWith(":not(")) {
-      let depth = 0, end = -1;
-      for (let i = 4; i < rest.length; i++) {
-        if (rest[i] === "(") depth++;
-        else if (rest[i] === ")") { depth--; if (depth === 0) { end = i; break; } }
-      }
-      if (datasetMatchSelector(el, rest.slice(5, end))) return false;
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith("[")) {
-      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
-      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
-      else {
-        const key = expr.slice(0, eq).trim();
-        let val = expr.slice(eq + 1).trim();
-        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
-        if (el.getAttribute(key) !== val) return false;
-      }
-      rest = rest.slice(end + 1);
-    } else if (rest.startsWith(".")) {
-      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (!el.classList.contains(m[1]!)) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("#")) {
-      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
-      if (el.getAttribute("id") !== m[1]) return false;
-      rest = rest.slice(m[0].length);
-    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
-    else {
-      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
-      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
-      rest = rest.slice(m[0].length);
-    }
-  }
-  return true;
-}
-
-function datasetMatchSelector(el: DatasetDomNode, selector: string): boolean {
-  for (const branch of splitSelectorTop(selector, ",")) {
-    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
-    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
-    for (let i = 0; i < branch.length; i++) {
-      const ch = branch[i]!;
-      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
-      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
-      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
-      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
-      if (depth === 0 && (ch === " " || ch === ">")) {
-        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
-        if (ch === ">") rel = ">";
-        continue;
-      }
-      cur += ch;
-    }
-    if (cur) tokens.push({ rel, part: cur });
-    const check = (node: DatasetDomNode, idx: number): boolean => {
-      if (!datasetMatchSimple(node, tokens[idx]!.part)) return false;
-      if (idx === 0) return true;
-      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
-      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
-      return false;
-    };
-    if (tokens.length && check(el, tokens.length - 1)) return true;
-  }
-  return false;
-}
-
-class DatasetDomNode {
-  readonly tagName: string;
-  parentNode: DatasetDomNode | null = null;
-  readonly childNodes: DatasetDomNode[] = [];
-  readonly attrs = new Map<string, string>();
-  readonly listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
-  value = "";
-  type = "";
-  href = "";
-  title = "";
-  rows = 1;
-  colSpan = 1;
-  scrollTop = 0;
-  offsetWidth = 100;
-  inert = false;
-  open = false;
-  returnValue = "";
-  files: Array<{ size: number; arrayBuffer: () => Promise<ArrayBuffer> }> | null = null;
-  private _text = "";
-  readonly dataset: Record<string, string>;
-  readonly classList = {
-    add: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) if (n) set.add(n);
-      this.className = [...set].join(" ");
-    },
-    remove: (...names: string[]) => {
-      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
-      for (const n of names) set.delete(n);
-      this.className = [...set].join(" ");
-    },
-    toggle: (name: string, force?: boolean) => {
-      const next = force ?? !this.classList.contains(name);
-      if (next) this.classList.add(name); else this.classList.remove(name);
-      return next;
-    },
-    contains: (name: string) => this.className.split(/\s+/u).includes(name),
-  };
-
-  constructor(tag: string) {
-    this.tagName = tag.toUpperCase();
-    this.dataset = new Proxy<Record<string, string>>({}, {
-      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + kebab(prop)) : undefined,
-      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + kebab(prop), String(val)); return true; },
-      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + kebab(prop)); return true; },
-    });
-  }
-  get parentElement(): DatasetDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
-  get children(): DatasetDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
-  get className(): string { return this.attrs.get("class") ?? ""; }
-  set className(v: string) { this.attrs.set("class", v); }
-  get hidden(): boolean { return this.attrs.has("hidden"); }
-  set hidden(v: boolean) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
-  get disabled(): boolean { return this.attrs.has("disabled"); }
-  set disabled(v: boolean) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
-  get textContent(): string {
-    if (this.tagName === "#TEXT") return this._text;
-    return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text;
-  }
-  set textContent(v: string) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes.length = 0;
-    this._text = "";
-    const text = String(v ?? "");
-    if (text) {
-      const node = new DatasetDomNode("#TEXT");
-      node._text = text;
-      node.parentNode = this;
-      this.childNodes.push(node);
-    }
-  }
-  get innerHTML(): string { return ""; }
-  set innerHTML(html: string) { this.replaceChildren(...parseDatasetHtml(html)); }
-  setAttribute(name: string, value: string) {
-    this.attrs.set(name.toLowerCase(), String(value));
-    if (name === "value") this.value = String(value);
-  }
-  getAttribute(name: string): string | null { return this.attrs.get(name.toLowerCase()) ?? null; }
-  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
-  removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
-  toggleAttribute(name: string, force?: boolean): boolean {
-    const next = force ?? !this.hasAttribute(name);
-    if (next) this.setAttribute(name, ""); else this.removeAttribute(name);
-    return next;
-  }
-  append(...nodes: Array<DatasetDomNode | string>) {
-    for (const raw of nodes) {
-      if (typeof raw === "string") {
-        const text = new DatasetDomNode("#TEXT"); text._text = raw; text.parentNode = this; this.childNodes.push(text);
-      } else {
-        raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
-      }
-    }
-  }
-  replaceChildren(...nodes: Array<DatasetDomNode | string>) {
-    for (const c of this.childNodes) c.parentNode = null;
-    this.childNodes.length = 0; this._text = "";
-    this.append(...nodes);
-  }
-  remove() {
-    if (!this.parentNode) return;
-    const idx = this.parentNode.childNodes.indexOf(this);
-    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
-    this.parentNode = null;
-  }
-  scrollIntoView() {}
-  focus() {}
-  showModal() { this.open = true; }
-  close(value?: string) {
-    if (value !== undefined) this.returnValue = value;
-    this.open = false;
-    this.dispatchEvent({ type: "close", target: this });
-  }
-  matches(selector: string): boolean { return datasetMatchSelector(this, selector); }
-  closest(selector: string): DatasetDomNode | null {
-    for (let cur: DatasetDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
-    return null;
-  }
-  querySelectorAll(selector: string): DatasetDomNode[] {
-    const found: DatasetDomNode[] = [];
-    const walk = (n: DatasetDomNode) => { for (const c of n.children) { if (c.matches(selector)) found.push(c); walk(c); } };
-    walk(this);
-    return found;
-  }
-  querySelector(selector: string): DatasetDomNode | null { return this.querySelectorAll(selector)[0] ?? null; }
-  addEventListener(type: string, listener: (e: Record<string, unknown>) => void, options?: { signal?: AbortSignal }) {
-    if (options?.signal?.aborted) return;
-    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
-    options?.signal?.addEventListener("abort", () => this.removeEventListener(type, listener), { once: true });
-  }
-  removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
-  }
-  dispatchEvent(event: { type: string; detail?: unknown; target?: DatasetDomNode; preventDefault?: () => void }) {
-    const target = event.target ?? this;
-    for (let cur: DatasetDomNode | null = this; cur; cur = cur.parentElement) {
-      for (const l of [...cur.listeners.get(event.type) ?? []]) l({ preventDefault() {}, ...event, target, currentTarget: cur });
-    }
-    return true;
-  }
-  click() { if (!this.disabled && !this.inert) this.dispatchEvent({ type: "click", target: this }); }
-}
-
-function parseDatasetHtml(html: string): DatasetDomNode[] {
-  const root = new DatasetDomNode("#FRAGMENT"), stack = [root];
-  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
-  for (const m of html.matchAll(token)) {
-    const parent = stack.at(-1)!;
-    if (m[1]) {
-      const closing = m[1].toUpperCase();
-      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
-    } else if (m[2]) {
-      const tag = m[2].toLowerCase(), el = new DatasetDomNode(tag);
-      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
-        el.setAttribute(attr[1]!, decodeHtml(attr[2] ?? attr[3] ?? attr[4] ?? ""));
-      }
-      parent.append(el);
-      if (!m[4] && !DATASET_VOID.has(tag)) stack.push(el);
-    } else if (m[5]) parent.append(decodeHtml(m[5]));
-  }
-  return root.childNodes;
-}
-
 async function mountDatasetClient(
   t: test.TestContext,
   options: {
@@ -866,8 +603,8 @@ async function mountDatasetClient(
     try { return db.get(id)!; } finally { db.close(); }
   };
 
-  const body = new DatasetDomNode("body");
-  const bench = new DatasetDomNode("section");
+  const body = new MiniElement("body");
+  const bench = new MiniElement("section");
   body.append(bench);
 
   const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
@@ -910,7 +647,7 @@ async function mountDatasetClient(
     readText,
   }, UI_HOST_CLIENT_CODES);
   // The page's helper is the request call with the shared failure view on it.
-  const view = createUiFailureView({ createElement: tag => new DatasetDomNode(tag) as never, copy: async () => {}, readText,
+  const view = createUiFailureView({ createElement: tag => new MiniElement(tag) as never, copy: async () => {}, readText,
     setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
   const molisWorkRequest = Object.assign(
     async (url: string, init: Record<string, unknown> = {}) => {
@@ -922,8 +659,8 @@ async function mountDatasetClient(
 
   const fakeDocument = {
     body, documentElement: { lang: locale }, activeElement: null,
-    createElement: (tag: string) => new DatasetDomNode(tag),
-    createTextNode: (text: string) => Object.assign(new DatasetDomNode("#TEXT"), { textContent: text }),
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (text: string) => Object.assign(new MiniElement("#TEXT"), { textContent: text }),
     querySelector: (sel: string) => body.querySelector(sel),
     querySelectorAll: (sel: string) => body.querySelectorAll(sel),
     ...docTarget,
@@ -943,7 +680,7 @@ async function mountDatasetClient(
     CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; },
     Event: class { constructor(public type: string) {} },
     CSS: { escape: (v: string) => v },
-    Option: class extends DatasetDomNode { constructor(text = "", value = text) { super("option"); this.textContent = text; this.value = value; } },
+    Option: class extends MiniElement { constructor(text = "", value = text) { super("option"); this.textContent = text; this.value = value; } },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder, crypto: globalThis.crypto,
     Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
     // Keep autosave debounce fast without any >=500ms sleep.
@@ -973,7 +710,7 @@ async function mountDatasetClient(
     readRefusal: () => null,
     showToast: (text: string, options?: { undo?: () => void }) => { toasts.push({ text, ...(options?.undo ? { undo: options.undo } : {}) }); },
     // The platform's box, without its looks: the answer is how it closes, after the work that goes with OK.
-    confirmBox: (dialog: DatasetDomNode, ok: DatasetDomNode, run?: () => Promise<unknown>) => new Promise<boolean>((resolve, reject) => {
+    confirmBox: (dialog: MiniElement, ok: MiniElement, run?: () => Promise<unknown>) => new Promise<boolean>((resolve, reject) => {
       const closed = () => { dialog.removeEventListener("close", closed); const yes = dialog.returnValue === (ok.getAttribute("value") ?? "ok"); if (!yes) return resolve(false); Promise.resolve(run?.()).then(() => resolve(true), reject); };
       dialog.returnValue = "cancel";
       dialog.addEventListener("close", closed);
@@ -1128,7 +865,7 @@ test("P1-68: save failure does not trap the user on back, switch, new or delete"
 test("P1-91: Dataset client renders truncated AI reply via showFailure with its diagnostic callId", { timeout: 45_000 }, async t => {
   const raw = JSON.stringify({ name: "截止" });
   const zhWords = pageTextForPacks("zh", chinesePagePacks("dataset"));
-  const f = await mountDatasetClient(t, { modelAnswer: () => cut(raw), acceptLanguage: "zh" });
+  const f = await mountDatasetClient(t, { modelAnswer: () => truncatedReply(raw), acceptLanguage: "zh" });
   const titleInput = f.bench.querySelector("[data-dataset-title]")!;
   f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
@@ -1408,6 +1145,7 @@ test("PR-41 / P0-31: Dataset generateAi invokes reply.validateResult inside writ
 
 test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes editor even if data-stage-new clears mid-flight", { timeout: 45_000 }, async t => {
   let createdId = "";
+  let editBeforeList = false;
   let clearStageNewOnDelete = false;
   const f = await mountDatasetClient(t, {
     intercept: async (url, init, next) => {
@@ -1415,6 +1153,11 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
       const result = await next();
       if (init.method === "POST" && path.endsWith("/datasets")) {
         createdId = (result as { dataset: { id: string } }).dataset.id;
+        if (editBeforeList) {
+          const store = openDatasetStore(f.testHome.home, f.project.project_id);
+          try { store.edit(createdId, { read_version: store.get(createdId)!.version, title: "协作者已编辑" }); }
+          finally { store.close(); }
+        }
       }
       if (init.method === "POST" && path.endsWith("/delete") && clearStageNewOnDelete) {
         clearStageNewOnDelete = false;
@@ -1462,4 +1205,11 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
   confirmBox.close("ok");
   await f.wait(() => idle() && workspace.hidden, "delete closes editor even when data-stage-new cleared mid-flight");
   assert.equal(f.bench.querySelector(`[data-dataset-id="${secondId}"]`), null);
+
+  editBeforeList = true;
+  createdId = "";
+  f.bench.querySelector("[data-dataset-new]")!.click();
+  await f.wait(() => idle() && !workspace.hidden && createdId !== "", "an externally edited new table opens");
+  assert.equal(f.bench.hasAttribute("data-stage-new"), false);
+  assert.equal(f.readStored(createdId).title, "协作者已编辑");
 });

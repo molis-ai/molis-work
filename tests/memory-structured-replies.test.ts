@@ -36,7 +36,7 @@ test("formation and tidy use submitted answers and keep invalid replies with the
     signal: new AbortController().signal, before_dispatch: async () => {},
     limits: { max_sources: 3, max_slots: 3, max_drafts: 3, max_source_chars: 2000, max_draft_chars: 200, timeout_ms: 15000 } };
   const extractor = memoryExtractor(env.home, () => track);
-  const formation = { drafts: [{ slot_id: "d0", text: quote, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] }] };
+  const formation = { drafts: [{ slot_id: "new:convention", text: quote, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] }] };
   const a = await memory.write(person, { text: "周报每周五交付" });
   const b = await memory.write(person, { text: "改成每月最后一天汇报" });
   const pairs = { duplicates: [], conflicts: [{ a: a.memory!.memory_id, b: b.memory!.memory_id, why: "提交频率不同" }] };

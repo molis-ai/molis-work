@@ -109,6 +109,13 @@ export function diffPage(host: Host): void {
     button.replaceWith(idle);
     if (focused) idle.focus({ preventScroll: true });
   };
+  let switching = false;
+  const setSwitching = (next: boolean) => {
+    if (next === switching) return;
+    switching = next;
+    if (next) clearFeedback();
+    required<HTMLButtonElement>(root, "[data-diff-copy]").disabled = next;
+  };
   const folds = readerFolds(body, lifetime.signal);
   const scroller = required<HTMLElement>(root, "[data-companion-list]");
   // A split pair has one screen position but may represent two distant unified lines.
@@ -166,7 +173,11 @@ export function diffPage(host: Host): void {
       lifetime.assertCurrent(signal);
       return id === read ? answer : null;
     };
-    // Said only when it takes long enough to wonder, and never over a comparison already on show.
+    setSwitching(!!shown && (shown.index !== index || !!chosen && chosen !== shown.view.group));
+    if (switching && shown) {
+      const name = chosen && chosen !== shown.view.group ? uiText.text(SOURCE_KEY[chosen]) : shown.view.files[index]?.path;
+      note.textContent = name ? uiText.text("diff.stage.switching", { name }) : uiText.text("diff.stage.reading");
+    } else if (shown) note.textContent = "";
     const slow = shown ? 0 : setTimeout(() => { if (id === read) note.textContent = uiText.text("diff.stage.reading"); }, 250);
     try {
       let group = chosen, at = index;
@@ -210,7 +221,13 @@ export function diffPage(host: Host): void {
         clearFeedback();
         molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
-    } finally { clearTimeout(slow); }
+    } finally {
+      clearTimeout(slow);
+      if (id === read && switching) {
+        setSwitching(false);
+        if (signal.aborted) note.textContent = "";
+      }
+    }
   });
 
   const setLayout = (next: DiffMode) => {
@@ -255,7 +272,7 @@ export function diffPage(host: Host): void {
     }
     else if (source) selectSource(source.dataset.diffSource as DiffInputGroup);
     else if (mode) setLayout(mode.dataset.diffLayout === "split" ? "split" : "unified");
-    else if (copy && shown?.patch) {
+    else if (copy && shown?.patch && !switching) {
       feedback ??= { button: copy, idle: copy.cloneNode(true) as HTMLElement };
       void window.molisCopy?.(copy, shown.patch, { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });
     }

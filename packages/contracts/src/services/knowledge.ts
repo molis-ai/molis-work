@@ -467,8 +467,10 @@ export interface KnowledgeDispatchControl {
   beforeDispatch(): Promise<() => void>;
   dispose(): void;
 }
+/** All the pieces a round could list, before choosing which cards to send. */
+export interface KnowledgeTally { total: number; sources: Array<{ plugin_title: string; count: number }> }
 /** The knowledge directory of one round, as the Host prepared it. */
 export interface PreparedKnowledgeCatalog {
-  catalog: { total: number; whole: boolean; pieces: KnowledgeListEntry[] };
+  catalog: KnowledgeTally & { whole: boolean; pieces: KnowledgeListEntry[] };
   control?: KnowledgeDispatchControl;
 }

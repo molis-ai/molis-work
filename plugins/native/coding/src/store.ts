@@ -67,12 +67,19 @@ export const CODING_HISTORY_SCHEMA_SQL=`CREATE TABLE IF NOT EXISTS coding_saved_
 export function readCodingSavedHistory(db:PluginDatabaseReader,sessionId:string,localSource:string|null=null):string[] {
  return db.all('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND (? IS NULL OR source_id<>?) ORDER BY source_id',[sessionId,localSource,localSource]).map(row=>String(row.archive_json));
 }
-const ENDED_SESSIONS="FROM coding_sessions WHERE runtime_session_id IS NOT NULL AND state IN ('done','failed','stopped','cancelled')";
-/** The conversations whose work has ended: their history is copied out before they are sent. */
-export const endedCodingSessions=(db:PluginDatabase):string[]=>db.all(`SELECT session_id ${ENDED_SESSIONS}`).map(row=>String(row.session_id));
-/** Refresh immutable derived exports through the trusted execution owner, then recheck the original binding, of every ended conversation or of `only`. */
+/** A fresh branch already has completed rounds, even while its own first round is still to come.
+ * The local flag says only that a snapshot is required. Only the runtime knows the source and the anchor. */
+export function needsCodingHistory(row: Record<string, unknown>): boolean {
+  return row.runtime_session_id != null && (row.state === "idle" ? row.has_inherited_rounds === 1 : ["done", "failed", "stopped", "cancelled"].includes(String(row.state)));
+}
+const historySources = (db: PluginDatabase, only?: string) => db.all(
+  `SELECT session_id,runtime_id,runtime_session_id,state,has_inherited_rounds FROM coding_sessions WHERE runtime_session_id IS NOT NULL${only === undefined ? "" : " AND session_id=?"}`,
+  only === undefined ? [] : [only]).filter(needsCodingHistory);
+
+export const codingHistorySessions = (db: PluginDatabase): string[] => historySources(db).map(row => String(row.session_id));
+/** Refresh derived exports through the execution owner, then recheck the original binding before storing. */
 export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeId:string,runtimeSessionId:string)=>Promise<string>,authorize:()=>void,validate:(json:string)=>{sessionId:string},only?:string):Promise<void> {
- authorize();const rows=db.all(`SELECT session_id,runtime_id,runtime_session_id ${ENDED_SESSIONS}${only===undefined?'':' AND session_id=?'}`,only===undefined?[]:[only]);
+ authorize();const rows=historySources(db,only);
  for(const row of rows){
   authorize();
   const json=await read(String(row.runtime_id),String(row.runtime_session_id));authorize();const source=validate(json).sessionId;
@@ -97,6 +104,7 @@ export const CODING_SCHEMA_SQL = `
       goal_id TEXT,
       runtime_id TEXT NOT NULL,
       runtime_session_id TEXT,
+      has_inherited_rounds INTEGER NOT NULL DEFAULT 0 CHECK (has_inherited_rounds IN (0, 1)),
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       -- Who holds the unfinished plan steps, as last read: lets a list across projects show what waits on the person.
@@ -216,6 +224,9 @@ function syncOverviewRow(tx: PluginDatabaseTransaction, sessionId: string): void
   }
   rows.upsert("background_task", codingOverviewRow(session));
 }
+
+const UNSTARTED = `s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`;
 
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
@@ -340,8 +351,8 @@ export class CodingSessionStore {
       const source = sessionIn(tx, projectId, from), configuration = configurationIn(tx, from);
       tx.run(`
         INSERT INTO coding_sessions
-          (session_id, title, untitled, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
-        VALUES (?, '', 1, 'idle', ?, ?, ?, ?, ?)
+          (session_id, title, untitled, state, goal_id, runtime_id, runtime_session_id, has_inherited_rounds, created_at, updated_at)
+        VALUES (?, '', 1, 'idle', ?, ?, ?, 1, ?, ?)
       `, [made.session_id, source.goal_id, source.runtime_id, made.runtime_session_id, made.at, made.at]);
       if (configuration !== null) writeConfigurationIn(tx, made.session_id, configuration);
       return sessionIn(tx, projectId, made.session_id);
@@ -378,15 +389,14 @@ export class CodingSessionStore {
 
   /** The conversations somebody began, newest first: what a list of them shows. */
   begun(projectId: string): CodingSessionRecord[] {
-    const unstarted = this.unstarted();
-    return this.list(projectId).filter(record => !unstarted.has(record.session_id));
+    return this.db.all(`SELECT s.* FROM coding_sessions s WHERE s.archived = 0 AND NOT (${UNSTARTED})
+      ORDER BY s.updated_at DESC, s.session_id`).map(row => mapSession(row, projectId));
   }
 
   /** The ones nobody has begun: no name, no round, no goal. `words`: there is something written in it that was never sent. */
   unstarted(): Map<string, "empty" | "words"> {
     return new Map(this.db.all(`SELECT s.session_id, i.draft FROM coding_sessions s LEFT JOIN coding_inputs i ON i.session_id = s.session_id
-      WHERE s.archived = 0 AND s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`)
+      WHERE s.archived = 0 AND ${UNSTARTED}`)
       .map(row => [String(row.session_id), String(row.draft ?? "").trim() ? "words" : "empty"]));
   }
 

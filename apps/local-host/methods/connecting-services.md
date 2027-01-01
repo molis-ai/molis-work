@@ -5,5 +5,5 @@
    - For an existing connection, use the checker `molis.connection-ready` with `connection_id`, the checked `expected_account` (`null` only when none is required) and the exact `required_actions` the original task needs. Do not enable a disabled connection on your own.
 
    Promising to wait does not resume the work, and polling is not waiting.
-4. A new message from the person withdraws the old wait (`previous_wait_withdrawn`). A setup the person finishes on the protected page takes effect on its own. Check the current state: cancel the pending setup if their new request no longer needs it, or register a new board-wait if their action is still needed.
+4. A new message from the person leaves the wait standing, and a setup they finish on the protected page takes effect on its own. Only when their new request no longer needs the setup, cancel the pending setup and withdraw its wait with `assistant.waits.withdraw`. Otherwise leave both, and do not register the same wait again.
 5. When the work resumes, check the account, permissions and capabilities again, then finish the real task. A ready connection is not the task done.

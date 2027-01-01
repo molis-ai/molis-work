@@ -322,7 +322,7 @@ const ref = (action: { capability_id: string }): ActionReference => ({ capabilit
  */
 export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
   host: HostPersonEntry, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Plugin install request disconnected", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Plugin install request disconnected");
   try {
     const fields = ["operation", "home_id", "project_id", "bundle"];
     if (Object.keys(body).some(key => !fields.includes(key))

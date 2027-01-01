@@ -62,7 +62,7 @@ export interface KnowledgeHost {
   projectClosed(projectId: string): void;
   settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
-  tally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
+  tally: KnowledgeService["tally"];
   catalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): Promise<PreparedKnowledgeCatalog>;
   /** What a call that answers a model may be given of the pieces the person keeps from AI (`aiReadingAuthority`). */
   aiReading(caller: ActionCallContext, definition: ActionDefinition, input: unknown): ActionInputAuthority | undefined;
@@ -442,8 +442,9 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       const offset = Math.max(0, Number.parseInt(query.get("offset") ?? "0", 10) || 0);
       if (method === "GET" && route === "overview") {
         const states = (query.get("state") ?? "").split(",").filter((value): value is KnowledgeCardState => (KNOWLEDGE_CARD_STATES as readonly string[]).includes(value));
-        const [cards, receipts] = await Promise.all([call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset }),
-          call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
+        const list = call(knowledgeManageActions.cards, { ...(states.length ? { states } : {}), limit: KNOWLEDGE_HTTP_PAGE, offset });
+        if (query.get("view") === "cards") return { status: 200, body: await list };
+        const [cards, receipts] = await Promise.all([list, call(knowledgeManageActions.receipts, { limit: KNOWLEDGE_HTTP_RECENT })]);
         return { status: 200, body: { ...(cards as object), recent: receipts } };
       }
       if (method === "GET" && route === "receipts") {

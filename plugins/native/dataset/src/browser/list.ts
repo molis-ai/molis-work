@@ -66,6 +66,10 @@ export function installList(page: DatasetPage): void {
       const known = new Set(s.records.map(record => record.id));
       s.records.push(...payload.items.filter(record => !known.has(record.id)));
     } else s.records = [...payload.items];
+    const opened = s.selected;
+    if (opened && el.bench.hasAttribute("data-stage-new") && s.records.some(row => row.id === opened.id && row.version > opened.version)) {
+      el.bench.removeAttribute("data-stage-new");
+    }
     page.renderList();
     s.aiAvailable = payload.ai_available === true;
     s.aiUnavailableReason = payload.ai_unavailable_reason || "";

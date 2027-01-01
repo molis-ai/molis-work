@@ -3,7 +3,7 @@ import { icon, renderButton, renderStateRing, type StateRingState } from "./stat
 import type { UiBoardFollower } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderMenuItem } from "./feedback.js";
-import { renderBoardSaid, renderStepChange, saidUnder, type BoardHand } from "./board-hand.js";
+import { renderBoardSaid, renderStepChange, renderStepWords, saidUnder, type BoardHand } from "./board-hand.js";
 
 /**
  * Where a task stands, as facts the host can observe. `queued` has no mark: what has not started is only quiet words.
@@ -34,6 +34,8 @@ export type TaskLine = {
   opens?: boolean;
   /** What opens in place, drawn right under the line and as far in as it is (`board-hand.ts`). */
   below?: (depth: number) => string;
+  /** Already drawn: what stands where the name stood while the line is written in (`renderStepWords`). The line is then no button. */
+  words?: string;
   children?: readonly TaskLine[];
   attrs?: Record<string, AttrValue>;
 };
@@ -96,10 +98,10 @@ function renderLine(line: TaskLine, depth: number): string {
   const mark = headed ? "" : renderTaskMark({ state: line.state, label: line.stateLabel, ...(line.worker ? { worker: line.worker } : {}), still: inner });
   const by = line.by ? `<span class="mw-task-line__by">${escapeHtml(line.by)}</span>` : "";
   const note = line.note && !((by || inner && !line.phase) && line.state === "running") ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
-  const attrs = renderAttrs({ "data-task": line.id, "data-state": line.state, "data-stage": line.phase, "data-phase": headed, style: depth ? `--depth:${depth}` : undefined, title: line.name, ...line.attrs });
+  const attrs = renderAttrs({ "data-task": line.id, "data-state": line.state, "data-stage": line.phase, "data-phase": headed, style: depth ? `--depth:${depth}` : undefined, title: line.words === undefined ? line.name : undefined, ...line.attrs });
   const more = line.attrs && "data-step-change" in line.attrs ? `<span class="mw-task-line__more">${icon("more")}</span>` : "";
-  const body = `${mark}<span class="mw-task-line__name">${escapeHtml(line.name)}</span>${more}${by}${note}`;
-  const row = line.opens ? `<button type="button" class="mw-task-line"${line.current ? ' aria-current="true"' : ""}${attrs}>${body}</button>` : `<div class="mw-task-line"${attrs}>${body}</div>`;
+  const body = `${mark}${line.words ?? `<span class="mw-task-line__name">${escapeHtml(line.name)}</span>`}${more}${by}${note}`;
+  const row = line.opens && line.words === undefined ? `<button type="button" class="mw-task-line"${line.current ? ' aria-current="true"' : ""}${attrs}>${body}</button>` : `<div class="mw-task-line"${attrs}>${body}</div>`;
   // A stage that heads its own tasks keeps them on its axis; any other parent indents what it holds.
   return row + (line.below?.(depth) ?? "") + children.map(child => renderLine(child, headed ? depth : depth + 1)).join("");
 }
@@ -221,12 +223,13 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
     else if (SPOKEN.has(task.state)) note = options.words.states[task.state];
     const source = options.source?.(task), current = task.id === options.current;
     const beneath = (depth: number) => (source && (open || current) ? `<button type="button" class="mw-task-source" data-task="${escapeHtml(task.id)}/source" data-task-source="${escapeHtml(task.id)}"${depth ? ` style="--depth:${depth}"` : ""} title="${escapeHtml(source)}"><span>${escapeHtml(source)}</span></button>` : "")
-      + (open ? renderStepChange(task, view.tasks, depth, options.hand!.words) : "") + (said ? renderBoardSaid(options.hand!, view.tasks, depth) : "");
-    const attrs = { ...(changes ? { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": String(open) } : {}), ...(source ? { title: `${task.title}\n${source}` } : {}) };
+      + (open ? renderStepChange(task, view.tasks, depth, options.hand!) : "") + (said ? renderBoardSaid(options.hand!, view.tasks, depth) : "");
+    // An open step is written in its own line: the line names the step its field belongs to and is nothing to press.
+    const attrs = { ...(open ? { "data-step": task.id } : changes ? { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": "false" } : {}), ...(source && !open ? { title: `${task.title}\n${source}` } : {}) };
     return {
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(task.holder?.kind === "external" && task.holder.tool ? { by: task.holder.tool } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
-      ...(current ? { current: true } : {}),
+      ...(current ? { current: true } : {}), ...(open ? { words: renderStepWords(task, options.hand!.words) } : {}),
       ...(Object.keys(attrs).length ? { attrs } : {}), ...(open || said || current && source ? { below: beneath } : {}),
       opens: changes || !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),
       ...(children.length ? { children } : {}),

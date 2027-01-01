@@ -1,7 +1,7 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pendingAssistantControl, RUNTIME, sessionRef, workPartition, type AssistantHostParts } from "./assistant-service-shared.js";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { heldForPerson, openWaits, waitingRounds, WORK_STEP, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { stateOf } from "./assistant-present.js";
@@ -96,12 +96,18 @@ export class AssistantContinuations {
   starting(workId: string): boolean { return this.starts.has(workId); }
   /** Whether what the work waited for is here and a round is about to take it up. The runtime lets results that come close together gather first, so a stop may come before any start. */
   async due(work: StoredWork): Promise<boolean> {
-    return isDue((await this.#read(work))?.continuation);
+    return openWaits(await this.#read(work)).some(({ continuation }) => isDue(continuation));
   }
-  /** What the work waits for, in its own rounds' words. The wait for its parts is the Host's and shows as its parts do; it is read by its id. */
-  async view(work: StoredWork, wait_id?: string): Promise<AgentCollaborationSessionView | undefined> {
-    const view = await this.#read(work, wait_id);
-    return wait_id === undefined && view?.wait?.by === "app" ? undefined : view;
+  /** All the work's own rounds wait for, newest first: each stands by itself, whatever the person says meanwhile. The wait for its parts is the Host's and shows as its parts do. */
+  async waits(work: StoredWork): Promise<OwnWait[]> { return ownWaits(await this.#read(work)); }
+  /** Whether all that is open here is something it waits for, also where the person has to bring that about: no round is stopped on it, and another may begin beside it. */
+  async onlyWaits(work: StoredWork): Promise<boolean> {
+    const waits = await this.waits(work);
+    return waits.length > 0 && waits.every(({ wait }) => wait.state === "waiting" && !wait.background_subtasks);
+  }
+  /** What the work waits for that only the person can bring about, by its ids. */
+  async personsWaits(work: StoredWork): Promise<string[]> {
+    return (await this.waits(work)).flatMap(one => !one.wait.background_subtasks && standsAt(one) === "waiting-input" ? [one.wait.wait_id] : []);
   }
   /** Whether it goes on from the parts these rounds handed out (`HostedPorts`). */
   async fromParts(work: StoredWork, rounds: readonly string[]): Promise<"running" | "waiting" | null> {
@@ -116,9 +122,9 @@ export class AssistantContinuations {
     return (await adapter.collaboration?.read(owner(work), work.session_id, wait_id))?.[0];
   }
   state(work: StoredWork, fallback: AssistantWorkState, inspectActual = false): Promise<AssistantWorkState> {
-    return readContinuationState(this.ports, work, fallback, inspectActual, () => this.view(work), this.waitReads, this.stopReads);
+    return readContinuationState(this.ports, work, fallback, inspectActual, () => this.waits(work), this.waitReads, this.stopReads);
   }
-  /** A user Send invalidates a start being prepared, even before its first await. Its SDK wait is withdrawn separately. */
+  /** A user Send invalidates a start being prepared, even before its first await. What the work waits for stays: it goes on once that is here and this Send's round is over. */
   begin(work: StoredWork, text?: string, options?: { writeDraft: boolean }) {
     // Re-asking an old card is never an instruction to replace a send in progress.
     if (text === undefined && this.inputs.has(work.work_id)) throw reaskBusy();
@@ -139,8 +145,8 @@ export class AssistantContinuations {
       };
       // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation with no session yet is as
       // it was before, so one whose first words never ran is not left looking paused, and so on the line (it keeps the words as its
-      // draft). One with a session keeps the pause: the person's newer words stand over whatever it was waiting on, so that wait does
-      // not go on with the older intent (ASC-34).
+      // draft). One with a session keeps the pause: nobody has read the person's newer words yet, and they may change what it waits for,
+      // so nothing goes on with the older intent until they are sent (ASC-34).
       return { work: updated, current, accept: () => settle(undefined), release: () => { if (!updated.session_id) settle(before); }, end };
     } catch (error) { end(); throw error; }
   }
@@ -153,15 +159,26 @@ export class AssistantContinuations {
   blockStart(id: string): () => void { this.enter(id); return () => this.end(id); }
   private enter(id: string): void { this.busy.set(id, (this.busy.get(id) ?? 0) + 1); }
   end(id: string): void { const count = this.busy.get(id) ?? 0; if (count > 1) this.busy.set(id, count - 1); else this.busy.delete(id); }
-  async withdraw(work: StoredWork, note: string, authority?: AgentActionReviewControl): Promise<boolean> {
-    const view = await this.view(work);
-    // One whose round is being started is not the Host's to give up any more: the hold or the newer Send this follows refuses that start.
-    if (!view?.wait || view.continuation?.starting || view.continuation?.state === "started" || view.continuation?.state === "cancelled") return false;
+  /** Gives up what the work waits for: all of it as the work is stopped or put away, otherwise what `which` names. Answers what was given up. `by_round`: one of its own rounds does, or begins with that. */
+  async withdraw(work: StoredWork, note: string, authority: AgentActionReviewControl, which: (one: OwnWait) => boolean = () => true, by_round?: true): Promise<OwnWait[]> {
+    // One that a round is taking up or being started from is not the Host's to give up any more: the hold or the newer Send this follows refuses that start.
+    const given = (await this.waits(work)).filter(one => which(one) && !one.continuation?.starting && one.continuation?.state !== "claimed");
+    if (!given.length) return given;
     const adapter = (await this.ports.host()).adapter(RUNTIME);
-    const cancel = () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id: view.wait!.wait_id, note }, this.ports.actorId);
-    if (authority) await inAssistantWorkEffect(adapter, authority, cancel);
-    else await cancel();
-    return true;
+    for (const { wait: { wait_id } } of given)
+      await inAssistantWorkEffect(adapter, authority, () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id, note, ...(by_round ? { by_round } : {}) }, this.ports.actorId));
+    return given;
+  }
+  /**
+   * The person says something here. What the work waits for stands, whatever they say: only the round that reads it gives a wait up
+   * (`assistant.waits.withdraw`). What was held for them is over, and their word is what it was held for; the round is told of it. Helpers sent off from
+   * the work's own step are waited for again as the round that takes that step up now ends; from any other step, that wait stands like the rest.
+   */
+  async heard(work: StoredWork, authority: AgentActionReviewControl): Promise<OwnWait[]> {
+    const said = "The user sent a new message; proceed with the latest instructions";
+    // The round that begins now is what becomes of it: nothing is left undone by it, and a part that waited goes on in that round.
+    const over = await this.withdraw(work, said, authority, ({ continuation }) => continuation !== undefined && ["blocked", "needs-reconciliation"].includes(continuation.state), true);
+    return [...over, ...await this.withdraw(work, said, authority, ({ wait }) => wait.background_subtasks !== undefined && wait.node_id === WORK_STEP)];
   }
   watch(work: StoredWork, run: AgentRunRef): void {
     // Whoever starts a work's rounds also starts those it goes on in by itself, in a Host nobody attached a schedule to as well.
@@ -188,7 +205,7 @@ export class AssistantContinuations {
     // Capture the latest round before any await so a round started while reading view/session supersedes this continuation.
     const initialLastRoundId = this.ports.store.rounds(work.work_id).at(-1)?.run_id;
     // A wait of its own rounds; the one for its parts is the Host's, and what they brought is read from them (`handedBack`).
-    const view = await this.view(work, request.wait_id), seen = view?.wait, wait = seen && seen.by !== "app" ? seen : undefined;
+    const view = await this.#read(work, request.wait_id), seen = view?.wait, wait = seen && seen.by !== "app" ? seen : undefined;
     // The wait is over and the runtime says go on: met, or failed or ran out with "go on anyway" (a subagent sent off in the
     // background coming back unfinished is one). Which settled waits go on is the runtime's call, made on the continuation; and so is
     // one gone on from with nothing back yet, as a sub-task asks the work something.
@@ -241,12 +258,25 @@ export class AssistantContinuations {
 /** What only the person can bring about: their answer, or an account they connect. Any other wait ends by itself, and is told as work that goes on. */
 const personsPart = ({ kind, ref }: AgentCollaborationCondition): boolean => kind === "pending" || kind === "external" && ref === CONNECTOR_SETUP_CHECKER;
 
+export type OwnWait = ReturnType<typeof openWaits>[number];
+const ownWaits = (view: AgentCollaborationSessionView | undefined): OwnWait[] => openWaits(view).filter(({ wait }) => wait.by !== "app");
+
+/** What one open wait makes of a work whose rounds are over; nothing for one that a round has taken up. */
+function standsAt(one: OwnWait): "needs-check" | "waiting-input" | "helpers" | "running" | "waiting" | undefined {
+  const { wait, continuation: next } = one;
+  if (next?.state === "blocked" || next?.state === "needs-reconciliation" || next?.reason) return "needs-check";
+  if (wait.state !== "waiting" && next?.state !== "eligible") return undefined;
+  if (heldForPerson(one) || wait.conditions.some(personsPart)) return "waiting-input";
+  // What it waited for is here: the next round is about to begin.
+  return wait.background_subtasks ? "helpers" : next?.state === "eligible" ? "running" : "waiting";
+}
+
 async function readContinuationState(
   ports: Ports,
   work: StoredWork,
   fallback: AssistantWorkState,
   inspectActual: boolean,
-  readView: () => Promise<AgentCollaborationSessionView | undefined>,
+  readWaits: () => Promise<readonly OwnWait[]>,
   waitReads: ReturnType<typeof repeatingFailure>,
   stopReads: ReturnType<typeof repeatingFailure>,
 ): Promise<AssistantWorkState> {
@@ -255,7 +285,9 @@ async function readContinuationState(
   if (waitsForTurn && ports.unconfirmed?.(work.work_id)) return "needs-check";
   const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
   if (hold && pendingAssistantControl(work, fallback)) return fallback;
-  if (fallback === "needs-check" || fallback === "failed") {
+  // Its last reply failed or was stopped. That ended the reply; what the work waited for before still brings it on (S-agent-works).
+  const cut = fallback === "failed" && (!hold || hold === "paused") || fallback === "stopped";
+  if (fallback === "needs-check" || fallback === "failed" && !cut) {
     if (hold !== "stopped") return fallback;
     try {
       const end = await assistantWorkEnding(await ports.host(), work)?.read();
@@ -266,25 +298,25 @@ async function readContinuationState(
       return fallback;
     }
   }
-  if (work.delegated_by && (waitsForTurn || ports.queued?.(work.work_id)) && hold !== "stopped") return "queued";
+  if (fallback !== "failed" && work.delegated_by && (waitsForTurn || ports.queued?.(work.work_id)) && hold !== "stopped") return "queued";
   if (hold === "input" && fallback === "idle" && !ports.store.rounds(work.work_id, 1).length) return "idle";
   if (hold === "input") return "paused";
   if (hold === "stopped") return "stopped";
-  if (!["completed", "idle"].includes(fallback)) return fallback;
+  if (!cut && !["completed", "idle"].includes(fallback)) return fallback;
   try {
-    const view = await readView(), next = view?.continuation;
-    let state: AssistantWorkState = fallback;
-    if (next?.state === "blocked" || next?.state === "needs-reconciliation" || next?.reason) state = "needs-check";
-    else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
-      state = hold === "paused" ? "paused" : heldForPerson(view!) || view!.wait?.conditions.some(personsPart) ? "waiting-input" : "running";
-      if (state === "running" && view!.wait?.background_subtasks) {
-        const board = await (await ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
-        if (!board) return "unreadable";
-        if (board.tasks.some(task => task.state === "waiting" && task.holder?.kind === "session" && task.holder.relation === "subtask")) state = "waiting-input";
-      }
+    // Helpers that outlive the reply say so themselves (`sdk_subtasks`), and the person knows that they stopped it.
+    const found = new Set((await readWaits()).filter(({ wait }) => !cut || !wait.background_subtasks).flatMap(one => standsAt(one) ?? []));
+    // Its helpers are at work for it, unless one of them waits for an answer.
+    if (found.has("helpers")) {
+      const board = await (await ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
+      if (!board) return "unreadable";
+      found.add(board.tasks.some(task => task.state === "waiting" && task.holder?.kind === "session" && task.holder.relation === "subtask") ? "waiting-input" : "running");
     }
     waitReads.worked("home");
-    return state;
+    if (found.has("needs-check")) return "needs-check";
+    if (found.size && hold === "paused") return "paused";
+    // What the person has to do comes first, then what is under way; it only waits when nothing else is to be said of it.
+    return (["waiting-input", "running", "waiting"] as const).find(state => found.has(state)) ?? fallback;
   } catch (error) {
     if (inspectActual) throw error;
     waitReads.failed("home", error, { work_id: work.work_id });

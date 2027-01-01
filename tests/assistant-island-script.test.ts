@@ -438,6 +438,24 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Needs attention");
 });
 
+test("a page suggestion stays with the document the person saw", () => {
+  const document = new EventTarget(), scope = new AbortController(), calls: string[] = [];
+  let id = "first";
+  document.addEventListener("molis:assistant-starters-request", event => document.dispatchEvent(new CustomEvent("molis:assistant-starters", {
+    detail: { request_id: (event as CustomEvent).detail.request_id, object_key: id, items: [{ key: "sum", label: "总结" }] },
+  })));
+  document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
+  const starters = assistantModule("catalog", { document, crypto, CustomEvent, window: { setTimeout }, clearTimeout, queueMicrotask }).createStarters({
+    signal: scope.signal, heading: { paintEmpty: noop }, tray: {}, materials: { pageCtx: () => ({ object: { id } }) }, unavailable: () => calls.push("unavailable"),
+  });
+  const [first] = starters.startersFor();
+  id = "second";
+  starters.useStarter(first);
+  starters.useStarter(starters.startersFor()[0]);
+  assert.deepEqual(calls, ["unavailable", "second"]);
+  scope.abort();
+});
+
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
 
   const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
@@ -448,7 +466,7 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const choices = assistantModule("choosers", { document }).createChoosers({ session, targeting, getWork: () => work, island: listener,
     api: (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })) });
   const menu = assistantModule("catalog", { document }).createCatalog({
-    choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
+    choices, compose: listener, session, tray: {}, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
   });
   const checkRequests = (partition: string) => {
     const asked = pending.splice(0);
@@ -502,15 +520,15 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   shown[0].pick();
   assert.deepEqual(files.map(file => file.method.ref.skill_id), ["second", "first"]);
   files.pop();
-  const active = await menu.mentions("first", signal);
+  const active = await menu.mentions("first", signal), slash = menu.commands()[0];
   firstState = "off";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a disabled skill cannot be attached from a stale menu");
   firstState = "manual";
   install = "replacement";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a different installation cannot stand in for the original");
   const reopened = await menu.mentions("review", signal);
   tray.materialRevision++;
@@ -1889,8 +1907,11 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     { show: (node: StubNode, _err: unknown, fallback?: string) => { node.textContent = fallback ?? ""; } },
   );
 
+  const checks = new Map<number, () => void>();
+  let nextCheck = 0;
   const win = Object.assign(new EventTarget(), {
     molisShellStreams: streams,
+    setTimeout(check: () => void) { checks.set(++nextCheck, check); return nextCheck; },
     open: () => ({ opener: null, closed: false, close: noop, location: { replace: noop } }),
   });
 
@@ -1900,6 +1921,7 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     encodeURIComponent,
     document: { activeElement: null, querySelector: () => null },
     window: win,
+    clearTimeout: (id: number) => checks.delete(id),
     molisWorkRequest,
     molisWorkOpenExternalUrl: async () => {},
     t: { text: tr },
@@ -1969,12 +1991,14 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     card.press("connect");
     await flush();
     assert.equal(card.surface.dataset.stage, "running");
+    assert.equal(checks.size, 1, "a pending login has one scheduled check");
     const beforeFallback = card.unread();
     authStatus = terminal;
     for (const reader of [...readers]) reader.frame({ kind: "platform", topic: "connections", seq: 2 });
     await flush();
     assert.equal(card.surface.dataset.stage, "ask", `${terminal} returns stage to ask`);
     assert.equal(card.unread(), beforeFallback + 1, `${terminal} watch fallback calls area.unread()`);
+    assert.equal(checks.size, 0, `${terminal} stops the scheduled check`);
     assert.equal(card.isSettled(), false, `${terminal} marks area unready`);
   }
 

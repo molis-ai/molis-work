@@ -1,3 +1,4 @@
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -123,4 +124,48 @@ test("a change that could not be saved stays and says so, over what is read agai
   await saves("on"); await page.click("[data-wf=use-stored]");
   await page.waitFor(`!${NOTE} && ${TITLE} === "改过的标题"`, 20_000);
   assert.equal((await stored()).title, "改过的标题");
+});
+
+test("Workflow start gives an immediate receipt and unlocks before history is available", { timeout: 170_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["workflows"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`, host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost;
+  const look = createActionDefinition("fixture.desk.look", "query", { title: "看一眼", description: "Looks", scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: [],
+    input_schema: object({}, []) as never, output_schema: object({ note: { type: "string" } }) as never });
+  t.after(host.actionRegistry(molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath })).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [look],
+    handlers: [bindActionHandler(look as never, () => ({ note: "看了" }) as never)] }));
+  const steps = [{ step_id: "step-look1", type: "ability", title: "看一眼", group: "台面", action: { capability_id: look.capability_id, provider_id: DESK_PROVIDER }, input: {} }];
+  const { workflow: { workflow_id } } = await web.post<{ workflow: Workflow }>(path, { title: "原来的标题", steps });
+  const { workflow: other } = await web.post<{ workflow: Workflow }>(path, { title: "另一条工作流", steps });
+  const page = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await browser.setViewport(1440, 960);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  const row = `[data-wf-open="${workflow_id}"]`, start = "[data-wf=start]";
+  await page.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await page.click(row);
+  await page.waitFor(`document.querySelector('${start}')?.checkVisibility()`);
+  const gate = await sendBarrier(browser, [{ urlPattern: `*${path}/${workflow_id}/runs*`, requestStage: "Request" }]);
+  try {
+    await page.click(start);
+    const run = await gate.next();
+    assert.equal(run.request.method, "POST");
+    assert.ok(await page.evaluate("!!document.querySelector('[data-wf=start]:disabled[aria-busy=true]')"));
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter" }, sessionId);
+    await gate.release(run);
+    const list = await gate.next();
+    assert.equal(list.request.method, "GET");
+    await page.waitFor("document.querySelector('[data-wf=stop], .wf-node[data-mark]')?.checkVisibility()");
+    assert.ok(await page.evaluate("!document.querySelector('[data-wf=start][aria-busy=true]')"));
+    assert.equal((await web.get<{ items: unknown[] }>(`${path}/${workflow_id}/runs?page_size=5`)).items.length, 1);
+    await page.click("[data-wf=list]");
+    const secondRow = `[data-wf-open="${other.workflow_id}"]`;
+    await page.waitFor(`document.querySelector('${secondRow}')?.checkVisibility()`);
+    await page.click(secondRow);
+    const next = "document.querySelector('[data-wf-title]')?.textContent === '另一条工作流' && document.querySelector('[data-wf=start]:enabled')?.checkVisibility()";
+    await page.waitFor(next);
+    await gate.release(list);
+    await page.waitFor(next);
+    assert.equal((await web.get<{ items: unknown[] }>(`${path}/${other.workflow_id}/runs?page_size=5`)).items.length, 0);
+  } finally { await gate.close(); }
 });

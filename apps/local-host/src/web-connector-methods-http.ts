@@ -191,7 +191,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
   // Whenever the person lists a connection's tools, the shared directory follows what the server offers now.
   const remember = directory.remember;
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Connection request cancelled", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Connection request cancelled");
   // An installation keeps going after the page that started it closes (ASC-07): it checks the person and the Host, not this connection.
   const assertAuthorized = () => {
     sessionCurrent();

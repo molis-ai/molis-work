@@ -5,7 +5,7 @@ import { ActionError, bindActionClient, presentActionResult, type ActionCallCont
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalSplitInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 async function splitFixture(t: TestContext, answer: () => string | Response) {
@@ -95,18 +95,7 @@ test("goals.fragment.split: a slow waiter replays the other waiter's submission 
 
 test("goals.fragment.split replays a truncated answer verbatim with both flags and no proposal", async t => {
   const text = '{"steps":[{"title":"Prepare the draft';
-  const f = await splitFixture(t, () => {
-    const events = [
-      { type: "message_start", message: { id: "split", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-      { type: "content_block_stop", index: 0 },
-      { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-      { type: "message_stop" },
-    ];
-    return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-      { headers: { "content-type": "text/event-stream" } });
-  });
+  const f = await splitFixture(t, () => truncatedReply(text));
   const [first, second] = await Promise.all([f.split(), f.split()]);
   const replay = await f.split();
   assert.equal(f.requests.length, 1);

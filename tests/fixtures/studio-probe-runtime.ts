@@ -16,7 +16,7 @@ import { testPermissionService } from "./test-permissions.js";
  */
 export function studioProbeRuntime(home: string) {
   const starts: AgentStartRequest[] = [], sessions: Array<Record<string, unknown>> = [];
-  const controls: Array<{ run: { session_id: string; run_id: string }; control: AgentRunControl }> = [], archived: AgentSessionRef[] = [];
+  const controls: Array<{ run: { session_id: string; run_id: string }; control: AgentRunControl }> = [], archived: AgentSessionRef[] = [], goals: string[] = [];
   const capabilities = Object.fromEntries(Object.keys(emptyCapabilityMatrix()).map(key => [key, "supported"]));
   const host = new AgentHost({ prompts: homePrompts(home), permissions: testPermissionService() });
   host.register({
@@ -45,9 +45,10 @@ export function studioProbeRuntime(home: string) {
     },
     async control(run: { session_id: string; run_id: string }, control: AgentRunControl) { controls.push({ run, control }); },
     sessionLifecycle: { async archive(session: AgentSessionRef) { archived.push(session); return {}; } },
+    conversation: { async setGoal(_session: AgentSessionRef, { description }: { description: string }) { goals.push(description); } },
     subagents: {},
   } as never);
-  return { host, starts, sessions, controls, archived };
+  return { host, starts, sessions, controls, archived, goals };
 }
 
 /** The catalog a round lists its role's Skills from, with none in it. */

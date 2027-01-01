@@ -753,11 +753,11 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     })),
     defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
+      // Building is work, whether or not the list was saved first: from here on the round is held to both.
+      const lead = qa.requirements(input.build_uuid).length ? undefined : turnOfLead(input.build_uuid);
+      if (lead) { await caller.beforeEffect(); await agent().setGoal(lead.session_id, lead.words); }
       const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: ports.agent?.()?.lastSaid(input.build_uuid) ?? null,
         own: (speakerIn(input.build_uuid) !== undefined || isDirectPerson(caller)) && drafts.elsewhere(input.build_uuid) === null });
-      // Building is work, whether or not the list was saved first: from here on the round is held to both.
-      const lead = result.ok && !qa.requirements(input.build_uuid).length ? turnOfLead(input.build_uuid) : undefined;
-      if (lead) await agent().setGoal(lead.session_id, lead.words);
       return answered(input.build_uuid, result, caller.locale ?? null);
     }),
     defineAction(pluginStudioActions.planSave, async (caller, { build_uuid: id, title, ...content }) => {

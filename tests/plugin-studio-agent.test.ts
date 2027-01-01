@@ -82,7 +82,7 @@ test("114-1 every chapter a member works by is a Skill the platform ships, and n
 test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, with the person's standards and the Studio's own actions", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-agent-"));
   try {
-    const { call, starts, sessions, drafts } = studio(home);
+    const { call, starts, sessions, drafts, goals } = studio(home);
     const { draft } = await call("plugin_builder.drafts.create", { title: "Reading list" }) as { draft: { build_uuid: string } };
     await call("plugin_builder.settings.save", { settings: { custom_instructions: ["Call it a shelf, not a list."], agent: { max_turns: 12 } } });
 
@@ -108,6 +108,7 @@ test("SLIM-17 a Studio round starts on the Agent Host in the draft's folder, wit
     assert.ok(offered.every(view => client.direct!(view)), "none is asked about");
     const built = await client.invoke({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid: draft.build_uuid }) as { ok: boolean };
     assert.equal(typeof built.ok, "boolean");
+    assert.deepEqual(goals, ["Make me a reading list"], "what it builds before the requirement list is saved is held to being done as well");
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

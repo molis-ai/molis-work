@@ -146,8 +146,8 @@ test("an answer whose round could not start is the same message in the round tha
   const { passages } = await adapter.searchSession!((await adapter.readSession({ runtime_id: "prologue", session_id })).owner, { text: "周五下午", session_id });
   assert.ok(passages.length && passages.every(one => one.inputs.some(input => input.kind === "answer" && input.input_id === ids[0]![0])), JSON.stringify(passages));
   const source = typedIn(LOCAL_PERSON_ACTOR_ID, [runs[1]!]).find(one => one.text === wish)!, prefs = { enabled: true, form: true, learn_from_work: true };
-  const port = memorySources(() => ({ adapter, sourceAllowed: () => true, sessionAllowed: async () => true, assistantSourceWork: () => ({ project_id: project.project_id }),
-    policy: { alive: () => true, prefsIn: () => prefs, bindableSpaces: () => [project.project_id], projectExists: async () => true } as never }));
+  const owner = { adapter, sourceAllowed: () => true, sessionAllowed: async () => true, assistantSourceWork: () => ({ project_id: project.project_id }),
+    policy: { alive: () => true, prefsIn: () => prefs, bindableSpaces: () => [project.project_id], projectExists: async () => true } as never }, port = memorySources(() => owner);
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "assistant" as const, current_scene: "assistant", purpose: "management" as const, source_use: "learning" as const, session_id };
   t.mock.method(adapter, "readSessionStatus", async () => ({ owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, status: {} }));
   t.mock.method(adapter.sessionLifecycle!, "read", async () => ({ owner: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, view: { state: "active" } }));

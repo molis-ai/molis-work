@@ -99,6 +99,13 @@ export function assistantPermissionCaller(caller: ActionExecutionContext, page?:
     assertCurrent: () => { assertCallerCurrent(caller); page?.assertCurrent(); } };
 }
 
+/** As `assistantPermissionCaller`, for an answer that may cover later steps of its card: what still stands once this call has returned. */
+export interface AssistantAnswerControl extends AgentActionReviewControl { assertStanding(): void }
+export function assistantAnswerCaller(caller: ActionExecutionContext, page?: AgentActionReviewControl & { assertPageCurrent(): void }): AssistantAnswerControl {
+  const authority = caller.retainAuthority!([caller.current_action!]);
+  return { ...assistantPermissionCaller(caller, page), assertStanding: () => { authority.assertCurrent(); page?.assertPageCurrent(); } };
+}
+
 /**
  * Stops an original Run and waits for its terminal receipt.
  * When `deferRunningSettlement` is true and the Run was actively executing (`phase === "running"`, e.g. unwinding an

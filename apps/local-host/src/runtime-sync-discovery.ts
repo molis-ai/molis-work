@@ -4,13 +4,13 @@ import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/pla
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SyncMutation, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import { bindRuntimeSyncCollection, syncNamespace, type RuntimeSyncCollection, type SyncRegistration } from "@molis-ai/molis-work-module-sync-replication";
 import { installIdentity, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
-import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { cachedSyncCatalog } from "./catalog-lookup.js";
 import { needsOwnerProjection, passivePartitionSync, servesSyncCollection } from "./declared-plugin-sync.js";
 import { readHomePluginInstallations } from "./effective-plugin-manifests.js";
@@ -29,6 +29,7 @@ import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
 import { hasApprovalOutcomes } from "./project-replication-content.js";
 import type { SpaceWebSurface } from "./space-web-server.js";
 import { pagedPartitionedReplica } from "./sync-owner-connections.js";
+import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // ── Host-only runtime sync namespacing & replica scoping ─────────────────────────────────────────────────────────────
@@ -121,12 +122,14 @@ export interface RuntimeSyncOwner {
   projectId: string | null;
   binding: RuntimeSyncCollection;
   readLocalePacks?(): PluginTextReader | null;
+  localizeTitle?(): string;
 }
 
 export interface LocalSyncRegistration extends SyncRegistration {
   workProduct?(key: string, value: unknown): ReturnType<NonNullable<RuntimeSyncCollection["workProduct"]>>;
   settingsRevision?(): string | null;
   readLocalePacks?(): PluginTextReader | null;
+  localizeTitle?(): string;
   /** Present on partition-scoped runtime registrations so project lifecycle checks only query partitions mounted here. */
   coversProject?(projectId: string): boolean;
 }
@@ -179,6 +182,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
       },
     } : {}),
     readLocalePacks: () => owners.find(row => row.binding.available())?.readLocalePacks?.() ?? null,
+    ...(first.localizeTitle ? { localizeTitle: () => (owners.find(row => row.binding.available()) ?? first).localizeTitle?.() ?? identity.collection.title } : {}),
     ...(homeScoped ? {} : { coversProject: (projectId: string) => byScope.has(JSON.stringify(projectId)) }),
     settingsRevision() {
       authorize();
@@ -371,7 +375,13 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
             if (binding) {
               const key = syncNamespace({ plugin_uuid: pluginId, collection_id: fixedVersionsCollection.id });
               const rows = grouped.get(key) ?? [];
-              rows.push({ projectId: current.project_id, binding });
+              const readLocalePacks = owner?.readLocalePacks ?? (() => pluginPackageText(manifest, home));
+              rows.push({
+                projectId: current.project_id,
+                binding,
+                readLocalePacks,
+                localizeTitle: () => `${pluginNameWords(manifest, manifestWordResolver(readLocalePacks())).name} · ${readWorkbenchText("workbench.settings-storage.fixed")}`,
+              });
               grouped.set(key, rows);
             }
           }

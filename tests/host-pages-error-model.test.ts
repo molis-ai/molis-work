@@ -148,7 +148,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "操作未能完成，请稍后重试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "暂时无法完成此操作，请稍后重试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
   const driver = await edge.fail(Object.assign(new Error("no such file"), { code: "ENOENT" }));
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });

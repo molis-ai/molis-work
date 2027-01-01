@@ -35,7 +35,7 @@
    - `local:files`、`local:network` 存于 `home` 域，仅凭已存 allow 放行（绝不走 `scope_default`），撤销或关开关必须写同键显式 `deny` 防重装自开；`supersedes` 读旧库统一走 `plugin:read-predecessor:<uuid>`。
    - 插件使用一切宿主平台服务（`services.*` -> `service:<permission>`）**必须 100% 调 `UPS.holdsService`**（效应由宿主服务表唯一决定，绝不信插件自报效应；分区显式 `deny` 优先于 `home` allow；触及本机的服务绝不借 `use: "read"` 走默认放行）。
 4. **动作调用、工具与助理逐项策略开关**：
-   - 动作级授权 `action:<capabilityId>`、工具级 `tool:<toolName>`、助理对某动作的「停用」或「每次先确认」开关（写显式 `deny` 入 UPS，调用链见 `docs/system/CALL-CHAINS.md`）是否全部仅以 UPS 为唯一真值，确认业务库无平行策略列。
+   - 动作级授权（`action:<capabilityId>`）、工具级与三类默认开关（`default:<effect>`）统一在 UPS 存三态答案（`allow` / `ask` / `deny`，单项优先于整类，优先级 `deny > ask > allow`，切回「每次都问」须同步作废既有 `allow`；决定 143）。AI 仅在命令声明 `undo` 或 `nothing_to_undo: true` 且未设「每次都问」时免问，严查借 `nothing_to_undo` 掩盖真实写入；声明 `deletes: true` 的可恢复删除仅对本人对话内 AI 免问并入「最近删除」，对插件、工作流与外部 MCP 仍按不可逆删除拦阻（`S-agent-undo`、`S-irreversible-callers`）；同轮同类多项合成一张确认卡时，逐项可取消勾选且执行前须按勾选项逐条复核（`S-answered-together`）。确认业务库无平行策略列（调用链见 `docs/system/CALL-CHAINS.md`）。
 5. **外部连入 MCP 客户端与向外调用的 MCP 服务**：
    - 连入客户端（`mcp_client:<clientId>`）：每个空间独立开关 `client:use`（关则该空间全拒 `C-09`）+ 提供方限定键 `capability.mcpAction(providerId, capabilityId)` + 首次访问个人空间的会话期内存授权 `lifespan: "conversation"`（绑定 `runtime_session_id`，重启即清）。
    - 向外调用的 MCP 服务（`mcp:<serverId>`）：`serverId` 严禁含冒号（防 `mcp-tool:<serverId>:<toolName>` 键注入碰撞），工具调用与撤权断连全走 UPS。本机 stdio MCP 默认在系统沙箱中运行，仅本人可按单个服务关闭隔离，AI 或插件不得代改（`S-36`、`S-mcp-session-pool`）。
@@ -50,9 +50,9 @@
 8. **外部 AI 会话读写与控制范围**：
    - `sessions:scope:*`、`sessions:read` 与直接控制 `sessions:control` 必须分键持久化于 UPS；`sessions:control` 仅限本人面（`S-sessions-control-person`）、同一会话单写者、交接时不得预选「停原进程 vs 并行」（`S-sessions-person-decides`），撤权立即经 `onRevoked` 掐断在途读写与控制。
 9. **GUI 界面操控总开关与站点/应用「记住」授权**：
-   - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？本机网页（`localhost`）不逐次问只给在项目可读写文件夹里干活的插件轮次，由项目的高效／谨慎档回答，本人可用 `operate:local-page` 改回逐次问；个人助理、外面的网站、局域网地址和上传照旧问（`S-surface-round`）。**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
-10. **跨时间工作委托与后台/工作流执行许可**：
-    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 定时运行约束（见[第四分册 §2.2](04-agent-os-and-working-pa.md#22-场景-skill-驱动安静准备与定时运行约束)）与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。插件自主工作流须由本人在宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发，撤权即停（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。本人停下的助理工作仅可由本人在原工作内亲手动作（`isDirectLocalPerson`）沿停前权限开新 epoch 续开，定时/插件/子任务/旧队列与已归档或撤权工作一律拒绝（`S-stopped-work-reopen`）。
+   - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？本机网页（`localhost`）不逐次问只给在项目可读写文件夹里干活的插件轮次，由项目的高效／谨慎档回答，本人可用 `operate:local-page` 改回逐次问；个人助理、外面的网站、局域网地址和上传照旧问（`S-surface-round`）。**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与授权」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
+10. **工作期（`WorkLifetimes`）与后台/工作流执行许可**：
+    - 工作期（`horizontal/agent-host/src/work-lifetimes.ts`）只管工作的起止与 `epoch` 隔离，**绝不附带任何权限**（`S-work-lifetimes`）；本人停下或从归档恢复的助理工作，均仅可由本人在原工作内亲手动作（`isDirectLocalPerson`）开新 `epoch` 续开并按当时实时 UPS 权限执行，定时/插件/子任务/旧队列及停止中/已删除工作一律拒绝（`S-stopped-work-reopen`）。`assistant.scheduled.run`（见[第四分册 §2.2](04-agent-os-and-working-pa.md#22-场景-skill-驱动安静准备与定时运行约束)）与 `workflow:<plugin_uuid>:<id>` 无人值守许可均须按独立主体/工作流隔离入 UPS，撤回即由 `onRevoked` 拦下排队读取；插件自主工作流须经宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。
 
 ### 2.2 七大高频破窗点（逐处代码排查清单）
 
@@ -81,7 +81,7 @@
      - 后台唤醒（Schedule `onDue`、助理跟进、Workflow 恢复、宿主重启续跑）真正执行前的当场复核。
 6. **严查写授权与撤权语义变形**：
    - 审批卡点「不允许 / Deny」必须**只拒绝当次调用**，严禁写入持久 `deny` 记录误伤后续请求；
-   - 关闭 `local:*` / `service:*` / `action:*` 开关或在「权限与放行」页撤销允许时，必须写入同键显式 `deny`（防 `scope_default` 或重装自动复活），且仅本人 `ui_toggle` 可解除；被收回过的权限在启用或重装后保持关闭，仅经插件行/缺权原处浮层开关或明标「曾收回」的安装页才可重开（`S-closed-permissions`）；
+   - 关闭 `local:*` / `service:*` / `action:*` 开关或在「权限与授权」页撤销允许时，必须写入同键显式 `deny`（防 `scope_default` 或重装自动复活），且仅本人 `ui_toggle` 可解除；被收回过的权限在启用或重装后保持关闭，仅经插件行/缺权原处浮层开关或明标「曾收回」的安装页才可重开（`S-closed-permissions`）；
    - 停用或卸载插件只撤运行期注册并触发 `onRevoked`，**严禁删除 UPS 里的持久 `permission_grants`**；
    - 写入事务中途异常必须整笔回滚并标内存索引过期，且 `onRevoked` 通知只能在数据库事务成功提交之后派发。
 7. **严查子代理、跨插件委托与 `system` 主体错位**：
@@ -90,7 +90,7 @@
 
 8. **沿一次真实操作核对授权范围与执行链**：
    - 分别指出谁定义请求范围（执行方从原提案得出权限目标，审批卡只展示同一份事实）、谁授权（UPS）、谁在提交前复核（派发与最终写入处）、谁证明结果（原执行记录与业务回执）。权限、审批决定、执行回执是三份记录，一份不能推出另一份。
-   - 只改变一个影响范围的事实（目标、账号、目录、参数、是否联网或出沙箱），验证原授权不再覆盖；只改展示名或语言，验证结论不变。同一请求只有一条自动答复路径，长期规则、工作区档位、工作委托不能各答一次。
+   - 只改变一个影响范围的事实（目标、账号、目录、参数、是否联网或出沙箱），验证原授权不再覆盖；只改展示名或语言，验证结论不变。同一请求只有一条自动答复路径，长期规则与工作区档位不能各答一次。
    - 跨等待、撤权、重启或批量提交时，核对原请求、决定来源、实际执行次数和最终状态；重启后只读决定库与原执行记录，没有保存过决定的操作只显示为未批准。缺任一关键证据，写明仍不能证明的行为。
    - 不该拦：已在系统沙箱里、未点名额外访问的命令在高效档自动执行；可读写文件夹里 AI 改文件直接写入（§5.9 第 38 条，项目说明文件除外，仍出卡）；用户已明确记住的精确命令；同一批里与退回项无关的其他选择。
 

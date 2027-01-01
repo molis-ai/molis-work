@@ -31,6 +31,8 @@ export function createFailureToast(root: HTMLElement, scope: { readonly signal: 
 }
 
 export const statusOf = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;
+/** The person may no longer see what was read (signed out, refused or gone): a page stops showing it. After any other failed read it stays. */
+export const accessLost = (error: unknown): boolean => [401, 403, 404].includes(statusOf(error) ?? 0);
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
 /**
  * The next step a failure names (`UiRequestFailure.recovery`): branch on this, never on codes. A name the page has no branch for matches

@@ -202,6 +202,19 @@ test("115-5: a side question is answered beside the running task, goes on, comes
   const fresh = await c.half(1, 2);
   await fresh.waitFor(`document.querySelector("[data-coding-aside-empty]")?.checkVisibility()`, 20_000);
   await c.shot("btw-empty");
+
+  // Bring the reply, keep the next question unsent in its own box.
+  await c.receiver(words("coding.aside.title"));
+  await c.say(CAPACITY);
+  await fresh.waitFor('document.querySelector("[data-coding-aside-bring]")?.checkVisibility()', 30_000);
+  const draft = "晚场几点开门？";
+  await c.page.evaluate(codingType(draft));
+  await fresh.click("[data-coding-aside-bring]");
+  await fresh.waitFor('document.querySelector("[data-coding-aside-empty]")?.checkVisibility()', 20_000);
+  assert.equal(await c.page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
+  assert.ok(!c.asked.some(request => request.includes(draft)));
+  await c.page.click(CODING_SEND);
+  await fresh.waitFor(`document.querySelector(".coding-aside__asked")?.textContent === ${JSON.stringify(draft)}`, 20_000);
 });
 
 test("115-5: the conversation is saved from the menu it was chosen in, with its keys hidden", { timeout: 300_000 }, async t => {

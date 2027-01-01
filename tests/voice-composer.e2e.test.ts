@@ -204,7 +204,7 @@ test("VOICE-08: a page that takes the input while recording lets the recording g
 
 test("VOICE-09: the words go where the caret was when the recording began, not when the card opened", { timeout: 120_000 }, async t => {
   const c = await open(t, { introduced: false }); if (!c) return;
-  await c.type("甲乙");
+  await c.type("甲乙丁");
   await c.caret(0);
   await c.mic();
   await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
@@ -215,7 +215,7 @@ test("VOICE-09: the words go where the caret was when the recording began, not w
   await c.act("finish");
   await c.tell({ type: "text", text: "丙" });
   await c.page.wait("!document.querySelector('.mw-voice')");
-  assert.equal(await c.text(), "甲乙丙");
+  assert.equal(await c.text(), "甲乙丙丁");
 });
 
 test("VOICE-10: while the person speaks the bar is one row with what they can do next", { timeout: 120_000 }, async t => {

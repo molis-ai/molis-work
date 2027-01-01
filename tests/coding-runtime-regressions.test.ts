@@ -235,8 +235,8 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
   const persisted = body<{ round_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A"));
   assert.deepEqual(persisted.round_plans.map(item => item.board), [board]);
-  const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
-  body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
+  const { generation } = body<{ generation: number }>(await fixture.call("/sessions/A/steps?step=plan-1.user-1")), evaluation = "/sessions/A/steps/plan-1.user-1/verdict";
+  body(await fixture.call(evaluation, { action: "accepted", generation, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
   const readVersion = (route: string, reference: ArtifactReference) => fixture.platform.router().dispatch({
     method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + route, actor_id: "web-user", query: { version_uuid: reference.version_uuid },
@@ -261,6 +261,6 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   assert.deepEqual(board.nodes[1]!.inserted, { author: { kind: "person", actor_id: "user" } });
   // The report is worded in the reader's language; the verdict it fixes is read from its saved evidence.
   assert.equal(saved.report.steps.verdicts["user-1"]?.status, "accepted"); assert.equal(Object.hasOwn(saved.report.steps, "unavailable_reason"), false);
-  body(await fixture.call(evaluation, { action: "needs-work", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 1, notes: "A later opinion." }));
+  body(await fixture.call(evaluation, { action: "needs-work", generation, notes: "A later opinion." }));
   await fixture.reopenSdk(); assert.deepEqual(body(await fixture.call(path)), saved, "fixed report preserves its original graph, verdict, Markdown and version");
 });

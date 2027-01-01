@@ -65,6 +65,22 @@ test("CUI-26: a failed reminder is visible before a conflicting reply, with the 
   assert.match(await visible(), /提醒已经设好了。/);
 });
 
+test("CUI-26: a claim kept as the AI's original words stays out of the outline, folded or opened; an answer that stands is in it", { timeout: 90_000 }, async t => {
+  const page = await open(t); if (!page) return;
+  const { evaluate, waitFor, click } = page;
+  await evaluate(`show([round(1, "安排提醒", "提醒已经设好了。", { activity: [step("rem", 10, "新建提醒", "failed", null)] }), round(2, "谢谢", "不客气。")], [])`);
+  await page.setViewport(1440, 560);
+  const outline = "[data-assistant-panel] nav[aria-label='对话目录']";
+  const said = async (at: "first" | "last") => { await evaluate(`document.querySelector("${outline} button:${at}-child").focus()`); await settle(page); return evaluate<string>(`document.querySelector("${outline}").innerText`); };
+  await waitFor(`document.querySelectorAll("${outline} button").length === 2`);
+  for (const opened of [false, true]) {
+    if (opened) await click("[data-round=case-1] [data-reading-original] > summary");
+    const first = await said("first");
+    assert.match(first, /安排提醒/); assert.doesNotMatch(first, /提醒已经设好了/);
+    assert.match(await said("last"), /不客气。/);
+  }
+});
+
 test("CUI-26: one done, one refused, one whose end nobody saw: each is said once and by itself, in whatever order they come back", { timeout: 90_000 }, async t => {
   const page = await open(t); if (!page) return;
   const { evaluate, waitFor } = page;

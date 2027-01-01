@@ -87,7 +87,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     const evidence = "document.querySelector('[data-coding-verdict] .coding-verdict-evidence')?.innerText";
     const pending = say("coding.checks.unseen", { count: 1 }), failed = say("coding.checks.failed", { name: "Page rules" });
     const review = async () => {
-      await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
+      const after = `[data-run="${first.run_id}"] [data-coding-after]`, files = after + ' [data-made-changes^="behind:made:"]';
+      if (await frame.evaluate(`document.querySelector(${JSON.stringify(files)}).getAttribute("aria-expanded")`) === "false") await frame.click(files);
+      await frame.click(after + " .mw-turn-end__foot [data-coding-change-open]");
       await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
     };
     await review();
@@ -118,6 +120,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await frame.waitFor("document.querySelector('[data-review-do=revisit]')?.checkVisibility()", 30_000);
     assert.ok((await frame.evaluate<string>(evidence)).includes(failed));
     await frame.click("[data-coding-change-close]");
+    // Put away again, and back at the end: the shell's card stands over its place only where that place is on show.
+    await frame.click(`[data-run="${first.run_id}"] [data-coding-after] [data-made-changes^="behind:made:"]`);
+    await frame.evaluate("(()=>{const turns=document.querySelector('[data-coding-turns]');turns.scrollTop=turns.scrollHeight;})()");
     await page.viewport(1280, 860);
     await shot("caught-up");
 
@@ -127,6 +132,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await round("Say when it is full.");
     await home.web.post(checks, { turn: (await list()).checks.find(row => row.display_name === "Release guard")!.check_id, on: true });
     await round("Ship it.");
+    // The shell's card stands over its place only where that place is on show.
+    await frame.waitFor("Boolean(document.querySelector('[data-coding-checks]'))", 60_000);
+    await frame.evaluate("document.querySelector('[data-coding-checks]').scrollIntoView({ block: 'nearest' })");
     await page.wait(`!!document.querySelector('${control("skip")}')?.checkVisibility()`, { timeoutMs: 60_000 });
     await shot("held");
     await new Promise(resolve => setTimeout(resolve, STEADY_MS + 200));

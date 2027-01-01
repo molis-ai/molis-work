@@ -362,7 +362,7 @@ const EVALUATION_ROUTES: Readonly<Record<string, ActionDefinition>> = {
  */
 export async function handleEvaluationHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry): Promise<boolean> {
   if (!url.pathname.startsWith("/api/evaluation/")) return false;
-  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Evaluation request closed", { text_key: "common.error.cancelled" }));
+  const controller = requestAbortSignal(request, response, "Evaluation request closed");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/evaluation",

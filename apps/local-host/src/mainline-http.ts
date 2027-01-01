@@ -391,7 +391,7 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
  */
 async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
-  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
+  const controller = requestAbortSignal(request, response, "Request closed");
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/mainline", maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;

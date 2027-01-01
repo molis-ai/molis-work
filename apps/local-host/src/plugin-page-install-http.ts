@@ -30,7 +30,7 @@ import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRef
 import type { WebRequestContext } from "./web-routing.js";
 
 async function withRequestAbort<T>(request: IncomingMessage, response: ServerResponse, message: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const abort = requestAbortSignal(request, response, new ActionError("actions.cancelled", message, { text_key: "common.error.cancelled" }));
+  const abort = requestAbortSignal(request, response, message);
   try { return await run(abort.signal); }
   finally { abort.dispose(); }
 }

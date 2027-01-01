@@ -157,7 +157,7 @@ export async function serveManagementAction(
   host: HostPersonEntry,
   accountCurrent?: () => void,
 ): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Management connection closed", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Management connection closed");
   try {
     const fields = ["operation", "home_id", "database_path", "project_id", "call_id", "capability", "input"];
     if (Object.keys(body).some(key => !fields.includes(key))

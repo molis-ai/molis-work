@@ -73,7 +73,7 @@ export async function handleObservationHttp(
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/observation/") || url.pathname === UI_REPORT_ROUTE) return false;
-  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Observation request closed", { text_key: "common.error.cancelled" }));
+  const controller = requestAbortSignal(request, response, "Observation request closed");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/observation",

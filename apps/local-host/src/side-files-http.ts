@@ -288,7 +288,7 @@ export async function handleKitSettingsHttp(
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/kit/")) return false;
-  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Kit request ended", { text_key: "common.error.cancelled" }));
+  const controller = requestAbortSignal(request, response, "Kit request ended");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/kit",
@@ -340,7 +340,7 @@ export async function handlePersonActionRoutes(
   doors: { prefix: string; routes: ReadonlyMap<string, ActionDefinition>; refusal: string; readsMaterial?(definition: ActionDefinition, body: unknown): boolean },
 ): Promise<boolean> {
   if (!url.pathname.startsWith(`${doors.prefix}/`)) return false;
-  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
+  const controller = requestAbortSignal(request, response, "Request closed");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: doors.prefix,
@@ -417,7 +417,7 @@ export async function handleComposerSourcesHttp(
 ): Promise<boolean> {
   if (url.pathname !== "/api/composer/sources" && url.pathname !== "/api/composer/pick") return false;
   if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
-  const left = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
+  const left = requestAbortSignal(request, response, "Request cancelled");
   try {
     const body = await readBody(request), client = actions(left.signal);
     const layer = body.layer === "plain" ? "plain" : "ai";
@@ -572,7 +572,7 @@ async function subjectOwnerText(owner: RuntimeStageOwner, kind: UiSubjectContext
  */
 export async function handleSubjectContextHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: SubjectContextPorts): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== SUBJECT_CONTEXT_PATH) return false;
-  const abort = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Subject context read cancelled", { text_key: "common.error.cancelled" }));
+  const abort = requestAbortSignal(request, response, "Subject context read cancelled");
   try {
     const { kind, id } = requestedSubjectContext(url);
     const contexts: Array<SubjectContextAnswer["contexts"][number]> = [];

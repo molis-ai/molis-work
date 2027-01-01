@@ -240,7 +240,7 @@ export async function measureStorageUse(home: string, partitions: ReturnType<typ
 export async function handleStorageUseHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
   withCatalog: LocalWebCatalogRunner, host: HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== "/api/settings/storage") return false;
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Storage use request closed", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Storage use request closed");
   try {
     const { assertCurrent } = authorizationSettingsControl(request, response, host, accountCurrent);
     assertCurrent();

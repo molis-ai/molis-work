@@ -256,7 +256,7 @@ export async function handleConnectorConnectionsHttp(
   const item = url.pathname.match(CONNECTION_ITEM_PATH);
   if (!collection && !item) return false;
   // A page that goes away while its key is being checked is a cancelled call: the check stops, and nothing is written after it (AGENTS.md).
-  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Settings request ended", { text_key: "common.error.cancelled" }));
+  const controller = requestAbortSignal(request, response, "Settings request ended");
   const assertCurrent = () => {
     controller.signal.throwIfAborted();
     sessionCurrent();

@@ -13,11 +13,7 @@ export function webEffectControl(
   accountCurrent?: () => void,
 ) {
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(
-    request,
-    response,
-    new ActionError("actions.cancelled", "Request disconnected", { text_key: "common.error.cancelled" }),
-  );
+  const disconnected = requestAbortSignal(request, response, "Request disconnected");
   const assertCurrent = () => {
     sessionCurrent();
     requireSynchronous(accountCurrent?.());

@@ -131,20 +131,16 @@ test("HOME-CUT2 custom page block srcdoc enforces strict C-05/C-10 isolation wit
   assert.doesNotMatch(doc.html, /4800/u, "no 4800px height cap in custom page block bridge");
 });
 
+// Compile the home client once. Each mount still gets its own document and module state.
+const homeScript = new vm.Script(buildSync({
+  stdin: {
+    contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { installLanguageText } from "./appearance-view.js";`,
+    resolveDir: fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url)), loader: "ts",
+  },
+  bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
+}).outputFiles[0]!.text + "\nmolisWorkHomeView;");
+
 test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into iframe.home-custom-block__frame on viewport intersection", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
 
   // Minimal DOM supporting `<section data-home-custom-block><div data-home-custom-slot>` reconciliation & iframe mounting.
   class MiniEl extends EventTarget {
@@ -397,7 +393,6 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     console,
   });
-  vm.runInContext(homeBundle, ctx);
 
   const homeDisplay = {
     slot: { kind: "home" },
@@ -416,7 +411,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     display: { owners: {}, rows: [] },
   };
 
-  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+  const homeView = homeScript.runInContext(ctx) as {
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
   };
@@ -447,13 +442,6 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   t.after(() => handle.dispose());
 
   await handle.sync();
-  const slot = groups.querySelector("[data-home-custom-slot]");
-  assert.ok(slot, "project-home.ts renders the custom_page block placeholder slot");
-  assert.equal(observed.has(slot), true, "custom_page slot is registered with IntersectionObserver for lazy mounting");
-  assert.equal(groups.querySelector("iframe.home-custom-block__frame"), null, "iframe is not mounted before entering the viewport");
-
-  assert.ok(observerState.cb);
-  observerState.cb([{ target: slot, isIntersecting: true }]);
   const waitUntil = async (fn: () => boolean) => {
     const deadline = Date.now() + 2000;
     while (!fn()) {
@@ -461,9 +449,18 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
       await new Promise(resolve => setTimeout(resolve, 10));
     }
   };
-  await waitUntil(() => groups.querySelector("iframe.home-custom-block__frame") !== null);
+  const mountBlock = async () => {
+    const slot = groups.querySelector("[data-home-custom-slot]");
+    assert.ok(slot, "project-home.ts renders the custom_page block placeholder slot");
+    assert.equal(observed.has(slot), true, "custom_page slot is registered with IntersectionObserver for lazy mounting");
+    assert.equal(groups.querySelector("iframe.home-custom-block__frame"), null, "iframe is not mounted before entering the viewport");
 
-  const iframe = groups.querySelector("iframe.home-custom-block__frame")!;
+    assert.ok(observerState.cb);
+    observerState.cb([{ target: slot, isIntersecting: true }]);
+    await waitUntil(() => groups.querySelector("iframe.home-custom-block__frame") !== null);
+    return groups.querySelector("iframe.home-custom-block__frame")!;
+  };
+  const iframe = await mountBlock();
   assert.equal(iframe.getAttribute("sandbox"), "allow-scripts allow-forms");
   assert.equal(iframe.getAttribute("referrerpolicy"), "no-referrer");
   assert.equal(iframe.dataset.homeCustomFrame, "sprint-board");
@@ -547,8 +544,13 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   arrangedElsewhere(2);
   await waitUntil(() => groups.querySelector("[data-home-custom-slot]") === null);
   assert.deepEqual(layoutReads, ["read", "read"]);
+  assert.equal(iframe.parentElement, null, "hiding a block releases its iframe");
 
+  kept = homeDisplay.layout as HomeLayoutState;
+  await handle.sync();
+  const reopened = await mountBlock();
   handle.dispose();
+  assert.equal(reopened.parentElement, null);
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), null, "dispose() tears down mounted custom_page iframes");
 });
 
@@ -591,19 +593,6 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
 });
 
 test("P1-19 consecutive drags/resizes while an earlier layout save is still in flight update DOM order immediately, clear inline style.order, and resist stale save replies", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export * from "./project-home.js"; export { bindArranging } from "./home/arrange.js"; export { installLanguageText } from "./appearance-view.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
 
   class CellEl extends EventTarget {
     tagName: string;
@@ -819,7 +808,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
 
   class FakeMutationObserver { observe() {} disconnect() {} takeRecords() { return []; } }
   const textFn = Object.assign((key: string) => key, { text: (key: string) => key });
-  const shownErrors: Array<{ el: CellEl; fallback?: string }> = [];
   const ctx = vm.createContext({
     window: win, document: doc, location: loc, history: win.history,
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -836,7 +824,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), {
       show: (el: CellEl, _error: unknown, fallback?: string) => {
         el.textContent = fallback ?? "failed";
-        shownErrors.push({ el, fallback });
       },
     }),
     molisText: {
@@ -848,7 +835,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     },
     queueMicrotask, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(homeBundle, ctx);
 
   const initialBlocks: HomeBlock[] = [
     { id: "a", kind: "text", body: "Alpha" },
@@ -865,8 +851,7 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
   };
   const savedPayloads: HomeLayout[] = [];
   const pendingSaves: Array<{ layout: HomeLayout; resolve(value: unknown): void }> = [];
-  let failClick = false;
-  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+  const homeView = homeScript.runInContext(ctx) as {
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
     bindArranging(groups: unknown, port: Record<string, unknown>): { dispose(): void };
@@ -877,7 +862,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     root,
     read: async (suffix: string, body: { layout?: { change: string; layout?: HomeLayout } }) => {
       if (suffix === "/click") {
-        if (failClick) throw Object.assign(new Error("boom"), { status: 500 });
         return {
           kind: "peek",
           row: {
@@ -997,15 +981,6 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
 });
 
 test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather than behind the inert backdrop [data-home-status]", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
 
   class PeekEl extends EventTarget {
     tagName: string; ownerDocument: unknown; parentElement: PeekEl | null = null; children: PeekEl[] = [];
@@ -1112,8 +1087,7 @@ test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather tha
     molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
     queueMicrotask, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(homeBundle, ctx);
-  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+  const homeView = homeScript.runInContext(ctx) as {
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(): Promise<void>; dispose(): void };
   };
@@ -1230,19 +1204,6 @@ test("P2-6③ createClientLoader localizes load failures via common.error.unavai
 });
 
 test("mountHome cleans up shell-event stream and timers if initialization throws halfway through, isolates rollback errors, and avoids double-dispose", async () => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: {
-      contents: `export { mountHome } from "./project-home.js";`,
-      resolveDir,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "browser",
-    format: "iife",
-    globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
 
   const activeTimers = new Set<number>();
   let nextTimerId = 1;
@@ -1337,8 +1298,7 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
       clearTimeout: fakeClearTimeout,
       console,
     });
-    vm.runInContext(homeBundle, ctx);
-    const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+    const homeView = homeScript.runInContext(ctx) as {
       mountHome(host: Record<string, unknown>): { dispose(): void };
     };
     return { win, root, homeView };
@@ -1405,11 +1365,6 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
 });
 
 test("P1-13 project-home.ts readSessions clears on 401/403, guards stale replies and drop(), and reacts to scope-changed and BroadcastChannel", async t => {
-  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
-  const homeBundle = buildSync({
-    stdin: { contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`, resolveDir, loader: "ts" },
-    bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
-  }).outputFiles[0]!.text;
 
   class HomeEl extends EventTarget {
     tagName: string; ownerDocument: unknown; parentElement: HomeEl | null = null; children: HomeEl[] = [];
@@ -1532,8 +1487,7 @@ test("P1-13 project-home.ts readSessions clears on 401/403, guards stale replies
     }, { show() {} }),
     queueMicrotask, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(homeBundle, ctx);
-  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+  const homeView = homeScript.runInContext(ctx) as {
     installLanguageText(locale: string, packs: readonly unknown[]): void;
     mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
   };

@@ -353,15 +353,6 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
   @media (max-width: 600px) {
     body.immersive-workbench .tree-resizer { display: none; }
   }
-  @media (max-width: 760px) {
-    body.immersive-workbench .mw-stage-entry {
-      height: auto; min-height: 44px; padding: 8px 12px;
-      grid-template-columns: minmax(0, 1fr) max-content;
-      grid-template-rows: auto;
-    }
-    body.immersive-workbench .mw-entry-source,
-    body.immersive-workbench .mw-stage-entry > time { display: none; }
-  }
 
   body.immersive-workbench .runtime-plan-dialog { width: min(680px, calc(100vw - 28px)); max-height: min(760px, calc(100dvh - 28px)); padding: 0; border: 0; border-radius: 12px; color: var(--ink); background: var(--paper); box-shadow: var(--lift-3); }
   body.immersive-workbench .runtime-plan-dialog::backdrop { background: var(--scrim); }

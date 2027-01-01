@@ -2,7 +2,7 @@ import { ASSISTANT_SHOWN_EVENT } from "../assistant-shown.js";
 import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_WORK_STATE_TRAITS, assistantCanStop, assistantRoundOpen, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, ASSISTANT_WORK_STATE_TRAITS, assistantCanStop, assistantRoundOpen, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { changedElsewhere, notedAnswers } from "../memory/noted.js";
 import { nightLine } from "../memory/night-line.js";
@@ -44,6 +44,7 @@ import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
 import { openWindows } from "./windows.js";
 import { boardOf, readingPlaces, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
+import { forgetFirstTask } from "../first-task.js";
 import { createHomeStart } from "./home-start.js";
 import { createSetupCard } from "./setup-card.js";
 
@@ -373,7 +374,13 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     addQuestion: text => void composer.offer(text, "append") });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
-  const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeDoneWhen: (work, words) => { void doneWhen.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
+  const needsSetup = createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
+  const initialMethod = async (project: string) => {
+    if (host.firstTask || document.body.dataset.desktopSurface !== "home") return null;
+    await host.homeReady?.();
+    return await listing.firstConversation(project) && await needsSetup() ? catalog.named(ASSISTANT_PLUGIN_ID, "space-setup") : null;
+  };
+  const sender = createSend({ initialMethod, leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeDoneWhen: (work, words) => { void doneWhen.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
   const composer = createComposer({ api, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive: assistantRoundOpen, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ readText, compose, targeting, store, scoped, showWork, session, editorState, heading, input });
@@ -417,7 +424,6 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     jumpTo: node => { if (!node.checkVisibility()) records.back(); stripPanel.jumpTo(node); }, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden), reply: (message) => threadReply.replyToThread(message), take: (message, unconfirmed) => messages.take(message, starters.setWords, unconfirmed),
     other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo("[data-unsettled], .assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last); } } });
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
-  createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
   // The setup a conversation proposed for its project stands at the end of that conversation, drawn again with it.
   const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal, api, inPartition }), drawConversation = renderer.render;
   renderer.render = () => { drawConversation(); setup.sync(); };
@@ -463,6 +469,8 @@ export function createAssistant(host: Host) {
   const scoped = (name: string) => "molis.assistant." + name + (session.project ? ":" + session.project.id : "") + (session.currentWorkItem ? ":item:" + session.currentWorkItem.id : "");
   session.curId = store.get(scoped("current"));
   const mounted = wireIslandPanels(nodes, host, session, readText, store, scoped, lifetime);
+  // A task from a setup the person already accepted is ready to send. Keep their own draft if there is one.
+  if (host.firstTask) void mounted.composer.offer(host.firstTask, "if-empty").then(settled => { if (settled) forgetFirstTask(); });
   const unregister = globalThis.molisWorkAccountTransition?.page(nodes.island, async () => {}, () => {
     dispose(); session.view = null; session.works = []; session.curId = null; nodes.island.replaceChildren();
   }, mounted.poll);
@@ -470,8 +478,6 @@ export function createAssistant(host: Host) {
   return {
     isOpen: () => Boolean(nodes.panel && !nodes.panel.hidden),
     fill: (text: string) => { mounted.starters.setWords(text); nodes.input.focus(); },
-    /** Words put in the input for the person. What they had written there and not sent stays instead. False when that could not be read, so nothing was put there. */
-    offer: (text: string) => mounted.composer.offer(text, "if-empty"),
     ask: (text: string) => mounted.composer.say(text, {}),
     /** A matter handed over from its page: a new conversation that belongs to it, whatever is open here. */
     matter: async (words: string, itemId: string) => {

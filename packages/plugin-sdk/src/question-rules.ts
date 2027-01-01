@@ -1,4 +1,4 @@
-import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, writtenAnswers, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, answerWords, writtenAnswers, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isCalendarDate } from "./local-date.js";
 
 /**
@@ -77,7 +77,7 @@ export function writtenOnCard(pending_id: string, values: unknown): { original_i
   const answer = questionAnswer(values), held = (values ?? {}) as Record<string, unknown>;
   if (!answer || "text" in answer && answer.text !== words(held.text)) return {};
   const questions = Object.keys(held).filter(id => /^[qtndwr]\d+$/.test(id)).map(id => ({ index: Number(id.slice(1)), type: id.startsWith("t") ? "text" : id.startsWith("q") ? "choice" : "picked" }));
-  const text = writtenAnswers(questions, answer).map(one => one.text).join("\n");
+  const text = answerWords(writtenAnswers(questions, answer));
   return text ? { original_input: { input_id: pending_id, text, use: "answer" } } : {};
 }
 

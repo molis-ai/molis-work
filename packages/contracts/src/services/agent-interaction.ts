@@ -120,6 +120,9 @@ export function writtenAnswers(questions: readonly { readonly index: number; rea
   });
 }
 
+/** What a plugin page sends the Host as the person's words on one card, which the Host holds the answer against. Each answer stands apart: run together, one could be told as two. */
+export const answerWords = (written: readonly Pick<AgentSaidAnswer, "text">[]): string => written.map(one => one.text).join("\u001e");
+
 /** All the person wrote on question cards that one round was given. An answer to an earlier round counts once the model had it, as a supplement does. */
 export const saidAnswersIn = (view: { readonly activity: readonly { readonly said?: readonly AgentSaidAnswer[] }[]; readonly turns: readonly { readonly said?: readonly AgentSaidAnswer[]; readonly steer?: { readonly state: string } }[] }): AgentSaidAnswer[] =>
   [...view.activity, ...view.turns.filter(({ steer }) => steer && ["applied", "read"].includes(steer.state))].flatMap(({ said }) => said ?? []);

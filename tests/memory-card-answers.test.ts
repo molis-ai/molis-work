@@ -116,7 +116,7 @@ test("a plugin's card: what its page sends as the person's own words is learned,
     const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/${session.session_id}/runs`, { task: ASKED, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: ASKED } });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     const run = started.body.run.ref, pending = await question(run), words = writtenOnCard(pending.pending_id, VALUES);
-    assert.equal(words.original_input?.text, `${WISH}\n${OWN}`);
+    assert.equal(words.original_input?.text, `${WISH}\u001e${OWN}`);
     const answer = await f.call(project, `${coding}/${session.session_id}/control`, { ...(stamped ? words : {}), kind: "answer", run_id: run.run_id, pending_id: pending.pending_id, pending_revision: pending.pending_revision, values: VALUES });
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal((await f.ended(run)).phase, "completed");

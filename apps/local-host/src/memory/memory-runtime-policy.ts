@@ -315,12 +315,12 @@ function sourceFormationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCal
     && owner.policy.bindableSpaces({ actor_id: caller.actor_id, project_id: space, ...reader }).includes(space);
 }
 
-/** What the person wrote on a question card, and the last round that was given it: the one that asked, or, answered after a restart, a later one, and again a later one where that could not start. */
+/** What the person wrote on a question card, and the round that was given it: the one that asked, or, answered after a restart, a later one, here or in the session it went on from. */
 async function roundGiven(adapter: AgentRuntimeAdapter, session: AgentSessionRef, input_id: string): Promise<AgentSaidAnswer & { run: AgentRunRef } | undefined> {
-  for (const run of [...(await adapter.readSession(session)).runs].reverse()) {
+  const { runs } = await adapter.readSession(session), asked = runs.findIndex(run => input_id.startsWith(`${run.run_id}/`));
+  for (const run of runs.slice(Math.max(asked, 0))) {
     const found = saidAnswersIn(await adapter.read(run)).find(one => one.input_id === input_id);
     if (found) return { ...found, run };
-    if (input_id.startsWith(`${run.run_id}/`)) return undefined;
   }
   return undefined;
 }

@@ -154,6 +154,16 @@ test("an answer whose round could not start is the same message in the round tha
   assert.deepEqual((await port.resolve(caller, { app_id: "io.molis.work", target: STORE, refs: [{ event_id: source.event_id, version: source.version }] })).map(one => one.text), [wish], "from the round that completed");
 });
 
+test("an answer still waiting when its conversation goes on in a fresh session is the person's there too", { timeout: 60_000 }, async t => {
+  const f = await parkedWork(t, "moved", undefined, [], { why: "约复盘会", questions: [{ id: "how", type: "text", prompt: "怎么约？" }] });
+  const view = await f.service.read(f.workId), { adapter } = f.current(), wish = "复盘会以后都放在周五下午", from = { runtime_id: "prologue", session_id: view.work.session_id! };
+  await adapter.control({ session_id: from.session_id, run_id: f.runId }, { kind: "answer", pending_id: f.pendingId, pending_revision: view.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: wish }] }, undefined, true);
+  const { owner } = await adapter.readSession(from), next = await adapter.sessionLifecycle!.handoff!(from, randomUUID(), "复盘会");
+  const { ref } = await adapter.start({ ...owner, session: (await adapter.readSession(next)).session, task: "继续", queued: "carry", role_id: "assistant", role: { role_id: "assistant", execution: "operate", prompts: [], host_tools: [] } });
+  const run = await until(async () => { const read = await adapter.read(ref); return read.phase === "completed" ? read : undefined; }, "the round of the fresh session");
+  assert.deepEqual(typedIn(owner.actor_id, [run]).map(one => one.text), [wish]);
+});
+
 test("ordinary parked answer carries the rest of the queue in the same request", { timeout: 60_000 }, async t => {
   const f = await parkedWork(t, "also-queued", undefined, ["NEXT_ONLY_73"]);
   assert.ok((await f.service.read(f.workId)).queued_inputs?.some(input => input.text.includes("NEXT_ONLY_73")));

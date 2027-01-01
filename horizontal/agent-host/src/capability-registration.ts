@@ -3,7 +3,7 @@ import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentAsideInput, type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { type AgentAnswerControl, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentAnswerControl, answerWords, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { exportConversation } from "./conversation-export.js";
 import { conversationText, goesOnFrom, type SupplementAuthority, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -309,7 +309,7 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
 async function answeredByPerson(adapter: AgentRuntimeAdapter, run: AgentRunRef, control: AgentAnswerControl, offered: SupplementAuthority | undefined, install_id: string): Promise<true | undefined> {
   if (offered?.use !== "answer" || offered.written_by !== "person" || offered.install_id !== install_id || offered.input_id !== control.pending_id) return undefined;
   const asked = (await adapter.read(run)).awaiting_input.find(one => one.pending_id === control.pending_id);
-  return !!asked && writtenAnswers(asked.questions ?? [], control).map(one => one.text).join("\n") === offered.text || undefined;
+  return !!asked && answerWords(writtenAnswers(asked.questions ?? [], control)) === offered.text || undefined;
 }
 
 /**

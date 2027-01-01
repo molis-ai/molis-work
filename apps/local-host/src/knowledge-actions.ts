@@ -62,7 +62,7 @@ export interface KnowledgeHost {
   projectClosed(projectId: string): void;
   settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
-  tally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
+  tally: KnowledgeService["tally"];
   catalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): Promise<PreparedKnowledgeCatalog>;
   /** What a call that answers a model may be given of the pieces the person keeps from AI (`aiReadingAuthority`). */
   aiReading(caller: ActionCallContext, definition: ActionDefinition, input: unknown): ActionInputAuthority | undefined;

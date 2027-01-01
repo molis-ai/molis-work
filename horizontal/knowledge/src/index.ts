@@ -32,6 +32,8 @@ import {
   type KnowledgeListEntry,
   type KnowledgeListRequest,
   type KnowledgeListResponse,
+  type KnowledgeTally,
+  type PreparedKnowledgeCatalog,
   type KnowledgeLocatedSection,
   type KnowledgeLocateResponse,
   type KnowledgeMatchLayer,
@@ -149,6 +151,12 @@ function visibility(views: readonly ActionView[], projectId: string | null): (ca
   return card => !!listed.get(card.source_key)?.has(card.subject.kind) && (card.content_policy === "summary" || !!readable.get(card.provider_id)?.has(card.subject.kind));
 }
 
+function knowledgeTally(cards: readonly KnowledgeCardRecord[]): KnowledgeTally {
+  const counts = new Map<string, number>();
+  for (const { plugin_title } of cards) counts.set(plugin_title, (counts.get(plugin_title) ?? 0) + 1);
+  return { total: cards.length, sources: [...counts].map(([plugin_title, count]) => ({ plugin_title, count })) };
+}
+
 /**
  * Project knowledge (specs/project-knowledge): finds pieces through the system search and reads them from their owners, always
  * with the caller's own authority. It keeps no content: a card is a pointer, and every read goes to the owner's subject reader.
@@ -228,20 +236,18 @@ export class KnowledgeService {
   }
 
   /** A round's catalog of the project's knowledge (§6.4): whole when small, otherwise most related to the round's words. */
-  async catalog(projectId: string, views: readonly ActionView[], words: string, access?: KnowledgeAccess): Promise<{ total: number; whole: boolean; pieces: KnowledgeListEntry[] }> {
+  async catalog(projectId: string, views: readonly ActionView[], words: string, access?: KnowledgeAccess): Promise<PreparedKnowledgeCatalog["catalog"]> {
     const shown = this.listed(projectId, this.shownTo(access ? knowledgeReader(access) : {}, views, projectId));
     const newest = relatedFirst(shown, []).slice(0, KNOWLEDGE_CATALOG_WHOLE_PIECES).map(entryOf);
     const whole = knowledgeCatalogWhole({ pieces: newest, total: shown.length });
     const selected = whole ? newest : relatedFirst(shown, this.related(projectId, shown, words).cards).slice(0, KNOWLEDGE_CATALOG_RELATED).map(entryOf);
     const pieces = access ? await this.activeResults(access, selected, access.reader ? undefined : views) : selected;
-    return { total: shown.length, whole: whole && pieces.length === selected.length, pieces };
+    return { ...knowledgeTally(shown), whole: whole && pieces.length === selected.length, pieces };
   }
 
   /** How many pieces `list` would show a caller whose directory is `views`, by source (PMAT-33). Counts only. */
-  tally(projectId: string, views: readonly ActionView[], reader: Pick<ActionCallContext, "reads_without"> = {}): { total: number; sources: Array<{ plugin_title: string; count: number }> } {
-    const counts = new Map<string, number>();
-    for (const card of this.listed(projectId, this.shownTo(reader, views, projectId))) counts.set(card.plugin_title, (counts.get(card.plugin_title) ?? 0) + 1);
-    return { total: [...counts.values()].reduce((sum, count) => sum + count, 0), sources: [...counts].map(([plugin_title, count]) => ({ plugin_title, count })) };
+  tally(projectId: string, views: readonly ActionView[], reader: Pick<ActionCallContext, "reads_without"> = {}): KnowledgeTally {
+    return knowledgeTally(this.listed(projectId, this.shownTo(reader, views, projectId)));
   }
 
   async outline(access: KnowledgeAccess, input: KnowledgeOutlineRequest): Promise<KnowledgeOutline> {

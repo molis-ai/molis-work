@@ -113,10 +113,10 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
       });
     if(!result.accepted&&!result.pending)throw new Error("Work product was not accepted");
     dirty=false;
-    await load();
-    if (panel.open) notice.textContent = result.pending ? t("workbench.desk.pending") : t("workbench.desk.saved");
+    await load(result.pending ? t("workbench.desk.pending") : t("workbench.desk.saved"));
   }
   function edit(row: Item, pending = false) {
+    epoch++;
     const title=node("input","","mw-input"),content=node("textarea","","mw-input");
     title.value=row.title;
     title.placeholder=t("workbench.desk.title");
@@ -155,7 +155,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
       if (visibility) main.append(muted(visibility));
     }
     main.append(controls);
-    if (pending) notice.textContent=t("workbench.desk.pending");
+    notice.textContent=pending?t("workbench.desk.pending"):"";
     title.focus();
   }
   function attachment(row: Item, own: boolean) {
@@ -196,7 +196,8 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
     if(index.recipients.length) main.append(options);
   }
   async function showList(desk?:Desk,index?:Index) {
-    const turn=++epoch;
+    // Opening another desk navigates. Our own list is part of the same load as the local drafts.
+    const turn=desk?++epoch:epoch;
     const params:Record<string,string>=desk?{desk:desk.id}:{};
     const list=node("div");
     const filter=node("input","","mw-input");
@@ -303,7 +304,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
       }
     }
   }
-  async function load() {
+  async function load(receipt = "") {
     const turn=++epoch;
     notice.textContent=t("workbench.desk.working");
     main.replaceChildren();
@@ -325,6 +326,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
           main.append(muted(t("workbench.desk.pending-title")));
           for(const row of local.rows)main.append(button(row.title,()=>{
             if(row.kind!=="attachment")return edit(row,true);
+            epoch++;
             main.replaceChildren(button(t("common.control.back"),load));
             attachment(row,true);
             if(!state.readOnly)main.append(button(t("workbench.desk.retry"),()=>write(row,Boolean(row.trashed))));
@@ -333,8 +335,10 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
         await showList();
       }
     } catch(error) {
-      if(!signal.aborted && panel.open){ failure(error);main.append(button(t("common.control.retry"),load)); }
+      if(!current(turn))return;
+      failure(error);main.append(button(t("common.control.retry"),load));
     }
+    if(receipt && current(turn))notice.textContent=[receipt,notice.textContent].filter(Boolean).join(" · ");
   }
   let events: ReturnType<typeof subscribeShellEvents> | undefined;
   const stopEvents = () => { events?.close(); events = undefined; };

@@ -5,7 +5,13 @@ import test from "node:test";
 
 test("a new table that was made and not filled is asked for again as it was first asked for, whatever the form is called by then", async t => {
   const page = { sel: { id: "f1", title: "周报" } }, sent: Record<string, unknown>[] = [], parts = new Map<string, Record<string, unknown>>();
-  const part = (selector: string) => { if (!parts.has(selector)) parts.set(selector, { value: "", addEventListener() {}, closest: () => ({}), replaceChildren() {} }); return parts.get(selector)!; };
+  const part = (selector: string) => {
+    if (!parts.has(selector)) parts.set(selector, {
+      value: "", addEventListener() {}, closest: () => ({}), replaceChildren() {},
+      setAttribute(name: string, value: string) { parts.get(selector)![name] = value; },
+    });
+    return parts.get(selector)!;
+  };
   let refuse: number | undefined = 502;
   const before = { t: globalThis.t, Option: globalThis.Option };
   Object.assign(globalThis, { t: { text: (key: string) => key }, Option: class { constructor(readonly text: string, readonly value: string) {} } });
@@ -35,4 +41,7 @@ test("a new table that was made and not filled is asked for again as it was firs
   await link.fill();
   assert.equal(sent.length, writes);
   assert.equal(part("[data-form-table]").hidden, true);
+  assert.equal(part("[data-form-table-toggle]").hidden, true);
+  assert.equal(part("[data-form-table-toggle]")["aria-expanded"], "false");
+  assert.equal(part("[data-form-table-summary]").hidden, true);
 });

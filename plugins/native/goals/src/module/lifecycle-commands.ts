@@ -8,6 +8,9 @@ import type { GoalsCommandLifecycleHooks } from "./goal-commands.js";
 
 type Row = Record<string, unknown>;
 
+/** The goals its links go to: each lost one of its own, or has it back. */
+const otherEnds = (relations: readonly Row[], goalId: string): string[] => relations.flatMap(relation => [rowText(relation.from_goal_id), rowText(relation.to_goal_id)]).filter(id => id !== goalId);
+
 export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: GoalsCommandLifecycleHooks = {}): GoalsLifecycleApi {
   function restoreRelations(projectId: string, goalId: string, now: string) {
     const recoverableRelations = context.repository.db.prepare(`
@@ -19,7 +22,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         AND record.restored_at IS NULL
       ORDER BY relation.relation_id
     `).all(goalId, goalId) as Row[];
-    const restoredRelationIds: string[] = [];
+    const restoredRelationIds: string[] = [], restored: Row[] = [];
     const pendingRelationIds: string[] = [];
     for (const relation of recoverableRelations) {
       const relationId = rowText(relation.relation_id);
@@ -46,8 +49,9 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         .prepare("UPDATE goal_trash_relation_records SET restored_at = ? WHERE relation_id = ? AND restored_at IS NULL")
         .run(now, relationId);
       restoredRelationIds.push(relationId);
+      restored.push(relation);
     }
-    return { restoredRelationIds, pendingRelationIds };
+    return { restored, restoredRelationIds, pendingRelationIds };
   }
   const changedSince = () => goalErrors["goals.goal.changed_since"]("Goal changed since the change to take back", { key: "goals.error.undo-changed" });
   /** The goal as a change of its place left it, and how that change is taken back. */
@@ -60,7 +64,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
     const at = context.now().toISOString();
     context.repository.setActiveGoal(activeGoalId, at);
     context.repository.appendEvent({ eventId: randomUUID(), projectId, actorId, type: "board.active_goal_changed", objectType: "goal", objectId: activeGoalId ?? aboutGoalId,
-      reason: "", payload: activeGoalId ? {} : { cleared: true }, at });
+      reason: "", payload: activeGoalId ? {} : { cleared: true }, at, goals: {} });
   }
   /** An undo runs once by what it finds, so its key is only this point of the journal. */
   const once = (projectId: string, write: Pick<GoalsActorWrite, "actor_id" | "actor_kind">): GoalsActorWrite =>
@@ -133,6 +137,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         reason: reasonText,
         payload: { active_goal_cleared: activeGoalCleared },
         at: now,
+        goals: { changed: [input.goal_id] },
       });
       const outcome = {
         ...placed(goal, activeGoalCleared),
@@ -189,7 +194,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
       const now = context.now().toISOString();
       if (input.trashed) {
         const activeRelations = context.repository.db.prepare(`
-          SELECT relation_id FROM goal_relations
+          SELECT relation_id, from_goal_id, to_goal_id FROM goal_relations
           WHERE state = 'active'
             AND (from_goal_id = ? OR to_goal_id = ?)
           ORDER BY relation_id
@@ -233,6 +238,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
             active_goal_cleared: activeGoalCleared,
           },
           at: now,
+          goals: { gone: [input.goal_id], changed: otherEnds(activeRelations, input.goal_id) },
         });
         const outcome = {
           status: "trashed" as const,
@@ -264,7 +270,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         SET restored_at = ?, restored_by = ?, restore_reason = ?
         WHERE trash_record_id = ?
       `).run(now, write.actor_id, reasonText, rowText(trashRecord.trash_record_id));
-      const { restoredRelationIds, pendingRelationIds } = restoreRelations(projectId, input.goal_id, now);
+      const { restored, restoredRelationIds, pendingRelationIds } = restoreRelations(projectId, input.goal_id, now);
       const cursor = context.repository.appendEvent({
         eventId: randomUUID(),
         projectId,
@@ -279,6 +285,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
           pending_relation_ids: pendingRelationIds,
         },
         at: now,
+        goals: { made: [input.goal_id], changed: otherEnds(restored, input.goal_id) },
       });
       const outcome = {
         status: "restored" as const,

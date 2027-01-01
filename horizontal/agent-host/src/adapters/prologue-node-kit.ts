@@ -693,7 +693,8 @@ export interface PrologueAdapterOptions extends PrologueAdapterPorts {
    */
   approvals?: PrologueApprovalBridge;
   /** Delivers an answer to one pending question the Run is stopped on; `queued` when the Run was parked and the answer waits for the session's next round. */
-  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<"delivered" | "queued">;
+  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer,
+    heard?: (pendingId: string, mark: import("./prologue-questions.js").HeardAnswers[string]) => void): Promise<"delivered" | "queued">;
   /**
    * Narrows the matrix further. Writes and commands stay off until the
    * approval bridge is attached for this Runtime.

@@ -1,6 +1,6 @@
 import { QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer, type HookHandler, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer, type Runtime, type ExactRef, type PendingAnswer, type SubagentHandle } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
-import { type AgentQuestion, type AgentQuestionProblem, AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentQuestion, type AgentQuestionProblem, AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentSaidAnswer, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { RunDeps } from "./prologue-node-port.js";
 import { type NodeHost, sameRef } from "./prologue-node-kit.js";
@@ -118,6 +118,28 @@ export function takenUpAnswer({ key, steerId, text }: { readonly key?: string | 
   return said?.trim() ? said : null;
 }
 
+/** When the person answered each question card, and which questions of it they wrote their answer to, by the card. The words stay in the receipt. */
+export type HeardAnswers = Record<string, { at_ms: number; questions: number[] }>;
+
+/** What the person wrote themselves in one answer, out of the runtime's receipt of it. */
+export function saidIn(receipt: unknown, heard: HeardAnswers | undefined): AgentSaidAnswer[] {
+  const { answered, answeredBy, value, picked } = (receipt ?? {}) as { answered?: unknown; answeredBy?: unknown; value?: unknown; picked?: unknown };
+  const mark = typeof answered === "string" && !answeredBy && heard && Object.hasOwn(heard, answered) ? heard[answered] : undefined;
+  if (!mark) return [];
+  const answers = Array.isArray(picked) ? picked as { question?: unknown; other?: unknown; value?: unknown }[] : [{ question: 0, value }];
+  return answers.flatMap(one => {
+    const text = one.other ?? one.value;
+    return typeof one.question === "number" && mark.questions.includes(one.question) && typeof text === "string" && text.trim()
+      ? [{ pending_id: answered as string, question: one.question, text, at_ms: mark.at_ms }] : [];
+  });
+}
+const parsed = (json: string): unknown => { try { return JSON.parse(json); } catch { return undefined; } };
+/** `saidIn` of an `ask-user` step's result. */
+export const saidInStep = (text: string, heard: HeardAnswers | undefined): AgentSaidAnswer[] => saidIn(parsed(text), heard);
+/** `saidIn` of an answer a later round was given (`takenUpAnswer`). */
+export const saidInTakenUp = (text: string, heard: HeardAnswers | undefined): AgentSaidAnswer[] =>
+  saidIn((parsed(text.slice(text.lastIndexOf("\n") + 1)) as { answer?: unknown } | undefined)?.answer, heard);
+
 /** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */
 export function answeredWords(receipt: string) {
   let parsed: { kind?: unknown; value?: unknown; picked?: unknown; answeredBy?: { kind?: unknown } } | null;
@@ -192,7 +214,7 @@ async function parkedOn(runtime: Runtime, index: SessionIndexStore, run: AgentRu
  * own final authority check, the gateway's, at the moment it writes (S-33).
  */
 export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNullable<PrologueAdapterOptions["answerPending"]> {
-  return async (run, answer, fromParent) => {
+  return async (run, answer, fromParent, heard) => {
     const { runtime } = deps;
     if (!Number.isInteger(answer.pending_revision) || answer.pending_revision! < 1) {
       throw agentErrors.pending_not_open("Missing original question revision", { key: "common.agent.question.unreadable" });
@@ -216,6 +238,12 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();
+    if (heard && !fromParent && !scope) {
+      const questions = (pending.options.length ? [] : writtenAnswers(pending.questions, answer)).map(one => one.question), at_ms = (await runtime.readClock()).wallTimeMs;
+      // Kept first: the round goes on with the answer at once. Without the answer it says nothing.
+      if (questions.length) await deps.index.update(run.session_id, saved => { (saved.heard_answers ??= {})[pending.ref.id] = { at_ms, questions }; });
+      heard(pending.ref.id, { at_ms, questions });
+    }
     if (fromParent) {
       // For an SDK child, childQuestionScope has proved the exact parent, original run and owner.
       // Read-only children have no separate review index. A standalone work still needs its own.

@@ -16,6 +16,8 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { typedIn } from "@molis-ai/molis-work-service-memory";
+import { memoryLearningSources } from "../horizontal/assistant/dist/assistant-inputs.js";
 
 // specs/ai-interaction-experience AC-07 (§15.9, BL-156): a question the Assistant asked survives a restart. The round is parked
 // on it, the card takes the answer, and the next round carries it. A next round that cannot start leaves the answer queued
@@ -30,7 +32,7 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 }
 
 /** A work whose round asked, then a restart: the Host and its runtime are opened again on the same storage. */
-async function parkedWork(t: TestContext, name: string, onContinued?: () => Promise<void>, supplements: string[] = []) {
+async function parkedWork(t: TestContext, name: string, onContinued?: () => Promise<void>, supplements: string[] = [], asks: object = ASKED) {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), `interaction-parked-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
@@ -38,7 +40,7 @@ async function parkedWork(t: TestContext, name: string, onContinued?: () => Prom
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
     if (bodies.length > 1) await onContinued?.();
-    return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的，按 45 分钟约。");
+    return bodies.length === 1 ? reply({ name: "ask-user", input: asks }) : reply(undefined, "好的，按 45 分钟约。");
   });
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
@@ -63,7 +65,7 @@ async function parkedWork(t: TestContext, name: string, onContinued?: () => Prom
   await current.adapter.close(); current = await open();
   const answer = (value = 45) => service.outcomes.answer(workId, { run_id: runId, pending_id: pendingId, pending_revision: asked.rounds[0]!.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value }] },
     { project_ref: project });
-  return { home, bodies, service, workId, runId, pendingId, answer, current: () => current };
+  return { home, bodies, service, workId, runId, pendingId, answer, current: () => current, reopen: async () => { await current.adapter.close(); current = await open(); } };
 }
 
 /** The request of the round after the answer: the Host's words, and the answer from the session's queue. */
@@ -107,6 +109,22 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
     return round.text;
   })));
   assert.equal(new Set(titles).size, 3);
+});
+
+test("of an answer given after a restart only what the person wrote is theirs to learn from; what they picked is not", { timeout: 60_000 }, async t => {
+  const f = await parkedWork(t, "written", undefined, [], { why: "约复盘会", questions: [{ id: "how", type: "text", prompt: "怎么约？" }, { id: "where", prompt: "在哪开？", options: [{ label: "三楼小会议室" }, { label: "线上" }] }] });
+  const asked = (await f.service.read(f.workId)).rounds[0]!, wish = "复盘会以后都放在周五下午";
+  await f.service.outcomes.answer(f.workId, { run_id: f.runId, pending_id: f.pendingId, pending_revision: asked.awaiting_input[0]!.pending_revision!, answers: [{ question: 0, value: wish }, { question: 1, indexes: [0] }] }, { project_ref: project });
+  const view = await until(async () => { const read = await f.service.read(f.workId); return read.work.state === "completed" && read.rounds.length === 2 ? read : undefined; }, "the next round's end");
+  const read = async () => f.current().adapter.read({ session_id: view.work.session_id!, run_id: view.rounds[1]!.run_id! }), run = await read();
+  const turn = run.turns.find(one => one.said);
+  assert.equal(turn?.text, `${wish}\n三楼小会议室`, "the page shows the whole answer");
+  assert.deepEqual(memoryLearningSources([run], run.ref.run_id).said, [wish]);
+  const before = typedIn("web-user", [run]);
+  assert.deepEqual(before.map(one => one.text), [wish]);
+  // Read from storage by a Host that has just opened it, it is the same message of the same moment.
+  await f.reopen();
+  assert.deepEqual(typedIn("web-user", [await read()]), before);
 });
 
 test("ordinary parked answer carries the rest of the queue in the same request", { timeout: 60_000 }, async t => {

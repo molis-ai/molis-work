@@ -149,7 +149,7 @@ export class AssistantOutcomes {
     if (!fromParent) this.store.personSaid(workId, run.ref.run_id);
     const sendAnswer = () => adapter.control(run.ref, { kind: "answer", pending_id: input.pending_id,
       ...(input.pending_revision !== undefined ? { pending_revision: input.pending_revision } : question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}),
-      ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) }, fromParent);
+      ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) }, fromParent, fromParent || folder ? undefined : true);
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     execution?.accepted();

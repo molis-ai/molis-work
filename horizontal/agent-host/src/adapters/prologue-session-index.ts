@@ -77,6 +77,8 @@ export interface SessionIndex {
   compactions?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCompactions;
   /** What the person said of the writes in this conversation's tree nobody knew the outcome of, by effect. */
   settled_writes?: Record<string, import("./prologue-unknown-writes.js").SettledWrite>;
+  /** Which answers on question cards the Host heard from the person, and when. Their words stay in the runtime's receipts. */
+  heard_answers?: import("./prologue-questions.js").HeardAnswers;
   /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */

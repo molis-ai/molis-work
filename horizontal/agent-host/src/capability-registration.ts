@@ -3,6 +3,7 @@ import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentAsideInput, type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentAnswerControl, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { exportConversation } from "./conversation-export.js";
 import { conversationText, goesOnFrom, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -302,6 +303,13 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
   ];
 }
 
+/** Whether what this answer says in words is what the person wrote on the plugin's page: the Host's stamp on this very call has the same card and the same words, in order. */
+async function answeredByPerson(adapter: AgentRuntimeAdapter, run: AgentRunRef, control: AgentAnswerControl, offered: AgentStartAuthority["original_input"], install_id: string): Promise<boolean> {
+  if (offered?.use !== "answer" || offered.written_by !== "person" || offered.install_id !== install_id || offered.input_id !== control.pending_id) return false;
+  const asked = (await adapter.read(run)).awaiting_input.find(one => one.pending_id === control.pending_id);
+  return !!asked && writtenAnswers(asked.questions ?? [], control).map(one => one.text).join("\n") === offered.text;
+}
+
 /**
  * Following, waiting on and controlling the caller's own rounds, their subtasks, and the project's queued work as far as it
  * is the caller's. A wait's answer is dropped if the caller lost its authority while it waited.
@@ -367,7 +375,7 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       }
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       if (control.kind === "switch-model" && !adapter.withEffect) throw agentErrors.capability_unavailable("Runtime cannot switch models under the original grant", { key: "common.error.invalid" });
-      await adapter.control(run, control);
+      await adapter.control(run, control, undefined, control.kind === "answer" && await answeredByPerson(adapter, run, control, (await ports.authority(context)).original_input, owner.install_id) ? true : undefined);
     }),
   ];
 }

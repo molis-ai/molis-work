@@ -419,7 +419,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     };
   }
 
-  async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2]): Promise<void> {
+  async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2], heard?: true): Promise<void> {
     let dispatched = false;
     try {
       const record = await this.#loadRun(run);
@@ -450,7 +450,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           }
           // The Run owns whether the question is closed; drop it from the view only after the execution owner accepted the
           // answer. A parked Run ended with it: the session is read again, its next round no longer waits for checking.
-          if (await answer(run, control, fromParent) === "queued") await this.#store.reloadSession(run.session_id);
+          if (await answer(run, control, fromParent, heard && ((id, mark) => { record.state.heard_answers = { ...record.state.heard_answers, [id]: mark }; })) === "queued") await this.#store.reloadSession(run.session_id);
           else settleProloguePending(record.state, control.pending_id);
           break;
         }

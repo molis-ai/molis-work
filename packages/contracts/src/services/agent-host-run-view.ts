@@ -289,6 +289,8 @@ export interface AgentTurnView {
   sequence?: number;
   /** Run-owned supplemental input and its receipt, from the run's ledger. */
   steer?: import("./agent-inputs.js").AgentTurnSteer;
+  /** Only on an answer to a question of an earlier round: what the person wrote of it themselves, none of it where they picked. `text` is the whole answer. */
+  said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
 }
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
@@ -396,6 +398,8 @@ export interface AgentToolActivity {
   /** Original answers or selected labels grouped by question (decision 91). Only from a successful ask-user receipt. */
   answered_by_parent?: true;
   answers?: readonly { question_id?: string; values: readonly string[] }[];
+  /** Of those answers, what the person wrote themselves, where the Host heard it from them. */
+  said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
   /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;

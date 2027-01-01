@@ -6,6 +6,7 @@ import type {
   AgentMemorySourceSnapshot, AgentRunRef, AgentRuntimeAdapter, AgentSessionView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { saidAnswersIn } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
@@ -357,6 +358,10 @@ async function readSessionSources(owner: MemorySourceOwner, caller: AgentMemoryC
       const found = await owner.adapter.readOriginalInput?.({ session_id, input_id: identity.input_id, version: 1 });
       if (!found || found.original.written_by !== "person") return undefined;
       read.push({ identity, text: found.original.text, at: Date.parse(found.original.occurred_at), run: found.accepted_run });
+    } else if (identity.kind === "answer") {
+      const view = await owner.adapter.read({ session_id, run_id: identity.input_id.split("/", 1)[0]! }), found = saidAnswersIn(view).find(one => one.input_id === identity.input_id);
+      if (!found) return undefined;
+      read.push({ identity, text: found.text, at: found.at_ms, run: view.ref });
     } else {
       const found = await owner.adapter.inputs?.read?.({ session_id, input_id: identity.input_id });
       if (!found || found.state !== "run" || personalInputText(found.text, found.receipt) === undefined || !["applied", "read"].includes(found.receipt.state)

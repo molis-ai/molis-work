@@ -1,4 +1,4 @@
-import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, writtenAnswers, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isCalendarDate } from "./local-date.js";
 
 /**
@@ -67,6 +67,18 @@ export function questionAnswer(values: unknown):
   const text = trim(held.text);
   const pick = picked(held.pick)[0];
   return text ? { text } : pick ? { text: pick } : null;
+}
+
+/**
+ * What the person wrote on a question card rather than picked, as the page sends it beside the card's `values` to its own route: the Host stamps the
+ * words as theirs, and the plugin's action cannot. Nothing where they only picked.
+ */
+export function writtenOnCard(pending_id: string, values: unknown): { original_input?: { input_id: string; text: string; use: "answer" } } {
+  const answer = questionAnswer(values), held = (values ?? {}) as Record<string, unknown>;
+  if (!answer || "text" in answer && answer.text !== words(held.text)) return {};
+  const questions = Object.keys(held).filter(id => /^[qtndwr]\d+$/.test(id)).map(id => ({ index: Number(id.slice(1)), type: id.startsWith("t") ? "text" : id.startsWith("q") ? "choice" : "picked" }));
+  const text = writtenAnswers(questions, answer).map(one => one.text).join("\n");
+  return text ? { original_input: { input_id: pending_id, text, use: "answer" } } : {};
 }
 
 /**

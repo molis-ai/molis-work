@@ -255,6 +255,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.capability_words ? { capability_words: attempt.capability_words } : {}),
         ...(attempt.step_subjects ? { step_subjects: attempt.step_subjects } : {}),
         ...(attempt.step_looks ? { step_looks: attempt.step_looks } : {}),
+        ...(index.heard_answers ? { heard_answers: index.heard_answers } : {}),
         ...(attempt.memories_answered ? { memories_answered: attempt.memories_answered } : {}),
         ...(attempt.no_browser ? { no_browser: attempt.no_browser } : {}),
         ...(attempt.pictures ? { pictures: attemptPictures(attempt.pictures) } : {}),

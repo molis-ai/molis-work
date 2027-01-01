@@ -1,6 +1,6 @@
 {
-  "revision": "0cc48a9255672a86caa6ff781bffbe5f5e89f8ed",
-  "generatedAt": "2026-12-31T23:58:03Z",
+  "revision": "3ff9a5b8fec136be50ecd1ca2d1694679675fd35",
+  "generatedAt": "2026-12-31T23:59:00Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -7594,12 +7594,11 @@
         "4910"
       ],
       "openPrs": [
-        "4906",
         "4910"
       ],
       "parts": [],
       "who": "",
-      "note": "走查、修正、评测基线和独立评审已随 #4717 合入；一骏 2026-12-30 签认。桌面版本体、真手指触屏、读屏和 MiniMax 没有走；#4790 修掉合入后审查查出的五处和另外两处同类问题，每处有用例。 另有对应的开放 PR。",
+      "note": "走查、修正、评测基线和独立评审已随 #4717 合入；一骏 2026-12-30 签认。桌面版本体、真手指触屏、读屏和 MiniMax 没有走；#4790 修掉合入后审查查出的五处和另外两处同类问题，每处有用例。；#4906 修复翻译检查对普通同名工具的索引类型误报，保留 SDK 翻译器缺词检查。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9195,7 +9194,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0cc48a9255672a86caa6ff781bffbe5f5e89f8ed/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3ff9a5b8fec136be50ecd1ca2d1694679675fd35/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10250,6 +10249,10 @@
     {
       "number": 4925,
       "title": "测试 · 四份目标历史共用建库语句，原始数据逐字节不变"
+    },
+    {
+      "number": 4926,
+      "title": "首次设置和新建项目直接打开，去掉页面用不到的终端程序探测"
     }
   ]
 }

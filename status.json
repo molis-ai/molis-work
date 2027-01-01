@@ -1,6 +1,6 @@
 {
-  "revision": "957e4fdff53c00474861da2d24b41d1d31d0e77e",
-  "generatedAt": "2027-01-01T11:01:32Z",
+  "revision": "170d8577145cb04e955de1a874f508aecf64dc0e",
+  "generatedAt": "2027-01-01T11:13:51Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9202,7 +9202,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/957e4fdff53c00474861da2d24b41d1d31d0e77e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/170d8577145cb04e955de1a874f508aecf64dc0e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10217,14 +10217,6 @@
     {
       "number": 4998,
       "title": "把重复的 UTF-16 截断测试并入 SDK，保留三个独有输入"
-    },
-    {
-      "number": 5001,
-      "title": "更改工作记录的保留期限时，只在设置页确认一次"
-    },
-    {
-      "number": 5003,
-      "title": "差异对比刷新测试直接点页面上的文件和刷新按钮"
     },
     {
       "number": 5004,

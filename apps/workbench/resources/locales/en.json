@@ -13651,9 +13651,10 @@
     },
     "workbench.settings-work-records.st-kept": "Retention period sufficient",
     "workbench.settings-work-records.st-will-lose": "Retention period too short",
-    "workbench.settings-work-records.period-warning": "Keeping only the last {days} days may delete older records.",
+    "workbench.settings-work-records.period-warning": "Keep work records for {days} days?",
+    "workbench.settings-work-records.period-scope": "Cleanup starts immediately and covers expired work records in all projects and outside projects. Deleted records can’t be recovered. Records protected for evaluation, original content and saved briefs are kept.",
     "workbench.settings-work-records.period-cancel": "Keep current setting",
-    "workbench.settings-work-records.period-apply": "Change to {days} days",
+    "workbench.settings-work-records.period-apply": "Apply and clean up",
     "workbench.settings-work-records.clean-done-title": {
       "plural_arg": "count",
       "forms": {
@@ -14541,8 +14542,8 @@
     "workbench.settings-help.memory.how": "Browse memories by category and card. Open any memory to edit or forget it; you have up to one minute to undo.",
     "workbench.settings-help.memory.scope": "Each memory shows where it is available: everywhere, My Workbench only, or selected projects. Unselected spaces cannot read it.",
     "workbench.settings-help.work-records.title": "Work records",
-    "workbench.settings-help.work-records.what": "Review recent Assistant and plugin activity, including Skills and sources used, and manage retention periods.",
-    "workbench.settings-help.work-records.how": "Filter by time or kind to trace tasks; shorter retention clears older records.",
+    "workbench.settings-help.work-records.what": "See what’s recorded and how much space it takes, and set how long to keep records.",
+    "workbench.settings-help.work-records.how": "Check for gaps by source under Coverage and gaps. For manual cleanup, choose a date range and record types to see the estimated count and size before confirming.",
     "workbench.settings-help.work-records.scope": "Work records stay on this device and may include action summaries, references, and protected evidence records. Private external text is never copied into the full-text index.",
     "workbench.settings-help.connectors.title": "External connections",
     "workbench.settings-help.connectors.what": "Connect external email, code, or document accounts and choose the web search source for the Assistant and plugins.",

@@ -177,11 +177,11 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
         const scope = partitionPluginScope(home, runtime.project_id, source.plugin_id, source.plugin_id);
         const file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
         if (!lstatSync(file).isFile()) throw new Error("Plugin library is not a file");
-        db = openHomeSqliteFile(file, { readOnly: true });
-        if (!sqliteTableExists(db, "context_edges")) continue;
+        const library = db = openHomeSqliteFile(file, { readOnly: true });
+        if (!sqliteTableExists(library, "context_edges")) continue;
         const adapter: ContextLedgerDatabase = {
-          exec: sql => db.exec(sql),
-          prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
+          exec: sql => library.exec(sql),
+          prepare: sql => library.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
           transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
         };
         out.push(...read(createContextLedger(adapter, { authorize }).query));

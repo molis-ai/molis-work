@@ -1,6 +1,6 @@
 {
-  "revision": "4591c51840f2a9709888ccadcb71e80d7a6a4efb",
-  "generatedAt": "2027-01-01T19:21:52Z",
+  "revision": "03a35a40289e2d1276ab44cb14fd6debf4ba64e3",
+  "generatedAt": "2027-01-01T19:34:41Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -7005,12 +7005,13 @@
       "group": "ready",
       "prs": [
         "4852",
-        "4954"
+        "4954",
+        "5055"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。",
+      "note": "评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。；问题卡片里自己写的回答也学进记忆；116-5 还差本人试用签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9211,7 +9212,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4591c51840f2a9709888ccadcb71e80d7a6a4efb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/03a35a40289e2d1276ab44cb14fd6debf4ba64e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10188,10 +10189,6 @@
       "title": "团队 AI 仅使用团队积分，撤权后阻止旧答案交付"
     },
     {
-      "number": 5055,
-      "title": "116-5 · 问题卡片里自己写的回答，和输入框里说的一样学进记忆"
-    },
-    {
       "number": 5056,
       "title": "订阅设置区分续费和升档，显示剩余服务及积分损失"
     },
@@ -10226,6 +10223,18 @@
     {
       "number": 5086,
       "title": "测试 · 工作台和模型设置免建未使用的示例目标"
+    },
+    {
+      "number": 5087,
+      "title": "按现行工作台更新中英文截图，清理退役原型并修复文档链接"
+    },
+    {
+      "number": 5088,
+      "title": "测试 · 18 份浏览器测试共用启动逻辑，按需准备项目数据"
+    },
+    {
+      "number": 5089,
+      "title": "测试修复 · 同步模板标题、首页绘制和工作卡完成提示"
     }
   ]
 }

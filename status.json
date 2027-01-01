@@ -1,6 +1,6 @@
 {
-  "revision": "9b34c830fb7ef3f4150231b353b351f002040a97",
-  "generatedAt": "2027-01-01T05:44:29Z",
+  "revision": "8ec15b404bd193994d36d93cbe9d999866fcab7d",
+  "generatedAt": "2027-01-01T05:58:13Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -7099,12 +7099,15 @@
       "group": "merged",
       "prs": [
         "4721",
-        "4856"
+        "4856",
+        "4982"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4982"
+      ],
       "parts": [],
       "who": "",
-      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版；#4856 合入后整体审查的七处修正：打开后就看、那段对话打得开、没人理的能再提、设置页与多窗口说得准、开始办结果不明时留着对话；剩本人试用与桌面版",
+      "note": "主动帮手（决定 141）：打开项目后只读看一遍，值得说的进圆钮「建议」一栏并说一声，点「开始办」才动手；九类技能、设置页、一道闸门。事件防抖留给 117-7 / 120-4；剩本人试用与桌面版；#4856 合入后整体审查的七处修正：打开后就看、那段对话打得开、没人理的能再提、设置页与多窗口说得准、开始办结果不明时留着对话；剩本人试用与桌面版 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9202,7 +9205,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/9b34c830fb7ef3f4150231b353b351f002040a97/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8ec15b404bd193994d36d93cbe9d999866fcab7d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10297,6 +10300,10 @@
     {
       "number": 4980,
       "title": "展开本轮代码改动时，每个文件只比较自己的写入"
+    },
+    {
+      "number": 4981,
+      "title": "在原对话里说明撤销后保留了哪些项目设置"
     }
   ]
 }

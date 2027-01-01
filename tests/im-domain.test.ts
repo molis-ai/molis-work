@@ -131,7 +131,7 @@ test("IM uses shared members, enforces room membership, and only an owner contro
   } finally { await f.close(); }
 });
 
-test("IM shares original group context, isolates Threads, shares replies with backlinks, and paginates after restart", async () => {
+test("IM shares original group context, isolates Threads, shares replies with backlinks, and paginates after restart", async t => {
   const f = await fixture();
   try {
     const alice = await f.person("Alice"), bob = await f.person("Bob");
@@ -161,8 +161,15 @@ test("IM shares original group context, isolates Threads, shares replies with ba
     const shared = (await f.post(alice.session, `/rooms/${room.id}/threads/${one.thread.id}/share`, { message_id: reply.id, body: "我们先按这个试" })).body.message as ImMessage;
     assert.equal(shared.thread_id, null); assert.equal(shared.shared_reply!.message_id, reply.id);
     assert.equal(shared.shared_reply!.thread_id, one.thread.id); assert.equal(shared.shared_reply!.body, "先试一版");
+    const reads = t.mock.method(f.db, "prepare");
+    const single = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=1`)).body as ImMessagePage;
+    assert.deepEqual(single.messages, [shared]);
+    const forOne = reads.mock.callCount();
+    reads.mock.resetCalls();
     const latest = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=3`)).body as ImMessagePage;
     assert.deepEqual(latest.messages.map(m => m.id), [originals[5]!.id, originals[6]!.id, shared.id]);
+    assert.equal(reads.mock.callCount(), forOne, "other messages on the page need no separate lookups");
+    reads.mock.restore();
     assert.equal(latest.has_more, true);
     const earlier = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=3&before=${latest.next_before}`)).body as ImMessagePage;
     assert.deepEqual(earlier.messages.map(m => m.body), ["原文 2", "原文 3", "原文 4"]);

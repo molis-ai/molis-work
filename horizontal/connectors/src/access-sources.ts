@@ -43,7 +43,7 @@ import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
 import type { ConnectorSetupCheckScope } from "./directory.js";
 import { acceptsAccounts, catalogLabel } from "./integration-declarations.js";
 import type { StoredMcpConfiguration } from "./mcp-pool.js";
-import type { ConnectorConnectionStore } from "./store-connections.js";
+import type { ConnectorConnectionStore, ConnectorProtocolConfiguration } from "./store-connections.js";
 import {
   hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
 } from "./store-lifecycle.js";
@@ -444,26 +444,61 @@ function sourceRequestsForScope(home: string, scope: NonNullable<ReturnType<Conn
 // Connection views
 // ---------------------------------------------------------------------------
 
+function connectionViewOf(
+  homeDirectory: string,
+  store: ConnectorConnectionStore,
+  readProtocol: <T extends ConnectorProtocolConfiguration = ConnectorProtocolConfiguration>(id: string) => T | null,
+  check: ConnectorCheckObservation | null,
+  row: ConnectorConnectionRecord,
+) {
+  const protocol = row.auth_method === "mcp" ? readProtocol<StoredMcpConfiguration>(row.connection_id) : null;
+  const endpoint = agentMcpEndpoint(protocol);
+  const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
+  const granted = readProtocol(row.connection_id)?.grantedScopes;
+  const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id) : undefined;
+  // A permission only actions for a pasted key need is of no use to a signed-in account, and the service would not give it.
+  const missing = service?.declaration.additional_scopes?.filter(scope => !granted?.includes(scope) && service.actionScopes[scope]?.includes("oauth") !== false);
+  const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.declaration.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), check), ...(protocol?.protocol === "mcp" && protocol.transport === "stdio" ? { local_program: { isolated: protocol.launch.isolation !== "off" } } : {}),
+    ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
+    ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint,
+      ...(custom.signInHeader ? { mcp_sign_in_header: custom.signInHeader } : {}), ...(custom.waits ? { mcp_waits: custom.waits } : {}) } : {}),
+    ...(replacedOAuthShape(row) ? { reauth_note: readWorkbenchText("workbench.connectors.error.replaced-auth") } : {}) };
+  if (row.source !== "external" || !row.enabled || row.disconnected_at) return view;
+  // A CLI account stays usable while the CLI configuration that verified it is still there.
+  const configuration = readProtocol(row.connection_id);
+  return configuration?.protocol === "cli" && configuration.serviceId === row.service_id ? view : { ...view, state: "reauth_required" as const };
+}
+
 function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectionStore) => readonly ConnectorConnectionRecord[]) {
   // One read of the last checks for the whole list, not one per connection.
-  return withConnectorConnections(homeDirectory, (store, readProtocol) => withConnectorObservations(homeDirectory, (observations) => rows(store).map((row) => {
-    const protocol = row.auth_method === "mcp" ? readProtocol<StoredMcpConfiguration>(row.connection_id) : null;
-    const endpoint = agentMcpEndpoint(protocol);
-    const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
-    const granted = readProtocol(row.connection_id)?.grantedScopes;
-    const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id) : undefined;
-    // A permission only actions for a pasted key need is of no use to a signed-in account, and the service would not give it.
-    const missing = service?.declaration.additional_scopes?.filter(scope => !granted?.includes(scope) && service.actionScopes[scope]?.includes("oauth") !== false);
-    const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.declaration.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(protocol?.protocol === "mcp" && protocol.transport === "stdio" ? { local_program: { isolated: protocol.launch.isolation !== "off" } } : {}),
-      ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
-      ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint,
-        ...(custom.signInHeader ? { mcp_sign_in_header: custom.signInHeader } : {}), ...(custom.waits ? { mcp_waits: custom.waits } : {}) } : {}),
-      ...(replacedOAuthShape(row) ? { reauth_note: readWorkbenchText("workbench.connectors.error.replaced-auth") } : {}) };
-    if (row.source !== "external" || !row.enabled || row.disconnected_at) return view;
-    // A CLI account stays usable while the CLI configuration that verified it is still there.
-    const configuration = readProtocol(row.connection_id);
-    return configuration?.protocol === "cli" && configuration.serviceId === row.service_id ? view : { ...view, state: "reauth_required" as const };
-  })), true) ?? [];
+  return withConnectorConnections(homeDirectory, (store, readProtocol) => withConnectorObservations(homeDirectory, (observations) =>
+    rows(store).map((row) => connectionViewOf(homeDirectory, store, readProtocol, observations.read(row.connection_id).check ?? null, row))), true) ?? [];
+}
+
+/** Single-pass read of all `model-api` connection views, records, observations, bindings and origins for settings rendering. */
+export function readModelApiConnectorData(homeDirectory: string) {
+  return withConnectorConnections(homeDirectory, (store, readProtocol) => {
+    const records = store.list("model-api");
+    const checks = new Map<string, ConnectorCheckObservation | undefined>();
+    const refs = new Map<string | null, string>();
+    const revisions = new Map<string, string>();
+    const targetOrigins = new Map<string, string | null>();
+    const pluginKeys: string[] = [];
+    const views = records.map(row => {
+      const check = lastConnectorCheck(store, row.connection_id) ?? undefined;
+      checks.set(row.connection_id, check);
+      if (row.credential_ref) refs.set(row.credential_ref, row.connection_id);
+      if (store.pluginBindings(row.connection_id).length) pluginKeys.push(row.connection_id);
+      revisions.set(row.connection_id, row.updated_at);
+      targetOrigins.set(row.connection_id, store.targetOrigin(row.connection_id));
+      return connectionViewOf(homeDirectory, store, readProtocol, check ?? null, row);
+    });
+    return { views, records, checks, refs, revisions, pluginKeys, targetOrigins };
+  }, true) ?? {
+    views: [], records: [], checks: new Map<string, ConnectorCheckObservation | undefined>(),
+    refs: new Map<string | null, string>(), revisions: new Map<string, string>(), pluginKeys: [],
+    targetOrigins: new Map<string, string | null>(),
+  };
 }
 
 export function listConnectorConnectionViews(homeDirectory: string, serviceId?: string) {

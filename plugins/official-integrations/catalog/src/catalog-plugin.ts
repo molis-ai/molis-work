@@ -3,6 +3,7 @@ import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-co
 import type { DocumentReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountFetch, pluginDefinition } from "./account-fetch.js";
 import { CatalogLiveError, createCatalogHttp, type CatalogServiceSpec } from "./http.js";
 import { catalogAccountPresentation, catalogServiceIdentity, createCatalogServiceProvider } from "./provider.js";
@@ -91,7 +92,10 @@ export function catalogPlugin(manifest: PluginManifest, spec: CatalogServiceSpec
             resolveAuthExtras: control => authExtras(service, control),
           });
         },
-        presentAccount: (cursor, label) => catalogAccountPresentation(cursor, label),
+        presentAccount: (cursor, label) => {
+          const locale = activeUiLocale();
+          return catalogAccountPresentation(cursor, label, locale, spec.display_title?.(locale) ?? spec.title);
+        },
       }) } } : {}),
     };
   } });

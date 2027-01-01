@@ -190,7 +190,7 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
       assert.deepEqual(subagentHistory.entries.map(entry => entry.text), ["Look through the tests", "Subagent found two tests"]);
       const claudeHist1 = await svc.historyRead({ session_key: claudeRow.session_key }, PERSON);
       assert.equal(claudeHist1.entries.some(e => e.text.includes("Sidechain internal chatter")), false);
-      assert.ok(claudeHist1.entries.some(e => e.text === "[附件未读取]"));
+      assert.ok(claudeHist1.entries.some(e => e.text === "[Attachment not read]"));
       const truncatedEntry = claudeHist1.entries.find(e => e.truncated);
       assert.ok(truncatedEntry && Buffer.byteLength(truncatedEntry.text, "utf8") <= 64 * 1024);
       const firstPosBeforeAppend = claudeHist1.entries[0]!.position;
@@ -208,7 +208,7 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
       const gemHist = await svc.historyRead({ session_key: gemRow.session_key }, PERSON);
       assert.equal(gemHist.entries.some(e => e.text.includes("hidden thought") || e.text.includes("secret internal")), false);
       assert.ok(gemHist.entries.some(e => e.text === "Visible answer"));
-      assert.ok(gemHist.entries.some(e => e.text === "[附件未读取]"));
+      assert.ok(gemHist.entries.some(e => e.text === "[Attachment not read]"));
 
       const { session_key } = rows.find(r => r.tool.entry_id === "pi-agent")!;
       const person = { ...PERSON, project_id: "demo" };

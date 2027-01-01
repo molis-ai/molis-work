@@ -61,7 +61,7 @@ export function baselineGroups(groups: readonly string[], theme?: Theme): string
  */
 export function baselineToken(names: string | readonly string[], theme: Theme = "light"): string {
   const list = typeof names === "string" ? [names] : names;
-  return list.map((name) => skinTokenDeclarations(BASELINE_SKIN, { theme, terminal: "unset", names: [name] }) || invalid([{ file: "resources/ui-spec.json", path: "$.groups", code: "ui.baseline_invalid", reason: `样式写了 --${name}，基线里没有这个令牌`, fix: "在规格和基线皮肤里加上它，或改样式" }])).join(" ");
+  return list.map((name) => skinTokenDeclarations(BASELINE_SKIN, { theme, terminal: "unset", names: [name] }) || invalid([{ file: "resources/ui-spec.json", path: "$.groups", code: "ui.baseline_invalid", reason: `Style references --${name}, which is not defined in the baseline`, fix: "Add it to ui-spec.json and the baseline skin, or update the style" }])).join(" ");
 }
 
 /**
@@ -70,7 +70,7 @@ export function baselineToken(names: string | readonly string[], theme: Theme = 
  */
 export function baselinePackageFile(id: string): string {
   const row = BASELINE_REGISTRY.resources.find((item) => item.id === id && item.package === PACKAGE);
-  if (row === undefined) return invalid([{ file: "resources/registry.json", path: "$.resources", code: "ui.baseline_invalid", reason: `本包没有登记资源 ${id}`, fix: "在登记表加这一行" }]);
+  if (row === undefined) return invalid([{ file: "resources/registry.json", path: "$.resources", code: "ui.baseline_invalid", reason: `Resource ${id} is not registered in this package`, fix: "Add the resource entry to registry.json" }]);
   return fileURLToPath(new URL(`../${row.path}`, import.meta.url));
 }
 

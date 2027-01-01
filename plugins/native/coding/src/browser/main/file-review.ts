@@ -1,5 +1,6 @@
+import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { checkWords, ownCheckLines, ownCheckName, roundChecks, uncheckedLines } from "../../round-checks.js";
+import { checkWords, ownCheckLines, ownCheckName, uncheckedLines } from "../../round-checks.js";
 import { checkOutput } from "../../page/round-reading.js";
 import type { FileReview } from "../../rounds.js";
 import type { ChangeData } from "../change-view.js";

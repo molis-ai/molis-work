@@ -244,8 +244,8 @@ export function renderSpaceTab(S: WorkRecordsState, projects: readonly WorkRecor
   const statHtml = `<article class="mw-stat"><p>${esc(readText("workbench.settings-work-records.used-by-work-records"))}</p><strong>${esc(numWord)}<small>${esc(unitWord)}</small></strong><p class="mw-stat__delta">${esc(deltaWord)}</p>${barHtml}</article>`;
   const on = remGb != null || S.editingRem;
   const draftVal = S.editingRem ? S.remDraftGb : (remGb ?? 2);
-  const numCtl = `<div class="mw-number" data-slot="number-field">${iconBtnHtml(readText("workbench.settings-work-records.decrease"), "minus", { "data-wr-step": "-0.5" })}<input class="mw-input" data-slot="input" type="number" data-wr-rem-input value="${esc(String(draftVal))}" min="0" step="any" required aria-label="GB">${iconBtnHtml(readText("workbench.settings-work-records.increase"), "plus", { "data-wr-step": "0.5" })}</div>`;
-  const remCtl = (on ? `${numCtl}<span class="wr-sub">GB</span>${S.editingRem ? btnHtml(readText("common.control.save"), { v: "primary", attrs: { "data-wr-act": "remSave" }, disabled: S.busy }) : ""}` : "")
+  const numCtl = `<div class="mw-number" data-slot="number-field">${iconBtnHtml(readText("workbench.settings-work-records.decrease"), "minus", { "data-wr-step": "-0.5" })}<input class="mw-input" data-slot="input" type="number" data-wr-rem-input value="${esc(String(draftVal))}" min="0" step="any" required aria-labelledby="wr-rem wr-rem-unit">${iconBtnHtml(readText("workbench.settings-work-records.increase"), "plus", { "data-wr-step": "0.5" })}</div>`;
+  const remCtl = (on ? `${numCtl}<span class="wr-sub" id="wr-rem-unit">GB</span>${S.editingRem ? btnHtml(readText("common.control.save"), { v: "primary", attrs: { "data-wr-act": "remSave" }, disabled: S.busy }) : ""}` : "")
     + switchHtml(on, 'data-wr-act="remToggle" aria-labelledby="wr-rem"', S.busy);
   const remRow = settingHtml("wr-rem", readText("workbench.settings-work-records.rem-row-title"), on ? readText("workbench.settings-work-records.rem-note-on") : readText("workbench.settings-work-records.rem-note-off"), remCtl);
   const pct = remBytes ? Math.round(((sp.total_bytes || 0) / remBytes) * 100) : 0;

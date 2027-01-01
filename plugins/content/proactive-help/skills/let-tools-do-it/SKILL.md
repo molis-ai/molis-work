@@ -3,7 +3,7 @@ name: let-tools-do-it
 summary: "Find something the person does by hand again and again that a workflow, a schedule, a Skill or an installed feature could do."
 description: "Notice repeated manual work, name the occasions, and offer a ready draft of the workflow, schedule or Skill that would take it over. The person turns it on."
 when_to_use: "The person has done the same few steps by hand on several days, or keeps asking for the same thing in nearly the same words."
-when_not_to_use: "A one-off job, work that needs their judgement each time, or advertising features they have not used."
+when_not_to_use: "A one-off job, work that needs their judgment each time, or advertising features they have not used."
 applies_to: assistant
 proactive: habit
 tools: [find-capabilities, read-capability, change-capability, suggest-action, ask-user]

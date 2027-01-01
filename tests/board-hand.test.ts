@@ -111,6 +111,7 @@ test("a step the AI was at when it stopped offers to go on right under it, with 
 
 // What the part reads of an event: the nearest element a selector names, with its data and value.
 class Part {
+  isConnected = true;
   dataset: Record<string, string> = {};
   value = "";
   constructor(readonly names: readonly string[], more: object = {}) { Object.assign(this, more); }
@@ -129,10 +130,10 @@ function take(hand: BoardHand, answer: (change: AgentBoardChange) => Promise<{ n
   return { sent, goneOn: () => goneOn,
     click: (target: Part) => part.click(event(target)),
     press: async (name: string, stepChange = "") => { const heard = part.click(event(new Part([name], { dataset: { task: "write", step: "write", stepChange } }))); await setImmediate(); return heard; },
-    write: async (names: string[], value: string, next?: string) => {
+    write: async (names: string[], value: string, next?: string | ((field: Part) => void)) => {
       const field = new Part([...names, "textarea"], { value, dataset: { step: hand.at ?? "write" } });
       part.submit(event(field));
-      if (next !== undefined) field.value = next;
+      if (typeof next === "function") next(field); else if (next !== undefined) field.value = next;
       await setImmediate();
       return field.value;
     },
@@ -190,8 +191,28 @@ test("a reply only clears the words sent, leaving the next edit ready to submit"
   area.value += "  周五";
   keepHand(place, hand, [task("revised", "queued", { changeable: true })], {});
   assert.deepEqual([hand.at, hand.words], ["revised", next + "  周五"]);
-  assert.equal(await at.write(["[data-step-words]"], area.value), "");
+  const revised = area.value;
+  area.value = "";
+  keepHand(place, hand, undefined, {});
+  assert.equal(hand.words, "");
+  assert.equal(await at.write(["[data-step-words]"], revised), "");
   assert.deepEqual(at.sent, [{ kind: "rename", node: "write", title: first }, { kind: "rename", node: "revised", title: next + "  周五" }]);
+});
+
+test("closing a reopened board while saving keeps what was written last", async () => {
+  const hand: BoardHand = { at: "+" }, at = take(hand, async () => ({ node: "added", told: false }));
+  await at.write(["[data-step-new]"], "改介绍", field => {
+    let area = field;
+    const place = { querySelector: () => area } as unknown as HTMLElement;
+    keepHand(place, hand, tasks, {});
+    keepHand(place, hand, undefined, {});
+    field.isConnected = false;
+    assert.equal(hand.words, "改介绍");
+    keepHand(place, hand, tasks, {});
+    area = new Part(["textarea"], { value: "接着发给客户" });
+    keepHand(place, hand, undefined, {});
+  });
+  assert.equal(hand.words, "接着发给客户");
 });
 
 test("what came of a change stands under the step it was about, not after the last one", async () => {

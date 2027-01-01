@@ -252,9 +252,19 @@ for (const narrow of [false, true]) test("a step whose reply the person stopped 
   await side.click("[data-coding-tasks] button[data-task=guide][data-step-change]", 1, "center", 30_000);
   const field = "document.querySelector('[data-coding-tasks] [data-step-words] textarea')";
   await side.waitFor(field);
-  await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));area.form.requestSubmit();})()`);
+  await side.evaluate(`(() => {
+    const area = ${field};
+    area.focus();
+    area.setRangeText(" for customers", area.value.length, area.value.length, "end");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    area.form.requestSubmit();
+    area.value = "Add a screenshot";
+    area.setSelectionRange(6, 10);
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  })()`);
   // The change is said where it was made, and the one press is still the round's own.
   await side.waitFor("document.querySelector('[data-coding-tasks] .mw-step-said[data-under]')?.innerText.trim() === '已保存修改。'", 30_000);
+  assert.deepEqual(await side.evaluate(`[${field}?.value, document.activeElement === ${field}, ${field}?.selectionStart, ${field}?.selectionEnd]`), ["Add a screenshot", true, 6, 10]);
   assert.deepEqual([await frame.evaluate(own), await side.evaluate("!!document.querySelector('[data-board-go-on]')")], [true, false]);
   await frame.click("[data-coding-continue]", 1, "center", 30_000);
   await t.waitFor(async () => assert.equal((await read()).body.runs.length, 2), { timeout: 30_000 });

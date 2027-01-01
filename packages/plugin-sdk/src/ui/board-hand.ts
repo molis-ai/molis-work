@@ -167,8 +167,8 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
   displayed.set(place, hand);
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
-  if (hand.at === undefined || hand.busy) return;
-  if (hand.renamed && tasks?.some(task => task.id === hand.renamed)) {
+  if (hand.at === undefined) return;
+  if (!hand.busy && hand.renamed && tasks?.some(task => task.id === hand.renamed)) {
     const area = same && place.querySelector<HTMLTextAreaElement>(FIELD);
     if (area) { hand.words = area.value; keepSelection(place, hand, area); }
     hand.at = hand.renamed;
@@ -176,8 +176,8 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
   }
   if (tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
   const area = same && place.querySelector<HTMLTextAreaElement>(FIELD);
-  if (area && (hand.at === NEW_STEP || (area.value.trim() && area.value !== area.defaultValue))) hand.words = area.value;
-  if (!tasks) return;
+  if (area && (hand.busy || hand.words !== undefined || hand.at === NEW_STEP || (area.value.trim() && area.value !== area.defaultValue))) hand.words = area.value;
+  if (!tasks || hand.busy) return;
   if (hand.words === undefined) { delete hand.at; return; }
   delete hand.renamed;
   hand.at = hand.on = NEW_STEP;
@@ -234,7 +234,9 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     const left = change.kind === "remove" ? above(change.node) : undefined;
     // As the person made it: another round may be under way by the time the answer is here.
     const shown = hand.now?.round ?? "", at = hand.at;
-    const current = () => field && ((displayed.get(place) === hand && place.querySelector<HTMLTextAreaElement>(FIELD)) || field.querySelector("textarea"));
+    // On closing the pane keepHand took the latest words. The form that sent the request can be an older one.
+    const current = () => field && ((displayed.get(place) === hand && place.querySelector<HTMLTextAreaElement>(FIELD))
+      || (field.isConnected || hand.words === undefined ? field.querySelector("textarea") : null));
     hand.busy = true;
     delete hand.said;
     about(change.kind === "add" ? NEW_STEP : change.node);
@@ -243,10 +245,10 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       // Other words make it another step, in the same place.
       if (change.kind !== "add") about(change.kind === "remove" ? left : node);
       if (hand.at === at && change.kind !== "order" && change.kind !== "assign") {
-        const area = current();
+        const area = current(), draft = area?.value ?? hand.words;
         // A rename returns the replacement step. Subsequent edits belong to it.
-        if (area && "title" in change && area.value !== change.title) {
-          hand.words = area.value;
+        if (draft !== undefined && "title" in change && draft !== change.title) {
+          hand.words = draft;
           if (change.kind === "rename") hand.renamed = node;
         } else {
           if (area) { area.value = ""; globalThis.window?.molisFit?.(area); }

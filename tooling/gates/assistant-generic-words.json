@@ -52,6 +52,7 @@
   "workbench.project.error.runtime-unavailable": "The name of the runtime setting",
   "workbench.project.error.settings-owner": "The name of the runtime setting",
   "workbench.roles.assistant": "The built-in role, beside the roles a person adds",
+  "workbench.roles.assistant-instead": "The built-in role, beside the roles a person adds",
   "workbench.roles.default-gone-title": "The built-in role, beside the roles a person adds",
   "workbench.roles.default-off-title": "The built-in role, beside the roles a person adds",
   "workbench.settings-help.names.scope": "Somebody else's Assistant, or this one as others see it",

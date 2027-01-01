@@ -221,6 +221,20 @@ async function untick({ click, waitFor }: JourneyPage, group: string) {
   await waitFor(`${on("materials")} && !!document.querySelector('${selector}[aria-pressed=false]')`);
 }
 
+async function changeBeforeSaved(page: JourneyPage, first: string, edit: () => Promise<void>) {
+  const writes = await sendBarrier(page, [{ urlPattern: "*/selection", requestStage: "Response" }], "POST");
+  try {
+    await page.click(first);
+    const pending = await writes.next();
+    await edit();
+    await writes.release(pending);
+    const last = await writes.next();
+    assert.equal(await page.evaluate("document.querySelector('[data-action=read]').disabled"), true);
+    await writes.release(last);
+  } finally { await writes.close(); }
+  await page.waitFor(on("materials"));
+}
+
 test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the other folder intact", { timeout: 90_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -272,8 +286,8 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
     await waitFor(`${on("materials")} && ${label} !== ${JSON.stringify(before)}`);
   };
   const table = `document.querySelector('[data-group="kind:table"]')?.getAttribute('aria-pressed') ?? null`;
-  await untick(page, "kind:table");
-  await nextRange();
+  await changeBeforeSaved(page, "[data-folder-days]", () => click('[data-group="kind:table"][aria-pressed=true]'));
+  assert.deepEqual(page.round(await page.id()).sources.find(source => source.kind === "documents")!.excluded, ["名单.csv"]);
   assert.deepEqual(await evaluate("window.scans.at(-1)"), ["documents", 90]);
   assert.equal(await evaluate(table), "false");
   await click("[data-action=back]"); await waitFor(on("ask"));
@@ -353,20 +367,12 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await click("#ob-files summary");
   await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 7");
   const group = '[data-group="source:chat"]', venue = '[data-file="chat"][data-path="场地.txt"]';
-  // Pick one file again before the save for the whole group has returned.
-  await evaluate(`(() => { const send = window.fetch; window.fetch = async (at, ...rest) => {
-    const response = await send(at, ...rest);
-    if (String(at?.url ?? at).endsWith("/selection")) {
-      window.fetch = send;
-      await new Promise(release => window.finishGroupSave = release);
-    }
-    return response;
-  }; })()`);
-  await click(group);
-  await waitFor(`window.finishGroupSave && document.querySelector('${group}')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('[data-file=chat]:checked')`);
-  await click(venue);
-  await evaluate("window.finishGroupSave()");
-  await waitFor(`${on("materials")} && document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
+  await changeBeforeSaved(page, group, async () => {
+    assert.equal(await evaluate(`document.querySelector('${group}')?.getAttribute('aria-pressed')`), "false");
+    assert.equal(await evaluate("document.querySelectorAll('[data-file=chat]:checked').length"), 0);
+    await click(venue);
+  });
+  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
   assert.deepEqual(page.round(await page.id()).sources.find(source => source.kind === "chat")!.excluded, ["签到.txt"]);
   await everyWidth("materials");
   await click("[data-action=read]");

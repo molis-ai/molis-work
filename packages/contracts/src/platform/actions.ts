@@ -134,6 +134,15 @@ const BY_ITSELF: PieceOfWork = Object.freeze({ plugin_uuid: "platform", work: "b
 export const setOffByItself = (prior: readonly PieceOfWork[] | undefined): readonly PieceOfWork[] => piecesOnce([...prior ?? [], BY_ITSELF]);
 export const wasSetOffByItself = (pieces: readonly PieceOfWork[] | undefined): boolean => pieces?.some(({ plugin_uuid, work }) => plugin_uuid === BY_ITSELF.plugin_uuid && work === BY_ITSELF.work) === true;
 
+/**
+ * What the platform adds where a time the person set comes and the work goes to the plugin they chose for it (decision 143 ⑤): nobody is asked anything
+ * while it goes on. What needs their yes and has none is refused at once and left out. Like `setOffByItself` it goes on to whatever comes of that work, ends
+ * with the person's own words there, and only ever holds back.
+ */
+const ASKS_NOBODY: PieceOfWork = Object.freeze({ plugin_uuid: "platform", work: "asks-nobody", led: true });
+export const askingNobody = (prior: readonly PieceOfWork[] | undefined): readonly PieceOfWork[] => piecesOnce([...prior ?? [], ASKS_NOBODY]);
+export const asksNobody = (pieces: readonly PieceOfWork[] | undefined): boolean => pieces?.some(({ plugin_uuid, work }) => plugin_uuid === ASKS_NOBODY.plugin_uuid && work === ASKS_NOBODY.work) === true;
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
@@ -702,6 +711,13 @@ export interface ActionMetadata {
    * be started again. It runs without asking like a change that can be undone. One that changes or removes what the person made declares `undo`.
    */
   readonly nothing_to_undo?: true;
+  /**
+   * This command sends to one repository, and an input it requires says which: the linked folder it pushes from (`folder`, a workspace id; the platform reads
+   * the address itself), or the owner and name on `host`. What the person lets an AI do for good on its card, or tells it not to, is then for that one
+   * repository, from that account where it goes out from one, and any other is asked about (decision 143 ⑤). They can also be asked ahead, as they
+   * set work for a time nobody is there. Without it the answer is for the account.
+   */
+  readonly to_repository?: { readonly folder: string } | { readonly host: string; readonly owner: string; readonly name: string };
   /**
    * How a person sees what this change did, wherever it is listed (「查看改动」): a query declared in the same registration and scope that answers
    * `ActionChangeText`, its input read from this command's output as `undo`'s is. `places` is where the output says how many places it changed.

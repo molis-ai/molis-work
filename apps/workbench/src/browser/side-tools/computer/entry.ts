@@ -11,6 +11,8 @@ import { bindComputerReviews } from "./reviews.js";
 
 type Control = "stop" | "takeover" | "handback" | "shelf";
 
+const BRIEFLY_MS = 8_000;
+
 /** One computer per Home: its routes are the Home's, whichever project the panel stands in. */
 const COMPUTER = "/api/computer";
 
@@ -210,11 +212,12 @@ function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, proj
 }
 
 /** Who has the computer and what they are at. While it is the person's, what happens once they give it back. */
-function controlWords(state: ComputerState): { title: string; sub: string } {
-  const { mode, activity, paused_reason, plugin_id } = state.control, app = state.target?.name ?? activity?.app;
+export function controlWords(state: ComputerState): { title: string; sub: string } {
+  const { mode, activity, paused_reason, plugin_id, session_id, awaited } = state.control, app = state.target?.name ?? activity?.app;
   if (mode !== "assistant") return {
     title: mode === "paused" && paused_reason === "person" ? globalThis.t.text("workbench.side-panel-computer.stopped") : globalThis.t.text("workbench.side-panel-browser.you-have-it"),
-    sub: paused_reason === "person-input" ? globalThis.t.text("workbench.side-panel-computer.stopped-for-you") : globalThis.t.text("workbench.side-panel-browser.looks-again-after"),
+    sub: session_id && paused_reason === "person-input" ? globalThis.t.text("workbench.side-panel-computer.stopped-for-you")
+      : awaited ? globalThis.t.text("workbench.side-panel-browser.looks-again-after") : globalThis.t.text("workbench.side-panel-computer.left-alone-until"),
   };
   const who = aiName(plugin_id), repeats = activity?.unchanged_repeats || 0;
   return {
@@ -351,10 +354,18 @@ export function mountComputer() {
     document.body.dataset.routePrefix || (projectId ? "/projects/" + encodeURIComponent(projectId) : "");
   let state: ComputerState | null = null,
     shown = false;
+  let passing: ReturnType<typeof setTimeout> | undefined;
   const say = (text: string) => {
+    clearTimeout(passing);
     if (live) live.textContent = text || "";
   };
+  /** What a press came to, for as long as it takes to read: how things stand is in the panel itself. */
+  const sayBriefly = (text: string) => {
+    say(text);
+    passing = setTimeout(() => say(""), BRIEFLY_MS);
+  };
   const sayError = (error: unknown, fallback?: string) => {
+    clearTimeout(passing);
     if (live)
       molisWorkRequest.show(
         live,
@@ -395,16 +406,16 @@ export function mountComputer() {
       adding.add(id); paintShelf();
       say(readText("workbench.side-panel-computer.adding-shelf"));
       try {
-        await putComputerRecordOnShelf({ request: molisWorkRequest, say, sayError, readText, state,
+        await putComputerRecordOnShelf({ request: molisWorkRequest, say: sayBriefly, sayError, readText, state,
           current: () => {
             if (state?.record_id === id) return true;
-            say(readText("workbench.side-panel-computer.record-changed"));
+            sayBriefly(readText("workbench.side-panel-computer.record-changed"));
             return false;
           } });
       } finally { adding.delete(id); paintShelf(); }
       return;
     }
-    ws.press(action);
+    if (!ws.press(action)) sayBriefly(readText("workbench.side-panel-browser.not-connected"));
   };
   block.addEventListener("click", (event) => {
     const target = event.target as Element;
@@ -420,7 +431,7 @@ export function mountComputer() {
     if (queued && waiting) {
       const first = queued.dataset.computerWait === "first", held = ["paused", "taken-over"].includes(state?.control?.mode ?? "");
       void molisWorkRequest(COMPUTER + "/control", { body: { action: first ? "first" : "skip", waiting } })
-        .then(() => say(first ? held ? readText("workbench.side-panel-computer.goes-first-after-you") : readText("workbench.side-panel-computer.goes-now") : readText("workbench.side-panel-computer.goes-on-without")))
+        .then(() => sayBriefly(first ? held ? readText("workbench.side-panel-computer.goes-first-after-you") : readText("workbench.side-panel-computer.goes-now") : readText("workbench.side-panel-computer.goes-on-without")))
         .catch(sayError);
       return;
     }

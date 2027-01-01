@@ -10,6 +10,7 @@
     "diff.error.choose-change": "无法读取该差异，请重新选择要对比的改动。",
     "diff.error.keep-conversation": "暂时无法读取本轮改动，请保留原对话并稍后重试。",
     "diff.fold.reveal": "展开 {count} 行未改动的内容",
+    "diff.fold.collapse": "收起 {count} 行未改动的内容",
     "diff.help.advanced": "选择「打开项目资料」，打开文件，选择「保存为固定版本」›「设为修改前版本」。打开另一个版本，再选择「保存为固定版本」›「设为修改后版本」。",
     "diff.help.advanced-summary": "如何选择两个文件版本",
     "diff.help.example-1": "在 Git 中选择一处改动，核对新增和删除的内容",
@@ -79,12 +80,21 @@
     "diff.source.git": "Git 改动",
     "diff.notice.proposed-create": "拟新建文件",
     "diff.notice.proposed-delete": "拟删除文件",
-    "diff.review.applied": "本轮已应用此项改动",
+    "diff.review.applied": "本轮已应用",
     "diff.review.failed": "本轮应用此项改动时出错",
     "diff.review.unknown": "无法确认此项改动是否已应用。请核对实际文件。",
-    "diff.review.pending": "此项改动尚待批准",
+    "diff.review.pending": "待批准",
     "diff.review.rejected": "已拒绝此项改动，未应用",
     "diff.review.cancelled": "此项改动已取消，未应用",
-    "diff.review.not-applied": "此项改动已获批准，但未应用"
+    "diff.review.not-applied": "此项改动已获批准，但未应用",
+    "diff.files.label": "改动文件",
+    "diff.files.previous": "上一个文件",
+    "diff.files.next": "下一个文件",
+    "diff.version.before": "修改前 v{version}",
+    "diff.version.after": "修改后 v{version}",
+    "diff.version.materials": "项目资料",
+    "diff.version.fixed": "已固定两个版本",
+    "diff.column.before": "修改前",
+    "diff.column.after": "修改后"
   }
 }

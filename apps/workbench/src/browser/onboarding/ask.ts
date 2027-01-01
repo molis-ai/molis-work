@@ -1,6 +1,6 @@
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { bar, btn, chip, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
-import { directories, directory, sourceIcons, sourceName, type Sources } from "./selection.js";
+import { directories, directory, included, sourceIcons, sourceName, type Sources } from "./selection.js";
 import { packList } from "./setups.js";
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
 
@@ -22,11 +22,17 @@ export function folderName(selection: Selection, source: Source): string {
   return path.split("/").filter(Boolean).pop() ?? sourceName(source.kind);
 }
 
+export const selectedLabel = (name: string, n: number, total: number) =>
+  n < total ? say("workbench.arrange.materials.partial", { name, n }) : name;
+
 /** What a source is called where it stands in a sentence, a chip or the list of materials. */
 export function sourceLabel({ selection, sources }: Pick<AskHost, "selection" | "sources">, source: Source): string {
   if (directory(source) || source.kind === "directory") return folderName(selection, source);
   const files = source.metadata?.files ?? [];
-  if (source.kind === "files" || source.kind === "chat") return files.length === 1 ? files[0]!.path : say("workbench.arrange.files-n", { n: files.length || (source.references?.length ?? 0) });
+  if (source.kind === "files" || source.kind === "chat") {
+    const name = files.length === 1 ? files[0]!.path : say("workbench.arrange.files-n", { n: files.length || (source.references?.length ?? 0) });
+    return selectedLabel(name, included(source).length, files.length);
+  }
   if (source.kind === "browser") return (source.url || source.text?.trim().split("\n")[0] || sourceName("browser")).slice(0, 60);
   if (source.kind === "mail") return sources.mailConnections(source).find(one => one.connection_id === source.connection_id)?.account_label || sources.mailTitle(source);
   return sourceName(source.kind);
@@ -98,11 +104,13 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
   const folder = tidy || existing || document.body.dataset.onboardingMode === "first_run" ? "" : `<button type="button" class="su-folder" data-open-folder ${native ? 'data-bring="custom"' : 'data-choose="directory"'}>${glyph("folder")}<span>${esc(say("workbench.arrange.or-folder"))}</span></button>`;
   const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
     + (tidy ? "" : sourceMenu(host) + (native ? "" : picker("directory")) + picker("files") + picker("chat"));
-  return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host.space()) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
+  return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
 }
 
 /** The project as it is now, said the way the person would look at it: what is open, who helps, nothing else. */
-export function stateCard(space: Space | null): string {
+export function stateCard(host: AskHost): string {
+  const { spaceError } = host.page, space = host.space();
+  if (spaceError) return sideCard(say("workbench.arrange.tidy.now"), errorLine(failureText(spaceError)) + btn({ label: say("common.control.retry"), attrs: { "data-action": "space-again" } }));
   if (!space) return sideCard(say("workbench.arrange.tidy.now"), `<div class="ob-plan"><p class="ob-quiet" role="status">${esc(say("workbench.arrange.tidy.reading"))}</p></div>`);
   return sideCard(say("workbench.arrange.tidy.now"), `<div class="ob-plan"><p>${esc(space.plugins.length ? say("workbench.arrange.tidy.open-n", { n: space.plugins.length }) : say("workbench.arrange.tidy.open-none"))} ${
     space.plugins.map(plugin => chip({ label: plugin.name })).join(" ")}</p><p>${esc(space.roles.length ? say("workbench.arrange.tidy.roles", { roles: globalThis.format.list(space.roles) }) : say("workbench.arrange.tidy.roles-none"))}</p></div>`);

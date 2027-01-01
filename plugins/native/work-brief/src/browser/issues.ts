@@ -329,7 +329,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
         const option = state.brief?.version?.next.find(one => one.option_id === value), brief = state.brief?.brief;
         if (!option || !brief) return;
         if (option.subject && host.surfaceFor(option.subject.kind)) { openBeside(option.subject.kind, option.subject.id, option.text); return; }
-        document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: WORK_BRIEF_PLUGIN_ID, title: uiText.text("work-brief.page.title") }, object: { kind: BRIEF_KIND, id: brief.brief_id, title: brief.title }, text: `${option.text}\n${option.why}` } }));
+        document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: WORK_BRIEF_PLUGIN_ID, title: uiText.text("work-brief.page.title") }, object: { kind: BRIEF_KIND, id: brief.brief_id, title: brief.title }, materials: [{ title: option.text, text: `${option.text}\n${option.why}` }] } }));
         return;
       }
       case "model": { const outcome = await host.returns.go({ kind: "model" }, {}, { signal: scope.signal }).catch(error => { if (isAbort(error)) return null; throw error; }); if (outcome?.status === "ready") await write(value); return; }

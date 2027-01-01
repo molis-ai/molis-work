@@ -118,7 +118,7 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
     return;
   }
   if (action === "takeover" || action === "handback") {
-    sendRaw({ type: action });
+    if (!sendRaw({ type: action })) chrome.showError(undefined, globalThis.t.text("workbench.side-panel-browser.not-connected"));
     return;
   }
   if (action === "approve-once" || action === "reject" || action === "approve-site") {
@@ -230,6 +230,8 @@ function bindBrowserDom(
       focusPage();
     }
   });
+  // WebKit gives a pressed button no focus: the address would lose it, and the button go before the press was over.
+  root.querySelector(".side-browser-go")?.addEventListener("mousedown", (event) => event.preventDefault());
   root.addEventListener("click", (event) => void handleBrowserClick(session, event));
   chrome.fileInput.addEventListener("change", () => void uploadChosenFiles(session));
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -278,7 +280,7 @@ export function mountBrowser() {
     state: null,
     submittedAddress: null,
     fileChoice: null,
-    sendRaw: () => {},
+    sendRaw: () => false,
     navigate: () => {},
     post: <T>(path: string, body: unknown) =>
       molisWorkRequest<T>("/projects/" + encodeURIComponent(projectId) + "/api/browser/" + path + ofPage(), {
@@ -303,7 +305,7 @@ export function mountBrowser() {
     session: () => pages.session,
     fail,
   });
-  const { renderSites, toggle } = bindSites(sitesBox, current, fail);
+  const { renderSites, toggle } = bindSites(projectId, sitesBox, current, fail);
   let ws: ReturnType<typeof createBrowserSocket>;
   /** The page on show has been drawn: until then a click would land on something the person has not seen. */
   let painted = false;

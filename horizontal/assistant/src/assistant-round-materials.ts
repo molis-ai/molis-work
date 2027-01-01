@@ -28,7 +28,7 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import { hostLog, platformLanguage } from "@molis-ai/molis-work-host-base";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, type KnowledgeDispatchControl, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, type KnowledgeDispatchControl, type KnowledgeTally, type PreparedKnowledgeCatalog } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible, UNDONE_TITLE, undoneSince, undoneText } from "./change-undos.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import {
@@ -162,7 +162,7 @@ type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "re
  * collaborators come through `link`.
  */
 export class AssistantRoundMaterials {
-  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "policies" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "policies" | "delegatedBy" | "get" | "relations" | "round" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
 
   chosenMethods(work: StoredWork, materials: AssistantMaterial[]) {
     return chooseAssistantMethods(this.link, work, materials);
@@ -192,11 +192,10 @@ export class AssistantRoundMaterials {
     const situation = { timestamp, zone, ...dayOfWeek(now, zone, this.ports.lastLocale?.()), work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
       ...(folder && { folder: "unavailable" in folder ? folder : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person",
         ...(folder.before && { before: folder.before }) } }),
-      previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered, givenWith(work).reads_without) };
-    const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
+      previous_images: pictured };
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     // Listed by title, to be read again once the conversation was compacted: an old attachment is not given a second time.
-    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, zone);
+    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, history, zone);
     if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));
     if (work.handoff?.checks.length) {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",
@@ -278,8 +277,9 @@ export class AssistantRoundMaterials {
     // Read as the person, whose list has what they keep from AI too.
     const objects = (await this.link.workObjects(work)).filter(({ subject }) => !this.ports.keptFromAi?.(project, subject));
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", lists: true, ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
-    const directory = await knowledgeDirectory(this.ports, workPartition(work), offered, [title, request].filter(Boolean).join("\n"), givenWith(work).reads_without);
+    const directory = await knowledgeDirectory(this.ports, project, offered, [title, request].filter(Boolean).join("\n"), givenWith(work).reads_without);
     try {
+      const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify({ ...situation, knowledge: directory.tally }) }, budgets.untrustedChars);
       // The capability, method and delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still
       // be used is checked when it is used. The knowledge directory carries the person's material titles and briefs, so it is a round
       // material that names each source: read through a tool it would live on in the conversation after its source is archived.
@@ -485,7 +485,7 @@ export class AssistantRoundMaterials {
 export interface AssistantRoundFactPorts {
   /** How many pieces of project knowledge a round whose directory is `views` would see listed in a project, by source. */
   /** `without`, here and below: nothing that tells of these is counted or listed (`reads_without`). */
-  knowledgeTally?(projectId: string, views: readonly ActionView[], without?: readonly string[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } | null;
+  knowledgeTally?(projectId: string, views: readonly ActionView[], without?: readonly string[]): KnowledgeTally | null;
   /** Whether the person keeps an object of that project from AI, or what it is part of. */
   keptFromAi?(projectId: string, subject: { readonly kind: string; readonly id: string }): boolean;
   /** The project's catalog for that round (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
@@ -509,37 +509,34 @@ function spaceOf(ports: AssistantRoundFactPorts, projectId: PartitionId, offered
 }
 
 /**
- * The line 「本轮情况」 gives about the project's knowledge when the round may list it (specs/project-knowledge PMAT-33): a fact,
- * so a question that sounds general is not answered from general knowledge only because nothing said the project holds documents.
- * Empty for a round without 「列出项目资料」 (the personal space has its own knowledge, read like a project's), a count the Host cannot read now, and none counted: a project whose
- * sources are still being listed would otherwise be said to hold nothing.
- */
-export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], without?: readonly string[]) {
-  if (!ports.knowledgeTally || !offered.some(view => view.capability_id === knowledgeActions.list.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID)) return;
-  try {
-    const tally = ports.knowledgeTally(projectId, offered, without);
-    return tally?.total ? tally : undefined;
-  } catch { return; }
-}
-
-/**
  * 「项目资料目录」(specs/project-knowledge §6.4, PMAT-35): titles and briefs for the model to choose from, then pull the text with
  * tools, and each knowledge action's exact identity and input so it is called without looking it up. Empty when the round may
  * not list the partition's knowledge, or its catalog is unavailable or empty.
  */
-export async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string, without?: readonly string[]): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; /** It could not be read. */ unread?: true }> {
+async function knowledgeDirectory(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], words: string, without?: readonly string[]): Promise<{ text: string; pieces: readonly { kind: string; id: string; version: string }[]; control?: KnowledgeDispatchControl; tally?: KnowledgeTally; /** It could not be read. */ unread?: true }> {
   const none = { text: "", pieces: [] };
   const tools = offered.filter(view => view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.action.audiences.includes("agent"));
-  if (!ports.knowledgeCatalog || !tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return none;
-  let catalog: Awaited<ReturnType<NonNullable<AssistantRoundFactPorts["knowledgeCatalog"]>>>;
-  try { catalog = await ports.knowledgeCatalog(projectId, offered, words, without); } catch { return { ...none, unread: true }; }
-  if (!catalog?.catalog.pieces.length) { catalog?.control?.dispose(); return none; }
+  if (!tools.some(view => view.capability_id === knowledgeActions.list.capability_id)) return none;
+  // PMAT-33: only read counts separately if the directory is unavailable. Zero during initial listing is inconclusive.
+  const countsOnly = () => {
+    try {
+      const tally = ports.knowledgeTally?.(projectId, offered, without);
+      return tally?.total ? { ...none, tally } : none;
+    } catch { return none; }
+  };
+  if (!ports.knowledgeCatalog) return countsOnly();
+  let catalog: PreparedKnowledgeCatalog | null;
+  try { catalog = await ports.knowledgeCatalog(projectId, offered, words, without); } catch { return { ...countsOnly(), unread: true }; }
+  if (!catalog) return countsOnly();
+  const { total, sources, pieces } = catalog.catalog;
+  const tally = total ? { total, sources } : undefined;
+  if (!pieces.length) { catalog.control?.dispose(); return { ...none, tally }; }
   const actions = tools.map(view => {
     const schema = view.action.input_schema as { properties?: Record<string, unknown>; required?: string[] };
     return { capability_id: view.capability_id, properties: Object.keys(schema.properties ?? {}), required: schema.required ?? [] };
   });
   const header = JSON.stringify({ provider_id: KNOWLEDGE_PROVIDER_ID, actions });
-  return { ...(catalog.control ? { control: catalog.control } : {}), pieces: catalog.catalog.pieces.map(({ subject: { kind, id }, revision }) => ({ kind, id, version: revision })), text: [header, knowledgeCatalogText(catalog.catalog)].join("\n") };
+  return { tally, control: catalog.control, pieces: pieces.map(({ subject: { kind, id }, revision }) => ({ kind, id, version: revision })), text: [header, knowledgeCatalogText(catalog.catalog)].join("\n") };
 }
 
 /**

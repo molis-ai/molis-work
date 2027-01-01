@@ -75,7 +75,7 @@ export function createAway(host: Pick<MattersHost, "call" | "projectId" | "toast
   const again = () => { if (inView() && !document.hidden) void now(); };
   // The switch is the settings' own: whatever is allowed or taken back there holds here at once, also while the settings cover the page.
   if (personal) window.addEventListener("molis:authorization-changed", () => { if (turn) void now(); });
-  const at = (key: string) => known.get(key) ?? besides.get(key), href = (key: string) => { const away = at(key); return away && hrefFor(away.project.project_id, away.step.open); };
+  const at = (key: string) => known.get(key) ?? besides.get(key), href = (key: string) => { const away = at(key); return away && hrefFor(away.project.project_id, away.step); };
 
   return {
     personal, now, again,

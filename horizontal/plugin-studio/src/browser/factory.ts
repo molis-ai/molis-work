@@ -71,13 +71,18 @@ function studioPage(host: StudioHost): void {
   let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   /** A draft made for words that did not go through: the next try is for the same one. */
   let begun: string | null = null;
-  /** Files put on a draft's box and not sent yet, while another box stands in its place. */
-  const aside = new Map<string, File[]>();
-  let boxOf = "";
-  /** What stands in the box now, as it was last kept. */
+  // Reusing a draft adapter lets the composer keep its attachments and any send already under way.
+  const boxes = new Map<string, ReturnType<typeof draftBox>>();
+  const start = draftBox();
   let written = "";
-  /** Files the person has put on the box, by the name the box knows them under; they are handed over with the words. */
-  const brought = new Map<string, File>();
+  function draftBox(id?: string) {
+    const key = `studio-say:${id ?? "start"}`;
+    return {
+      id, files: new Map<string, File>(),
+      async read() { const text = await host.drafts.read(key) ?? ""; if (!id) written = text; return text; },
+      write(text: string) { if (!id) written = text; return host.drafts.write(key, text || null); },
+    };
+  }
   const isOpen = (one: Open) => open === one && !signal.aborted;
   const show = (which: "start" | "work" | "settings") => {
     for (const name of ["start", "work", "settings"] as const) parts[name].hidden = name !== which;
@@ -187,9 +192,9 @@ function studioPage(host: StudioHost): void {
       return latest && (latest.original_input?.ref.input_id === request_id || latest.turns.some(turn => turn.steer?.key === request_id)) ? "sent" : "not-sent";
     } catch { return "unknown"; }
   }
-  async function submit({ text, materials, request_id }: ComposerSubmission): Promise<ComposerOutcome> {
-    const refs = materials.flatMap(one => one.kind === "attachment" ? [one.ref] : []), files = refs.flatMap(ref => brought.get(ref) ?? []);
-    let build_uuid = open?.id ?? begun;
+  async function submit(box: typeof start, { text, materials, request_id }: ComposerSubmission): Promise<ComposerOutcome> {
+    const refs = materials.flatMap(one => one.kind === "attachment" ? [one.ref] : []), files = refs.flatMap(ref => box.files.get(ref) ?? []);
+    let build_uuid = box.id ?? begun;
     try {
       if (build_uuid === null) {
         begun = build_uuid = (await call<{ draft: StudioDraft }>("drafts.create", { title: t("plugin-builder.page.untitled") })).draft.build_uuid;
@@ -199,53 +204,47 @@ function studioPage(host: StudioHost): void {
       const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
       if (build_uuid === null || typeof status === "number" && status >= 400 && status < 500) return { state: "failed", message: typeof message === "string" && message ? message : t("plugin-builder.page.failed.send") };
       const sent = build_uuid;
-      return { state: "unknown", check: async () => { const found = await arrived(sent, request_id); if (found === "sent") went(sent, refs, text); return found; } };
+      return { state: "unknown", check: async () => {
+        if (box === start && begun !== sent && !boxes.has(sent)) return "not-sent"; // The person deleted the unfinished draft here.
+        const found = await arrived(sent, request_id);
+        if (found === "sent") went(sent);
+        return found;
+      } };
     }
-    went(build_uuid, refs, text);
+    went(build_uuid);
     return { state: "sent" };
-  }
-  function went(build_uuid: string, refs: readonly string[], said: string): void {
-    for (const ref of refs) brought.delete(ref);
-    begun = null;
-    // The box settles this send first: another draft's box takes its place only after that.
-    if (open?.id === build_uuid) { open.turn = null; void refresh(); return; }
-    // Whoever went on to another draft meanwhile stays there.
-    if (!open) setTimeout(() => { if (!signal.aborted && !open) void openDraft(build_uuid, said); }, 0);
+    function went(sent: string): void {
+      for (const ref of refs) box.files.delete(ref);
+      if (sent === begun) begun = null;
+      if (open?.id === sent) { open.turn = null; void refresh(); }
+      // Let the start box settle its own send. A reply to a draft we left must not navigate back.
+      if (box === start && !open) setTimeout(() => { if (!signal.aborted && !open) void openDraft(sent, text); }, 0);
+    }
   }
   function mountComposer(): void {
     const { labels: words } = agentConversationWords(), one = open;
-    const id = one?.id ?? "start";
-    if (boxOf && brought.size) aside.set(boxOf, [...brought.values()]);
-    brought.clear();
-    boxOf = id;
+    const box = one ? boxes.get(one.id) ?? draftBox(one.id) : start;
+    if (one) boxes.set(one.id, box);
     const labels = { ...words, input: t(one ? "plugin-builder.page.input.more" : "plugin-builder.page.input.start") };
     parts.composer.innerHTML = renderComposer({ kind: "ai", labels, placeholder: labels.input, add: true });
     composer = window.molisComposer?.(parts.composer, {
-      kind: "ai", entry: "studio", labels, sources: false, draft: { adapter: keptWords(id) },
+      kind: "ai", entry: "studio", labels, sources: false, draft: { adapter: box },
       receiver: () => ({ label: t("plugin-builder.page.receiver"), icon: "wand" }),
       delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: false, reason: labels.unsupported }, "after-run": { available: false, reason: labels.unsupported } }),
       attachments: {
-        upload: async file => { const ref = crypto.randomUUID(); brought.set(ref, file); return { state: "attached", ref, title: file.name }; },
-        release: ref => { brought.delete(ref); },
+        upload: async file => { const ref = crypto.randomUUID(); box.files.set(ref, file); return { state: "attached", ref, title: file.name }; },
+        release: ref => { box.files.delete(ref); },
       },
       ...(one ? { stop: () => stop(one) } : {}),
-      submit,
+      submit: message => submit(box, message),
     });
-    if (one?.facts) composer?.setRunning(working(one.facts, one.following.live));
-    const files = aside.get(id), box = composer;
-    aside.delete(id);
-    if (files) void box?.ready().then(() => { box.attach(files); }, () => { if (!aside.has(id)) aside.set(id, files); });
+    if (one) composer?.hold(t("plugin-builder.page.tool.opening"));
   }
-  /** What is being written, kept for each draft on this computer until it is sent. */
-  const keptWords = (id: string) => ({
-    read: async () => written = await host.drafts.read(`studio-say:${id}`) ?? "",
-    write: (text: string) => { written = text; return host.drafts.write(`studio-say:${id}`, text || null); },
-  });
   /** An example goes into an empty box, or in the place of another example; beside words of the person's own it is added. */
   async function useExample(index: number): Promise<void> {
     const words = exampleWords(index);
     if (written.trim() && !EXAMPLE_INDEXES.some(one => exampleWords(one) === written.trim())) composer?.insert(words);
-    else { await keptWords("start").write(words); mountComposer(); }
+    else { await start.write(words); if (open || signal.aborted) return; mountComposer(); }
     // The words stand there either way; a box that is not up yet only does not get the cursor.
     await composer?.ready().then(() => composer?.focus(), () => undefined);
   }
@@ -291,12 +290,13 @@ function studioPage(host: StudioHost): void {
       tool: toolPane(host, call, parts.tool, parts.cap, () => { if (isOpen(one)) void refresh(); }), questions: questionCards(host, parts.questions, (question, given) => answer(one, question, given)),
       following: followConversation(host, call, id, what => { if (!isOpen(one)) return; if (what === "over" || one.facts && asked(one.facts, one.following.live).some(unread)) void refresh(); else host.scope.frame(() => paint(one)); }) };
     open = one;
+    mountComposer();
     void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
     await refresh();
     if (!isOpen(one)) return;
     // It could not be read now, and is still the one to open next time.
     if (!one.facts) { await openStart(false); return; }
-    mountComposer();
+    composer?.hold(null);
   }
   async function openStart(left = true): Promise<void> {
     leave();
@@ -436,6 +436,8 @@ function studioPage(host: StudioHost): void {
       const { draft, installed } = one.facts!;
       if (!await host.confirm({ title: t("plugin-builder.page.delete"), body: t(installed?.trial ? "plugin-builder.page.delete.note-trial" : installed ? "plugin-builder.page.delete.note-installed" : "plugin-builder.page.delete.note", { title: draft.title }), confirmLabel: t("plugin-builder.page.delete"), tone: "danger" })) return;
       await call("drafts.delete", { build_uuid: one.id });
+      boxes.delete(one.id);
+      if (begun === one.id) begun = null;
       await openStart();
     }),
   };

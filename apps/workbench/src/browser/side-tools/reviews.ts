@@ -168,12 +168,13 @@ export function controlTransfer(
       paint();
       return handed;
     },
-    press(action: Action, send: () => boolean) {
-      if (!known || pending) return;
-      if (!send()) { lost(); return; }
+    press(action: Action, send: () => boolean): boolean {
+      if (!known || pending) return false;
+      if (!send()) { lost(); return false; }
       pending = action;
       paint();
       timer = setTimeout(() => { lost(); reconnect(); }, 12_000);
+      return true;
     },
   };
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { type ActionCallContext, ActionError, type ActionProviderRegistration, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -7,6 +7,7 @@ import { type PluginContribution, type PluginDefinition, pluginErrors, type Plug
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { noticeWords } from "@molis-ai/molis-work-service-notifications";
@@ -21,17 +22,20 @@ import { installedLocalePacks } from "../installed-code-definition.js";
 import type { HostActionClient } from "../local-host-project-line.js";
 import { pluginNotificationsFor } from "../notifications/plugins.js";
 import { withPersonNotices } from "../notifications/person-notices.js";
-import { pluginDueFor } from "../partition-platform-services.js";
+import { pluginDueFor, pluginPersonSettingsFor } from "../partition-platform-services.js";
+import { type PartitionPluginScope, partitionPluginScope } from "../partition-plugin-scope.js";
 import { PartitionPrivateStorage } from "../partition-private-storage.js";
 import { actionPermission, createHostPermissions, type EnabledPlugins, recordInstallConsent } from "../permission-host.js";
 import { pluginHostActions, pluginPageActions } from "../plugin-actions-client.js";
 import { pluginInteraction } from "../plugin-agent-service.js";
 import { heldPermissions, issuePluginCaller } from "../plugin-callers.js";
 import { openPartitionPluginDatabase } from "../plugin-home-database-client.js";
-import { pluginRetrieval } from "../plugin-host-services.js";
+import { pluginRetrieval, vouchOwnerFiles } from "../plugin-host-services.js";
 import { registerPluginAgentDefinitions } from "../plugin-instructions.js";
 import { pluginModelFor } from "../plugin-model-service.js";
+import { pluginOwnerFilesFor } from "../plugin-owner-files.js";
 import { invalidationTarget } from "../shell-events.js";
+import { withoutTextProblems } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";
 import { packageWords } from "./package-words.js";
 import type { RoomPlugin } from "./sandbox-room.js";
@@ -60,6 +64,20 @@ export function studioSandboxLibraryScope(data: string, pluginUuid: string, inst
 
 const PERSON: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: STUDIO_SANDBOX_PARTITION };
 
+export const cancelled = () => new ActionError("actions.cancelled", "Sandbox call cancelled", { kind: "cancelled", text_key: "common.error.cancelled" });
+
+/** The caller's own wait on `work`: cancelling ends it at once, whatever `work` is still waiting on (the queue, a start that hangs). */
+export function raced<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) { work.catch(() => undefined); return Promise.reject(cancelled()); }
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(cancelled());
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(value => { signal.removeEventListener("abort", abort); resolve(value); },
+      error => { signal.removeEventListener("abort", abort); reject(error); });
+  });
+}
+
 /** The draft's plugin as it runs in a sandbox. */
 export interface SandboxPlugin {
   readonly definition: PluginDefinition;
@@ -85,6 +103,11 @@ export interface SandboxSpaceOptions {
   readonly home?: PluginPlatformHome;
   /** A plugin said what went stale. */
   changed(pluginUuid: string, target: InvalidateTarget): void;
+  /**
+   * `data` is a copy of what the plugin keeps in this space of the person's (`sandbox-copy.ts`): it runs there as that space's, since what it
+   * keeps names the space and the installation. Such a sandbox has no `home`, and so no model.
+   */
+  readonly copyOf?: { readonly partition_id: string; readonly install_id: string };
 }
 
 /**
@@ -96,20 +119,25 @@ export interface SandboxSpaceOptions {
  */
 export class SandboxSpace {
   readonly #members = new Map<string, Member>();
-  readonly #permissions = createHostPermissions(undefined, { partition: id => id === STUDIO_SANDBOX_PARTITION ? [...this.#members.values()] : [], home: () => undefined });
+  readonly #partition: string;
+  readonly #permissions = createHostPermissions(undefined, { partition: id => id === this.#partition ? [...this.#members.values()] : [], home: () => undefined });
   readonly #actions = new ActionService(undefined, { pluginPermits: actionPermission(() => this.#permissions.service) });
   /** As the Host's own clients find an action: a plugin's availability runs in its worker, so a lookup waits for it. */
   readonly #client: HostActionClient = {
     discover: caller => this.#actions.discoverAsync(caller), discoverOne: (caller, reference) => this.#actions.discoverOneAsync(caller, reference),
     resolveForCall: (caller, reference) => this.#actions.lookupOneAsync(caller, reference, "call"), invoke: (caller, reference, input) => this.#actions.invoke(caller, reference, input),
   };
-  readonly #storage = new PartitionPrivateStorage({ homeDirectory: null, partitionRoot: null });
+  readonly #storage: PartitionPrivateStorage;
   readonly #kept: StudioSandboxKept[] = [];
   readonly #beside: PluginManifest[] = [];
   readonly #releases: Array<() => void> = [];
   #active = true;
 
-  constructor(private readonly options: SandboxSpaceOptions) {}
+  constructor(private readonly options: SandboxSpaceOptions) {
+    const { copyOf, data } = options;
+    this.#partition = copyOf?.partition_id ?? STUDIO_SANDBOX_PARTITION;
+    this.#storage = new PartitionPrivateStorage(copyOf ? { homeDirectory: data, partitionRoot: partitionRoot(data, copyOf.partition_id) } : { homeDirectory: null, partitionRoot: null });
+  }
 
   /** Starts one plugin here, on a library of its own: an empty one, unless it takes the place of another version of itself. */
   async start(definition: PluginDefinition): Promise<SandboxPlugin> {
@@ -117,14 +145,14 @@ export class SandboxSpace {
     const member = this.#member(definition);
     this.#members.set(manifest.plugin_uuid, member);
     try {
-      await recordInstallConsent(this.#permissions.service, manifest, STUDIO_SANDBOX_PARTITION, PERSON);
+      await recordInstallConsent(this.#permissions.service, manifest, this.#partition, PERSON);
       // Its prompts are registered as an installed plugin's are, in a register that ends with the sandbox: the person's own never lists a draft.
       if (this.options.home && manifest.prompts?.length) {
         const withdraw = registerPluginAgentDefinitions({ ...this.options.home, directory: this.options.data }, definition, member.context.install_id);
         if (withdraw) member.releases.push(withdraw);
       }
       Object.assign(member.context, { services: this.#services(member) });
-      const contribution = await outsidePluginAction(() => definition.start(member.context));
+      const contribution = await this.#in(null, () => outsidePluginAction(() => definition.start(member.context)));
       if (!this.#active) throw sandboxStopped();
       // An installed plugin whose code does not deliver what its Manifest declares does not start; neither does this one.
       assertContributionMatchesManifest(manifest, contribution);
@@ -138,12 +166,13 @@ export class SandboxSpace {
     }
   }
 
-  /** Another version of a plugin takes its place, on the library and the private values it left, as an update of an installed one does. */
-  async replace(plugin: SandboxPlugin, definition: PluginDefinition): Promise<SandboxPlugin> {
+  /** Another version of a plugin takes its place, or the same one starts again, on the library and the private values it left, as with an installed one. `meanwhile`: neither runs. */
+  async replace(plugin: SandboxPlugin, definition: PluginDefinition, meanwhile?: () => void): Promise<SandboxPlugin> {
     const member = this.#members.get(plugin.context.plugin_id);
     this.#members.delete(plugin.context.plugin_id);
     if (member) await end(member);
     this.#assertActive();
+    meanwhile?.();
     return this.start(definition);
   }
 
@@ -152,7 +181,7 @@ export class SandboxSpace {
     const { plugin_uuid } = manifest;
     this.#beside.push(manifest);
     this.#releases.push(this.#actions.registerProvider({
-      provider: { provider_id: plugin_uuid, plugin_id: plugin_uuid, title: manifest.name, text_prefix: pluginTextOwner(manifest).prefix, kind: "plugin", project_id: STUDIO_SANDBOX_PARTITION },
+      provider: { provider_id: plugin_uuid, plugin_id: plugin_uuid, title: manifest.name, text_prefix: pluginTextOwner(manifest).prefix, kind: "plugin", project_id: this.#partition },
       // What it needs of others is there or not in the room, which answers for it on the call.
       definitions: (manifest.actions ?? []).map(definition => ({ ...definition, action: { ...definition.action, required_actions: undefined, required_roles: undefined } })),
       handlers: (manifest.actions ?? []).map(({ capability_id, action }) => action.effect === "external_send" ? { capability_id, handle: this.#keepSend(plugin_uuid, capability_id) }
@@ -169,7 +198,7 @@ export class SandboxSpace {
   #tester(locale: string | null, signal?: AbortSignal): ActionCallContext {
     const manifests = [...[...this.#members.values()].map(({ definition }) => definition.manifest), ...this.#beside];
     return {
-      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, audience: "user", principal: PERSON.principal,
       permissions: [...new Set(manifests.flatMap(({ permissions, actions }) => [...permissions.map(({ permission }) => permission), ...(actions ?? []).flatMap(({ action }) => action.permissions)]))], call_id: randomUUID(),
       ...(locale ? { locale } : {}), ...(signal ? { signal } : {}), assert_authority_current: () => this.#assertActive(),
     };
@@ -181,7 +210,7 @@ export class SandboxSpace {
     const current = async () => { signal?.throwIfAborted(); this.#assertActive(); };
     return this.#in(locale, () => page!({
       reference: { capability_id: call.capability_id, ...(call.provider_id === undefined ? {} : { provider_id: call.provider_id }) }, input: call.input,
-      project_id: STUDIO_SANDBOX_PARTITION, signal: signal ?? new AbortController().signal, assertCurrent: () => this.#assertActive(), beforeEffect: current, beforeBackgroundEffect: current,
+      project_id: this.#partition, signal: signal ?? new AbortController().signal, assertCurrent: () => this.#assertActive(), beforeEffect: current, beforeBackgroundEffect: current,
       person: async () => this.#tester(locale, signal),
     }));
   }
@@ -195,7 +224,7 @@ export class SandboxSpace {
   kept(locale: string | null): readonly StudioSandboxKept[] {
     const registry = openDueRegistry(this.options.data);
     let due: StudioSandboxKept[];
-    try { due = registry.entries({ partition_id: STUDIO_SANDBOX_PARTITION }).items.map(({ plugin_id, entry_key, due_at }) => ({ kind: "due", plugin_uuid: plugin_id, entry_key, due_at })); }
+    try { due = registry.entries({ partition_id: this.#partition }).items.map(({ plugin_id, entry_key, due_at }) => ({ kind: "due", plugin_uuid: plugin_id, entry_key, due_at })); }
     finally { registry.close(); }
     const notices = withPersonNotices(this.options.data, false, ({ all }) => all.current()) ?? [];
     return [...this.#kept, ...due, ...[...notices].reverse().map(({ owner_id, content }): StudioSandboxKept => {
@@ -232,18 +261,27 @@ export class SandboxSpace {
     }
   }
 
+  /** Where a plugin's library is here, and the check that a path stays there. */
+  #scope({ plugin_id, install_id }: PluginStartContext): PartitionPluginScope {
+    const { copyOf, data } = this.options;
+    return copyOf ? partitionPluginScope(data, copyOf.partition_id, plugin_id, install_id) : studioSandboxLibraryScope(data, plugin_id, install_id);
+  }
+
   #assertActive(): void { if (!this.#active) throw platformRefusal(sandboxStopped()); }
 
-  #in<T>(locale: string | null, run: () => T): T { return isWebLocale(locale) ? runWithLocale(locale, run) : run(); }
+  #in<T>(locale: string | null, run: () => T): T {
+    const said = () => isWebLocale(locale) ? runWithLocale(locale, run) : run();
+    return this.options.copyOf ? withoutTextProblems(said) : said();
+  }
 
   #member(definition: PluginDefinition): Member {
     const { manifest } = definition;
-    const install_id = `${STUDIO_SANDBOX_PARTITION}:${this.options.buildUuid}:${manifest.plugin_uuid}`, installation_generation = randomUUID();
+    const install_id = this.options.copyOf?.install_id ?? `${this.#partition}:${this.options.buildUuid}:${manifest.plugin_uuid}`, installation_generation = randomUUID();
     // The Manifest's own permissions, in memory for this sandbox only: never the person's grants, never written anywhere.
     const grants = [...new Set(manifest.permissions.map(item => item.permission))];
     const context: PluginStartContext = {
       install_id, installation_generation, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid,
-      deployment: "local", grants, project_id: STUDIO_SANDBOX_PARTITION, actor_id: LOCAL_PERSON_ACTOR_ID,
+      deployment: "local", grants, project_id: this.#partition, actor_id: LOCAL_PERSON_ACTOR_ID,
       requireGrant: permission => {
         this.#assertActive();
         if (!grants.includes(permission)) throw platformRefusal(pluginErrors.grant_denied(`Sandbox plugin did not declare ${permission}`, { key: "workbench.plugin-studio.error.permission-missing" }));
@@ -267,21 +305,27 @@ export class SandboxSpace {
   #services(member: Member): Record<string, unknown> {
     const { definition, context } = member, { manifest } = definition, assertActive = () => this.#assertActive();
     const lifetime = new AbortController();
-    const caller: HostPluginCaller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION,
+    const caller: HostPluginCaller = Object.freeze({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition,
       declaration: { manifest, ...(definition.prompt_bodies ? { prompt_bodies: definition.prompt_bodies } : {}) }, signal: lifetime.signal, assertActive });
-    const withdraw = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => context.grants.includes(permission) && this.#active);
+    const withdraw = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => context.grants.includes(permission) && this.#active, true);
     member.releases.push(() => { withdraw(); lifetime.abort(); });
-    const actions = pluginHostActions(context, manifest, { client: this.#client, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, assertActive, pluginCaller: caller,
-      dependencyCheck: reference => this.#actions.registry.descriptor(reference, STUDIO_SANDBOX_PARTITION, () => true) ? { available: true }
+    const actions = pluginHostActions(context, manifest, { client: this.#client, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, assertActive, pluginCaller: caller,
+      dependencyCheck: reference => this.#actions.registry.descriptor(reference, this.#partition, () => true) ? { available: true }
         : { available: false, code: "actions.dependency_missing", reason: "Not in this sandbox", text_key: "common.error.unavailable" } });
     member.page = pluginPageActions(manifest, context, { client: this.#client, actions, caller, provider: context.provider_id });
     const services: Record<string, unknown> = { actions, storage: this.#storage.forPlugin(context, manifest), interaction: pluginInteraction, retrieval: pluginRetrieval(assertActive) };
     // The notices go to a store of the sandbox's own, which no page and no system banner reads.
-    const notifications = pluginNotificationsFor(manifest, context, this.options.data, STUDIO_SANDBOX_PARTITION, assertActive, () => this.#record(member));
+    const notifications = pluginNotificationsFor(manifest, context, this.options.data, this.#partition, assertActive, () => this.#record(member));
     if (notifications) services.notifications = platformClient(notifications);
     // Nor does a time it sets ever come: the entry is kept, and nothing here waits for it.
-    const due = pluginDueFor(this.options.data, studioSandboxLibraryScope(this.options.data, manifest.plugin_uuid, context.install_id), manifest, context, assertActive);
+    const due = pluginDueFor(this.options.data, this.#scope(context), manifest, context, assertActive);
     if (due) services.due = platformClient(due);
+    const personSettings = pluginPersonSettingsFor(this.options.data, manifest, context, assertActive, lifetime.signal);
+    if (personSettings) services.personSettings = platformClient(personSettings);
+    if (manifest.owner_files) {
+      mkdirSync(partitionRoot(this.options.data, this.#partition), { recursive: true, mode: 0o700 });
+      services.ownerFiles = vouchOwnerFiles(pluginOwnerFilesFor({ home: { directory: this.options.data }, project_id: this.#partition }, definition, context, assertActive)!.client);
+    }
     const model = context.grants.some(permission => permission === "model:invoke" || permission === "model:read") ? pluginModelFor(this.options.home, definition, context, assertActive, this.options.data) : undefined;
     if (model) services.model = model;
     if (context.grants.includes("ui:register")) {
@@ -295,7 +339,7 @@ export class SandboxSpace {
       member.releases.push(() => ui.dispose());
     }
     if (manifest.databases?.partition) {
-      const database = openPartitionPluginDatabase(studioSandboxLibraryScope(this.options.data, manifest.plugin_uuid, context.install_id), this.options.data, manifest,
+      const database = openPartitionPluginDatabase(this.#scope(context), this.options.data, manifest,
         permission => context.requireGrant(permission), context);
       services.database = database.client;
       member.releases.push(() => database.close());
@@ -305,7 +349,7 @@ export class SandboxSpace {
 
   #provider(member: Member, contribution: PluginContribution): ActionProviderRegistration {
     const { definition: { manifest }, context } = member;
-    const provided = pluginActionProvider(manifest, contribution, context, context.provider_id, STUDIO_SANDBOX_PARTITION,
+    const provided = pluginActionProvider(manifest, contribution, context, context.provider_id, this.#partition,
       { record: () => this.#record(member), live: () => this.#active, checkGrant: permission => context.requireGrant(permission), ownerActorId: LOCAL_PERSON_ACTOR_ID });
     const sends = new Set((manifest.actions ?? []).filter(({ action }) => action.effect === "external_send").map(({ capability_id }) => capability_id));
     return { ...provided, handlers: provided.handlers.map(({ capability_id, ...handler }) => !sends.has(capability_id) ? { capability_id, ...handler } : {

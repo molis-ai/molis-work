@@ -11,7 +11,7 @@ import { type ReviewDecisionControl, reviewField, reviewText, surfacePermission 
 import type { PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { deliverDesktopAct, describeBrowserAction, describeDesktopAction, surfaceActionWords, type SurfaceReviewDetail } from "./prologue-surface-review-words.js";
 import { SURFACE_TOOLS } from "../tool-catalog.js";
-import { UnheardWords, waitForSurface } from "./prologue-surface-wait.js";
+import { RoundSteps, UnheardWords, waitForSurface } from "./prologue-surface-wait.js";
 import type { AgentNoBrowser, AgentSurfaceWait, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -247,6 +247,7 @@ export interface SurfaceAttachment {
   readonly sight?: RoundSight;
   /** What the person wrote to the round and it was not given yet: the round's control says so, and a look that waits stops waiting for it. */
   readonly words?: UnheardWords;
+  readonly steps?: RoundSteps;
   /** Bound to this exact attachment, not the session's later current round. */
   noteRun(runId: string): void;
   release(ended?: HostSurfaceRoundEnd): Promise<void>;
@@ -303,6 +304,7 @@ interface SurfaceRound extends ReviewDecisionControl {
   look?: SurfaceLook;
   readonly sight: RoundSight;
   readonly words: UnheardWords;
+  readonly steps: RoundSteps;
   readonly selectPrompt: SelectPrompt | undefined;
   readonly bindings: SurfaceBinding[];
   readonly run: string | undefined;
@@ -318,7 +320,7 @@ function surfaceRound(session: string, control: ReviewDecisionControl, sight: Ro
   let authority: ReviewDecisionControl | undefined = control;
   const bindings: SurfaceBinding[] = [];
   const round: SurfaceRound = {
-    session, sight, words: new UnheardWords(), selectPrompt, bindings, get run() { return run; },
+    session, sight, words: new UnheardWords(), steps: new RoundSteps(now => { for (const { driver, context } of bindings) driver.step?.(context, now); }), selectPrompt, bindings, get run() { return run; },
     assertCurrent() {
       if (!live || !authority) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(authority.assertCurrent());
@@ -449,7 +451,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         return { tools: !present.length ? [] : options.readOnly ? SURFACE_TOOL_NAMES.filter(name => name !== "surface-act") : SURFACE_TOOL_NAMES,
           notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}), ...(no_browser ? { no_browser } : {}),
           ...(readObservationText ? { readObservationText } : {}),
-          sight: round.sight, words: round.words, noteRun: round.noteRun, release: round.release };
+          sight: round.sight, words: round.words, steps: round.steps, noteRun: round.noteRun, release: round.release };
       } catch (error) {
         try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "Surface binding and cleanup failed"); }
         throw error;

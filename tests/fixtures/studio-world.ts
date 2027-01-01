@@ -95,7 +95,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
       return { ok: true, output, invalidated: [] };
     },
     preview: async ({ build_uuid, plugin_uuid }) => ({ ok: false, build_uuid, plugin_uuid, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
-    rehearse: async () => ({ ok: true, problems: [] }),
+    rehearse: async () => ({ ok: true, alike: true, problems: [], spaces: [] }),
     kept: () => [],
     reset: async ref => { cleared.push(keyOf(ref)); sandboxes.delete(keyOf(ref)); },
     running: ref => sandboxes.get(keyOf(ref)) ?? null,

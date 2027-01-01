@@ -14,9 +14,9 @@ export const webLink = (address: string, title: string): SurfaceFocus =>
 
 /** Words of a page, exactly as they are on it. */
 export function webWords(page: { readonly url: string; readonly title: string }, text: string): SurfaceFocus {
-  const parts = text.split(/\r\n|[\r\n]/).map(part => part.trim()).filter(Boolean);
+  const selection_text = text.trim(), parts = selection_text.split("\n");
   return inHand(page.url, page.title, { activity: "selecting", granularity: parts.length > 1 ? "blocks" : "range",
-    targets: parts.map(part => ({ kind: "text_range", role: "paragraph", text: part })), selection_text: text.trim() });
+    targets: parts.map(part => ({ kind: "text_range", role: "paragraph", text: part })), selection_text });
 }
 
 /** Where a link leads, when it is a link to the web that is in hand, and not words of such a page. */

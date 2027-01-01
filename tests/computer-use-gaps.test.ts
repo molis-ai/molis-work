@@ -529,7 +529,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     runInNewContext(SIDE_CONTROLS_SCRIPT, {
       TextEncoder, URLSearchParams,
       document: Object.assign(new EventTarget(), { body: { dataset: { projectId: "p1" } }, querySelector: (selector: string) => selector === "[data-computer]" ? panel : null }),
-      WebSocket: function () { return socket; }, location: {}, clearTimeout, t: { text: readText },
+      WebSocket: function () { return socket; }, location: {}, setTimeout: () => 0, clearTimeout, t: { text: readText },
       molisWorkRequest: Object.assign(request, { show(node: typeof live, error: Error) { node.textContent = error.message; } }),
     });
     socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "state", state: { enabled: true, record_id: "rec-1" } }) }));

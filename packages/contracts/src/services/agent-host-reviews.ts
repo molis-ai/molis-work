@@ -128,7 +128,12 @@ export interface AgentToolOperationReviewDocument {
   folders?: { chosen: string; items: { workspace_id: string; name: string }[] };
   /** Nothing goes there now, so a yes for this one time says nothing: only the lasting one is offered. */
   lasting_only?: true;
+  /** What the plugin the work goes to could send out, and to which repository: the person may let it with the same yes. */
+  sends?: { place: string; what: AgentReviewWords[] };
 }
+
+/** One thing the AI of `plugin_id` sends out, and the one place it goes to: `object` is the key its answer is kept under, `place` what the person reads. */
+export interface AgentSend { readonly plugin_id: string; readonly provider_id: string; readonly capability_id: string; readonly object: string; readonly place: string }
 
 export interface AgentMcpReviewDocument {
   kind: "mcp";
@@ -240,7 +245,7 @@ export interface AgentReviewLaterAnswer { readonly step_id: string; readonly ver
 export const AGENT_REVIEW_LATER_SCHEMA = { type: "array", maxItems: 500, items: { type: "object", required: ["step_id", "version", "decision"], properties: {
   step_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, remember: { const: "permanent" } } } } as const;
 
-export const AGENT_REVIEW_REMEMBER = ["permanent", "files", "conversation"] as const;
+export const AGENT_REVIEW_REMEMBER = ["permanent", "files", "conversation", "sends"] as const;
 export type AgentReviewRemember = typeof AGENT_REVIEW_REMEMBER[number];
 
 export interface AgentReviewDecisionInput {
@@ -255,6 +260,7 @@ export interface AgentReviewDecisionInput {
    * the same command with another file of the folder and ending the card names (`AgentCommandReviewDocument.same_files`, 115-2).
    * "conversation", on the card that asks before each next step only: this conversation asks no more before its steps, as when the person
    * turns that off (`step_pause_mode`). It allows nothing else, and is taken back by turning it on again.
+   * "sends", on a card for work at a time nobody is there: "permanent", and beside it what the card names under `sends`. With "permanent" alone those are asked about from then on.
    */
   remember?: AgentReviewRemember;
   /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */

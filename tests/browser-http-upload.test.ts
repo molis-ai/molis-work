@@ -26,15 +26,14 @@ async function uploads(t: test.TestContext) {
   return { upload, chosen };
 }
 
-test("decision 91: an uploaded file keeps the whole name the person gave it", async t => {
+test("decision 91: files with the same full name reach the page in order with their own contents", async t => {
   const { upload, chosen } = await uploads(t);
   // 236 UTF-16 units, 238 bytes in UTF-8: longer than the 200 units the name used to be cut to, and still a name a file system holds.
   const name = `${"a".repeat(230)}🙂.txt`;
-  const response = await upload([{ name, text: "内容" }]);
+  const response = await upload([{ name, text: "甲方修订" }, { name, text: "乙方修订" }]);
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json() as { chosen: string[] }).chosen, [name]);
-  assert.equal(path.basename(chosen[0]![0]!), name);
-  assert.equal(readFileSync(chosen[0]![0]!, "utf8"), "内容");
+  assert.deepEqual((await response.json() as { chosen: string[] }).chosen, [name, name]);
+  assert.deepEqual(chosen[0]!.map(file => [path.basename(file), readFileSync(file, "utf8")]), [[name, "甲方修订"], [name, "乙方修订"]]);
 });
 
 test("C-03/L5: a separator never becomes a path, and a name longer than a file system holds is refused, not shortened", async t => {
@@ -156,8 +155,7 @@ async function privateCopies(t: test.TestContext) {
   /** The page asks for a file; the id the panel answers with. */
   const ask = async () => {
     await f.page.ensure();
-    f.chooser();
-    await until(() => f.page.snapshot().file_chooser !== null, "the file chooser");
+    await f.event("Page.fileChooserOpened", { backendNodeId: 9, mode: "selectMultiple" });
     return f.page.snapshot().file_chooser!.id;
   };
   const upload = async (chooserId: string, files: { name: string; data: string }[]) => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/project/api/browser/upload`, {
@@ -170,7 +168,7 @@ const contract = [{ name: "合同.txt", data: Buffer.from("私人文件").toStri
 
 test("F4: a copy the page does not take is removed at once, for a changed chooser and for an upload over the limit", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t), chooser = await f.ask();
-  assert.equal(await f.upload("another-chooser", contract), 409);
+  assert.equal(await f.upload("another-chooser", [...contract, ...contract]), 409);
   assert.deepEqual(readdirSync(f.uploads), []);
   assert.equal(await f.upload(chooser, [...contract, { name: "large.bin", data: Buffer.alloc(64 * 1024 * 1024).toString("base64") }]), 409);
   assert.deepEqual(readdirSync(f.uploads), [], "the files written before the limit was reached are removed too");
@@ -180,13 +178,13 @@ test("F4: a copy the page does not take is removed at once, for a changed choose
 
 test("F4: a copy the page took lasts as long as that page, and goes with it, with the browser, and with the Host", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t);
-  assert.equal(await f.upload(await f.ask(), contract), 200);
+  assert.equal(await f.upload(await f.ask(), [...contract, ...contract]), 200);
   const first = f.given(), owner = (await f.page.ensure()).targetId;
   await f.page.navigate("https://example.com/sent");
   assert.ok(existsSync(first), "a form still sending the file as the page moves on can read it");
   f.event("Target.targetDestroyed", { targetId: "some-other-page" });
   f.event("Target.targetDestroyed", { targetId: owner });
-  await f.until(() => !existsSync(first), "the closed page's copy to be removed");
+  await f.until(() => !existsSync(first) && !readdirSync(f.uploads).length, "both copies to go with the closed page");
 
   assert.equal(await f.upload(await f.ask(), contract), 200);
   const second = f.given();

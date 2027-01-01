@@ -459,7 +459,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   };
   const strip = mountProjectStrip(panel, slot);
   host.menus.on("projects", {
-    opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(false); },
+    opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(!hydrated); },
     keepOpenOnItemRestore: true,
     closed() {
       strip?.reset(); matters?.menu(null); line.hidden = false; index.hidden = true;

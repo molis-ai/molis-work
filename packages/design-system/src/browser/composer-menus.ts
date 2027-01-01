@@ -99,8 +99,10 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     field.setAttribute("aria-activedescendant", row.id);
     row.scrollIntoView({ block: "nearest" });
   }
-  function show(menu: HTMLElement, html: string, focus = true) {
+  function show(menu: HTMLElement, html: string, focus = true, commands?: Composer["shownCommands"]) {
     if (c.open !== menu) c.close();
+    // The row indices belong to this drawing. The owner can reorder its list in place while the menu is open.
+    c.shownCommands = commands?.slice();
     // Drawn again while the person is in it (the sources arrive): the focus stays in the menu instead of falling to the page, where Esc no longer reaches the composer.
     const kept = menu.contains(document.activeElement);
     const active = kept && document.activeElement instanceof HTMLElement ? document.activeElement.dataset : null;
@@ -114,7 +116,8 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     menu.parentElement?.querySelector("[aria-expanded]")?.setAttribute("aria-expanded", "true");
     if (typedMenu()) activate(rows()[0]);
     else if (focus || kept) {
-      const same = active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
+      const same = active?.composerCommand !== undefined ? menu.querySelector<HTMLElement>(`[data-composer-command="${active.composerCommand}"]`)
+        : active?.composerControl && [...menu.querySelectorAll<HTMLElement>("[data-composer-control]:not(:disabled)")]
         .find(row => row.dataset.composerControl === active.composerControl && row.dataset.composerOption === active.composerOption);
       (same || menu.querySelector<HTMLElement>("[data-composer-query], [role^=menuitem]:not(:disabled)"))?.focus({ preventScroll: true });
     }
@@ -127,7 +130,7 @@ function createMenuPopup(c: Composer, cancelPicker: () => void, clearTimer: () =
     const opener = menu.parentElement?.querySelector<HTMLElement>("[aria-expanded]");
     opener?.setAttribute("aria-expanded", "false");
     const inside = menu.contains(document.activeElement);
-    menu.hidden = true; menu.replaceChildren();
+    c.shownCommands = undefined; menu.hidden = true; menu.replaceChildren();
     if (refocus || inside) (back ? field : opener)?.focus({ preventScroll: true });
   };
   return { typedMenu, rows, addMenu, activate, show };
@@ -235,12 +238,13 @@ export function composerMenus(c: Composer): ComposerMenus {
     const menu = addMenu();
     if (!menu) return;
     if (c.picking) return show(menu, renderComposerPick(labels, c.picking.source, c.picking.query, c.picking.found), focus);
-    if (c.typed) return show(menu, renderComposerCommands(labels, narrowComposerCommands(options.commands ?? [], c.typed), options.commandMenu, !c.typed.replace(/^[/、]/u, "").trim()), false);
+    const commands = (!c.typed && c.open === menu ? c.shownCommands : undefined) ?? options.commands ?? [];
+    if (c.typed) return show(menu, renderComposerCommands(labels, narrowComposerCommands(commands, c.typed), options.commandMenu, !c.typed.replace(/^[/、]/u, "").trim()), false, commands);
     const sourcesPart = !c.offersSources ? ("unavailable" as const)
       : parentPicker() ? ("parent" as const)
       : c.sources === undefined ? undefined : c.sources;
     show(menu, renderComposerAddMenu(labels, { files: Boolean(options.attachments), ...(sourcesPart === undefined ? {} : { sources: sourcesPart }),
-      ...(c.toolsInAdd ? { controls: options.controls ?? [] } : {}), commands: options.commands ?? [] }), focus);
+      ...(c.toolsInAdd ? { controls: options.controls ?? [] } : {}), commands }), focus, commands);
   }
   c.redrawAdd = () => settled(() => { if (!signal.aborted && c.open === addMenu() && !c.picking && !c.typed && !c.mention) drawAdd(false); });
   function redrawPick(source: Source) {
@@ -254,8 +258,8 @@ export function composerMenus(c: Composer): ComposerMenus {
   return {
     openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);
-      const hasOtherAddItems = Boolean(options.attachments || (c.toolsInAdd && options.controls?.length) || options.commands?.some((cmd) => cmd.add !== false));
-      if (c.offersSources && !c.typed && parentPicker() && !hasOtherAddItems) {
+      if (c.offersSources && !c.typed && parentPicker() && !options.attachments
+        && !(c.toolsInAdd && options.controls?.length) && !options.commands?.some(cmd => cmd.add !== false)) {
         c.close();
         openParentPicker("sources", opener);
         return;

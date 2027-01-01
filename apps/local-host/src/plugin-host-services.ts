@@ -624,7 +624,7 @@ function vouchedOpen(files: PluginOwnerFilesReader): PluginOwnerFilesReader["ope
   };
 }
 
-function vouchOwnerFiles(ownerFiles: PluginOwnerFilesClient): PluginOwnerFilesClient {
+export function vouchOwnerFiles(ownerFiles: PluginOwnerFilesClient): PluginOwnerFilesClient {
   // Vouch Host refusals from `rootPath`/`stat`/`read`/`list`/`write` and `writer.*`, while never vouching raw errors thrown by the plugin's `run` callback.
   return Object.freeze<PluginOwnerFilesClient>({
     rootPath: () => vouchHostRefusal(() => ownerFiles.rootPath()),

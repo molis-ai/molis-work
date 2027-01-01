@@ -6,23 +6,10 @@ import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platfo
 import { createTextReader, escapeHtml, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions, todoDateActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply, wireText } from "./fixtures/recording-text-model.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome } from "./fixtures/test-home.js";
-
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
 
 async function fixture(t: TestContext, answer: () => string | Response | Promise<Response>) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
@@ -35,7 +22,7 @@ async function fixture(t: TestContext, answer: () => string | Response | Promise
 
 test("todo.dates.read keeps a cut answer without suggesting a date or writing a to-do", async t => {
   const raw = '  {"dates":[{"phrase":"tomorrow  morning\n🟢  ';
-  const { client, requests } = await fixture(t, () => cut(raw));
+  const { client, requests } = await fixture(t, () => truncatedReply(raw));
   const text = "tomorrow  morning send the draft";
   const result = await client.invoke(todoDateActions.read, { text });
   assert.equal(requests.length, 1);
@@ -50,7 +37,7 @@ const wrong = "  原文  <b> & {name}\n" + "続き".repeat(1_100) + "  end  ";
 
 test("todo.organize.extract keeps each reply and shows the cut on the saved batch and replayed card", t => runWithLocale("ja", async () => {
   const valid = JSON.stringify({ candidates: [{ kind: "request", title: "Send the plan" }], reference_only: [] });
-  const replies = [wrong, cut(partial), valid];
+  const replies = [wrong, truncatedReply(partial), valid];
   const { client, requests } = await fixture(t, () => replies.shift()!);
   const input = { request_id: "review", materials: [...materials, { title: "Third", text: "Send  the plan" + "c".repeat(21_000) }] };
   const first = await client.invoke(organize.extract, input);
@@ -79,7 +66,7 @@ test("todo.organize.extract keeps each reply and shows the cut on the saved batc
 
 test("todo.onboarding.draft flags a cut-short reply and keeps every reply whole with its reason on draft, get and keep without another model request", t => runWithLocale("ja", async () => {
   let part = 0;
-  const { client, requests } = await fixture(t, () => ++part === 1 ? cut(partial) : wrong);
+  const { client, requests } = await fixture(t, () => ++part === 1 ? truncatedReply(partial) : wrong);
   const action = (name: string) => todoManifest.actions!.find(item => item.capability_id === name)!;
   const input = { origin: "onboarding" as const, title: "Starter", request_id: "starter", materials };
   const { batch } = await client.invoke(action("todo.onboarding.draft"), input) as { batch: OnboardingDraftBatch };
@@ -114,7 +101,7 @@ test("revoking Todo's model grant during the second part saves neither the first
   const { client, requests, host, projectId } = await fixture(t, async () => {
     if (first) first = false;
     else { entered.resolve(); await release.promise; }
-    return cut(partial);
+    return truncatedReply(partial);
   });
   const refused = assert.rejects(client.invoke(organize.extract, { materials }), { code: "plugin.grant_denied" });
   try {

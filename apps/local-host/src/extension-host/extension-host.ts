@@ -16,7 +16,7 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-lookup.js";
 import { hostTimeZone } from "../host-endpoint.js";
 import {
-  EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, restoredPlatformRefusal,
+  EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, quietUiTextBridge, restoredPlatformRefusal,
   type ExtensionHostPlugin,
 } from "./host-adapters.js";
 import type { FromRelay, RelayStart } from "./host-relay.js";
@@ -37,6 +37,11 @@ export interface ExtensionHostOptions {
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;
+  /**
+   * Its plugins run on a copy of the person's data (S-studio-sandbox-contained): what they print, by whatever way, and the names of the words they
+   * look for go nowhere.
+   */
+  readonly quiet?: true;
 }
 
 /** The running ExtensionHost process, as the Host sees it: its relay thread, the port to it, and the Host's mailslot. */
@@ -110,7 +115,7 @@ export class ExtensionHost {
     this.#plugins.set(worker, channel);
     this.#updateKeepAlive();
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
-    const textProvider = encode(hostUiTextBridge, channel.peer.table, channel.activation);
+    const textProvider = encode(this.options.quiet ? quietUiTextBridge : hostUiTextBridge, channel.peer.table, channel.activation);
     this.#send({ t: "load", plugin: worker, entry, zone: channel.zone, textProvider, proxy: options.proxy, ...(options.traced ? { traced: true } : {}) });
     return loaded;
   }
@@ -252,7 +257,7 @@ export class ExtensionHost {
     if (this.#process) return this.#process;
     const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
     const { port1, port2 } = new MessageChannel();
-    const start: RelayStart = { ...this.options.launch, signal, mailslot: port1 };
+    const start: RelayStart = { ...this.options.launch, signal, mailslot: port1, ...(this.options.quiet ? { quiet: true } : {}) };
     // The relay is the Host's own code and takes none of the flags the Host was started with (`--input-type`, a loader, an inspector).
     const relay = new Worker(new URL("./host-relay.js", import.meta.url), { workerData: start, transferList: [port1], execArgv: [] });
     let started!: RunningProcess["started"];
@@ -375,6 +380,8 @@ const hosts = homeSlot<HomeHosts>("extension-hosts", () => ({ tiers: new Map() }
 });
 const standaloneHosts = new Map<string, { started: Promise<ExtensionHost>; closing?: Promise<void> }>();
 const networkTiers = ["network", "files+network"];
+/** The process the copies of the person's data run in (`copiesExtensionHost`): confined as the default one is, and apart from it. */
+const COPIES = "copies";
 const poolStopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { text_key: "common.error.unavailable", kind: "unavailable" });
 
 function accessTierKey(localAccess?: LocalAccessPolicy): string {
@@ -404,16 +411,30 @@ async function retireNetwork(home: string, pool: HomeHosts): Promise<void> {
   }
 }
 
-export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
+export const homeExtensionHost = (homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> => tierHost(homeDirectory, accessTierKey(localAccess), localAccess);
+
+/**
+ * Where a version is tried on a copy of what the person keeps (S-studio-sandbox-contained). The plugins of one process share its descriptors, so one
+ * that holds what the person wrote could hand it to another; none that is not on a copy too is ever in this one.
+ */
+export const copiesExtensionHost = (homeDirectory: string): Promise<ExtensionHost> => tierHost(homeDirectory, COPIES);
+
+/** No copy stands any more: their process ends, and the next copy has a new one. */
+export async function endCopiesExtensionHost(homeDirectory: string): Promise<void> {
+  const tiers = existingHomeTable(resolveHomeDirectory(homeDirectory), hosts)?.tiers, host = tiers?.get(COPIES);
+  tiers?.delete(COPIES);
+  await (await host?.catch(() => undefined))?.stop();
+}
+
+function tierHost(homeDirectory: string, tier: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
   // One Home, one pool, however its path is spelled: a link to it (macOS `/var` → `/private/var`) must not start a second set of processes.
   const home = resolveHomeDirectory(homeDirectory);
-  const tier = accessTierKey(localAccess);
   const pool = homeTable(home, hosts);
   if (pool.closing) return Promise.reject(poolStopped());
   const { tiers } = pool;
   const existing = tiers.get(tier);
   if (existing) return existing;
-  const effective = tier === "none" ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
+  const effective = !localAccess?.files && !localAccess?.network ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
   const started: Promise<ExtensionHost> = (async () => {
     const roots = extensionHostCodeRoots(home);
     const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
@@ -434,7 +455,7 @@ export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAcce
       home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port, forwarderSocket: forwarder?.socketPath,
     });
     if (listener && pool.forwarder !== listener) throw poolStopped();
-    return new ExtensionHost({ launch, forwarder });
+    return new ExtensionHost({ launch, forwarder, ...(tier === COPIES ? { quiet: true } : {}) });
   })().catch(async error => {
     if (tiers.get(tier) === started) {
       tiers.delete(tier);
@@ -474,11 +495,11 @@ export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: num
   return moved.reduce((sum, count) => sum + count, 0);
 }
 
-/** A call under way in any worker of this plugin's, or none. Asking starts no process and holds nothing back. */
+/** A call under way in any worker of this plugin's, or none; a copy it is tried on is not the plugin. Asking starts no process and holds nothing back. */
 export async function pluginCallUnderWay(homeDirectory: string, pluginUuid: string): Promise<{ readonly ended: Promise<void> } | undefined> {
   const pool = existingHomeTable(homeDirectory, hosts);
   if (!pool || pool.closing) return undefined;
-  const running = await Promise.all([...pool.tiers.values()].map(host => host.catch(() => undefined)));
+  const running = await Promise.all([...pool.tiers].flatMap(([tier, host]) => tier === COPIES ? [] : [host.catch(() => undefined)]));
   const calling = running.map(host => host?.callingIn(pluginUuid)).find(Boolean);
   return calling && { ended: new Promise<void>(resolve => { calling.ended(resolve); }) };
 }

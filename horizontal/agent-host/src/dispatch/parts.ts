@@ -109,6 +109,13 @@ export const calledBy = ({ called_by, instruction_run, instruction_session }: Ag
 /** Whose work a round is, as its start kept it: undefined for the person's own, and for a round that is not there. The conversation is loaded first. */
 export const workOfRound = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, { session_id, run_id }: { readonly session_id: string; readonly run_id?: string }) =>
   run_id === undefined ? undefined : handouts.session(session_id)?.rounds.find(round => round.run_id === run_id)?.pieces_of_work;
+/** Whose work the round did that handed `part` out, or last called it back; undefined for the person's own. */
+export async function workHanded(boards: AgentConversationBoardPort, parent: DispatchConversation | undefined, part: Pick<DispatchConversation, "id">): Promise<ReturnType<typeof workOfRound>> {
+  const handout = handoutOf(boards, parent, part), from = handout && calledBy(handout);
+  if (!from) return undefined;
+  await boards.handouts.load(from.session_id);
+  return workOfRound(boards.handouts, from);
+}
 /** Whose work a round is that goes on from all of these, each piece once: the person's own may be among them. */
 export const workOfRounds = (handouts: Pick<AgentConversationBoardPort["handouts"], "session">, session_id: string, runs: readonly (string | undefined)[]) =>
   piecesOnce(runs.flatMap(run_id => workOfRound(handouts, { session_id, run_id }) ?? []));

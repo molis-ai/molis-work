@@ -12,7 +12,7 @@ import { createIsolatedPluginHarness, fakeActionClient } from "@molis-ai/molis-w
 import { OVERVIEW_TABLE, type PluginStartContext, type PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readBackgroundTasks, runBackgroundTaskCommand } from "@molis-ai/molis-work-service-mainline";
-import { createImagesActionHandlers, createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
+import { createImagesActionHandlers, createImagesPlugin, imagesActions, imagesCollection, imagesCopy, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -231,6 +231,20 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const picture = (await call.invoke(imagesActions.get, { id: one.open.id })).job;
   const image = await call.invoke(imagesActions.image, { id: picture.id, image_id: picture.images[0]!.id });
   assert.deepEqual(Buffer.from(image.base64, "base64"), bytes);
+  const sync = { actorId: "me", spaceId: "source", authorize() {}, project: () => ({ title: "Pictures" }), canUploadProject: () => true, hasArtifact: () => false };
+  const collection = imagesCollection(context.services!.ownerFiles!, "p").create(database.raw, sync);
+  const key = imagesCopy.key({ kind: imagesCopy.kind, projectId: "p", id: picture.id });
+  const value = collection.read(key);
+  assert.ok(value && typeof value === "object");
+  assert.throws(() => imagesCopy.validate({ key, value: { ...value, images: [] } }, sync), { code: "images.invalid" });
+  const copied = imagesCopy.fork({ key, value }, {
+    sourceSpaceId: "source", targetSpaceId: "target", sourceProjectId: "p", targetProjectId: "q", targetTitle: "Photos",
+    id: (_kind, id) => "new-" + id, project: () => "q",
+  });
+  assert.partialDeepStrictEqual(copied.value, {
+    record: { id: "new-" + picture.id, project_id: "q", prompt: "", status: "saved", model: "", connection_name: "" },
+    images: [{ id: "new-" + picture.images[0]!.id, data_base64: bytes.toString("base64") }],
+  });
   const saved = await copy(recipe);
   const draft = (await call.invoke(imagesActions.get, { id: saved.open.id })).job;
   assert.deepEqual([draft.prompt, draft.aspect_ratio, draft.connection_id, draft.status, draft.images], ["雪山", "3:2", "", "saved", []]);

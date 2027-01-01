@@ -10,6 +10,7 @@
     "diff.error.choose-change": "この差分を読み込めませんでした。比較する変更を選び直してください。",
     "diff.error.keep-conversation": "このターンの変更を一時的に読み込めません。元の会話を残したまま、あとでもう一度お試しください。",
     "diff.fold.reveal": "変更のない {count} 行を表示",
+    "diff.fold.collapse": "変更のない {count} 行を折りたたむ",
     "diff.help.advanced": "「プロジェクト資料を開く」からファイルを開き、「固定版として保存」›「変更前の版として指定」を選びます。もう一方の版を開き、「固定版として保存」›「変更後の版として指定」を選びます。",
     "diff.help.advanced-summary": "比較する 2 つの版を選ぶには",
     "diff.help.example-1": "Git で変更を選び、追加・削除された行を確認する",
@@ -79,12 +80,21 @@
     "diff.source.git": "Git の変更",
     "diff.notice.proposed-create": "ファイルの新規作成案",
     "diff.notice.proposed-delete": "ファイルの削除案",
-    "diff.review.applied": "このターンで適用されました",
+    "diff.review.applied": "このターンで適用済み",
     "diff.review.failed": "変更の適用中にエラーが発生しました",
     "diff.review.unknown": "変更が適用されたか確認できません。ファイルをご確認ください。",
-    "diff.review.pending": "承認待ちです",
+    "diff.review.pending": "承認待ち",
     "diff.review.rejected": "却下されたため、適用されていません",
     "diff.review.cancelled": "キャンセルされたため、適用されていません",
-    "diff.review.not-applied": "承認済みですが、適用されていません"
+    "diff.review.not-applied": "承認済みですが、適用されていません",
+    "diff.files.label": "変更ファイル",
+    "diff.files.previous": "前のファイル",
+    "diff.files.next": "次のファイル",
+    "diff.version.before": "変更前 v{version}",
+    "diff.version.after": "変更後 v{version}",
+    "diff.version.materials": "プロジェクト資料",
+    "diff.version.fixed": "固定した 2 つのバージョン",
+    "diff.column.before": "変更前",
+    "diff.column.after": "変更後"
   }
 }

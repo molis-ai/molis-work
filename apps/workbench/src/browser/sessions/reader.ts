@@ -419,7 +419,13 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; at?: string }>).detail;
     if (d?.panel === "unfiled" || d?.panel === "all" || d?.panel === "project") { ctx.view = d.panel; void act.loadList(); }
     if (d?.itemId !== undefined) ctx.root.toggleAttribute("data-session-item", !!d.itemId && d.intent === "restore");
-    if (d?.itemId) { const { itemId, at } = d; void Promise.resolve(act.openSession(itemId)).then(() => { if (at && ctx.detail?.row.session_key === itemId) return act.showEntry(at); }).catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); }
-    else if (d?.itemId === null) act.clearDetail();
+    if (d?.itemId) {
+      const { itemId, at } = d;
+      void act.openSession(itemId).then(() => {
+        if (!at || ctx.detail?.row.session_key !== itemId) return;
+        if (at.startsWith("handoff:")) ctx.handoff?.showSaved(at.slice("handoff:".length));
+        else return act.showEntry(at);
+      }).catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
+    } else if (d?.itemId === null) act.clearDetail();
   });
 }

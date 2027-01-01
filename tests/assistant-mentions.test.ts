@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { roundMaterialText } from "./fixtures/round-parts.js";
@@ -31,18 +32,6 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   throw new Error(`Expected ${what} not reached`);
 }
 
-function reply(text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 test("an object picked with “@” is checked with its owner and read by it before the round; a pointer that no longer holds is refused", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "assistant-mentions-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "引用实操", actor_id: "owner" }));
@@ -54,7 +43,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
   await client.invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "准入前需要核对营业执照与银行账户，逾期不补齐的暂停合作" });
 
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));

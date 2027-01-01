@@ -26,7 +26,7 @@
 ## 2. 分档 `ExtensionHost`、宿主联网转发口、独立分库、懒加载 `srcdoc` 与跨空间资产引用
 
 - **扩展进程分档隔离与联网转发口（`C-04` / `C-10` / 决定 88 `A9` / 决定 94）**：
-  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。
+  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**（创作台在副本上试换时另多一个，只跑副本）、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。
 - **独立分区 WAL 库**：
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。

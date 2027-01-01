@@ -31,7 +31,9 @@ function identifier(name: string): string {
  */
 export const movedOperation = ({ from, to }: Pick<RowMove, "from" | "to">): string => `moved:${from}:${to}`.toLowerCase();
 
-/** The name under which it is recorded that a step has run (the key `first`), and that it went through whole. */
+/** The key under which a step's first run is recorded, with the ids of the rows that did not get through then. */
+export const FIRST_RUN = "first";
+/** The name under which it is recorded that a step has run (`FIRST_RUN`), and that it went through whole. */
 export const movedRuns = (step: Pick<RowMove, "from" | "to">): string => movedOperation(step).replace("moved:", "moved-all:");
 
 type Copy = (row: PluginSqlRow, transaction: PluginDatabaseTransaction) => void;
@@ -85,7 +87,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
   const runs = movedRuns(move), these = sha256Json(all.map(String));
   if (database.requests.done(runs, these)) return { moved: 0, failed: [] };
   // Until then, what is in the new table without a record was put there by a version that kept none.
-  const first = !database.requests.done(runs, "first");
+  const first = !database.requests.done(runs, FIRST_RUN);
 
   let waiting: PluginSqlValue[] = [];
   for (const ids of batches(all)) {
@@ -153,7 +155,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
     waiting = failed.map(row => row.id);
   }
   await database.transaction(transaction => {
-    for (const named of failed.length === 0 ? ["first", these] : ["first"]) transaction.requests.once({ operation: runs, key: named, input: null }, () => null);
+    for (const named of failed.length === 0 ? [FIRST_RUN, these] : [FIRST_RUN]) transaction.requests.once({ operation: runs, key: named, input: null }, () => named === FIRST_RUN ? failed.map(row => row.key) : null);
   });
   return { moved, failed: failed.map(({ key: id, error }) => ({ key: id, error })) };
 }

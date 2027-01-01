@@ -81,11 +81,6 @@ export interface PluginPendingDefaultSource {
 }
 
 /**
- * A permission a plugin declares that the person has turned off for it here (an explicit deny, C-09): it stays off through an uninstall, a
- * restore and an enable, until the person turns it on again. `expected` names the very refusals the person was shown, so turning it on
- * never lifts one made since. `scopes`: where it is off, this project or every project of this Home.
- */
-/**
  * Somebody who is in the middle of something with an installed plugin. `background`: work of the plugin's own that nobody waits for. `session_id`: the
  * conversation or round it is for, where one is.
  */
@@ -118,11 +113,17 @@ export interface PluginEarlierKept {
   readonly clears: boolean;
   /**
    * What keeps it. `referred_to`: a table that stays refers to an old one, or a trigger stands on one. `numbered`: its rows have numbers SQLite gives, and the
-   * person has gone back since. `still_read`: emptied on a copy, the plugin no longer said what it says now. `untold`: that could not be found out.
+   * person has gone back since. `still_read`: the installed version still goes to one. `untold`: nothing tells whether it does. `capability_id`: its action by which that was found
+   * out on a copy, or could not be.
    */
-  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered" | "still_read" | "untold"; readonly project_id?: string; readonly table?: string }[];
+  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered" | "still_read" | "untold"; readonly project_id?: string; readonly table?: string; readonly capability_id?: string }[];
 }
 
+/**
+ * A permission a plugin declares that the person has turned off for it here (an explicit deny, C-09): it stays off through an uninstall, a
+ * restore and an enable, until the person turns it on again. `expected` names the very refusals the person was shown, so turning it on
+ * never lifts one made since. `scopes`: where it is off, this project or every project of this Home.
+ */
 export interface ClosedPluginPermission {
   readonly permission: string;
   readonly scopes: readonly ("project" | "home")[];

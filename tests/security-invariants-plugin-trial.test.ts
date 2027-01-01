@@ -191,12 +191,12 @@ test("S-plugin-trial what was there is known by what it says: another list besid
 });
 
 /** A renewal of `old` by `new` over ports of its own; `reads` answers for whichever of the two is in place, and `left` names a table in which the new one left rows. */
-function renewing(reads: (digest: string, signal: AbortSignal) => unknown, { underWay = async () => undefined, comesBack = () => {}, left, otherwise }: {
-  underWay?: () => Promise<{ by: []; ended: Promise<void> } | undefined>; comesBack?: () => void; left?: string; otherwise?: ReadonlySet<string> } = {}) {
+function renewing(reads: (digest: string, signal: AbortSignal) => unknown, { underWay = async () => undefined, comesBack = () => {}, stamp = () => "", left, otherwise }: {
+  underWay?: () => Promise<{ by: []; ended: Promise<void> } | undefined>; comesBack?: () => void; stamp?: () => string; left?: string; otherwise?: ReadonlySet<string> } = {}) {
   const { manifest } = codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload, source = { plugin_id: ID, ref: DRAFT }, done: string[] = [];
   let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", previous: { package_digest: "older" }, trial: { source, since: "" } }, held = false;
   const answer = renewTrial({
-    consent: { watch: () => () => {} }, underWay, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }), kept: { ids: () => new Set(), left: () => left },
+    consent: { watch: () => () => {} }, underWay, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }), kept: { ids: () => new Set(), stamp: () => stamp(), left: () => left },
     packages: { record: () => record, installed: () => ({ packaged: { manifest } }), async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
     install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new", previous: { package_digest: "old" } }; await settled(); },
     installRelease: async (_release: unknown, was: typeof record) => { comesBack(); record = was; done.push("back"); },
@@ -220,9 +220,31 @@ test("S-plugin-trial every entry that was there is there still and says what it 
     // On a copy the version before was found to fill this list anew at each start.
     [{ rows, recent: [{ key: "a" }] }, { rows, recent: [{ key: "b" }, { key: "c" }] }, stays, { otherwise: new Set([JSON.stringify(["fixture.notes.list", "recent", ""])]) }]];
   await Promise.all(cases.map(async ([before, now, expected, more]) => { assert.deepEqual(await became(before, now, more), expected, JSON.stringify([before, now])); }));
+  // The person changes an entry between the last look and the change: that is no work of the new version's.
+  let amount = 88, written = 0, calls = 0;
+  const h = renewing(() => [{ id: 2, what: "Dinner", amount }], { stamp: () => String(written), underWay: async () => { if (!written && ++calls === 2) { amount = 90; written = 1; } return undefined; } });
+  assert.deepEqual([(await h.answer).status, h.done], ["replaced", []]);
+  // A list that says another thing each time it is asked and then nothing at all is gone.
+  let at = 0;
+  assert.equal((await renewing(digest => ({ rows, recent: digest === "old" ? [{ key: ++at }] : [] })).answer).status, "kept");
   // What it says otherwise each time it is asked is held against nobody.
   let asked = 0;
   assert.deepEqual(await (async () => { const h = renewing(() => ({ rows, read: ++asked })), { status } = await h.answer; return status; })(), "replaced");
+});
+
+test("S-plugin-trial a version that shows all and left a row of the old table behind does not stay", slow, async t => {
+  const h = await trialHome(t), step = { from: "kept", key: "id", to: "kept_2", to_key: "id" }, V1 = "CREATE TABLE IF NOT EXISTS kept (id TEXT PRIMARY KEY, text TEXT NOT NULL)";
+  const library = (schema: string, moved: object[], start: string, from: string): Change => (files, manifest) => {
+    files["index.mjs"] = `export default { async start({ services }) { const db = services.database; ${start}
+      return { views: [], actions: [{ capability_id: "fixture.notes.list", version: 1, handle: () => db.all("SELECT id, text FROM ${from} ORDER BY id") },
+        { capability_id: "fixture.notes.add", version: 1, handle: async (_caller, { text }) => { await db.transaction(tx => tx.run("INSERT INTO kept (id, text) VALUES (?, ?)", [text, text])); return true; } }] }; } };\n`;
+    return { ...manifest, databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema, ...(moved.length ? { moved } : {}) } } } as PluginManifest;
+  };
+  await h.agree(h.version("1", library(V1, [], "", "kept")));
+  for (const text of ["a", "b"]) await h.notes("notes.add", { text });
+  const before = h.record().package_digest, V2 = `${V1}; CREATE TABLE IF NOT EXISTS kept_2 (id TEXT PRIMARY KEY, text TEXT NOT NULL)`;
+  const answer = await h.renew(h.version("2", library(V2, [step], "", "kept")));
+  assert.deepEqual([answer.status, h.record().package_digest, await h.notes("notes.list")], ["kept", before, [{ id: "a", text: "a" }, { id: "b", text: "b" }]]);
 });
 
 test("S-plugin-trial a version that starts and does not come to an answer is not waited for without end, as the installation is held for it", async t => {

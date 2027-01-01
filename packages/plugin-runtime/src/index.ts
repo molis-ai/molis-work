@@ -234,8 +234,8 @@ export class PluginRuntime implements PluginRuntimeApi {
     return endPluginTrial(this.state, installId, expected, assertCurrent);
   }
 
-  forgetEarlier(...[installId, expected, assertCurrent]: Parameters<PluginRuntimeApi["forgetEarlier"]>): Promise<PluginInstanceRecord> {
-    return forgetEarlierPlugin(this.state, installId, expected, assertCurrent);
+  forgetEarlier(...[installId, expected, what, assertCurrent]: Parameters<PluginRuntimeApi["forgetEarlier"]>): Promise<PluginInstanceRecord> {
+    return forgetEarlierPlugin(this.state, installId, expected, what, assertCurrent);
   }
 
   holds(installId: string, permission: string): boolean {

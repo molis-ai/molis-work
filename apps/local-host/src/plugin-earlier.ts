@@ -1,7 +1,7 @@
 import { existsSync, lstatSync } from "node:fs";
-import type { PluginEarlierVersion, PluginInstanceRecord, PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, type PluginEarlierVersion, type PluginInstanceRecord, type PluginManifest, type RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEarlierKept, PluginEarlierSpace } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { movedOperation, movedRuns } from "@molis-ai/molis-work-plugin-sdk";
+import { FIRST_RUN, movedOperation, movedRuns } from "@molis-ai/molis-work-plugin-sdk";
 import { describeSqliteSchema, openSqliteConnection, readDatabaseSpace, readSqliteStore, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { requestedSince, requestKeys } from "./plugin-requests.js";
 import { fold, hasTable, type InstalledPlugin, type Library, libraryOf, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
@@ -19,6 +19,8 @@ type Standing = Pick<PluginInstanceRecord, "package_digest" | "manifest_digest" 
 export function earlierAfter(standing: Standing, installed: PluginManifest | undefined, next: { readonly digest: string; readonly manifest: PluginManifest }, at: string): PluginEarlierVersion {
   const { package_digest, manifest_digest, went_back } = standing;
   if (!package_digest || package_digest === next.digest) return standing;
+  // One that only declares leaves no data and is not kept (S-content-package); one that cannot be read is no version to go back to.
+  if (!installed || declaresOnly(installed)) return went_back ? { went_back: "was" } : {};
   const known = new Set(stepsOf(next.manifest).map(movedOperation));
   const back = standing.previous?.package_digest === next.digest && went_back !== "is" || stepsOf(installed).some(step => !known.has(movedOperation(step)));
   return { previous: { package_digest, manifest_digest, replaced_at: at }, ...(back ? { went_back: "is" } : went_back ? { went_back: "was" } : {}) };
@@ -50,7 +52,7 @@ function movedIn(db: ReadOnly, library: Library, steps: readonly RowMove[]): Pic
     const rows = countOf(db, step.from);
     if (!rows) return [];
     const { places } = rowsLeft(db, library, step);
-    if (places.length === rows && !requestKeys(journal(db), library.partition_id, library.plugin_uuid, movedRuns(step), ["first"]).size) begun = false;
+    if (places.length === rows && !requestKeys(journal(db), library.partition_id, library.plugin_uuid, movedRuns(step), [FIRST_RUN]).size) begun = false;
     return [{ table: step.from, to: step.to, rows, left: places.length, ...(places.length ? { at: places.slice(0, 20).map(index => index + 1) } : {}) }];
   });
   return { state: tables.every(({ left }) => !left) ? "moved" : begun ? "left" : "waiting", tables };
@@ -68,8 +70,10 @@ function heldBy(db: ReadOnly, library: Library, steps: readonly RowMove[], wentB
   }
   const trigger = (db.prepare("SELECT tbl_name AS name FROM sqlite_master WHERE type = 'trigger'").all() as { name: string }[]).find(({ name }) => old.has(fold(name)));
   if (trigger) return { reason: "referred_to", table: trigger.name };
-  // A row that came into it after the version first copied what was there: the version puts new entries there itself, and it is no earlier table at all.
-  const still = wentBack ? undefined : steps.find(step => old.has(fold(step.from)) && requestedSince(journal(db), library.partition_id, library.plugin_uuid, movedOperation(step), { operation: movedRuns(step), key: "first" }));
+  // A row came into it after the version first copied what was there: it puts new entries there itself, and it is no earlier table at all. One that was
+  // there and only got through later is none of these.
+  const still = wentBack ? undefined : steps.find(step => old.has(fold(step.from))
+    && requestedSince(journal(db), library.partition_id, library.plugin_uuid, movedOperation(step), { operation: movedRuns(step), key: FIRST_RUN }, outcome => new Set(Array.isArray(outcome) ? outcome.map(String) : [])));
   return still && { reason: "still_read", table: still.from };
 }
 

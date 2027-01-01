@@ -284,11 +284,11 @@ export interface OpenedPluginDatabase {
  * `services.database` of a plugin that declares a library in each partition (`databases.partition`, U2): its own partition's library,
  * `<partition root>/libraries/<plugin_uuid>.db`, and nothing else (S-partition-isolation). The partition comes from the scope the Host derived from
  * the call's trusted project, never from the plugin; its sync collections are bound to that partition. Its pins go through
- * `services.artifacts`, not through this library.
+ * `services.artifacts`, not through this library. `touched`: each of its tables that a statement of its own reads or writes.
  */
 export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: string | null, manifest: PluginManifest, authorize: (permission: string) => void,
   instance: PluginInstance, borrow?: (path: string, open: () => PartitionLibrary) =>
-    { db: PartitionLibrary; release(): void }, actorId = "", projectDb?: SqliteDatabase): OpenedPluginDatabase {
+    { db: PartitionLibrary; release(): void }, actorId = "", projectDb?: SqliteDatabase, touched?: (table: string) => void): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
   if (!business) throw new Error(`Plugin ${manifest.plugin_uuid} has no partition database declaration`);
   authorize("storage:private");
@@ -309,7 +309,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   } : undefined;
   return libraryServices({ home: realHome, declaration, business, writer: connections.writer, reader: connections.reader,
     partitionId: scope.partition_id, actorId, projectDb, manifest, authorize, instance, close: connections.close,
-    ...(changed ? { changed } : {}), committed: () => attentionChanged(scope.partition_id) });
+    ...(changed ? { changed } : {}), ...(touched ? { touched } : {}), committed: () => attentionChanged(scope.partition_id) });
 }
 
 function ledgerDatabaseAdapter(db: PartitionLibrary["reader"]): ContextLedgerDatabase {
@@ -332,6 +332,7 @@ function libraryServices(options: {
   changed?(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">): void;
   /** Told after a transaction that changed rows committed (WLN-27); never fails the write. */
   committed?(): void;
+  touched?(table: string): void;
 }): OpenedPluginDatabase {
   const { home, declaration, business, writer, reader, manifest, authorize, instance } = options;
   let closed = false;
@@ -340,8 +341,8 @@ function libraryServices(options: {
     if (manifest && business) bindPluginSyncProject(writer as ReplicaDatabase, pluginSyncLibraryManifest(manifest, business), options.partitionId);
     const record = manifest && business ? pluginSyncBusinessRecord(manifest, business) : undefined;
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
-    const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers) : undefined;
-    const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers) : undefined;
+    const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers, options.touched) : undefined;
+    const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers, options.touched) : undefined;
     const journal = manifest && options.partitionId !== undefined
       ? projectJournalBinding({ project_id: options.partitionId, actor_id: options.actorId ?? "", writer: new LocalSqliteJournal(writer), reader: new LocalSqliteJournal(reader) }, authorize, instance, manifest.plugin_uuid)
       : undefined;

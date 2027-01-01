@@ -48,7 +48,7 @@ const earlierKept = { type: "object", required: ["spaces", "clears", "held"], pr
   previous: { type: "object", required: ["replaced_at"], properties: { replaced_at: text } }, went_back: { const: true }, clears: { type: "boolean" },
   spaces: { type: "array", items: { type: "object", required: ["project_id", "name", "state", "tables"], properties: { project_id: text, name: text, recycled: { const: true }, state: { enum: ["moved", "left", "waiting", "unreadable"] },
     tables: { type: "array", items: { type: "object", required: ["table", "to", "rows", "left"], properties: { table: text, to: text, rows: { type: "integer" }, left: { type: "integer" }, at: { type: "array", items: { type: "integer" } } } } } } } },
-  held: { type: "array", items: { type: "object", required: ["reason"], properties: { reason: { enum: ["went_back", "not_all_moved", "unreadable", "referred_to", "numbered", "still_read", "untold"] }, project_id: text, table: text } } } } };
+  held: { type: "array", items: { type: "object", required: ["reason"], properties: { reason: { enum: ["went_back", "not_all_moved", "unreadable", "referred_to", "numbered", "still_read", "untold"] }, project_id: text, table: text, capability_id: text } } } } };
 /** Who is in the middle of something with a plugin. */
 const inUseBy = { type: "object", required: ["by", "project_id"], properties: {
   by: { enum: ["person", "assistant", "workflow", "outside_tool", "plugin", "background"] }, project_id: { type: ["string", "null"] }, plugin_id: text, session_id: text } };

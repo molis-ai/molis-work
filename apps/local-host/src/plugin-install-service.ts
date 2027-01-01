@@ -85,7 +85,8 @@ export interface PluginInstallPorts {
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
   packages: PluginPackageStore;
-  recordInstallConsent(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext): Promise<void>;
+  /** `replaces`: it took the place of another version. */
+  recordInstallConsent(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, replaces?: boolean): Promise<void>;
   /** What the person turned off among what this Manifest declares, in this project (`closedPluginPermissions`). */
   closedPermissions?(manifest: PluginManifest, projectId: string | null): readonly ClosedPluginPermission[];
   openPermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, shown: readonly Pick<ClosedPluginPermission, "permission" | "expected">[]): readonly ClosedPluginPermission[];
@@ -108,11 +109,11 @@ export interface PluginInstallPorts {
   read?(projectId: string, pluginId: string, capabilityId: string, input: object, signal: AbortSignal): Promise<unknown>;
   /** What the plugin keeps in this space (`plugin-trial.ts`). */
   kept?(projectId: string): TrialRenewalPorts<unknown>["kept"];
-  /** What is left of the version before (`plugin-earlier.ts`): told for an installation, tried without on a copy of each space, let go by its record, and emptied. */
+  /** What is left of the version before (`plugin-earlier.ts`): told for an installation, asked for on a copy of each space, let go by its record, and emptied. */
   earlier?: {
     kept(record: PluginInstanceRecord, manifest: PluginManifest): PluginEarlierKept;
-    saysWithout(record: PluginInstanceRecord, manifest: PluginManifest, spaces: PluginEarlierKept["spaces"], signal?: AbortSignal): Promise<ReadonlyMap<string, boolean | undefined>>;
-    forget(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
+    stillNeeded(record: PluginInstanceRecord, manifest: PluginManifest, spaces: PluginEarlierKept["spaces"], signal?: AbortSignal): Promise<ReadonlyMap<string, Pick<PluginEarlierKept["held"][number], "reason" | "capability_id"> | undefined>>;
+    forget(projectId: string, record: PluginInstanceRecord, what: "previous" | "all", assertCurrent: () => void): Promise<void>;
     empty(record: PluginInstanceRecord, manifest: PluginManifest, assertCurrent: () => void): PluginEarlierKept["held"];
   };
   /** The installation goes on as it is, no longer a trial. */
@@ -196,6 +197,8 @@ type InstallAuthority = Pick<ActionExecutionContext, "beforeEffect" | "signal" |
 
 interface Held extends PreviewOwner {
   priorDigest?: string;
+  /** What it takes the place of has nothing but declarations, and is not kept (S-content-package). */
+  priorOnlyDeclares?: true;
   digest: string;
   bundle: PluginPackageBundle;
   pkg: KeptPackage;
@@ -442,7 +445,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
       ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
   };
-  return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, project_id: who.project_id, actor_id: who.actor_id, ...(source ? { trial: source } : {}) };
+  return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, ...(replacing && installed && declaresOnly(installed.manifest) ? { priorOnlyDeclares: true as const } : {}), project_id: who.project_id, actor_id: who.actor_id, ...(source ? { trial: source } : {}) };
 }
 
 async function rollbackAfterGrantInheritance(
@@ -457,6 +460,8 @@ async function rollbackAfterGrantInheritance(
       else await ports.control(held.project_id, { action: "uninstall", plugin_id: id, keep_data: stored?.state === "uninstalled" ? stored.retain_private_data : false });
     } catch (failure) { rollbackFailure = failure; }
   }
+  // The package of an installation that was taken off again is not kept for a retry here, as one that did not start is.
+  if (ports.packages.record(id)?.state === "uninstalled" && stored?.package_digest !== release.digest) ports.packages.discard(id, release.digest);
   if (rollbackFailure) {
     throw asActionError(Object.assign(
       new AggregateError([error, rollbackFailure], "Plugin install rollback after grant inheritance failed", { cause: error }),
@@ -497,7 +502,7 @@ async function finalizeConfirmedInstall(
       try { reopened = ports.openPermissions?.(held.pkg.manifest, held.project_id, caller, held.view.closed_permissions) ?? []; }
       catch (error) { hostLog.warn("plugins", "install_reopen_unrecorded", error, { plugin_id: id }); }
     }
-    try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller); }
+    try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller, prior !== null && prior.package_digest !== release.digest); }
     catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: id }); }
     // Only the sheet that started the trial said that later versions come by themselves; one that carries it on leaves the person's choice as it is.
     if (held.trial && held.view.trial?.state === "starts") {
@@ -518,16 +523,9 @@ const endTrialConsent = async (ports: PluginInstallPorts, pluginId: string): Pro
   await ports.trials?.end(pluginId).catch((error: unknown) => hostLog.warn("plugins", "trial_consent_unended", error, { plugin_id: pluginId }));
 };
 
-function sweep(packages: PluginPackageStore, pluginId: string, also?: readonly (string | undefined)[]): void {
-  try { packages.sweep(pluginId, also); }
+function sweep(packages: PluginPackageStore, pluginId: string, over?: readonly (string | undefined)[]): void {
+  try { packages.sweep(pluginId, over); }
   catch (error) { hostLog.warn("plugins", "packages_unswept", error, { plugin_id: pluginId }); }
-}
-
-/** Of this plugin's packages only those its installation names are left afterwards: what it runs, and what the person may go back to. */
-async function sweeping<T>(packages: PluginPackageStore, pluginId: string, installed: readonly (string | undefined)[], stood: readonly (string | undefined)[], change: () => Promise<T>): Promise<T> {
-  let made = false;
-  try { const done = await change(); made = true; return done; }
-  finally { sweep(packages, pluginId, made ? installed : stood); }
 }
 
 async function confirmHeld(
@@ -648,7 +646,12 @@ export class PluginInstallService {
       const use = input.unless_in_use === true ? await this.ports.underWay?.(plugin_id) : undefined;
       if (use) return { plugin_id, in_use: use.by };
       this.held.delete(input.preview_id);
-      return sweeping(this.ports.packages, plugin_id, [held.digest], [held.priorDigest], () => confirmHeld(this.ports, held, caller, undefined, complete, input.inherit_predecessor_grants === true, input.reopen_permissions === true));
+      // Of its packages only those its installation names are left afterwards: what it runs, and what the person may go back to.
+      try {
+        const done = await confirmHeld(this.ports, held, caller, undefined, complete, input.inherit_predecessor_grants === true, input.reopen_permissions === true);
+        sweep(this.ports.packages, plugin_id, held.priorOnlyDeclares ? [held.priorDigest] : []);
+        return done;
+      } catch (error) { sweep(this.ports.packages, plugin_id, [held.digest]); throw error; }
     });
   }
 
@@ -726,15 +729,15 @@ export class PluginInstallService {
   }
 
   /**
-   * Clears it for good (S-plugin-earlier-version), where nothing keeps it and the installed version says all it says now without it. Once it has begun nobody
+   * Clears it for good (S-plugin-earlier-version), where nothing keeps it and the installed version has no use for it any more. Once it has begun nobody
    * goes back; what a space did not let go of then is told, and the same press goes on with it.
    */
   async clearEarlier(input: PluginEarlierInput, projectId: string, caller: ActionExecutionContext): Promise<PluginEarlierKept> {
     const first = this.#earlierOf(input), kept = first.earlier.kept(first.record, first.manifest);
     if (!kept.clears) return kept;
     // Tried with the installation let go: it may take a while, and what is found out is of the version, whatever comes into its tables meanwhile.
-    const says = await first.earlier.saysWithout(first.record, first.manifest, kept.spaces, caller.signal);
-    const held = kept.spaces.flatMap(({ project_id }) => { const still = says.get(project_id); return still === true ? [] : [{ reason: still === false ? "still_read" as const : "untold" as const, project_id }]; });
+    const needed = await first.earlier.stillNeeded(first.record, first.manifest, kept.spaces, caller.signal);
+    const held = kept.spaces.flatMap(({ project_id }) => { const why = needed.get(project_id); return why ? [{ ...why, project_id }] : []; });
     if (held.length) return { ...kept, clears: false, held };
     return this.ports.packages.withInstallation(input.plugin_id, async () => {
       this.#earlierOf(input);
@@ -743,9 +746,12 @@ export class PluginInstallService {
       assertCurrent();
       const { earlier, record, manifest } = this.#earlierOf(input), now = earlier.kept(record, manifest);
       if (!now.clears) return now;
-      await earlier.forget(projectId, record, assertCurrent);
+      await earlier.forget(projectId, record, "previous", assertCurrent);
       sweep(this.ports.packages, input.plugin_id);
-      const left = earlier.empty(record, manifest, assertCurrent), after = this.#earlierOf(input);
+      const left = earlier.empty(record, manifest, assertCurrent);
+      // That they went back once is told by what is left until nothing is.
+      if (!left.length) await earlier.forget(projectId, record, "all", assertCurrent);
+      const after = this.#earlierOf(input);
       const then = after.earlier.kept(after.record, after.manifest);
       return left.length ? { ...then, clears: false, held: left } : then;
     });
@@ -800,7 +806,7 @@ export class PluginInstallService {
       installedHere: async pluginId => (await ports.installed(who.project_id)).find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled")?.record,
       preview: (bundle, trial) => buildInstallPreview(ports, { bundle: bundle as Record<string, unknown>, trial }, who),
       install: (held, assertOpen, settled) => confirmHeld({ ...ports, installInProject: async (...given) => { await ports.installInProject(...given); await settled(); } }, held, undefined, assertOpen),
-      kept: ports.kept?.(who.project_id) ?? { ids: () => new Set(), left: () => undefined },
+      kept: ports.kept?.(who.project_id) ?? { ids: () => new Set(), stamp: () => "", left: () => undefined },
       read: async (pluginId, capabilityId, read, signal) => {
         if (!ports.read) throw pluginErrors.state_invalid("Plugin reads are not configured", { key: "common.error.invalid" });
         return ports.read(who.project_id, pluginId, capabilityId, read, signal);
@@ -834,8 +840,8 @@ export class PluginInstallService {
   private closedOf({ record, manifest }: InstalledPluginEntry, projectId: string): Pick<PluginInstalledView, "closed_permissions" | "unagreed_permissions" | "previous"> {
     if (!manifest || record.state === "uninstalled") return {};
     const closed_permissions = this.ports.closedPermissions?.(manifest, projectId) ?? [];
-    // What the application brings is agreed to by its membership, and switching a plugin on agrees to what it asks for.
-    const unagreed_permissions = record.state === "disabled" || record.package_source === "release" || !hasPackage(record) ? [] : this.ports.unagreedPermissions?.(manifest, projectId) ?? [];
+    // What the application brings is agreed to by its membership. Switching a plugin on agrees to what it asks for (S-84), so one that is off says it before that.
+    const unagreed_permissions = record.package_source === "release" || !hasPackage(record) ? [] : this.ports.unagreedPermissions?.(manifest, projectId) ?? [];
     const { previous } = record;
     return { ...(closed_permissions.length ? { closed_permissions } : {}), ...(unagreed_permissions.length ? { unagreed_permissions } : {}), ...(previous ? { previous: { replaced_at: previous.replaced_at } } : {}) };
   }

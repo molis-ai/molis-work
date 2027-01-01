@@ -316,11 +316,11 @@ test("C-05 C-09 C-11 what a version asks for besides is agreed to where the pers
   await put(other, first);
   assert.deepEqual([(await rowIn(f.project)).unagreed_permissions, (await rowIn(other)).unagreed_permissions], [undefined, undefined]);
   const before = await rowIn(other);
-  await put(f.project, asking(publisher, "2", "vcs:run", "connections:use", "terminal:run"));
+  await put(f.project, asking(publisher, "2", "vcs:run", "connections:use", "terminal:run", "commands:read"));
   // Taken back there before they ever said yes to it: that is an answer, and no question is left.
   service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: other }, { scope: { kind: "partition", partitionId: other }, subjectKey: `plugin:${id}`, capability: "service:terminal:run", enabled: false });
   const row = await rowIn(other);
-  assert.deepEqual([(await rowIn(f.project)).unagreed_permissions, [...row.unagreed_permissions ?? []].sort(), holds(other, "vcs:run", "exec")], [undefined, ["connections:use", "vcs:run"], false]);
+  assert.deepEqual([(await rowIn(f.project)).unagreed_permissions, [...row.unagreed_permissions ?? []].sort(), holds(other, "vcs:run", "exec")], [undefined, ["commands:read", "connections:use", "vcs:run"], false], "what reaches this computer among them");
 
   const path = at(other) + "/installed/permissions", body = { plugin_id: id, target: row.uninstall_target, agree: ["vcs:run", "terminal:run", "browser:use"] };
   assert.ok((await f.send(path, body, { "x-molis-work-control-token": undefined })).status >= 400, "without the control token");
@@ -335,5 +335,8 @@ test("C-05 C-09 C-11 what a version asks for besides is agreed to where the pers
   const agreed = await f.send(path, body) as { status: number; body: { agreed?: string[] } };
   assert.deepEqual([agreed.status, agreed.body.agreed], [200, ["vcs:run"]], "not what was taken back, nor what it does not ask for");
   assert.deepEqual([holds(other, "vcs:run", "exec"), holds(other, "connections:use", "external_send"), holds(other, "terminal:run", "exec")], [true, false, false]);
-  assert.deepEqual([(await rowIn(other)).unagreed_permissions, service.listGrantsSync({ subjectKey: `plugin:${id}` }).filter(grant => grant.scope.kind === "home")], [["connections:use"], []]);
+  assert.deepEqual([(await rowIn(other)).unagreed_permissions?.toSorted(), service.listGrantsSync({ subjectKey: `plugin:${id}` }).filter(grant => grant.scope.kind === "home")], [["commands:read", "connections:use"], []]);
+  // Switched off, it says so still, before the press that switches it on and agrees to the rest (S-84).
+  await f.home.web.post(at(other) + "/installed/disable", { plugin_id: id });
+  assert.deepEqual([(await rowIn(other)).state, (await rowIn(other)).unagreed_permissions?.toSorted()], ["disabled", ["commands:read", "connections:use"]]);
 });

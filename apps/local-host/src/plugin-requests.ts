@@ -71,10 +71,11 @@ export function requestKeys(db: JournalSqliteDatabase, project_id: string, owner
   return new Set(sqliteTableExists(db as Parameters<typeof sqliteTableExists>[0], "idempotency_records") ? new LocalSqliteJournal(db).recordedKeys(project_id, NOBODY, nameOf(owner, operation), keys) : []);
 }
 
-/** Whether anything of one operation was recorded after this record of another one. */
-export function requestedSince(db: JournalSqliteDatabase, project_id: string, owner: string, operation: string, than: { readonly operation: string; readonly key: string }): boolean {
-  return sqliteTableExists(db as Parameters<typeof sqliteTableExists>[0], "idempotency_records")
-    && new LocalSqliteJournal(db).recordedLaterThan(project_id, NOBODY, nameOf(owner, operation), { operation: nameOf(owner, than.operation), key: than.key });
+/** Whether anything of one operation was recorded after this record of another one, but for the keys that its outcome names. */
+export function requestedSince(db: JournalSqliteDatabase, project_id: string, owner: string, operation: string, than: { readonly operation: string; readonly key: string }, but: (outcome: unknown) => ReadonlySet<string>): boolean {
+  if (!sqliteTableExists(db as Parameters<typeof sqliteTableExists>[0], "idempotency_records")) return false;
+  const journal = new LocalSqliteJournal(db), named = nameOf(owner, than.operation), known = but(journal.getIdempotency(project_id, NOBODY, named, than.key)?.outcome);
+  return journal.recordedLaterThan(project_id, NOBODY, nameOf(owner, operation), { operation: named, key: than.key }).some(key => !known.has(key));
 }
 
 export type PluginRequests = ReturnType<typeof pluginRequests>;

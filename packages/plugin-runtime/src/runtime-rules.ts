@@ -416,8 +416,8 @@ export function installPluginRecord(s: RuntimeState, input: Parameters<PluginRun
       ? { holds_owner_files: true } : {},
     ...isListedDefinition(s.options.owners, input.definition) ? { package_source: "release" as const } : {},
     ...input.trial ? { trial: { source: { plugin_id: input.trial.plugin_id, ref: input.trial.ref }, since: now } } : {},
-    // The data that was kept is as going back once left it.
-    ...current?.state === "uninstalled" && current.retain_private_data && current.went_back ? { went_back: "was" as const } : {},
+    // Another package over the data that was kept may be an earlier one as well as a later: what one of them copied, the other may have gone on with since.
+    ...current?.state === "uninstalled" && current.retain_private_data && (current.went_back || current.package_digest !== input.definition.package_digest) ? { went_back: "was" as const } : {},
   };
   s.repository.saveFrom(current, record, manifest);
   return runtimeReceipt(s, "install", record, false);
@@ -492,9 +492,9 @@ function settleInstall(s: RuntimeState, installId: string, expected: NamedInstal
 export const endPluginTrial = (s: RuntimeState, installId: string, expected: NamedInstallation, assertCurrent?: () => void): Promise<PluginInstanceRecord> =>
   settleInstall(s, installId, expected, assertCurrent, current => current.trial ? withoutTrial(current) : null);
 
-/** Nobody goes back to the version before any more, nor is it told that somebody did. */
-export const forgetEarlierPlugin = (s: RuntimeState, installId: string, expected: NamedInstallation, assertCurrent?: () => void): Promise<PluginInstanceRecord> =>
-  settleInstall(s, installId, expected, assertCurrent, current => current.previous || current.went_back ? withoutEarlier(current) : null);
+/** Nobody goes back to the version before any more (`previous`); nor, once nothing is left of its data, is it told that somebody did (`all`). */
+export const forgetEarlierPlugin = (s: RuntimeState, installId: string, expected: NamedInstallation, what: "previous" | "all", assertCurrent?: () => void): Promise<PluginInstanceRecord> =>
+  settleInstall(s, installId, expected, assertCurrent, current => current.previous || what === "all" && current.went_back ? (what === "all" ? withoutEarlier : withoutPrevious)(current) : null);
 
 export function joinOrStartPlugin(s: RuntimeState, installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
   const waiter: StartWaiter = { control };

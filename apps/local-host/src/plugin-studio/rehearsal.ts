@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
-import type { ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionErrorKind, actionReachesNetwork } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
@@ -172,8 +173,8 @@ function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean
 class OnCopy {
   readonly #space: SandboxSpace;
   #plugin!: SandboxPlugin;
-  constructor(private readonly copy: PluginCopy, private readonly options: OnCopyOptions) {
-    this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, changed: () => undefined });
+  constructor(private readonly copy: PluginCopy, private readonly options: OnCopyOptions, touched?: (table: string) => void) {
+    this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, ...(touched ? { touched } : {}), changed: () => undefined });
   }
 
   async start(definition: PluginDefinition, meanwhile?: () => void): Promise<void> {
@@ -184,7 +185,7 @@ class OnCopy {
   close(): Promise<void> { return this.#space.close(); }
 
   /** One call. What it is refused with is the plugin's own to word, so no more than its kind is told. */
-  async #ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
+  async ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
     const { signal, locale } = this.options, limit = AbortSignal.timeout(READ_MS), either = signal ? AbortSignal.any([signal, limit]) : limit;
     try { return { output: await raced(this.#space.call(this.#plugin.definition.manifest, { capability_id, input }, locale, either), either) }; }
     catch (error) {
@@ -194,7 +195,7 @@ class OnCopy {
   }
 
   answers(only?: ReadonlySet<string>): Promise<Answers> {
-    return readAll(this.#plugin.definition.manifest, (capability_id, input) => this.#ask(capability_id, input), only);
+    return readAll(this.#plugin.definition.manifest, (capability_id, input) => this.ask(capability_id, input), only);
   }
 
   /** Which of the reminders that have not come yet it still speaks for. Its own work (`work`) and what waits for a change is not begun here. */
@@ -222,7 +223,7 @@ class OnCopy {
   /** A row more of each table the person handed to this draft. */
   async importRefused(): Promise<string | undefined> {
     return await this.options.tables?.oneMore(async (capability_id, input): Promise<StudioSandboxCall> => {
-      const said = await this.#ask(capability_id, input);
+      const said = await this.ask(capability_id, input);
       return "refused" in said ? { ok: false, invalidated: [], error: { code: said.refused, text: said.refused } } : { ok: true, output: said.output, invalidated: [] };
     }, []).then(refused => refused?.capability_id);
   }
@@ -246,23 +247,77 @@ async function saysNow(copy: PluginCopy, options: OnCopyOptions): Promise<Told |
   } finally { await here.close(); options.discard(own.home); }
 }
 
+/** Something a schema takes: `word` wherever any text will do and `figure` for any number. `all`: with what may be left out as well. */
+function given(schema: unknown, word: string, figure: number, all: boolean): unknown {
+  if (!isRecord(schema)) return word;
+  if ("const" in schema) return schema.const;
+  if (Array.isArray(schema.enum)) return schema.enum[0];
+  const one = [schema.oneOf, schema.anyOf].find(Array.isArray)?.[0] as unknown;
+  if (isRecord(one)) return given({ ...schema, oneOf: undefined, anyOf: undefined, ...one }, word, figure, all);
+  const { properties, required, items, minimum, maximum, minItems } = schema, type = Array.isArray(schema.type) ? schema.type.find(name => name !== "null") : schema.type;
+  if (type === "object" || isRecord(properties)) {
+    const fields = isRecord(properties) ? properties : {};
+    return Object.fromEntries((all ? Object.keys(fields) : Array.isArray(required) ? required as string[] : []).map(name => [name, given(fields[name], word, figure, all)]));
+  }
+  if (type === "array") return Array.from({ length: Math.max(1, Number(minItems ?? 1)) }, () => given(items, word, figure, all));
+  if (type === "boolean") return true;
+  if (type === "integer" || type === "number") return Math.min(Math.max(figure, Number(minimum ?? -Infinity)), Number(maximum ?? Infinity));
+  return word;
+}
+
+/** What a question may be about besides one of the entries: a day, a month, a moment. */
+const TIMES = ["2026-01-15", "2026-01", "2026-01-15T09:00:00.000Z"];
+/** The ids of a few rows of these tables. */
+const someIds = (file: string, steps: readonly RowMove[]): readonly unknown[] => !existsSync(file) ? [] : readSqliteStore(file, db => steps.flatMap(({ from, key }) => {
+  const ids = hasTable(db, from) ? db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(from)} ORDER BY ${quoted(key)}`).all().map(row => row.id) : [];
+  return [...new Set([ids[0], ids[Math.floor(ids.length / 2)], ids.at(-1)])].filter(id => id !== undefined && id !== null);
+}));
+
+/** Why old tables are not to be emptied: the installed version still goes to one, or nothing tells whether it does. By the action, where it is one's. */
+export interface StillNeeded { readonly reason: "still_read" | "untold"; readonly capability_id?: string }
+
 /**
- * Whether the installed version goes on saying what it says once `empty` ran on its library: what it still reads is no table of an earlier version.
- * Undefined where nothing tells, as it does not start on a copy or has nothing to be asked. `copy` is left as it is.
+ * Whether the installed version has any use left for the tables its steps copy from, once `empty` ran on its library (S-plugin-earlier-version): found out
+ * on a copy, where SQLite says to which tables each statement goes. Every action that stays inside is called, with what its schema takes and the
+ * ids of a few old entries where it needs to be told something; what a read says is held against what it says now as well. `copy` is left as it is.
  */
-export async function saysWithout(copy: PluginCopy, options: Omit<RehearsalOptions, "next" | "tables">, empty: (library: string) => void): Promise<boolean | undefined> {
-  const before = await saysNow(copy, options), had = new Set([...before?.answers ?? []].flatMap(([id, answer]) => answered(answer) ? [id] : []));
-  if (!before || !had.size) return undefined;
-  const own = await copyAgain(copy, options.folder());
+export async function stillNeeded(copy: PluginCopy, options: Omit<RehearsalOptions, "next" | "tables">, empty: (library: string) => void): Promise<StillNeeded | undefined> {
+  const { installed: { manifest }, signal } = options, steps = stepsOf(manifest), old = new Set(steps.map(({ from }) => fold(from))), before = await saysNow(copy, options);
+  // A route is a page's own to call.
+  if (!before || manifest.routes?.length) return { reason: "untold" };
+  const ids = someIds(copy.library, steps), own = await copyAgain(copy, options.folder());
   if (existsSync(own.library)) empty(own.library);
-  const here = new OnCopy(own, options);
+  let touched = new Set<string>();
+  const here = new OnCopy(own, options, table => { touched.add(table); }), goesThere = () => [...touched].some(table => old.has(table));
   try {
-    try { await here.start(options.installed); } catch { options.signal?.throwIfAborted(); return false; }
-    const now = await here.answers(had);
-    return [...had].every(id => {
-      const said = now.get(id);
-      return answered(said) && !compareAnswers(id, before.answers.get(id) as Answer, said, before, new Set()).some(found => isDifference(found) && found.code !== "entries-added");
-    });
+    // As it starts it goes to them to copy what there is.
+    try { await here.start(options.installed); } catch { signal?.throwIfAborted(); return { reason: "still_read" }; }
+    const words = ids.map(String), figure = Number(ids.find(id => typeof id === "number") ?? 1), 
+      needs = ({ action }: NonNullable<PluginManifest["actions"]>[number]) => action.permissions.includes("model:invoke") || actionReachesNetwork({ action, provider: { provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" } });
+    // What it took from them as it started it says without going there again.
+    const had = new Set([...before.answers].flatMap(([id, answer]) => answered(answer) ? [id] : [])), now = await here.answers(had);
+    for (const capability_id of had) {
+      const was = before.answers.get(capability_id) as Answer, said = now.get(capability_id);
+      if (!answered(said) || compareAnswers(capability_id, was, said, before, new Set()).some(found => isDifference(found) && found.code !== "entries-added")
+        || [...was.lists].some(([at, entries]) => entries.length && !said.lists.get(at)?.length)) return { reason: "still_read", capability_id };
+    }
+
+    const inside = (manifest.actions ?? []).filter(({ action }) => action.effect !== "external_send" && action.effect !== "exec");
+    // Reads first: what the others do to the copy is not what a read is asked about.
+    for (const one of [...inside.filter(({ operation }) => operation === "query"), ...inside.filter(({ operation }) => operation !== "query")]) {
+      const { capability_id, operation, action } = one, reads = operation === "query", tries = new Map<string, unknown>();
+      for (const all of [false, true]) for (const word of [...words, ...reads ? TIMES : []]) { const input = given(action.input_schema, word, figure, all); tries.set(JSON.stringify(input), input); }
+      if (!tries.size) tries.set("{}", given(action.input_schema, "", figure, false));
+      touched = new Set();
+      let told = false;
+      for (const input of tries.values()) if (!("refused" in await here.ask(capability_id, input))) told = true;
+      if (goesThere()) return { reason: "still_read", capability_id };
+      // One that asks a model has read what it asks about by the time the copy has none for it.
+      if (reads && !told && !(needs(one) && touched.size)) return { reason: "untold", capability_id };
+    }
+    touched = new Set();
+    await here.reminders();
+    return goesThere() ? { reason: "still_read" } : undefined;
   } finally { await here.close(); options.discard(own.home); }
 }
 

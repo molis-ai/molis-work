@@ -6,7 +6,7 @@ import { declarationsNeedingConsent } from "@molis-ai/molis-work-plugin-runtime"
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import type { InstalledRelease } from "./installed-release.js";
-import { answered, type Answers, compareAnswers, openReads, readAll, type Told, unsteadyIn } from "./plugin-answers.js";
+import { answered, type Answers, compareAnswers, openReads, readAll, spot, type Told, unsteadyIn } from "./plugin-answers.js";
 import { IN_USE, onceFree, type PluginInUse } from "./plugin-in-use.js";
 import { artifactReadViews } from "./installed-stage-identity.js";
 import type { PluginInstallPreviewResult } from "./plugin-install-service.js";
@@ -145,8 +145,8 @@ interface Previewed { readonly view: PluginInstallPreviewResult; readonly digest
 export interface TrialRenewalPorts<Held> {
   readonly consent: TrialConsent;
   readonly packages: Pick<PluginPackageStore, "withInstallation" | "record" | "installed">;
-  /** What the plugin keeps in the personal space: the ids of its rows, and a table of an earlier version that it left rows in which its steps copy. */
-  readonly kept: { ids(pluginId: string): ReadonlySet<unknown>; left(manifest: PluginManifest): string | undefined };
+  /** What the plugin keeps in the personal space: the ids of its rows, whether it is as it was, and a table of an earlier version that it left rows in which its steps copy. */
+  readonly kept: { ids(pluginId: string): ReadonlySet<unknown>; /** Other than it was once something was written. */ stamp(pluginId: string): string; left(manifest: PluginManifest): string | undefined };
   /** Its row as the personal space has it now: one switched off there is not running, whatever other spaces do. */
   installedHere(pluginId: string): Promise<PluginInstanceRecord | undefined>;
   preview(bundle: unknown, source: PluginTrialSource): Promise<Held & Previewed>;
@@ -174,13 +174,16 @@ const LOOK_MS = 20_000, LOOK_AGAIN_MS = 10_000;
 /** Between the two times the version in use is asked: what it tells to the second is then told apart by itself. */
 const TOLD_BY_THE_SECOND_MS = 1_100;
 
+/** So many times what is there is looked at before the change, where something is written to it each time. */
+const LOOKS = 4;
+
 /** What the reads of a version answer. `late`: one was given up while it went on. */
 interface Look { readonly answers: Answers; readonly late: boolean }
 /** What the version in use says, with what it says otherwise each time it is asked, and the rows it says it of. */
-interface Seen extends Look { readonly told: Told }
+interface Seen extends Look { readonly told: Told; readonly stamp: string }
 
 const answeredIn = ({ answers }: Look): ReadonlySet<string> => new Set([...answers].flatMap(([id, answer]) => answered(answer) ? [id] : []));
-const NOTHING: Seen = { answers: new Map(), late: false, told: { answers: new Map(), unsteady: new Set(), ids: new Set(), reminders: [], restless: new Set() } };
+const NOTHING: Omit<Seen, "stamp"> = { answers: new Map(), late: false, told: { answers: new Map(), unsteady: new Set(), ids: new Set(), reminders: [], restless: new Set() } };
 
 async function look<Held>(ports: TrialRenewalPorts<Held>, manifest: PluginManifest, only?: ReadonlySet<string>, ms = LOOK_MS): Promise<Look> {
   const limit = new AbortController(), timer = setTimeout(() => { limit.abort(); }, ms);
@@ -197,14 +200,14 @@ async function look<Held>(ports: TrialRenewalPorts<Held>, manifest: PluginManife
 }
 
 async function seenNow<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, otherwise: ReadonlySet<string> = new Set()): Promise<Seen> {
-  const record = await ports.installedHere(pluginId);
-  if (!record?.package_digest || !WORKING.has(record.state)) return NOTHING;
+  const stamp = ports.kept.stamp(pluginId), record = await ports.installedHere(pluginId);
+  if (!record?.package_digest || !WORKING.has(record.state)) return { ...NOTHING, stamp };
   const { manifest } = ports.packages.installed(record).packaged, first = await look(ports, manifest), ids = ports.kept.ids(pluginId);
   const told = { answers: first.answers, ids, reminders: [], restless: new Set<string>() };
-  if (first.late || !first.answers.size) return { ...first, told: { ...told, unsteady: otherwise } };
+  if (first.late || !first.answers.size) return { ...first, stamp, told: { ...told, unsteady: otherwise } };
   await new Promise(resolve => { setTimeout(resolve, TOLD_BY_THE_SECOND_MS); });
   const second = await look(ports, manifest);
-  return { ...first, late: second.late, told: { ...told, unsteady: new Set([...otherwise, ...unsteadyIn(first.answers, second.answers, ids)]) } };
+  return { ...first, stamp, late: second.late, told: { ...told, unsteady: new Set([...otherwise, ...unsteadyIn(first.answers, second.answers, ids)]) } };
 }
 
 /** What the version before said and this one does not, or says otherwise. What came besides is no loss, and what it no longer offers was taken away on purpose. */
@@ -213,7 +216,9 @@ function unseen(seen: Seen, now: Answers, manifest: PluginManifest): string | un
   for (const [id, before] of seen.answers) {
     if (!offered.has(id) || !answered(before)) continue;
     const said = now.get(id);
-    if (!answered(said) || compareAnswers(id, before, said, seen.told, new Set()).some(({ code }) => code === "entries-gone" || code === "entries-changed" || code === "figures-changed")) return id;
+    // Of a list that is another one each time no more can be told than that it is there.
+    if (!answered(said) || [...before.lists].some(([at, entries]) => entries.length && seen.told.unsteady.has(spot(id, at)) && !said.lists.get(at)?.length)
+      || compareAnswers(id, before, said, seen.told, new Set()).some(({ code }) => code === "entries-gone" || code === "entries-changed" || code === "figures-changed")) return id;
   }
   return undefined;
 }
@@ -235,15 +240,15 @@ export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: Tr
     if (!now || now.state === "uninstalled" || now.installation_generation !== expected.installation_generation || !sameTrialSource(now.trial?.source, source)) throw changedMeanwhile();
     consented();
   };
-  let seen: Seen | undefined;
+  let seen: Seen | undefined, looks = 0;
   return onceFree({ underWay: () => ports.underWay(plugin_id), stands }, async () => {
     // Read with the installation let go as well: what it shows may take it a while. One that did not come to an answer is not asked again.
-    if (!seen?.late) seen = await seenNow(ports, plugin_id, input.otherwise);
-    return attempt(ports, input, stands, seen);
+    if (!seen?.late) { seen = await seenNow(ports, plugin_id, input.otherwise); looks += 1; }
+    return attempt(ports, input, stands, seen, looks >= LOOKS);
   });
 }
 
-async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, stands: () => void, seen: Seen): Promise<TrialRenewalResult | typeof IN_USE> {
+async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, stands: () => void, seen: Seen, last: boolean): Promise<TrialRenewalResult | typeof IN_USE> {
   const { plugin_id, source, expected } = input, { packages } = ports;
   return packages.withInstallation(plugin_id, async () => {
     stands();
@@ -258,7 +263,8 @@ async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal
     if (held.digest === prior.package_digest) return { status: "replaced", package_digest: held.digest };
     const added = trialAdditions(before.packaged.manifest, held.pkg.manifest, held.view);
     if (added.length) return { status: "asks_more", added };
-    if (await ports.underWay(plugin_id)) return IN_USE;
+    // What was written since it was looked at is no work of the new version's: it is looked at once more.
+    if (await ports.underWay(plugin_id) || !seen.late && !last && ports.kept.stamp(plugin_id) !== seen.stamp) return IN_USE;
     stands();
     try {
       await ports.install(held, stands, async () => { await assertStillThere(ports, held.pkg.manifest, seen); stands(); });

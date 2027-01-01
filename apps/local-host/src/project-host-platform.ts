@@ -73,7 +73,7 @@ import { pluginStudioAttachments } from "./plugin-studio/attachments.js";
 import { pluginStudioCatalog } from "./plugin-studio/catalog.js";
 import { pluginStudioQaBrowserFor } from "./plugin-studio/qa-browser.js";
 import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
-import { pluginStudioSandboxFor, saysWithoutTables, studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
+import { pluginStudioSandboxFor, tablesStillNeeded, studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
 import { appearanceForHome } from "./product-home.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
 import { readyAgentHost, type ProjectPluginHost } from "./project-plugin-ports.js";
@@ -246,7 +246,7 @@ export function buildHostPlatformProviders(parts: {
         } }) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),
-      pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service, saysWithoutTables),
+      pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service, tablesStillNeeded),
       withConnectorsKitReport(connectionsActionProvider(home, (...args) => connectorMcp()!.remember(...args), projectMcp,
         caller => localHost.inspectActions(caller, host.projects().find(project => project.project_id === caller.project_id)),
         caller => caller.project_id ? localHost.actionClient(host.projects().find(project => project.project_id === caller.project_id)!) : localHost.homeActionClient(), {

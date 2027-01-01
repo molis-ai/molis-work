@@ -25,13 +25,13 @@ import { asHostLook } from "./extension-host/host-adapters.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
-import { activePermissionService, agreePluginPermissions, unagreedPluginPermissions, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
+import { activePermissionService, agreePluginPermissions, recordReplacementConsent, unagreedPluginPermissions, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
 import { clearEarlier, earlierKept, emptyLibrary } from "./plugin-earlier.js";
-import { libraryOf, rowsOf, tableLeft } from "./plugin-rows.js";
-import type { saysWithoutTables } from "./plugin-studio/sandbox.js";
+import { libraryOf, libraryStamp, rowsOf, tableLeft } from "./plugin-rows.js";
+import type { tablesStillNeeded } from "./plugin-studio/sandbox.js";
 import { trialConsent } from "./plugin-trial.js";
 import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
@@ -166,7 +166,7 @@ export function pluginRoomInstallOf(host: { readonly room: true }): RoomInstall 
 /** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. `onCopies`: the Studio's sandbox, where an installed version is tried. */
 export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
   completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
-  permissions: LocalPermissionService, onCopies: typeof saysWithoutTables): ActionProviderRegistration {
+  permissions: LocalPermissionService, onCopies: typeof tablesStillNeeded): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions, onCopies);
   if (source.localHost) renewals.set(source.localHost, input => service.renewTrial(input));
   if (source.localHost) roomInstalls.set(source.localHost, async (projectId, shipped, given) => {
@@ -184,10 +184,10 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
     handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
 }
 
-function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService, onCopies: typeof saysWithoutTables): PluginInstallService {
+function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService, onCopies: typeof tablesStillNeeded): PluginInstallService {
   const packages = new PluginPackageStore(home);
   return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: homeConsentLedger(home), packages,
-    recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
+    recordInstallConsent: async (manifest, projectId, caller, replaces) => replaces && projectId !== null ? recordReplacementConsent(permissions, manifest, projectId, caller) : recordInstallConsent(permissions, manifest, projectId, caller),
     closedPermissions: (manifest, projectId) => closedPluginPermissions(permissions, manifest, projectId),
     openPermissions: (manifest, projectId, caller, shown) => openPluginPermissions(permissions, manifest, projectId, caller, shown),
     unagreedPermissions: (manifest, projectId) => unagreedPluginPermissions(permissions, manifest, projectId),
@@ -206,7 +206,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     underWay: pluginId => pluginCallUnderWay(home, pluginId),
     kept: projectId => {
       const library = (plugin_uuid: string) => libraryOf(home, projectId, { plugin_uuid, install_id: installIdentity({ plugin_uuid }) });
-      return { ids: pluginId => rowsOf(library(pluginId)).ids, left: manifest => tableLeft(library(manifest.plugin_uuid), manifest) };
+      return { ids: pluginId => rowsOf(library(pluginId)).ids, stamp: pluginId => libraryStamp(library(pluginId)), left: manifest => tableLeft(library(manifest.plugin_uuid), manifest) };
     },
     read: async (projectId, provider_id, capability_id, input, signal) => {
       const reference = await resolveProjectInstallReference(source, projectId), { localHost } = source;
@@ -216,8 +216,8 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     endTrial: (projectId, record, check) => settleInProject(source, projectId, record, runtime => runtime.endTrial(record.install_id, record, check)),
     earlier: {
       kept: (record, manifest) => earlierKept(home, record, manifest),
-      saysWithout: (record, manifest, spaces, signal) => onCopies(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }, spaces.map(({ project_id, name }) => ({ partition_id: project_id, name })), library => emptyLibrary(library, manifest), signal),
-      forget: (projectId, record, check) => settleInProject(source, projectId, record, runtime => runtime.forgetEarlier(record.install_id, record, check)),
+      stillNeeded: (record, manifest, spaces, signal) => onCopies(home, { plugin_uuid: record.plugin_id, install_id: record.install_id }, spaces.map(({ project_id, name }) => ({ partition_id: project_id, name })), library => emptyLibrary(library, manifest), signal),
+      forget: (projectId, record, what, check) => settleInProject(source, projectId, record, runtime => runtime.forgetEarlier(record.install_id, record, what, check)),
       empty: (record, manifest, check) => clearEarlier(home, record, manifest, check),
     },
     reloadInstalled: async (projectId, pluginId, everywhere) => {

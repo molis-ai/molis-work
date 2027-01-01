@@ -81,6 +81,9 @@ export function libraryOf(home: string, partition_id: string, { plugin_uuid, ins
   return { file: scope.assertOwnPath(scope.libraryPath()), partition_id, plugin_uuid };
 }
 
+/** Other than it was once something was written to the library. */
+export const libraryStamp = ({ file }: Pick<Library, "file">): string => ["", "-wal"].map(part => { const stat = lstatSync(file + part, { throwIfNoEntry: false }); return stat ? `${stat.size}:${stat.mtimeMs}` : ""; }).join(" ");
+
 /** An earlier table in which a version that runs here left rows that its steps copy. */
 export const tableLeft = (library: Library, manifest: PluginManifest): string | undefined => !existsSync(library.file) ? undefined
   : readSqliteStore(library.file, db => stepsOf(manifest).find(step => rowsLeft(db, library, step).places.length)?.from);

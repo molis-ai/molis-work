@@ -29,7 +29,7 @@ import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
-import { rehearseOn, saysWithout } from "./rehearsal.js";
+import { rehearseOn, type StillNeeded, stillNeeded } from "./rehearsal.js";
 import type { InstalledPlugin } from "../plugin-rows.js";
 import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
@@ -521,25 +521,25 @@ class StudioSandbox implements StudioSandboxPort {
   }
 
   /**
-   * Whether the installed version goes on saying in each of these spaces what it says now, once `empty` ran on its library (S-plugin-earlier-version): found
-   * out on copies, as an update is. Undefined where nothing tells.
+   * Whether the installed version has any use left in each of these spaces for the tables that `empty` empties (S-plugin-earlier-version): found out on
+   * copies, as what an update does is.
    */
-  saysWithout(plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, boolean | undefined>> {
+  stillNeeded(plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, StillNeeded | undefined>> {
     if (this.#closed) return Promise.reject(stopped());
     const control = new AbortController(), either = signal ? AbortSignal.any([signal, control.signal]) : control.signal;
     const tried = outsideCalls(async () => {
-      const release = installedCopy(this.#home, plugin.plugin_uuid), says = new Map<string, boolean | undefined>();
-      if (!release) return says;
+      const release = installedCopy(this.#home, plugin.plugin_uuid), found = new Map<string, StillNeeded | undefined>(spaces.map(({ partition_id }) => [partition_id, { reason: "untold" }]));
+      if (!release) return found;
       const own = this.#folders(plugin.plugin_uuid), folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true }), letGo = this.#holdCopies();
       try {
         const installed = codePackageDefinition(release, this.#onCopies);
         for (const space of spaces) {
           const into = folder();
-          try { says.set(space.partition_id, await saysWithout(await copyPlugin(this.#home, plugin, space, into, either), { installed, install_id: plugin.install_id, buildUuid: plugin.plugin_uuid, locale: null, folder, discard, signal: either }, empty)); }
-          catch (error) { either.throwIfAborted(); says.set(space.partition_id, undefined); hostLog.warn("studio", "earlier_not_tried", { kind: actionErrorKind(error) }, { plugin_id: plugin.plugin_uuid }); }
+          try { found.set(space.partition_id, await stillNeeded(await copyPlugin(this.#home, plugin, space, into, either), { installed, install_id: plugin.install_id, buildUuid: plugin.plugin_uuid, locale: null, folder, discard, signal: either }, empty)); }
+          catch (error) { either.throwIfAborted(); hostLog.warn("studio", "earlier_not_tried", { kind: actionErrorKind(error) }, { plugin_id: plugin.plugin_uuid }); }
           finally { discard(into); }
         }
-        return says;
+        return found;
       } finally { discardSandboxDirs(own); await letGo(); }
     });
     const going = { control, tried };
@@ -859,9 +859,9 @@ export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptio
 }
 
 /** What only the Host itself asks of it. */
-export function saysWithoutTables(home: string, plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, boolean | undefined>> {
+export function tablesStillNeeded(home: string, plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, StillNeeded | undefined>> {
   pluginStudioSandboxFor(home);
-  return sandboxes.get(home)!.saysWithout(plugin, spaces, empty, signal);
+  return sandboxes.get(home)!.stillNeeded(plugin, spaces, empty, signal);
 }
 
 /** Returns the active sandbox preview handle for a Home (if a sandbox has been created), without mutating or creating one. */

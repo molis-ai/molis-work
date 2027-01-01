@@ -559,7 +559,8 @@ test("UUID-02 failed activation keeps the previous bytes and competing replaceme
   assert.equal(conflicts[0]!.reason.code, "plugin.preview_unknown");
   const selected = h.projectRecords[0]!.package_digest!;
   assert.notEqual(selected, held);
-  assert.deepEqual(await readdir(path), [selected]);
+  // The one it took the place of is kept for the person to go back to (S-plugin-earlier-version).
+  assert.deepEqual((await readdir(path)).sort(), [held, selected].sort());
   assert.equal(store.load(PACKAGE_PLUGIN_ID, selected).digest, selected);
 });
 
@@ -590,7 +591,7 @@ test("UUID-02 UUID-03 S-84 identical bytes keep one install and changed code nee
   assert.equal(h.projectRecords.length, 1);
   assert.equal(h.projectRecords[0]!.install_id, PACKAGE_PLUGIN_ID);
   assert.notEqual(h.projectRecords[0]!.package_digest, original);
-  assert.throws(() => store.load(PACKAGE_PLUGIN_ID, original), { code: "plugin.package_missing" });
+  assert.equal(store.load(PACKAGE_PLUGIN_ID, h.projectRecords[0]!.package_digest).digest, h.projectRecords[0]!.package_digest);
 });
 test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's build ships is refused at the preview with plugin.id_namespace_conflict, before anything is written", async () => {
   const h = await harness(undefined, true);
@@ -711,7 +712,8 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
       assert.equal(h.installed.length, count + 1);
       assert.equal(h.installed.at(-1)!.project, who.project_id);
       assert.deepEqual(await readdir(join(h.home, "plugin-packages")), [PACKAGE_PLUGIN_ID]);
-      assert.deepEqual(await readdir(join(h.home, "plugin-packages", PACKAGE_PLUGIN_ID)), [h.projectRecords[0]!.package_digest]);
+      // What is kept of the versions before it is the Home record's to say (S-plugin-earlier-version), which this port does not write.
+      assert.ok((await readdir(join(h.home, "plugin-packages", PACKAGE_PLUGIN_ID))).includes(h.projectRecords[0]!.package_digest!));
     }
   } finally { await h.done(); }
 });

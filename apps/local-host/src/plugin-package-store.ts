@@ -221,13 +221,13 @@ export class PluginPackageStore {
 
   /**
    * Lets go of every package of this plugin that its installation neither runs nor goes back to (S-plugin-earlier-version), one that a Host which
-   * stopped midway left behind among them. `also`: what is to stay all the same. Only for whoever holds the installation (`withInstallation`).
+   * stopped midway left behind among them. `over`: what was tried and did not stay, or is not to be gone back to. Without a record nothing else is
+   * known to be unused. Only for whoever holds the installation (`withInstallation`).
    */
-  sweep(id: string, also: readonly (string | undefined)[] = []): void {
-    const record = this.record(id), kept = new Set([record?.package_digest, record?.previous?.package_digest, ...also]);
-    for (const digest of readdirSync(join(this.home, 'plugin-packages', id), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)) {
-      if (!kept.has(digest) && /^[0-9a-f]{64}$/u.test(digest)) this.discard(id, digest);
-    }
+  sweep(id: string, over: readonly (string | undefined)[] = []): void {
+    const record = this.record(id), kept = new Set([record?.package_digest, record?.previous?.package_digest]);
+    const there = lstatSync(join(this.home, 'plugin-packages', id), { throwIfNoEntry: false })?.isDirectory() ? readdirSync(join(this.home, 'plugin-packages', id)) : [];
+    for (const digest of there) if (/^[0-9a-f]{64}$/u.test(digest) && !kept.has(digest) && (record || over.includes(digest))) this.discard(id, digest);
   }
 
   /** A package the Home keeps, as it was handed in: to install it again. */

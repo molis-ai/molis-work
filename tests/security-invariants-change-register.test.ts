@@ -104,8 +104,23 @@ test("S-partition-wake-scope every write of a goal says which goal it was, with 
   assert.deepEqual(await heard(() => act("trash.set", { goal_id: testing, trashed: true })), { "测试": "gone", "发布": "changed open" });
   assert.deepEqual(await heard(() => act("trash.set", { goal_id: testing, trashed: false })), { "测试": "made open", "发布": "changed open" });
   assert.deepEqual(await heard(() => act("relations.deactivate", { relation_id })), { "发布": "changed open", "测试": "changed open" });
+  // What a goal takes and delivers is part of it, and a goal that is done says so with whatever is written of it after.
+  const { document } = await s.call<{ document: { id: string } }>(PAGES, "pages.create", { title: "说明" }), version_uuid = (await s.call<{ artifact: { version_uuid: string } }>(PAGES, "pages.artifacts.pin", { subject_id: document.id })).artifact.version_uuid;
+  let binding_id = "";
+  await act("archive.set", { goal_id: testing, archived: false }); await s.told();
+  assert.deepEqual(await heard(async () => { binding_id = (await s.call<{ binding: { binding_id: string } }>(GOALS, "goals.inputs.bind", { goal_id: testing, subject: { kind: "pages_document", id: document.id }, title: "说明" })).binding.binding_id; }), { "测试": "changed open" });
+  assert.deepEqual(await heard(async () => { await act("closure.submit", { goal_id: testing, kind: "complete" }); await s.call(GOALS, "goals.deliverables.add", { goal_id: testing, reference: { version_uuid } }); }), { "测试": "changed completed" });
+  await act("trash.set", { goal_id: testing, trashed: true }); await s.told();
+  assert.deepEqual(await heard(() => s.call(GOALS, "goals.inputs.release", { goal_id: testing, binding_id })), {}, "what is written of a goal in the trash does not bring it back");
+  // A proposal is tried out as it is checked, and all of that is undone: no goal was made and no link begun.
+  const item = (item_id: string, kind: string, payload: object) => ({ item_id, kind, operation: "create", payload, source_refs: ["conversation://tree"], reason: "要分开做", confidence: 1 });
+  const third = await goal("海报"); await s.told();
+  for (const [key, items] of [["new", [item("made", "goal", { goal_id: "made", title: "现场", outcome: "布置好" })]], ["link", [item("link", "relation", { from_goal_id: third, to_goal_id: release, type: "part_of", reason: "一起上线" })]]] as const) {
+    const { proposal } = await act<{ proposal: { proposal_id: string } }>("tree.submit", { summary: key, items });
+    assert.deepEqual(await heard(async () => assert.deepEqual((await act<{ conflict_item_ids: string[] }>("tree.check", { proposal_id: proposal.proposal_id })).conflict_item_ids, [])), {}, key);
+  }
   // A write that is refused changed nothing, and says so.
-  assert.deepEqual(await heard(() => assert.rejects(act("relations.deactivate", { relation_id }))), {});
+  assert.deepEqual(await heard(() => assert.rejects(act("relations.deactivate", { relation_id }), { code: "goals.relation.not_active" })), {});
 });
 
 test("S-partition-wake-scope a workflow that was deleted stays gone though its run goes on, and one thing that cannot be named loses none of the others", { timeout: 120_000 }, async t => {

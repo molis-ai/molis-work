@@ -119,7 +119,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const { objects, state, ...target } = said ?? {};
         if (target.subjects && objects !== "same") noteChangedObjects(context.install_id, target.subjects);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(caller ?? {}, context.plugin_id)?.origin_page);
-        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone", made: objects === "made", state });
+        if (options.project_id && target.subjects?.length && objects !== "same") partitionObjectsChanged(options.home.directory, options.project_id, context.plugin_id, target.subjects, workBehind(caller), { gone: objects === "gone", made: objects === "made", ...(typeof state === "string" ? { state } : {}) });
       }
     }, active: () => active });
   let disposeArtifacts = () => {};

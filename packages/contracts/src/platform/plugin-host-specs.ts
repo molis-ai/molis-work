@@ -36,7 +36,7 @@ export interface PluginPrivateStorage {
 export interface PluginInvalidateTarget extends InvalidateTarget {
   /** What became of `subjects`; left out, they changed. `made`: they are there only now, new or put back. `gone`: they were deleted. `same`: only something kept beside them moved on, such as when they were last fetched. */
   readonly objects?: "made" | "gone" | "same";
-  /** Where all of `subjects` stand now, in the plugin's own word for it (`done`, `closed`), for whatever waits for one of them to (`ObjectChange`). */
+  /** Where all of `subjects` stand now, in the plugin's own word for it (`done`, `closed`), for whatever waits for one of them to (`ObjectChange`). One plain word (`OBJECT_STATE_WORD`); anything else is left out. */
   readonly state?: string;
 }
 

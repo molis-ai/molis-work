@@ -191,8 +191,8 @@ export class Dispatches {
   }
 
   /** The person's yes for what a later round of this conversation is to hand to other plugins (`permitAhead`). */
-  ahead(from: DispatchConversation, asked: { readonly title: string; readonly brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
-    return permitAhead(this.scene, from, asked, wanted, signal);
+  ahead(from: DispatchConversation, asked: { readonly title: string; readonly brief: string }, wanted: readonly string[], signal?: AbortSignal, sending?: Parameters<typeof permitAhead>[5]): Promise<() => Promise<string[]>> {
+    return permitAhead(this.scene, from, asked, wanted, signal, sending);
   }
 
   /** The tools a round of `parent` hands work out with. One that was handed out itself hands nothing on. `looks`: the round may change nothing (`AgentDelegation.looking`). `chosen`: nobody is there, and the person chose whom it goes to (`AgentDelegation.chosen`). */

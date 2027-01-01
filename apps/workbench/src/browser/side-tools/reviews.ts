@@ -77,8 +77,11 @@ export function createSideToolSocket<ClientMessage, ServerMessage extends { type
   const sendPayload = (payload: string) => {
     if (socket && socket.readyState === 1 && ready) socket.send(payload);
   };
-  const sendRaw = (message: ClientMessage) => {
-    if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
+  /** Whether it was sent: while the connection is being made again nothing is. */
+  const sendRaw = (message: ClientMessage): boolean => {
+    if (socket?.readyState !== 1 || !ready) return false;
+    socket.send(JSON.stringify(message));
+    return true;
   };
   const connect = () => {
     if (socket) return;

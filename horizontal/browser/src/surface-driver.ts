@@ -95,6 +95,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       return page.controlMode === "person" && Date.now() - page.personAt < PERSON_PAUSE_MS ? "pause" : null;
     },
     turned(context, elsewhere) { if (active?.context === context) active.turned(elsewhere); },
+    step(context, now) { if (active?.context === context && now === "thinking") active.rested(); },
     onWaitChanged(listener, context) {
       const over = page.waitedFor(context.plugin_id), off = page.watch({ state: listener, frame: () => undefined });
       return () => { off(); over(); };

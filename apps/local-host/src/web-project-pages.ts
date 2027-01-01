@@ -372,7 +372,6 @@ function draftWords(home: string, journey: ContextJourney, host: HostActionClien
 }
 
 interface OnboardingHttpPorts {
-  cliAvailability(): Promise<Record<string, boolean>>;
   withCatalog: LocalWebCatalogRunner;
   renderOnboarding: ReturnType<typeof createLocalHostWorkbenchRenderer>["renderMolisWorkOnboarding"];
   pageCsp: string;
@@ -443,7 +442,7 @@ async function withOnboardingGuard(
   run: (assertCurrent: () => void) => Promise<void>,
 ): Promise<true> {
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Onboarding cancelled", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Onboarding cancelled");
   const assertCurrent = () => {
     disconnected.signal.throwIfAborted();
     sessionCurrent();
@@ -517,7 +516,6 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         ...(url.searchParams.get("project") ? { projectId: url.searchParams.get("project")! } : {}),
         currentVersion: status.current_version,
         controlToken,
-        cliAvailability: await ports.cliAvailability(),
       }));
       return true;
     }

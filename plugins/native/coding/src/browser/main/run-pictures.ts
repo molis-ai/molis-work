@@ -1,7 +1,7 @@
-import { PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { pictureRow, pictureThumbnail, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { api, sessionPath } from "./helpers.js";
+import { api, openBrowserPanel, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
 
@@ -33,5 +33,5 @@ export function roundPictures({ host, lifetime, s }: Page, block: HTMLElement, r
     if (!runtime || !session) return null;
     const at = new URLSearchParams({ runtime, session, run: run.ref.run_id, picture: picture_id });
     return pluginRequest({ pluginRoute: path => host.pluginRoute(path), route: path => host.route(path) }, { scope: lifetime, fallback: "" })<PictureData>("GET", `${PLUGIN_RUN_PICTURE_PATH}?${at}`, undefined, s.viewSignal);
-  }, changedBetween);
+  }, changedBetween, isTerminalOrReconcilingAgentPhase(run.phase) ? undefined : openBrowserPanel);
 }

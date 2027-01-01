@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -54,6 +55,9 @@ type TextProblem = Parameters<NonNullable<UiTextProvider["problem"]>>[0];
 /** The problems kept for whoever looks (`hostTextProblems`), newest last, every one of them. The first of each kind is also a line of the Host's log. */
 const PROBLEM_LIMIT = 200;
 const problems: TextProblem[] = [];
+const untold = new AsyncLocalStorage<true>();
+/** Runs `work` on a copy of the person's data: the name of a word that is not found may be what they wrote, so it is neither kept nor logged. */
+export const withoutTextProblems = <T>(work: () => T): T => untold.run(true, work);
 /**
  * What the log already has, by code, owner and key: a word missing on a page, or a timer's `t` with no language, comes back on every render or round,
  * and is written once (as the Host log's `repeatingFailure` does). Bounded: past the limit it starts again, so a line may come back, never grow without end.
@@ -79,11 +83,9 @@ const provider: UiTextProvider = {
     return messages && Object.hasOwn(messages, key) ? messages[key]! : null;
   },
   defaultLocale: owner => readerFor(owner)?.default ?? null,
-  assistantName(locale) {
-    const word = assistantIdentity().name || workbenchPlatformText.pack(locale)?.messages["common.assistant.name"] || workbenchPlatformText.pack(workbenchPlatformText.default)?.messages["common.assistant.name"];
-    return typeof word === "string" ? word : "Assistant";
-  },
+  assistantName: () => assistantIdentity().name,
   problem(problem) {
+    if (untold.getStore()) return;
     problems.push(problem);
     if (problems.length > PROBLEM_LIMIT) problems.splice(0, problems.length - PROBLEM_LIMIT);
     const seen = JSON.stringify([problem.code, problem.owner ?? null, problem.key ?? null]);

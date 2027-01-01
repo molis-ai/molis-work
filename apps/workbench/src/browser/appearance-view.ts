@@ -201,10 +201,7 @@ export function installLanguageText(locale: string, initialPacks: readonly UiLoc
       return words && Object.hasOwn(words, key) ? words[key]! : null;
     },
     defaultLocale: owner => packs.find(pack => pack.owner === owner)?.locale ?? null,
-    assistantName(tag) {
-      const word = assistant?.() || packs.find(pack => pack.owner === WORKBENCH_TEXT_OWNER.owner && pack.locale === tag)?.messages["common.assistant.name"];
-      return typeof word === "string" ? word : "Assistant";
-    },
+    assistantName: () => assistant?.() ?? "",
   });
   Object.assign(globalThis, { t: uiText, say, format, listArg, numberArg });
   return { select };

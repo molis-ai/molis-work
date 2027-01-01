@@ -225,7 +225,8 @@ export { homeAgentDefinitions, homePrompts, preparePrompt, promptEditor } from "
 export { placementCallPorts } from "./placement-actions.js";
 export { ASSISTANT_STORE_NAME } from "@molis-ai/molis-work-service-assistant";
 export { HostAssistantStore as AssistantStore } from "./assistant/assistant-host-store.js";
-export { assistantAcquaintance, assistantIdentity, assistantIdentityChanged, assistantPicture } from "./assistant/assistant-identity.js";
+export { assistantAcquaintance } from "./assistant/assistant-acquaintance.js";
+export { assistantIdentity, assistantIdentityChanged, assistantPicture } from "./assistant/assistant-identity.js";
 export { ASSISTANT_NAME_ACTIONS, assistantIdentityReplica, assistantNamesRegistration } from "@molis-ai/molis-work-service-assistant";
 export { introductionNotes } from "./assistant/assistant-introduction.js";
 export { ProactiveGate, forgetProactiveProject, type ProactiveAsk } from "@molis-ai/molis-work-service-assistant";

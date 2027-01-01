@@ -294,21 +294,22 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     let record: ProjectTrustedDecision | undefined;
     let binding: ReturnType<typeof bindPluginTransaction> | undefined;
     return runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
-      const handle: PluginDatabaseTransaction = Object.freeze({ ...reads(writer, check),
-        requests: requests.writer(check, body => hooks.savepoint(body)),
+      const reading = reads(writer, check);
+      const run = (sql: string, parameters: readonly PluginSqlValue[] = []) => {
+        check();
+        assertWriteStatement(sql);
+        connections.check?.(writer, sql, parameters, "write");
+        const result = perform(writer, sql, parameters, "write", () => prepared(writer, sql).run(...parameters) as { changes: number | bigint });
+        if (Number(result.changes) > 0) {
+          wrote = true;
+          connections.changed?.(hooks);
+        }
+        return result;
+      };
+      const handle: PluginDatabaseTransaction = Object.freeze({ ...reading, run,
+        requests: requests.writer(check, body => hooks.savepoint(body), { get: reading.get, run }),
         ...(journal ? { journal: journal.writer(() => check(false)) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
-        run(sql: string, parameters: readonly PluginSqlValue[] = []) {
-          check();
-          assertWriteStatement(sql);
-          connections.check?.(writer, sql, parameters, "write");
-          const result = perform(writer, sql, parameters, "write", () => prepared(writer, sql).run(...parameters) as { changes: number | bigint });
-          if (Number(result.changes) > 0) {
-            wrote = true;
-            connections.changed?.(hooks);
-          }
-          return result;
-        },
         savepoint<V>(body: () => { readonly keep: boolean; readonly value: V }): V {
           check();
           return hooks.savepoint(body);

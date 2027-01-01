@@ -14,6 +14,10 @@
       "types": "./dist/platform/recurrence.d.ts",
       "import": "./dist/platform/recurrence.js"
     },
+    "./platform/repository-key": {
+      "types": "./dist/platform/repository-key.d.ts",
+      "import": "./dist/platform/repository-key.js"
+    },
     "./platform/mcp-connection": {
       "types": "./dist/platform/mcp-connection.d.ts",
       "import": "./dist/platform/mcp-connection.js"

@@ -70,7 +70,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "relateInRound" | "personSaid" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "relateInRound" | "personSaid" | "notePath" | "permissionTransitions" | "notices" | "relations" | "round" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -121,7 +121,7 @@ export class AssistantOutcomes {
       return this.link.read(workId);
     }
     const { taken, session_id } = conversationOf(work), at = { runtime_id: RUNTIME, session_id: session_id! };
-    if (!taken && !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
+    if (!taken && !this.store.round(work.work_id, input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
     const run = await adapter.read({ session_id: at.session_id, run_id: input.run_id });
     const question = questionIn(run);
@@ -268,7 +268,7 @@ export class AssistantOutcomes {
 
   /** What the person just settled, for their line of matters. The owner has already taken it. */
   private settled(work: StoredWork, runId: string, notes: readonly Pick<StoredPathNote, "text" | "said" | "decision">[]): void {
-    if (this.store.rounds(work.work_id).some(round => round.run_id === runId))
+    if (this.store.round(work.work_id, runId))
       this.store.notePath(work.work_id, runId, notes.filter(note => typeof note.text === "string" ? note.text.trim() : note.text.length).map(note => ({ note_id: randomUUID(), at: this.now().toISOString(), by: "person", ...note })));
   }
 
@@ -336,7 +336,8 @@ export class AssistantOutcomes {
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
   recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
     const undo = undoOf(view, output, this.now(), made ? { made } : {});
-    if (!undo) return;
+    // The platform had put the conversation in that item already: its own record takes the same thing back.
+    if (!undo || this.store.undos(this.actorId, work.work_id).some(one => one.put_in && one.state === "available" && isDeepStrictEqual([one.reference, one.input], [undo.reference, undo.input]))) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     if (typeof adoptionId === "string" && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === adoptionId)) return;
     this.store.saveUndo(work, typeof adoptionId === "string" ? { ...undo, undo_id: adoptionId } : undo);

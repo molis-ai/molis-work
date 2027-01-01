@@ -1,4 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 const readText = globalThis.t.text;
 import type { AccountView, LoginCapabilities } from "@molis-ai/molis-work-contracts/services/account";
 export interface AuthReply {
@@ -156,48 +157,51 @@ export function rememberIdentifier(value: string) {
     /* Private browsing can disable persistence. */
   }
 }
-export function watchProvider(
-  request: ReturnType<typeof accountRequests>["send"],
+/**
+ * Follows one authorization in the browser until it is done. A read with no answer says nothing about it, so the page keeps asking; only a
+ * cancelled, expired or refused transaction, or a closed window whose authorization had not gone through, ends it.
+ */
+export function watchProvider<Reply extends { status?: string }>(
+  request: (path: string, signal: AbortSignal) => Promise<Reply>,
   handle: string,
   popup: Window | null,
-  success: (account: Extract<AccountView, { state: "AUTHENTICATED" }>) => void,
+  success: (reply: Reply) => void,
   failed: (error?: unknown) => void,
 ) {
-  const controller = new AbortController();
+  let reading = new AbortController();
+  let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const check = popup
     ? setInterval(() => {
-        if (popup.closed) {
-          stop();
-          failed();
-        }
+        if (!popup.closed) return;
+        clearInterval(check);
+        closed = true;
+        void listen(false);
       }, 350)
     : undefined;
   function stop() {
-    controller.abort();
+    reading.abort();
     clearInterval(check);
     clearTimeout(timer);
   }
-  const path = "/auth/transactions/" + handle;
   async function listen(wait: boolean) {
+    reading.abort();
+    clearTimeout(timer);
+    const { signal } = (reading = new AbortController());
     try {
-      const reply = await request(path + (wait ? "/wait" : ""), undefined, { signal: controller.signal });
-      if (controller.signal.aborted) return;
+      const reply = await request("/auth/transactions/" + handle + (wait ? "/wait" : ""), signal);
+      if (signal.aborted) return;
       if (reply.status === "CONSUMED") {
-        if (reply.account?.state !== "AUTHENTICATED") throw Error("Missing provider session");
         stop();
-        success(reply.account);
-        return;
-      }
-      if (reply.status === "CANCELLED" || reply.status === "EXPIRED") {
+        success(reply);
+      } else if (closed || reply.status === "CANCELLED" || reply.status === "EXPIRED") {
         stop();
         failed();
-        return;
-      }
-      timer = setTimeout(() => void listen(true), wait ? 50 : 1000);
+      } else timer = setTimeout(() => void listen(true), wait ? 50 : 1000);
     } catch (error) {
-      if (controller.signal.aborted) return;
-      if (wait) {
+      if (signal.aborted) return;
+      const status = statusOf(error);
+      if (wait || status === 0 || (status !== undefined && status >= 500)) {
         timer = setTimeout(() => void listen(false), 1000);
         return;
       }

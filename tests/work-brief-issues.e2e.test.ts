@@ -25,7 +25,9 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     // The Skill that is put before the round has the word in it too.
     if (/kept[\\"]*:\s*true/u.test(JSON.stringify(body.messages.at(-1)))) return cogniaModelResponse("Handed in.");
     await gate.promise;
-    return cogniaScriptedResponse({ name: "report-round", input: { changed: true, claims: handed.shift()!.map(text => ({ text })) } });
+    const claims = handed.shift()!.map(text => ({ text }));
+    const next = handed.length === 1 ? [{ text: "Arrange pickup", why: "The printer closes at five." }] : [];
+    return cogniaScriptedResponse({ name: "report-round", input: { changed: true, claims, next } });
   });
   const home = await serveHomeRuntime(t, { homeDirectory: directory, completeText: undefined }), project = await home.project("Screening", [WORK_BRIEF_PLUGIN_ID]);
   const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE, "agent:run", "notifications:write"], project.project_id)), view = () => action.invoke(issueActions.read, {}) as Promise<IssuesView>;
@@ -158,5 +160,14 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=read]')", ROUND_MS);
     await page.command("Input.insertText", { text: "first" });
     assert.deepEqual([await typed(), await held()], ["Stalls first", "focus:+"]);
+
+    // The step belongs to the issue still being read. Bring it along without speaking for the person.
+    await frame.click("[data-wb-act=step]");
+    const chip = "[data-strip-key^='file:']";
+    await page.wait(`document.querySelector("${chip} [data-mw-source]")?.checkVisibility()`);
+    await page.click(chip + " [data-mw-source]");
+    await page.wait("document.querySelector('.mw-source-preview[role=dialog] p')");
+    assert.equal(await page.evaluate("document.querySelector('.mw-source-preview p').textContent"), "Arrange pickup\nThe printer closes at five.");
+    assert.equal(await page.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "");
   } finally { await browser.close(); }
 });

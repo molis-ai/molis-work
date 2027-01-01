@@ -406,16 +406,26 @@ export function installedProvider(): UiTextProvider | null {
 export const ASSISTANT_SLOT = "assistant";
 const hasAssistantSlot = (message: UiMessage) => (typeof message === "string" ? [message] : Object.values(message.forms)).some(text => text.includes(`{${ASSISTANT_SLOT}}`));
 
-/** A sentence's arguments, with the Assistant's name among them when the sentence has a place for it. A reader over packs in hand asks the installed context. */
+/** The name the person gave it; before that, the platform's word for it in this language. A reader over packs in hand asks the installed context too. */
+function assistantWord(provider: UiTextProvider | null, locale: string): string {
+  const installed = installedProvider(), name = (provider?.assistantName ? provider : installed)?.assistantName?.();
+  if (name) return name;
+  for (const from of [provider, installed]) {
+    const found = from && findMessage(from, PLATFORM_TEXT_OWNER, "common.assistant.name", locale);
+    if (typeof found?.message === "string") return found.message;
+  }
+  return "Assistant";
+}
+
+/** A sentence's arguments, with the Assistant's name among them when the sentence has a place for it. */
 export function withAssistantName(provider: UiTextProvider, message: UiMessage, args: readonly TextArg[] | undefined, locale: string): readonly TextArg[] | undefined {
   if (!hasAssistantSlot(message)) return args;
-  const text = (provider.assistantName ? provider : installedProvider())?.assistantName?.(locale) ?? "Assistant";
-  return [...(args ?? []).filter(arg => arg.name !== ASSISTANT_SLOT), { name: ASSISTANT_SLOT, kind: "text", text }];
+  return [...(args ?? []).filter(arg => arg.name !== ASSISTANT_SLOT), { name: ASSISTANT_SLOT, kind: "text", text: assistantWord(provider, locale) }];
 }
 
 /** The same for a sentence that takes nothing else and is read outside a lookup. */
 export const fillAssistantName = (text: string, locale: string): string =>
-  text.replaceAll(`{${ASSISTANT_SLOT}}`, () => installedProvider()?.assistantName?.(locale) ?? "Assistant");
+  text.replaceAll(`{${ASSISTANT_SLOT}}`, () => assistantWord(null, locale));
 
 export interface Word {
   readonly owner: string | null;

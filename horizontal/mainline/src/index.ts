@@ -287,12 +287,13 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 
 export async function workLineContains(caller: ActionCallContext, client: MainlineClient, { subject, window }: WorkLineContainsRequest,
-  discovered?: readonly ActionView[]): Promise<{ on_line: boolean }> {
+  items?: MainlineItemPorts, discovered?: readonly ActionView[]): Promise<{ on_line: boolean }> {
   const reader: ActionCallContext = { ...caller, query_only: true };
   const directory = discovered ?? await lineSources(reader, client);
   const sources = directory.filter(view => isWorkEventSource(view) && view.action.subject_kinds.includes(subject.kind));
   const answers = await gatherWorkEvents(reader, client, window, sources);
-  return { on_line: answers.some(answer => answer.events?.some(event => !event.along_the_way && sameSubject(event.subject, subject))) };
+  const matches = answers.flatMap(answer => answer.events ?? []).filter(event => !event.along_the_way && sameSubject(event.subject, subject));
+  return { on_line: (await notPlaced(reader, client, items, window, directory, matches)).length > 0 };
 }
 
 /** What was left open and is in a work item, in an open one, in several or in one that is complete, is not open by itself: the item is, or is not. Before the window it then has no place on the line. */
@@ -422,7 +423,7 @@ export async function placeTask(caller: ActionExecutionContext, client: ActionCl
   const directory = await client.discover(caller);
   const visible = async () => (await readBackgroundTasks({ ...caller, query_only: true }, client, directory)).tasks.some(task => sameSubject(task.subject, request.task));
   if (request.to && request.item) await checkItemPlacement(caller, items!, request.task, request.item, visible);
-  const placed = request.to ? await placeServes(caller, client, { ...request, to: request.to }, directory) : { task: request.task, serves: await currentServes(caller, client, request.task, directory) };
+  const placed = request.to ? await placeServes(caller, client, { ...request, to: request.to }, directory, items) : { task: request.task, serves: await currentServes(caller, client, request.task, directory) };
   if (!request.item) return placed;
   const { items: held, undo } = await placeInItem(caller, items!, request.task, request.item, visible), changes = [...placed.undo ?? [], ...(undo ? [undo] : [])];
   return { ...placed, items: held, ...(changes.length ? { undo: changes } : {}) };
@@ -452,7 +453,7 @@ function servesParts(task: ActionSubject, directory: readonly ActionView[]): (ro
   return role => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
 }
 
-async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[]): Promise<TaskPlaceResult> {
+async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[], items?: MainlineItemPorts): Promise<TaskPlaceResult> {
   const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
   const part = servesParts(task, directory), list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
   if (!list || !change) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
@@ -460,7 +461,7 @@ async function placeServes(caller: ActionExecutionContext, client: ActionClient,
   const before = servesOf(await client.invoke(reader, list, { task }));
   if (to.kind === "event") {
     const event = to.subject!;
-    const membership = await workLineContains(reader, client, { subject: event, window: request.window! }, directory);
+    const membership = await workLineContains(reader, client, { subject: event, window: request.window! }, items, directory);
     if (!membership.on_line) throw mainlineErrors.event_unreadable("Event missing or unreadable on the work line", { key: "workbench.mainline.error.event-unreadable" });
     if (before.length === 1 && sameSubject(before[0]!, event)) return { task, serves: before };
   } else if (to.kind === "none" && !before.length) return { task, serves: [] };

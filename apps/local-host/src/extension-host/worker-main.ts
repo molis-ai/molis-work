@@ -68,7 +68,7 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
     ...(transaction.journal ? { journal: transaction.journal } : {}),
     get decision() { return transaction.decision(); },
     requests: Object.freeze({
-      done: transaction.requests.done,
+      done: transaction.requests.done, doneOf: transaction.requests.doneOf, onceEach: transaction.requests.onceEach,
       once<T>(request: unknown, make: () => T) {
         let answer!: { value: T; again: boolean };
         ownErrors(call => {
@@ -188,7 +188,6 @@ if (start.textProvider !== undefined) {
     ownerOfPrefix(prefix: string): string | null;
     message(owner: string, key: string, locale: string): string | null;
     defaultLocale(owner: string): string | null;
-    assistantName(locale: string): string | undefined;
     problem(problem: unknown): void;
   };
   let cachedProviderId = 0;
@@ -248,10 +247,7 @@ if (start.textProvider !== undefined) {
       return value;
     },
     // Asked anew for each call: the person may have named it since the last one.
-    assistantName: (locale: string) => {
-      const context = currentContext();
-      return (context && (locale === context.locale ? context.assistant : remote.assistantName(locale))) ?? "Assistant";
-    },
+    assistantName: () => currentContext()?.assistant ?? "",
     defaultLocale: (owner: string) => {
       if (!currentContext()) return null;
       const hit = defaultLocaleCache.get(owner);

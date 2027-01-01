@@ -17,7 +17,7 @@ import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plu
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { recordingTextModel, truncatedReply, wireText } from "./fixtures/recording-text-model.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -204,19 +204,6 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
-function cut(text: string): Response {
-  const events = [
-    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
-    { type: "message_stop" },
-  ];
-  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-    { headers: { "content-type": "text/event-stream" } });
-}
-
 async function outlineModel(t: test.TestContext, answer: () => Response | Promise<string>) {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   const model = await recordingTextModel(t, env.home, answer, env.withCatalog);
@@ -231,7 +218,7 @@ async function outlineModel(t: test.TestContext, answer: () => Response | Promis
 
 test("PPT returns a cut outline verbatim with the output-limit notice and leaves the deck untouched after one request", async t => {
   const raw = '  {"title":"Quarterly  review","slides":[{"title":"進捗 🟢\n  ';
-  const { client, id, before, requests } = await outlineModel(t, () => cut(raw));
+  const { client, id, before, requests } = await outlineModel(t, () => truncatedReply(raw));
   const source = "  Keep  both points\n以及换行  ";
   await assert.rejects(runWithLocale("ja", () => client.invoke(actions.outlineAi, { id, text: source, replace: true })), (error: unknown) => {
     assert.ok(error instanceof ActionError);
@@ -248,7 +235,7 @@ test("PPT returns a cut outline verbatim with the output-limit notice and leaves
 
 test("PPT sends the cut reply and both flags to the outline dialog via the project's HTTP route", async t => {
   const raw = '  {"title":"Quarterly  review","slides":[\n  ';
-  const { env, client, id, projectId, requests, before } = await outlineModel(t, () => cut(raw));
+  const { env, client, id, projectId, requests, before } = await outlineModel(t, () => truncatedReply(raw));
   // The test client normally keeps only an error's code and message. Read the body the dialog receives too.
   let details: unknown;
   const web = new LocalHostHttpClient({ origin: env.origin, controlToken: env.controlToken, fetch: async (url, init) => {

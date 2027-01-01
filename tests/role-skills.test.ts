@@ -31,6 +31,7 @@ import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/t
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { reply } from "./fixtures/fixture-replies.js";
 import { bodiesOf, declarationsOf, declaredPrompts, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
@@ -130,18 +131,6 @@ test("every Skill a built-in role carries or a built-in instruction follows is d
   assert.deepEqual(codingManifest.agent!.roles.filter(role => role.skills?.some(ref => ref.skill_id === "background-commands")).map(role => role.role_id), ["builder"]);
 });
 
-function sseReply(text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 600; i++) {
     const value = await read();
@@ -171,11 +160,11 @@ test("P1-04: AssistantService.send({ auto_skills: false }) omits role-skills fro
   installHostUiText();
   const h = await installedPackageHost();
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => sseReply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const parsed = JSON.parse(raw) as { tools?: Array<{ name: string }> };
     if (parsed.tools?.some(tool => tool.name === "read-capability")) requests.push(raw);
-    return sseReply();
+    return reply();
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const agentHost = new AgentHost({ prompts: homeAgentDefinitions(h.home).prompts, reviews: queue });

@@ -84,17 +84,23 @@ function relatedSnippet(content: string, terms: readonly Run[]): string {
   return snippetOf(content, best[0], marks).snippet;
 }
 
-function relatedDocuments(db: DatabaseSync, projectId: string, query: string, limit: number, snippets: boolean): Array<{ kind: string; object_id: string; snippet: string }> {
+function relatedDocuments(db: DatabaseSync, projectId: string, query: string, limit: number,
+  { only, snippets = false }: NonNullable<Parameters<SearchIndexPort["related"]>[3]> = {}): ReturnType<SearchIndexPort["related"]> {
   const plan = relatedQueryPlan(query);
-  if (!plan) return [];
-  const rows = prepareFtsStatement(db, `SELECT d.doc_id, d.kind, d.object_id FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
-    WHERE search_fts MATCH ? AND d.project_id = ? ORDER BY bm25(search_fts, 8.0, 1.0) LIMIT ?`).all(plan, projectId, limit) as Row[];
+  if (!plan || limit < 1) return [];
+  const rows: Array<{ doc_id: number; kind: string; object_id: string }> = [];
+  for (const row of prepareFtsStatement(db, `SELECT d.doc_id, d.kind, d.object_id FROM search_fts JOIN search_documents d ON d.doc_id = search_fts.rowid
+    WHERE search_fts MATCH ? AND d.project_id = ? ORDER BY bm25(search_fts, 8.0, 1.0), d.doc_id`).iterate(plan, projectId) as Iterable<Row>) {
+    const document = { doc_id: Number(row.doc_id), kind: str(row.kind), object_id: str(row.object_id) };
+    if (only && !only(document)) continue;
+    if (rows.push(document) === limit) break;
+  }
   const terms = relatedTerms(query), texts = new Map<string, string>();
-  const first = snippets ? rows.slice(0, RELATED_SNIPPETS).map(row => Number(row.doc_id)) : [];
+  const first = snippets ? rows.slice(0, RELATED_SNIPPETS).map(row => row.doc_id) : [];
   if (first.length) for (const row of prepareFtsStatement(db, `SELECT doc_id, content FROM search_documents WHERE content_policy = 'context' AND doc_id IN (${sqlPlaceholders(first.length)})`).all(...first) as Row[]) {
     texts.set(str(row.doc_id), relatedSnippet(str(row.content), terms));
   }
-  return rows.map(row => ({ kind: str(row.kind), object_id: str(row.object_id), snippet: texts.get(str(row.doc_id)) ?? "" }));
+  return rows.map(({ doc_id, kind, object_id }) => ({ kind, object_id, snippet: texts.get(str(doc_id)) ?? "" }));
 }
 
 export interface TextSearchIndexOptions { homeDirectory: string }
@@ -307,7 +313,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
     },
     catalog: (projectId, token, reader) => readCatalogPage(db, path, projectId, token, reader),
     search: input => executeTextSearch(db, orderState, input),
-    related: (projectId, query, limit, snippets = false) => relatedDocuments(db, projectId, query, limit, snippets),
+    related: (projectId, query, limit, options) => relatedDocuments(db, projectId, query, limit, options),
     clear: () => transaction(() => {
       const removed = Number((prepareFtsStatement(db, "SELECT COUNT(*) AS n FROM search_documents").get() as Row).n);
       db.exec("INSERT INTO search_fts (search_fts) VALUES ('delete-all'); DELETE FROM search_documents; DELETE FROM search_sources;");

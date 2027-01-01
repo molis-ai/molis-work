@@ -121,7 +121,8 @@ function pageLayout(scope: FrameScope) {
   const mutations = new MutationObserver(records => {
     const page = [...active].some(layout => layout.invalidatePage);
     if (page) for (const layout of active) layout.invalidatePage?.(records);
-    if (page || records.some(({ target }) => nearby(target))) queue();
+    // The shell marks a settled area without changing its geometry. Keep other mutations in the same batch.
+    if (page || records.some(({ target, attributeName }) => attributeName !== "data-unready" && nearby(target))) queue();
   });
   const sample = () => {
     scheduled = 0;

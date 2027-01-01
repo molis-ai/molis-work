@@ -60,7 +60,7 @@ const reply = (id, result) => say({ jsonrpc: "2.0", id, result }), tell = (metho
 const done = status => { const t = turn; turn = null; tell("turn/completed", { threadId: read().id, turn: { id: t, status, error: null } }); };
 lines(m => {
   if (m.method === "initialize") { note("clients", JSON.stringify({ version: m.params.clientInfo.version, cwd: process.cwd() })); return reply(m.id, {}); }
-  if (m.method === "thread/list") return reply(m.id, { data: [{ id: read().id, name: "Signup", cwd: read().cwd, updatedAt: 1797000000, status: { type: "notLoaded" } }], nextCursor: null });
+  if (m.method === "thread/list") return reply(m.id, { data: [{ id: read().id, name: null, preview: read().items[0]?.content?.[0]?.text ?? "Signup", cwd: read().cwd, updatedAt: 1797000000, status: { type: "notLoaded" } }], nextCursor: null });
   if (m.method === "thread/turns/list") return reply(m.id, { data: [{ id: "t1", status: "completed", startedAt: 1797000000, completedAt: 1797000000, items: read().items }], nextCursor: null });
   if (m.method === "thread/start") { fs.writeFileSync(file, JSON.stringify({ id: "01a29bf4-0000-7920-a60f-c403add62498", cwd: m.params.cwd, items: [] })); const made = () => reply(m.id, { thread: { id: read().id } }); return fs.existsSync(path.join(home, "late")) ? setTimeout(made, 1000) : made(); }
   if (m.method === "thread/resume") return fs.existsSync(path.join(home, "taken")) ? say({ jsonrpc: "2.0", id: m.id, error: { code: -32600, message: "thread t already has an active writer" } }) : reply(m.id, { thread: { id: "t" } });

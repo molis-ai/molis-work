@@ -177,7 +177,26 @@ export interface PluginDatabaseReader {
 export interface PluginRequestReader {
   /** What `once` kept for this key; null where nothing was done under it. */
   done<T>(operation: string, key: string): { readonly value: T } | null;
+  /** Those of `keys` that something was done under, asked at once: each `done` of an installed plugin is a round trip to the Host. */
+  doneOf(operation: string, keys: readonly string[]): readonly string[];
 }
+
+/** One statement with its values, handed over to be run later. */
+export interface PluginSqlStatement {
+  readonly sql: string;
+  readonly parameters?: readonly PluginSqlValue[];
+}
+
+/** A request whose work is statements and nothing else, so that nothing of the plugin's has to run between them. It keeps no answer. */
+export interface PluginStatementRequest extends Pick<PluginRequest, "operation" | "key" | "input"> {
+  /** `INSERT`, `UPDATE` or `DELETE`, in this order. */
+  readonly statements: readonly PluginSqlStatement[];
+  /** A read after them that has to find a row; where it finds none, the request was not done. */
+  readonly finds?: PluginSqlStatement;
+}
+
+/** `again`: it was done before, and nothing ran. `error`: why it was not done; nothing of it is left. */
+export type PluginStatementOutcome = { readonly again: boolean } | { readonly error: unknown };
 
 /** A request that is done once, whoever repeats it. */
 export interface PluginRequest {
@@ -200,6 +219,11 @@ export interface PluginRequestWriter extends PluginRequestReader {
    * is refused (`actions.request_reused`): it is neither done nor answered with what somebody else asked for.
    */
   once<T>(request: PluginRequest, make: () => T): { readonly value: T; readonly again: boolean };
+  /**
+   * `once` for many requests whose work is statements alone, in their order and in one round trip of an installed plugin. Each is done by itself: one
+   * that fails is undone alone, is not recorded and is answered with its error, and the next one runs. What ends the transaction ends the call.
+   */
+  onceEach(requests: readonly PluginStatementRequest[]): readonly PluginStatementOutcome[];
 }
 
 /**
@@ -342,8 +366,21 @@ export interface PluginDatabaseDeclaration {
   readonly write_permission: string;
 }
 
+/** From which table of the plugin's to which other one its rows go, and the column of each that holds a row's id. An id is unique, never null, and the same in both. */
+export interface RowMove {
+  readonly from: string;
+  readonly key: string;
+  readonly to: string;
+  readonly to_key: string;
+}
+
 /** A plugin's own library in each partition (`databases.partition`). */
 export interface PartitionPluginDatabaseDeclaration extends PluginDatabaseDeclaration {
+  /**
+   * The tables whose rows this version or an earlier one copied to another table (`moveRows` of the SDK), every step since the first version. By it
+   * the platform counts what was copied, instead of taking the plugin's word for it. Omitted, no rows go from one table to another.
+   */
+  readonly moved?: readonly RowMove[];
   /**
    * What a project's deletion confirmation says goes with this library, and where its step runs among the others. The platform removes
    * the whole file; omitted, the confirmation names the plugin.

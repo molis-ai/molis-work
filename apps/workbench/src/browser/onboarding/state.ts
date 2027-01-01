@@ -228,6 +228,7 @@ export class Page {
   at: At = "ask";
   /** The round changes a project the person has: adds to it, or tidies it. */
   tidy = false;
+  spaceError: Problem = "";
   /** A folder was opened as the project, so the materials step names it. */
   opened = false;
   title = "";

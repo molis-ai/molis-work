@@ -58,6 +58,17 @@ export function openPersonSettings(home: string, options: { now?: () => Date } =
   return new PersonSettingsStore(openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES), options.now ?? (() => new Date()));
 }
 
+/** One installation's settings, as they are, into another Home, where a copy of its plugin runs. What only names an account or a secret stays behind: neither is there. */
+export function copyPersonSettings(from: string, to: string, installId: string): void {
+  const source = openHomeBlockDatabase(from, PERSON_SETTINGS_HOME_TABLES);
+  try {
+    const rows = source.prepare("SELECT * FROM person_settings WHERE install_id = ? AND kind IN ('preference', 'local_path')").all(installId) as unknown as Parameters<typeof upsertSetting>[1][];
+    if (!rows.length) return;
+    const target = openHomeBlockDatabase(to, PERSON_SETTINGS_HOME_TABLES);
+    try { for (const row of rows) upsertSetting(target as unknown as SyncDatabase, row); } finally { target.close(); }
+  } finally { source.close(); }
+}
+
 /** The caller fields checked before reading or writing an installation's person settings. */
 export type PersonSettingsCaller = LocalPersonCaller & {
   readonly query_only?: boolean;

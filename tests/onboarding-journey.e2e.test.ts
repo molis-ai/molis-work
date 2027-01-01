@@ -332,6 +332,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await nextRange();
   assert.equal(await evaluate(table), null, "the table is outside the seven-day range");
   await untick(page, "document");
+  assert.equal(await evaluate("document.querySelector('[data-action=read]').disabled"), true, "no file is selected");
   await nextRange();
   assert.equal(await evaluate(table), "false");
   assert.deepEqual(page.round(await page.id()).sources.find(s => s.kind === "documents")!.excluded?.sort(), ["documents.md", "名单.csv"]);
@@ -352,20 +353,29 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await untick(page, "table");
   await click("[data-action=back]"); await waitFor(on("ask"));
   await setFiles("#ob-pick-files", [join(dir, ".env")]);
-  await waitFor(`${on("ask")} && ${text(".ob-chip")} === ${JSON.stringify(zh("workbench.arrange.files-n", { n: 3 }))}`);
+  await waitFor(`${on("ask")} && ${text(".ob-chip")} === ${JSON.stringify(zh("workbench.arrange.materials.partial", { name: zh("workbench.arrange.files-n", { n: 3 }), n: 2 }))}`);
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor("document.querySelectorAll('.ob-chip').length === 2");
   await write("#ob-wish", WISH);
   await waitSaved(page, WISH);
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(`${on("ask")} && document.querySelectorAll('.ob-chip').length === 2 && document.querySelector('#ob-wish').value === ${JSON.stringify(WISH)}`);
+  const chats = ["签到.txt", "场地.txt"].map(name => join(dir, name));
+  await writeFile(chats[0]!, "签到处改在北门"); await writeFile(chats[1]!, "活动在小剧场");
+  await setFiles("#ob-pick-chat", chats);
+  await waitFor("document.querySelectorAll('.ob-chip').length === 3");
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "false"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "false"], ["kind:secret", "1 份可能包含密码的文件", "true"], ["source:chat", "2 个文件", "true"]]);
   assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
   await click("#ob-files summary");
-  await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 5");
+  await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 7");
+  const group = '[data-group="source:chat"]', venue = '[data-file="chat"][data-path="场地.txt"]';
+  await click(group);
+  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('[data-file=chat]:checked')`);
+  await click(venue);
+  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
   await everyWidth("materials");
   await click("[data-action=read]");
   await waitFor(on("held"), 20_000);
@@ -376,6 +386,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   const { sources } = page.round(await page.id()), digest = (body: string) => createHash("sha256").update(body).digest("hex");
   assert.deepEqual(new Map(sources.find(source => source.kind === "directory")!.references!.map(ref => [ref.path, ref.original.sha256])), new Map(["甲", "乙"].map(part => [`资料/${part}/笔记.md`, digest(note + part)])));
   assert.deepEqual(sources.find(source => source.kind === "files")!.references!.map(ref => [ref.path, ref.secret_mode ?? null]).sort(), [[".env", "strip"], ["笔记.md", null]], "the unticked table is not read");
+  assert.deepEqual(sources.find(source => source.kind === "chat")!.references!.map(ref => [ref.path, ref.original.sha256]), [["场地.txt", digest("活动在小剧场")]]);
   assert.ok(!page.model.bodies.some(body => body.includes("not-a-real-value")), "no value of it reaches the model");
   await press("Enter"); await waitFor(on("plan"), 20_000); await press("Enter");
   await enter(page);

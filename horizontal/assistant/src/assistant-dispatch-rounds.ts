@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { askingNobody, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentRoundOver, isTerminalAgentPhase, type AgentActionReviewControl, type AgentChosenTaker, type AgentRunRef, type AgentRunView, type AgentSessionRef, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -122,9 +122,10 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const relayed = intent?.byHost && intent.id && (!intent.event || relaysWords(intent)) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
   const own_words = intent?.byHost && !resume && text.trim() ? text : undefined;
+  const { handed_for } = asHanded(deps.store, work, { host: intent?.byHost === true });
   const executor = await deps.executorOf(work, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
-    pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, given: work.opened_by ? givenWith(work) : undefined,
+    pieces_of_work: intent?.event?.source === "delegation" && intent.event.asks_nobody ? askingNobody(handed_for) : handed_for, given: work.opened_by ? givenWith(work) : undefined,
     tells: tellsOf(!intent?.byHost),
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });

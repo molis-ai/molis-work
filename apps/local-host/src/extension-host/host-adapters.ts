@@ -138,7 +138,8 @@ function transactionForm(handle: PluginDatabaseTransaction, token: string): Exte
     run: (sql, parameters) => handle.run(sql, parameters as never),
     ...(journal ? { journal } : {}),
     decision: () => handle.decision,
-    requests: { done: (operation, key) => handle.requests.done(operation, key), once: (request, make) => handle.requests.once(request as never, () => make()) },
+    requests: { done: (operation, key) => handle.requests.done(operation, key), doneOf: (operation, keys) => handle.requests.doneOf(operation, keys),
+      once: (request, make) => handle.requests.once(request as never, () => make()), onceEach: requests => handle.requests.onceEach(requests as never) },
     savepoint: body => handle.savepoint(() => ({ keep: body() === true, value: undefined })),
   };
 }
@@ -193,7 +194,7 @@ interface HostUiText {
   ownerOfPrefix(prefix: string): string | null;
   message(owner: string, key: string, locale: string): string | null;
   defaultLocale(owner: string): string | null;
-  assistantName?(locale: string): string;
+  assistantName?(): string;
   problem?(problem: unknown): void;
 }
 const hostUiText = (): HostUiText | undefined => Reflect.get(globalThis, UI_TEXT_SYMBOL) as HostUiText | undefined;
@@ -216,16 +217,17 @@ export const hostUiTextBridge = {
       locale,
       intl: locale !== null ? provider.intlLocale?.(locale) : undefined,
       noContext: provider.noContext(),
-      assistant: locale !== null ? provider.assistantName?.(locale) : undefined,
+      assistant: provider.assistantName?.(),
     };
   },
   intlLocale: (tag: string) => hostUiText()?.intlLocale?.(tag),
   ownerOfPrefix: (prefix: string) => hostUiText()?.ownerOfPrefix(prefix) ?? null,
   message: (owner: string, key: string, locale: string) => hostUiText()?.message(owner, key, locale) ?? null,
   defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,
-  assistantName: (locale: string) => hostUiText()?.assistantName?.(locale),
   problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
 };
+/** The same for a plugin whose words are the person's: one it does not find is told to nobody, for its name may be what they wrote. */
+export const quietUiTextBridge = { ...hostUiTextBridge, problem: () => {} };
 
 // ---------------------------------------------------------------------------
 // Per-plugin Host call scope and channel

@@ -782,25 +782,59 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   return names;
 }
 const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
-/** Follow the indexed type to the UI namespace. A property name alone says nothing about its owner. */
-function sdkUiType(type: ts.TypeNode, readModule: ReadModule, seen = new Set<ts.TypeNode>()): boolean {
-  if (seen.has(type)) return false;
-  seen.add(type);
-  if (ts.isParenthesizedTypeNode(type)) return sdkUiType(type.type, readModule, seen);
-  if (ts.isImportTypeNode(type)) return type.isTypeOf && !type.qualifier && ts.isLiteralTypeNode(type.argument)
-    && ts.isStringLiteral(type.argument.literal) && type.argument.literal.text === SDK_UI;
-  if (ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName)) {
-    const name = type.exprName.text;
-    return type.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)
-      && node.moduleSpecifier.text === SDK_UI && node.importClause?.namedBindings && ts.isNamespaceImport(node.importClause.namedBindings)
-      && node.importClause.namedBindings.name.text === name);
+/** Walk each intersection arm with the member being indexed. A Pick of icons says nothing about a local t. */
+function sdkUiType(type: ts.TypeNode, member: string, readModule: ReadModule): boolean {
+  type Arguments = ReadonlyMap<string, ts.TypeNode>;
+  function selected(keys: ts.TypeNode, args: Arguments, seen = new Set<ts.TypeNode>()): boolean | undefined {
+    if (seen.has(keys)) return;
+    const next = new Set(seen).add(keys);
+    if (ts.isParenthesizedTypeNode(keys)) return selected(keys.type, args, next);
+    if (ts.isLiteralTypeNode(keys)) return nameOf(keys.literal) === member;
+    if (ts.isUnionTypeNode(keys)) {
+      const choices = keys.types.map(part => selected(part, args, next));
+      return choices.includes(true) ? true : choices.includes(undefined) ? undefined : false;
+    }
+    if (!ts.isTypeReferenceNode(keys) || !ts.isIdentifier(keys.typeName)) return;
+    const argument = args.get(keys.typeName.text);
+    if (argument) return selected(argument, args, next);
+    const alias = declaration(keys.typeName, readModule);
+    if (alias && ts.isTypeAliasDeclaration(alias)) return selected(alias.type, args, next);
   }
-  if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
-  const alias = declaration(type.typeName, readModule);
-  if (alias) return ts.isTypeAliasDeclaration(alias) && sdkUiType(alias.type, readModule, seen);
-  // These TypeScript utilities keep the origin of the properties that can still be indexed.
-  return ["Pick", "Omit", "Readonly", "Partial", "Required"].includes(type.typeName.text)
-    && !!type.typeArguments?.[0] && sdkUiType(type.typeArguments[0], readModule, seen);
+  function fromSdk(type: ts.TypeNode, args: Arguments, seen: ReadonlySet<ts.TypeNode>): boolean {
+    if (seen.has(type)) return false;
+    const next = new Set(seen).add(type);
+    if (ts.isParenthesizedTypeNode(type)) return fromSdk(type.type, args, next);
+    if (ts.isIntersectionTypeNode(type)) return type.types.some(part => fromSdk(part, args, next));
+    if (ts.isImportTypeNode(type)) return type.isTypeOf && !type.qualifier && ts.isLiteralTypeNode(type.argument)
+      && ts.isStringLiteral(type.argument.literal) && type.argument.literal.text === SDK_UI;
+    if (ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName)) {
+      const name = type.exprName.text;
+      return type.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)
+        && node.moduleSpecifier.text === SDK_UI && node.importClause?.namedBindings && ts.isNamespaceImport(node.importClause.namedBindings)
+        && node.importClause.namedBindings.name.text === name);
+    }
+    if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+    const argument = args.get(type.typeName.text);
+    if (argument) return fromSdk(argument, args, next);
+    const alias = declaration(type.typeName, readModule);
+    if (alias) {
+      if (!ts.isTypeAliasDeclaration(alias)) return false;
+      const params = new Map<string, ts.TypeNode>();
+      alias.typeParameters?.forEach((param, i) => {
+        const arg = type.typeArguments?.[i] ?? param.default;
+        if (arg) params.set(param.name.text, ts.isTypeReferenceNode(arg) && ts.isIdentifier(arg.typeName) ? args.get(arg.typeName.text) ?? arg : arg);
+      });
+      return fromSdk(alias.type, params, next);
+    }
+    const utility = type.typeName.text, [base, keys] = type.typeArguments ?? [];
+    if (!base || !["Pick", "Omit", "Readonly", "Partial", "Required"].includes(utility)) return false;
+    if (keys) {
+      const included = selected(keys, args);
+      if (utility === "Pick" && included === false || utility === "Omit" && included === true) return false;
+    }
+    return fromSdk(base, args, next);
+  }
+  return fromSdk(type, new Map(), new Set());
 }
 /** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
 const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadModule) => source.statements.some(node => {
@@ -812,7 +846,7 @@ const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadMo
   }
   return ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name: own, type }) => nameOf(own) === name && !!type
     && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal)
-    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, readModule));
+    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, type.indexType.literal.text, readModule));
 });
 /** The names under which a file has the SDK's translator from a neighbour instead of from the SDK. */
 function handedOnTranslators(source: ts.SourceFile, readModule?: ReadModule) {

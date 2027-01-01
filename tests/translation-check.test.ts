@@ -248,12 +248,23 @@ test("122-4 an indexed translator type must come from the SDK UI, even through a
     'type Ports = Pick<typeof controls, "t" | "tryUiText">; export type { Ports as Tools };',
     'export type Tools = Readonly<Pick<typeof controls, "t" | "tryUiText">>;',
     'export type Tools = Required<Partial<Omit<typeof controls, "icon">>>;',
+    'export type Tools = Pick<typeof controls, "icon" | "tryUiText"> & Pick<typeof controls, "t">;',
+    'type Port<K extends keyof typeof controls> = Pick<typeof controls, K>; export type Tools = Port<"t"> & Port<"tryUiText">;',
   ]) {
     const sdk = scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; ' + shape);
     assert.deepEqual(sdk.calls.map(call => call.key), ["alpha.page.id", "alpha.page.other"], shape);
     assert.equal(sdk.problems.length, 2, shape);
     assert.deepEqual(scan('import type * as controls from "./local.js"; ' + shape).calls, [], shape);
   }
+  const mixed = (parts: string) => scan('import type * as sdk from "@molis-ai/molis-work-plugin-sdk/ui"; type Local = typeof import("./local.js"); ' + parts);
+  for (const shape of [
+    'export type Tools = Pick<typeof sdk, "icon"> & Local;',
+    'type Hidden = "t" | "tryUiText"; export type Tools = Local & Omit<typeof sdk, Hidden>;',
+    'type Port<K extends keyof typeof sdk> = Pick<typeof sdk, K>; export type Tools = Port<"icon"> & Local;',
+  ]) assert.deepEqual(mixed(shape).calls, [], shape);
+  const split = mixed('export type Tools = Readonly<Pick<Local, "t"> & Pick<typeof sdk, "tryUiText">>;');
+  assert.deepEqual(split.calls.map(call => call.key), ["alpha.page.other"]);
+  assert.equal(split.problems.length, 1);
   assert.deepEqual(scan('import type * as controls from "@molis-ai/molis-work-plugin-sdk/ui"; type Readonly<T> = typeof import("./local.js"); export type Tools = Readonly<typeof controls>;').calls, []);
   assert.deepEqual(scan('export type Tools = typeof import("@molis-ai/molis-work-plugin-sdk/ui");').calls.map(call => call.key),
     ["alpha.page.id", "alpha.page.other"]);

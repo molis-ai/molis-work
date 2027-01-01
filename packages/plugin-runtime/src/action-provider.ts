@@ -177,18 +177,18 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   };
 }
 
-const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "Plugin is disabled in this project", text_key: "common.error.plugin-disabled" } as const;
+const OFF_HERE: Extract<ActionAvailability, { available: false }> = { available: false, code: "actions.plugin_disabled", reason: "Plugin is disabled in this project", text_key: "common.error.plugin-disabled" };
 
 /**
  * Keep the current manifest's references while the plugin is off in this project (decision 92 ②). The directory offers none of them.
- * A direct call gets the project's refusal before any plugin code runs. Enabling the plugin withdraws this registration.
+ * A direct call gets the project's refusal (`off`) before any plugin code runs. Enabling the plugin withdraws this registration.
  */
 export function registerPluginOffHere(registry: ActionRegistryPort, manifest: PluginManifest,
-  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string }): () => void {
-  const refuse = () => { throw actionErrorFromAvailability(OFF_HERE); };
+  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string }, off = OFF_HERE): () => void {
+  const refuse = () => { throw actionErrorFromAvailability(off); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({
-    provider: { ...provider, call_refusal: OFF_HERE, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
+    provider: { ...provider, call_refusal: off, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },
     definitions: actions,
     handlers: actions.map(definition => ({ capability_id: definition.capability_id, handle: refuse })),
   });

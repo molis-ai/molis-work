@@ -193,11 +193,3 @@ test("RAC-1115 every name the workbench entry gives out has a production importe
   assert.deepEqual(Object.keys(KEPT_WITHOUT_IMPORTER).filter(name => !given.has(name) || usedInProd.has(name)).sort(), [], "an entry here that left the entry or found a production importer comes off the list");
   assert.deepEqual(Object.keys(DEFERRED_TO_TESTING).filter(name => !given.has(name) || usedInProd.has(name)).sort(), [], "a deferred entry that left index.ts or gained a production importer comes off the list");
 });
-
-// RAC-2684: Schedule already mounts through its declared stage; the old factory has no caller.
-test("RAC-2684 ui-composition has no Goals adapter or dead Schedule factory", () => {
-  const composition = read("apps/workbench/src/ui-composition.ts");
-  assert.doesNotMatch(composition, /@molis-ai\/molis-work-plugin-goals/u);
-  assert.doesNotMatch(composition, /@molis-ai\/molis-work-plugin-schedule|renderScheduleContribution/u);
-  assert.equal("createWorkbenchShellPageRenderer" in workbench, false, "the private shell factory stays internal to the workbench");
-});

@@ -132,6 +132,8 @@ export class SandboxSpace {
   readonly #storage: PartitionPrivateStorage;
   readonly #kept: StudioSandboxKept[] = [];
   readonly #beside: PluginManifest[] = [];
+  /** The codes the plugins beside the draft refused with. */
+  readonly #refusedBeside = new Set<string>();
   readonly #releases: Array<() => void> = [];
   #active = true;
   readonly #lacked = new Set<string>();
@@ -188,9 +190,16 @@ export class SandboxSpace {
       // What it needs of others is there or not in the room, which answers for it on the call.
       definitions: (manifest.actions ?? []).map(definition => ({ ...definition, action: { ...definition.action, required_actions: undefined, required_roles: undefined } })),
       handlers: (manifest.actions ?? []).map(({ capability_id, action }) => action.effect === "external_send" ? { capability_id, handle: this.#keepSend(plugin_uuid, capability_id) }
-        : { capability_id, handle: async (caller, input) => { await caller.beforeEffect(); return call(capability_id, input, caller.signal); } }),
+        : { capability_id, handle: async (caller, input) => {
+          await caller.beforeEffect();
+          try { return await call(capability_id, input, caller.signal); }
+          catch (error) { if (error instanceof ActionError) this.#refusedBeside.add(error.code); throw error; }
+        } }),
     }));
   }
+
+  /** Whether a plugin beside the draft refused with this code: the draft that gives it only hands it on. */
+  refusedBeside(code: string): boolean { return this.#refusedBeside.has(code); }
 
   /**
    * What a plugin here looked for since this was last asked and did not find, though the person's own space may have it: a service by its name (on a copy

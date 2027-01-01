@@ -30,11 +30,12 @@ export async function studioHome(t: TestContext) {
     assert.deepEqual(build.errors, []);
     return draft;
   };
-  const install = async (bundle: PluginPackageBundle) => {
+  /** `trial`: only to try, as what the draft of this name makes. */
+  const install = async (bundle: PluginPackageBundle, trial?: { readonly ref: string }) => {
     const base = `/projects/${PERSONAL_SPACE_PROJECT_ID}`, answer = async <T>(response: Response) => { assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
     const { page_id } = await answer<{ page_id: string }>(await f.request(base + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: maker.id } }));
     const sheet = (body: unknown) => f.request(base + "/api/host/plugin-page-install", { method: "POST", headers: { "x-molis-context-page": page_id }, body });
-    const { preview_id } = await answer<{ preview_id: string }>(await sheet({ operation: "preview", bundle }));
+    const { preview_id } = await answer<{ preview_id: string }>(await sheet({ operation: "preview", bundle, ...(trial ? { trial } : {}) }));
     await answer(await sheet({ operation: "confirm", preview_id }));
   };
   const installed = (plugin: string, capability_id: string, input: unknown = {}, space: { readonly project_id: string; readonly reference: typeof personal.reference } = personal) => f.host.actionClient(space.reference).invoke({ ...person(space.project_id), permissions: ["signin:read", "signin:write", "expenses:read", "expenses:write", "money:read", "money:write", "files:read", "files:write"] }, { capability_id, provider_id: plugin }, input);

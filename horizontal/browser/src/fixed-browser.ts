@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
-import { constants, existsSync } from "node:fs";
+import { constants, existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -98,16 +98,26 @@ const homeBrowserPrograms = (home: string) => path.join(home, "browser", "progra
 /** The browser the side panel and QA drive: the person's own, else the one that was fetched. */
 export const homeBrowser = (home: string): LocatedBrowser | null => locateBrowser() ?? locateFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER);
 
+function realOrResolved(target: string): string {
+  const resolved = path.resolve(target);
+  try { return realpathSync(resolved); } catch {
+    const parent = path.dirname(resolved);
+    return parent === resolved ? resolved : path.join(realOrResolved(parent), path.basename(resolved));
+  }
+}
+
 /**
  * The browser this Home drives, for a program that must not be told of this Home: the person's own is where it is; one this Home fetched is copied
  * into `folder`, which the caller made and deletes. Null when there is none.
  */
 export async function lendHomeBrowser(home: string, folder: string, found: LocatedBrowser | null = homeBrowser(home)): Promise<LocatedBrowser | null> {
-  const fetched = homeBrowserPrograms(home);
-  if (!found?.path.startsWith(fetched + path.sep)) return found;
+  if (!found) return null;
+  const fetched = realOrResolved(homeBrowserPrograms(home)), located = realOrResolved(found.path);
+  const relative = path.relative(fetched, located);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return found;
   const lent = path.join(folder, "browser-programs");
   await fs.cp(fetched, lent, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
-  return { ...found, path: path.join(lent, path.relative(fetched, found.path)) };
+  return { ...found, path: path.join(lent, relative) };
 }
 
 export const fetchHomeBrowser = (home: string, signal?: AbortSignal): Promise<LocatedBrowser> => fetchFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER, signal ? { signal } : {});

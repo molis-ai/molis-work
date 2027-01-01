@@ -226,7 +226,7 @@ function checkCardEnable(value: unknown, at: string): void {
 
 function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, state: SurfaceGroup["state"], at: string): SurfacePluginCard {
   if (!owner) throw malformed(at);
-  const card = closed(value, at, ["revision", "summary", "note", "start", "open", "enable", "lede", "rest"]);
+  const card = closed(value, at, ["revision", "summary", "note", "start", "open", "enable", "on_trial", "lede", "rest"]);
   if ((state === "disabled" || state === "undeclared") && (card.summary !== undefined || card.start !== undefined || card.lede !== undefined)) throw malformed(at);
   if ((card.start !== undefined || card.lede !== undefined) && card.summary === undefined) throw malformed(at);
   if (card.rest !== undefined && (!Number.isSafeInteger(card.rest) || (card.rest as number) < 1 || card.summary === undefined)) throw malformed(`${at}.rest`);
@@ -245,6 +245,7 @@ function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, 
     if (state !== "disabled") throw malformed(`${at}.enable`);
     checkCardEnable(card.enable, `${at}.enable`);
   }
+  if (card.on_trial !== undefined && (card.on_trial !== true || state !== "disabled")) throw malformed(`${at}.on_trial`);
   return value;
 }
 

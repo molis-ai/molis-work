@@ -32,7 +32,7 @@ import {
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { closePartitionLibraries } from "./plugin-home-database-client.js";
-import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
+import { notePartitionInstalls, pluginInstallRecords, pluginOffHere } from "./plugin-install-records.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { bindDeclaredDefaults, type PartitionPluginEntry, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
@@ -671,7 +671,7 @@ async function reconcileDisabledPlugin(
     opened.off.delete(pluginId);
   } else if (entry && !alreadyOff && state.open.get(partitionId) === opened && !state.releasing.has(partitionId) && !state.installing.has(key)) {
     opened.off.set(pluginId, registerPluginOffHere(opened.ports.actions.registry, entry.definition.manifest,
-      { provider_id: providerOf(entry), plugin_install_id: installIdentity(entry.definition.manifest), project_id: partitionId }));
+      { provider_id: providerOf(entry), plugin_install_id: installIdentity(entry.definition.manifest), project_id: partitionId }, pluginOffHere(state.host.home, partitionId, pluginId)));
   }
   return { aborted: false, waited };
 }

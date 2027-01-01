@@ -1,5 +1,5 @@
 import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
-import { stopSdkRun } from "./prologue-common.js";
+import { commandEndOf, stopSdkRun } from "./prologue-common.js";
 import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
@@ -8,13 +8,13 @@ import { answerProblems } from "./prologue-questions.js";
 import { sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { projectInputReceipts, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
+import { projectInputReceipts, WORKSPACE_COMMAND_RECEIPT_KIND, type WorkspaceCommandRecord, type ModelEvent, type Runtime, type Session, type SubagentHandle, isTerminalEventType, type SubagentStartedObserver, type ExactRef } from "@prologue/sdk";
 import { agentUsageFieldCoverage, isTerminalAgentPhase, type AgentRunPhase, type AgentRunRef, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentsCapability, type AgentFrozenSubagentRole, type AgentSubagentAttemptSummary, type AgentSubagentRetrySource, type AgentSubagentView, type AgentStartExecution, type AgentUsageCoverage, type AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import type { PrologueRuntimePort } from "./prologue-node-kit.js";
+import { readResource, type PrologueRuntimePort } from "./prologue-node-kit.js";
 import { planPrefix } from "./prologue-session-index.js";
 import { isDeepStrictEqual } from "node:util";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -377,6 +377,17 @@ function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): Chi
   };
 }
 
+/** How the commands of a child that is over ended, by their own receipts: its steps do not say. One whose receipt cannot be read goes without. */
+async function readEnds(runtime: Runtime, { latest }: ChildLedgerFacts, events: readonly ModelEvent[]): Promise<void> {
+  const open = new Map(latest.activity.filter(item => item.activity_kind === "command" && item.state === "completed" && item.command_end === undefined).map(item => [item.call_id, item]));
+  for (const event of events) {
+    const item = event.type === "command-receipt" ? open.get(event.callId) : undefined;
+    if (!item || event.type !== "command-receipt") continue;
+    const { kind, receipt } = await readResource(runtime, event.receiptRef).catch(() => ({})) as Partial<WorkspaceCommandRecord>;
+    if (kind === WORKSPACE_COMMAND_RECEIPT_KIND && receipt?.commandId === event.commandId) item.command_end = commandEndOf({ exit_code: receipt.exitCode ?? null, timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}) });
+  }
+}
+
 function childView(
   run: AgentRunRef,
   child: SubagentHandle,
@@ -474,8 +485,9 @@ export function createPrologueSubagents(
   // changes (a retry, a continuation, a state), so its facts are read once per handle instead of on every list (105-2 ①). The facts
   // stay the SDK's: they live as long as its register keeps the handle and are read again after a restart.
   const settled = new WeakMap<SubagentHandle, ChildLedgerFacts>();
-  const remember = (child: SubagentHandle, facts: ChildLedgerFacts) => {
-    if (facts.attempts.every(attempt => attempt.sealed)) settled.set(child, facts);
+  const remember = async (child: SubagentHandle, attempts: PrologueSubagentProjection["attempts"]) => {
+    const facts = childLedgerFacts(attempts);
+    if (facts.attempts.every(attempt => attempt.sealed)) { await readEnds(runtime, facts, attempts.at(-1)!.events); settled.set(child, facts); }
     return facts;
   };
   // Reading the parent and the ledger can span either side of reconciliation. Refresh the same attempt only.
@@ -484,7 +496,7 @@ export function createPrologueSubagents(
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
     const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
     const current = currentAttempt(child, childOf(run, child.ref.id));
-    const view = childView(run, current, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
+    const view = childView(run, current, provenance, new Map(provenance.roles), defaultMaxTurns, await remember(child, attempts), hooks);
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
   const projectChildren = async (groups: Iterable<{ parent: AgentRunRef; children: readonly SubagentHandle[] }>) => {
@@ -494,7 +506,7 @@ export function createPrologueSubagents(
       if (!children.length) continue;
       const provenance = await provenanceOf(parent), roles = new Map(provenance.roles);
       for (const child of children) {
-        const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
+        const facts = settled.get(child) ?? await remember(child, (await readChildLedger(runtime, child)).attempts);
         rows.push({ parent, child, provenance, roles, facts });
       }
     }

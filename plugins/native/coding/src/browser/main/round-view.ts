@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, roundChecks, type AgentSavedHistoryRun, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,13 +7,13 @@ import type { RoundOutcomes } from "../../rounds.js";
 import { createRoundReading, roundMenuHtml, spell, type ReadContext, type ReadRun, type StepAnswer } from "../../page/round-reading.js";
 import { codingTimelineWords } from "../../page/timeline-words.js";
 import { shownChildStep } from "../../shown-round.js";
-import { roundChangesHtml, type ChangeData } from "../change-view.js";
+import { fileChangeHtml, type ChangeData } from "../change-view.js";
 import { el } from "../dom.js";
 import { subtaskDescription } from "../subagents.js";
 import { api, lookedPlaces, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
-import { waitsForCommit } from "../../round-checks.js";
+import { helpersIn, waitsForCommit } from "../../round-checks.js";
 import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
 import type { ActivityView, RunView } from "./shapes.js";
@@ -34,6 +34,12 @@ interface RoundParts { readonly process: HTMLElement; readonly after: HTMLElemen
 /** The model is quiet for this long before the round says so. */
 const QUIET_AFTER_SECONDS = 20;
 const PART = { process: "[data-coding-process]", after: "[data-coding-after]", now: "[data-coding-now]" } as const;
+
+/** What the round's sub-tasks did in its own folder, as far as the page has read it. */
+const helpersOf = ({ s }: Page, { ref, frozen }: { readonly ref: { readonly run_id: string }; readonly frozen?: WriteRun["frozen"] }) => helpersIn(frozen?.directory?.canonical_path, s.subagentGroups.find(found => found.run_id === ref.run_id)?.children ?? []);
+
+/** What a round's checks came to, by everything of it the page has: what is offered under it and what a press then goes by are one judgement. */
+export const checksOf = (page: Page, run: WriteRun & { readonly ref: { readonly run_id: string } }) => roundChecks(run, helpersOf(page, run));
 
 /** What a page does with the reading of its rounds: draw them again without disturbing the person, and answer what is pressed in them. */
 export function createRoundView(page: Page) {
@@ -93,11 +99,11 @@ export function createRoundView(page: Page) {
     return drawParts(block, run, nodes, stand, prep);
   }
   /** Draws a saved copy of another device's round, with nothing in it to press. */
-  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[]): RoundParts => drawParts(block, run, nodes, { last: false, goesOn: false, planOpen: false, commits: false }, undefined, true);
+  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[], last: boolean): RoundParts => drawParts(block, run, nodes, { last, goesOn: false, planOpen: false, commits: false }, undefined, true);
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
-    const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
+    const { last: newest, ...where } = stand, context: ReadContext = { ...where, newest, writing: !over && replyInHand(run) !== undefined, children, helpers: helpersOf(page, run), checks: checksOf(page, run), answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
       ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);
@@ -169,10 +175,14 @@ export function createRoundView(page: Page) {
     else if (button) void check(button);
   }, true);
 
+  /** What a round changed is read once for all its files, while any of them is wanted. */
+  let changeset: { readonly of: string; readonly body: Promise<ChangeData> } | undefined;
   const changes = bindReadingChanges(turns, {
     opening: () => page.s.follow.release(),
-    async read(id, signal) {
-      const run = id.slice(id.indexOf(":") + 1, id.lastIndexOf("@")), body = await api<ChangeData>(page, sessionPath(page.s.current, run) + "/changeset", "GET", undefined, signal), html = roundChangesHtml(body);
+    async read(id, signal, button) {
+      const run = id.slice(id.indexOf(":") + 1, id.lastIndexOf("@")), of = page.s.current + id.slice(0, id.lastIndexOf(":"));
+      if (changeset?.of !== of) { const mine = changeset = { of, body: api<ChangeData>(page, sessionPath(page.s.current, run) + "/changeset") }; mine.body.catch(() => { if (changeset === mine) changeset = undefined; }); }
+      const html = fileChangeHtml(await changeset.body, button.dataset.codingFile ?? "");
       // Coloured once it stands in the page.
       requestAnimationFrame(() => { const region = turns.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`); if (region && !signal.aborted) paintDiffs(page, region); });
       return html;

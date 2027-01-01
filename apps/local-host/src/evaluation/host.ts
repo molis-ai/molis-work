@@ -94,7 +94,7 @@ export function benchEnvironment(own: string, temporary: string, env: NodeJS.Pro
 /** Waits for the programs that still name one of these folders, and ends by its own id each that does not go. Windows has no `ps`: there the folders are only tried again. */
 async function endLeftIn(folders: readonly string[]): Promise<void> {
   if (process.platform === "win32") return;
-  const left = () => new Promise<number[]>(resolve => execFile("/bin/ps", ["-axo", "pid=,command="], { maxBuffer: 8 * 1024 * 1024, env: { LC_ALL: "C" } }, (error, stdout) =>
+  const left = () => new Promise<number[]>(resolve => execFile("/bin/ps", ["-axww", "-o", "pid=,command="], { maxBuffer: 8 * 1024 * 1024, env: { LC_ALL: "C" } }, (error, stdout) =>
     resolve(error ? [] : stdout.split("\n").filter(line => folders.some(folder => line.includes(basename(folder)))).map(line => Number.parseInt(line, 10)).filter(pid => pid > 1 && pid !== process.pid))));
   for (const until = Date.now() + LEFT_MS; (await left()).length;) {
     if (Date.now() > until) { for (const pid of await left()) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } return; }

@@ -117,6 +117,8 @@ export interface PluginInstallPorts {
   };
   /** The installation goes on as it is, no longer a trial. */
   endTrial?(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
+  /** A trial is over and the plugin stands: where it was held back for it, it is on again. */
+  trialOver?(pluginId: string): Promise<void>;
   /** Starts it again in this project, or with `everywhere` in every open one, so it runs with what it now holds. */
   reloadInstalled?(projectId: string, pluginId: string, everywhere?: boolean): Promise<void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -514,7 +516,7 @@ async function finalizeConfirmedInstall(
       catch (error) { hostLog.warn("plugins", "install_consent_reload_failed", error, { plugin_id: id }); }
     }
   }
-  if (held.view.trial?.state === "ends") await endTrialConsent(ports, id);
+  if (held.view.trial?.state === "ends") { await endTrialConsent(ports, id); await ports.trialOver?.(id); }
 }
 
 /** What is left of it only lets a trial be renewed, and there is none any more: a write that fails is worth a log line, not the person's act. */
@@ -783,6 +785,7 @@ export class PluginInstallService {
       const record = selected();
       if (record.trial) await this.ports.endTrial?.(projectId, record, () => assertInstallAuthority(caller));
       await endTrialConsent(this.ports, plugin_id);
+      if (record.trial) await this.ports.trialOver?.(plugin_id);
       return { plugin_id };
     });
   }

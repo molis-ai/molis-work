@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "./fixtures/studio-page-words.js";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, listArg, t as frameWords } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
-import { headView, panelView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
+import { headView, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
+import { t as said } from "../horizontal/plugin-studio/src/browser/page.js";
 import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
@@ -207,4 +209,96 @@ test("what cannot be used now says whether the tool starts without it", t => {
   assert.ok(says({}).includes("[plugin-builder.page.uses.missing]"));
   assert.ok(says({ without: "You type them in" }).includes("You type them in"));
   assert.ok(says({ needed: true, without: "You type them in" }).includes("[plugin-builder.page.uses.missing-needed]"));
+});
+
+const acts = (html: string) => [...html.matchAll(/data-act="([^"]+)"/gu)].map(([, act]) => act);
+/** Everything a draft can stand at, one of each kind with every one of the others. What is wrong with each is written beside it, and not worked out as the page does. */
+function everyStand(): { readonly name: string; readonly given: StudioFacts; readonly cut: boolean; readonly asks: boolean; readonly under: boolean; readonly short: boolean; readonly lost: boolean; readonly behind: boolean }[] {
+  const question = { pending_id: "1", prompt: "Which day?", view: {} }, members = (more: object = {}) => ({ session: session(round("completed")), waits: { ...waiting(), ...more } });
+  const turns: [string, object, { cut?: true; asks?: true; under?: true }][] = [
+    ["said nothing", {}, {}], ["at work", { session: session(round("running")) }, { under: true }], ["asks", { session: session(round("awaiting-input", { awaiting_input: [question] })) }, { under: true, asks: true }],
+    ["over", { session: session(round("completed")) }, {}], ["stopped", { session: session(round("stopped")) }, { cut: true }], ["no model", { session: session(round("failed", { model_failure: "quota_exhausted" })) }, { cut: true }],
+    ["cut off", { session: session(round("reconcile-required", { ended_at: null }), { recovery: { required: true } }) }, { cut: true }], ["closed", { session: session(round("completed")), resting: true }, { cut: true }],
+    ["stopped between", { session: session(round("completed")), stopped: true }, { cut: true }], ["members", members(), { under: true }],
+    ["a member asks", members({ asks: [{ subagent_id: "m", question: { ...question, pending_id: "2" } }] }), { under: true, asks: true }],
+  ];
+  const ways = [{ id: "o1" }, { id: "o2" }], plans: [string, object][] = [["no plan", { plan: null, chosen: {}, choose_again: false }], ["to pick", plan(ways)], ["picked", plan(ways, { option: "o1" })]];
+  const checks: [string, (string | null)[], boolean][] = [["nothing asked", [], true], ["unseen", [null], true], ["passed", ["passed"], false], ["failed", ["failed", "passed"], true], ["theirs to see", ["unverifiable", "passed"], false]];
+  const LOST = "leaves something behind", builds: [string, object, boolean][] = [["built", {}, false], ["drawn", { drawn: ["client.css:1 color"] }, true], [LOST, { moved: [{ code: "plugin.declaration.moved_step_missing", text: "The step that copies costs into costs_2 is gone" }] }, true],
+    ["leaves nothing behind", { moved: [{ code: "plugin.declaration.moved_table_dropped", text: "The schema no longer declares costs" }, { code: "plugin.declaration.index_changed", text: "The index by_day on costs is declared differently" }, { code: "plugin.declaration.moved_reference_left", text: "notes.cost refers to costs" }] }, true], ["last does not build", { previous: true }, true]];
+  const copy = { content: "c", renewal: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] };
+  const places: [string, object | null, boolean][] = [["not in", null, false], ["tried", { ...copy, trial: true, current: true, version: "1" }, false], ["tried, an earlier one", { ...copy, trial: true, current: false, version: null }, true],
+    ["kept", { ...copy, trial: false, current: true, version: "1" }, false], ["kept, an earlier one", { ...copy, trial: false, current: false, version: null }, true]];
+  return turns.flatMap(([turn, at, { cut = false, asks = false, under = false }]) => plans.flatMap(([planned, its]) => checks.flatMap(([check, results, open]) => [
+    ...builds.flatMap(([made, more, wrong]) => places.map(([place, installed, behind]) => ({ name: [turn, planned, check, made, place].join(", "), cut, asks, under, short: open || wrong, lost: made === LOST, behind,
+      given: facts({ ...at, plan: its, installed, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: results.map((result, i) => requirement({ requirement_id: `r${i}`, result })), ...more } }) }))),
+    ...(results.every(result => result === null) ? [{ name: [turn, planned, check, "no build"].join(", "), cut, asks, under, short: true, lost: false, behind: false, given: facts({ ...at, plan: its, qa: { version: null, look: null, drawn: [], requirements: results.map(result => requirement({ result })) } }) }] : []),
+  ])));
+}
+const screen = (given: StudioFacts) => {
+  const state = { ...shown, stage: stageOf(given), working: working(given) && !asked(given).length, stopped: stoppedWhy(given) };
+  return headView(given, state) + panelView(given, state);
+};
+
+test("however a draft stands: a version is said to be made better only when it is done, and what was cut off is said on every screen with the way to go on", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const word = (key: string) => `[plugin-builder.page.update.${key}]`, newer = ["waits", "unfinished", "newer", "previous", "misfits"].map(word), wrong: string[] = [];
+  const stands = everyStand();
+  for (const { name, given, cut, asks, under, short, lost, behind } of stands) {
+    const html = screen(given), says = newer.filter(one => html.includes(one)), presses = acts(html), fail = (what: string) => wrong.push(`${what}: ${name}`), done = !cut && !under && !short;
+    if (says.length !== (behind && (!under || asks) ? 1 : 0)) fail(`says ${says.length} things of the version that is not in use`);
+    if (says.includes(word("waits")) && !done) fail("calls it better though it is not done");
+    if (behind && done && !says.includes(word("waits"))) fail("does not say that it is done");
+    if (says.length && says.includes(word("misfits")) !== lost) fail("says what would not be seen where nothing is lost, or does not where it is");
+    if (/costs|by_day/u.test(html)) fail("names what only the plugin's code does");
+    if (says.length && html.includes(done ? word("try-first") : word("swap"))) fail("names the press for the other");
+    if (cut && !html.includes("[plugin-builder.page.stopped.")) fail("does not say why it is not going on");
+    const goesOn = cut || stageOf(given) === "halted" || behind && !done && !under;
+    if (goesOn !== presses.includes("go-on")) fail("offers to go on where it should not, or does not where it should");
+    if (presses.filter(act => act === "go-on").length > 1) fail("offers to go on twice");
+  }
+  assert.deepEqual(wrong, []);
+  // The round that is followed is over before the record says so: for that moment nothing is known of how far the version is, and then it is.
+  const on = { ...stands.find(({ name }) => name === "at work, picked, unseen, built, tried, an earlier one")!.given }, ended = round("completed") as never;
+  const moment = headView(on, { ...shown, stage: stageOf(on, ended), working: working(on, ended), stopped: stoppedWhy(on, ended), live: ended });
+  assert.deepEqual(newer.filter(one => moment.includes(one)), []);
+  assert.ok(screen({ ...on, session: session(round("completed")) } as never).includes(word("unfinished")));
+});
+
+/** What the page reads its words with, until this is over. */
+function reading<T>(words: object, run: () => T): T {
+  const held = Object.getOwnPropertyDescriptor(globalThis, "t")!;
+  Object.assign(globalThis, { t: words });
+  try { return run(); } finally { Object.defineProperty(globalThis, "t", held); }
+}
+test("names are read as they were written, on the screen and in what is said for the person", () => {
+  const packs = chinesePagePacks("plugin-builder"), name = `R&D "Nov" <b>'s</b>`, shownAs = "R&amp;D &quot;Nov&quot; &lt;b&gt;&#039;s&lt;/b&gt;";
+  withPagePacks("zh", packs, () => reading(frameWords, () => {
+    for (const text of [said("plugin-builder.page.pick.said", { way: name }), said("plugin-builder.page.look.mend.said", { names: listArg([name]) }), said("plugin-builder.page.update.mend.said", { reason: name }), said("plugin-builder.page.delete.note", { title: name })]) assert.ok(text.includes(name), text);
+    const given = facts({ draft: { build_uuid: "b", plugin_uuid: "p", title: name, created_at: "2026-12-29T00:00:00Z", updated_at: "" }, builds: [build("1")], plan: plan([{ id: "o1" }]),
+      installed: { trial: true, content: "c", current: false, version: null, renewal: { state: "kept", reason: name }, tables_waiting: 0, tables_replacing: [name], tables_untaken: [name] },
+      qa: { version: "1", look: name, drawn: [], requirements: [requirement({ result: "failed", statement: name, verification: { instance: "i", steps: [{ kind: "invoke", ok: false, completed: false, action: name }] } })] },
+      uses: { from: "installed", uses: [], made: { pages: [name], does: [name] }, offers: [] } });
+    const html = screen(given) + panelView({ ...given, uses: { ...given.uses!, offers: [{ at: "assistant", names: [name] }] } }, { ...shown, stage: "kept" }) + startView([given.draft], false);
+    assert.ok(html.split(shownAs).length > 10, "each place it stands in");
+    for (const twice of ["&amp;amp;", "&amp;quot;", "&amp;lt;", "&amp;#039;"]) assert.ok(!html.includes(twice), twice);
+    assert.ok(!html.includes("<b>'s"), "and none of it is markup");
+  }));
+});
+
+test("what QA ran is told by the names of its actions and the day of the build, never by their ids", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const ran = (more: object) => ({ verification: { instance: "i", steps: [{ kind: "invoke", capability_id: "costs.add", ok: false, completed: false, ...more }, { kind: "invoke", capability_id: "costs.list", ok: false, completed: true, checks: 2, matched: 1, ...more }, { kind: "click", capability_id: "costs.add", ok: false, visible: true, completed: false, ...more }] } });
+  const head = (one: object) => {
+    const words: unknown[] = [], word = (key: string, args?: unknown) => { words.push(args); return `[${key}]`; };
+    const given = facts({ builds: [{ ...build("2"), kept_id: 2 }, { ...build("1f00c0de1f00c0de"), created_at: "2026-12-28T08:00:00Z" }], qa: { version: "2", look: null, drawn: [], requirements: [requirement(one)] } });
+    return { html: reading(Object.assign(word, { text: word }), () => screen(given)), words: JSON.stringify(words) };
+  };
+  for (const [more, name] of [[{ action: "Add a cost" }, "[common.punctuation.quoted]"], [{}, "[plugin-builder.page.proof.an-action]"]] as const) {
+    const { html, words } = head({ result: "failed", ...ran(more) });
+    assert.ok(!(html + words).includes("costs."), "no id, with a name or without");
+    assert.equal(words.split(JSON.stringify(name)).length - 1, 6, "each step that called one, in both places the record stands");
+  }
+  const { html, words } = head({ result: "passed", carried_from: "1f00c0de1f00c0de" });
+  assert.ok(html.includes("[plugin-builder.page.proof.earlier]") && words.includes("2026-12-28T08:00:00Z") && !(html.replace(/data-value="[^"]*"/gu, "") + words).includes("1f00c0de"));
 });

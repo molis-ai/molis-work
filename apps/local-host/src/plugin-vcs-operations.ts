@@ -95,10 +95,10 @@ async function substituteRunPlan(
   if (plan.asksRemote) {
     if (!call.reconciling) throw vcsErrors.remote_refused("A remote is asked only while the person checks an uncertain operation", { key: "common.error.forbidden" });
     if (pinned === undefined || pinned !== plan.pushRemote?.name) throw vcsErrors.remote_refused("ls-remote requires the pinned remote", { key: "common.error.forbidden" });
-    configuration.push(...await remoteReadConfiguration(core, call, place, pinned));
   }
   if (pinned !== undefined && plan.pushRemote?.name !== pinned) throw vcsErrors.remote_refused("Pinned remote does not match the push target", { key: "common.error.forbidden" });
   if (plan.pushRemote) {
+    configuration.push(...await remoteReadConfiguration(core, call, place, plan.pushRemote.name));
     if (pinned !== undefined) {
       const { alias, configuration: pinning } = await gitPinnedRemote(core, call, place, pinned, call.review?.pushes_to);
       configuration.push(...pinning);

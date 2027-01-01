@@ -43,7 +43,7 @@ const LABELS: DiffViewLabels = {
 const primitives = (): DiffViewPrimitives => ({ escape: escapeHtml, text: t.text, icon: name => icon(name as Parameters<typeof icon>[0]) });
 
 /** The same rows drive the displayed comparison, line comments and the copied patch. */
-export function drawChange(body: ChangeData, index: number, showNet: boolean, layout: string) {
+export function drawChange(body: ChangeData, index: number, showNet: boolean, layout: string, line_feedback = true) {
   const { change } = body, chosen = change.files[index];
   const groups = [...new Set(change.files.map(file => file.path))].map(path => ({ path, ...codingNetChange(change, path) })).filter(group => group.indices.length > 1);
   const net = showNet && chosen ? groups.find(group => group.path === chosen.path) : undefined;
@@ -61,7 +61,7 @@ export function drawChange(body: ChangeData, index: number, showNet: boolean, la
     });
   const net_groups = groups.map(group => ({ path: group.path, indices: group.indices, available: group.available,
     ...(group.available ? codingChangedLines(group.before_text, group.after_text) : { reason: group.reason }) }));
-  const html = renderDiff({ view: { ...view, mode: layout === "split" ? "split" : "unified" }, line_feedback: true, fold_context: 3, sides: false,
+  const html = renderDiff({ view: { ...view, mode: layout === "split" ? "split" : "unified" }, line_feedback, fold_context: 3, sides: false,
     labels: LABELS, primitives: primitives() });
   const kind = (netFiles?.[0] ?? chosen)?.kind;
   const patch = chosen && view.phase === "ready" ? unifiedPatch(view.rows, { path: chosen.path, created: kind === "added", removed: kind === "deleted" }) : "";
@@ -77,22 +77,12 @@ export function drawIntegration(file: { path: readonly string[]; before_text?: s
   return renderDiff({ view, fold_context: 3, sides: false, labels: LABELS, primitives: primitives() });
 }
 
-/** What a round changed, file by file, each once: from what it was before the round to what the round left. Where that cannot be put together, write by write. */
-export function roundChangesHtml(body: ChangeData): string {
-  // Only what reached the disk: one that was refused or failed changed nothing, and one nobody saw end is said under the answer.
-  const byPath = new Map<string, CodingFileChange[]>();
-  for (const file of body.change.files) {
-    if (file.review.execution !== "applied") continue;
-    const writes = byPath.get(file.path);
-    if (writes) writes.push(file);
-    else byPath.set(file.path, [file]);
-  }
-  const draw = (files: CodingFileChange[]) => drawChange({ ...body, change: { ...body.change, files } }, files.length - 1, true, "unified");
-  return [...byPath].map(([path, writes]) => {
-    const net = draw(writes), last = writes.at(-1)!;
-    const whole = writes.length === 1 || net.view_mode === "net";
-    const lines = whole ? codingChangedLines(writes[0]!.review.before_text, last.kind === "deleted" ? "" : last.review.after_text) : undefined;
-    const html = whole ? net.html : writes.slice(0, -1).map(file => draw([file]).html).join("") + net.html;
-    return `<section class="coding-round-change"><h4 title="${escapeHtml(path)}"><code>${escapeHtml(path)}</code>${lines ? `<span class="mw-made__count">${lines.added_lines ? `<b data-added>+${lines.added_lines}</b>` : ""}${lines.removed_lines ? `<b data-removed>−${lines.removed_lines}</b>` : ""}</span>` : ""}</h4>${html}</section>`;
-  }).join("");
+/** What a round did to one file, from what it was before the round to what the round left. Where that cannot be put together, write by write. Empty: nothing of it reached the disk. */
+export function fileChangeHtml(body: ChangeData, path: string): string {
+  // One that was refused or failed changed nothing, and one nobody saw end is said under the answer.
+  const writes = body.change.files.filter(file => file.path === path && file.review.execution === "applied");
+  if (!writes.length) return "";
+  // Lines are written on in the reader alone: here their numbers are only numbers.
+  const draw = (files: CodingFileChange[]) => drawChange({ ...body, change: { ...body.change, files } }, files.length - 1, true, "unified", false), net = draw(writes);
+  return writes.length === 1 || net.view_mode === "net" ? net.html : writes.slice(0, -1).map(file => draw([file]).html).join("") + net.html;
 }

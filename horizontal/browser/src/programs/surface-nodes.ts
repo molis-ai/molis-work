@@ -1,4 +1,5 @@
 import type { SurfaceElementOutline, SurfaceOutline } from "../surface-node-types.js";
+import { clean, CONTROLS, linesOf } from "./surface-text.js";
 
 type SurfaceElement = Element & Partial<{
   type: string; labels: NodeListOf<HTMLLabelElement> | null; innerText: string; value: string; disabled: boolean;
@@ -9,7 +10,6 @@ interface CapturedOutline extends SurfaceOutline {
   elements: Array<SurfaceElementOutline & { element: SurfaceElement }>;
 }
 
-const clean = (value: unknown) => String(value || "").replace(/\s+/gu, " ").trim();
 const sensitive = (el: SurfaceElement) => el.type === "password" || /cc-|one-time-code/iu.test(el.getAttribute("autocomplete") || "");
 const nameOf = (el: SurfaceElement) => clean(el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.getAttribute("title") || el.getAttribute("placeholder") || (el.tagName === "INPUT" ? "" : el.innerText) || el.getAttribute("alt") || el.getAttribute("name") || (el.tagName === "INPUT" && /submit|button/u.test(el.type || "") ? el.value : ""));
 
@@ -48,8 +48,7 @@ function pastTheEdge(el: SurfaceElement): boolean {
 /** The remote result holds the original DOM objects; no attributes or globals are added to the page. */
 export function capture(): CapturedOutline {
   const at = screenArea(), vw = at.width, vh = at.height, out: CapturedOutline["elements"] = [], outside: CapturedOutline["outside"] = [];
-  const selector = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=combobox],[role=textbox],[role=searchbox],[contenteditable=""],[contenteditable=true]';
-  for (const el of document.querySelectorAll<SurfaceElement>(selector)) {
+  for (const el of document.querySelectorAll<SurfaceElement>(CONTROLS)) {
     const point = pointOf(el);
     if (!point && !pastTheEdge(el)) continue;
     const tag = el.tagName;
@@ -71,26 +70,11 @@ export function capture(): CapturedOutline {
     }
     out.push({ element: el, role, name: nameOf(el), value, states, ...point, href });
   }
-  const text: string[] = [], seen = new Set<string>(), blocks = "h1,h2,h3,h4,p,li,td,th,dt,dd,blockquote,figcaption,[role=heading],[role=alert],[role=status]";
-  // Much of what a page says stands in no such element: rows, cards and figures are made of plain ones. Those say what is written directly in them.
-  const plain = "div,span,b,strong,em,i,small,time,output,label,legend,caption,header,footer,section,article,aside,main";
-  let line: { right: number; middle: number } | null = null;
-  for (const el of document.querySelectorAll<HTMLElement>(`${blocks},${plain}`)) {
-    const r = el.getBoundingClientRect();
-    if (r.height < 1 || r.bottom < at.top || r.top > at.top + vh) continue;
-    if (el.matches(blocks)) {
-      const words = clean(el.innerText);
-      if (!words || seen.has(words)) continue;
-      seen.add(words); line = null; text.push((/^H[1-4]$/u.test(el.tagName) ? "# " : "") + words);
-      continue;
-    }
-    const words = clean([...el.childNodes].filter(({ nodeType }) => nodeType === 3).map(({ nodeValue }) => nodeValue).join(" "));
-    // A block above it has said it already, and what can be pressed is listed by its name.
-    if (!words || el.closest(blocks) || el.closest(selector) || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-    // What stands beside the last words, as in a row, is on their line.
-    const middle = (r.top + r.bottom) / 2, beside: boolean = line !== null && Math.abs(line.middle - middle) < 6 && r.left >= line.right - 1;
-    if (beside) text.push(`${text.pop()} · ${words}`); else text.push(words);
-    line = { right: r.right, middle };
+  const text: string[] = [], seen = new Set<string>();
+  for (const { words, block, heading } of linesOf(r => r.bottom >= at.top && r.top <= at.top + vh)) {
+    if (block && seen.has(words)) continue;
+    if (block) seen.add(words);
+    text.push((heading ? "# " : "") + words);
   }
   // Many pages stand still and scroll a part of themselves: what tells whether there is more is what the middle of the screen scrolls.
   // The body scrolls by itself only under a root that does not: otherwise what it says of scrolling is the document's.

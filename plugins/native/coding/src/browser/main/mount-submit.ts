@@ -51,6 +51,9 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
     if (here() && s.sessionOnShow) status(page, { error, context: saved });
     // The mark is stored before other sessions are notified. Check it without sending another notification.
     if (!saved && lifetime.alive && s.current === id) {
+      const ticket = s.generation;
+      if (s.loading) await s.reading;
+      if (!lifetime.alive || ticket !== s.generation) return;
       renderPriority(page, "", false);
       await readCurrent(page);
     }

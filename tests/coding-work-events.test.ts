@@ -2,11 +2,10 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult, WaitingReadResult, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -30,15 +29,18 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   const project = await home.createProject("Alpha", [builtinPluginUuid("coding")]);
   await startProjectPlugins(home.host, project.reference);
   const now = Date.now(), at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
-  const store = new LocalProjectDatabase(project.database_path), coding = codingSessions(home.home, project.project_id);
-  try {
-    for (const [id, state, when, steps] of [["s-run", "running", at(1), null], ["s-ask", "waiting-answer", at(2), null], ["s-done", "done", at(3), null], ["s-held", "done", at(4), { mine: 1, subtasks: 0, unowned: 0 }],
-      ["s-old", "done", "2020-01-01T00:00:00.000Z", null]] as const) {
-      await coding.create(noEffect, { project_id: project.project_id, session_id: id, title: `${id} 的会话`, runtime_id: "prologue", at: when });
-      await coding.setState(noEffect, project.project_id, id, state as never, when);
-      if (steps) await coding.setSteps(noEffect, id, steps);
-    }
-  } finally { store.close(); }
+  const library = codingLibrary(home.home, project.project_id), coding = library.sessions;
+  t.after(() => library.close());
+  for (const id of ["empty", "draft"]) {
+    await coding.create(noEffect, { project_id: project.project_id, session_id: id, title: "", untitled: true, runtime_id: "prologue", at: at(5) });
+  }
+  await coding.inputs.write(noEffect, "draft", 0, { draft: "帮我检查报名表" });
+  for (const [id, state, when, steps] of [["s-run", "running", at(1), null], ["s-ask", "waiting-answer", at(2), null], ["s-done", "done", at(3), null], ["s-held", "done", at(4), { mine: 1, subtasks: 0, unowned: 0 }],
+    ["s-old", "done", "2020-01-01T00:00:00.000Z", null]] as const) {
+    await coding.create(noEffect, { project_id: project.project_id, session_id: id, title: `${id} 的会话`, runtime_id: "prologue", at: when });
+    await coding.setState(noEffect, project.project_id, id, state as never, when);
+    if (steps) await coding.setSteps(noEffect, id, steps);
+  }
   const { artifact } = await home.host.withProject(project.reference, runtime => keepLibraryVersion(home.home, runtime.artifacts, {
     project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:s-done:r1", version: 1,
     artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid },
@@ -47,6 +49,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   const window = { from: at(-12 * 60), to: at(12 * 60), now: at(0) }, base = `/projects/${encodeURIComponent(project.project_id)}/api/mainline`;
   const line = await home.web.post<WorkLineReadResult>(`${base}/line`, window);
   assert.deepEqual(line.issues, []);
+  assert.equal(coding.inputs.read("draft").draft, "帮我检查报名表");
   const report = line.events.find(event => event.subject.kind === "artifact")!;
   assert.equal(report.event_kind, "artifact-delivered");
   assert.deepEqual(report.subject, { kind: "artifact", id: artifact.version_uuid });

@@ -217,6 +217,9 @@ function syncOverviewRow(tx: PluginDatabaseTransaction, sessionId: string): void
   rows.upsert("background_task", codingOverviewRow(session));
 }
 
+const UNSTARTED = `s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`;
+
 export class CodingSessionStore {
   readonly inputs: CodingInputStore;
   /**
@@ -378,15 +381,14 @@ export class CodingSessionStore {
 
   /** The conversations somebody began, newest first: what a list of them shows. */
   begun(projectId: string): CodingSessionRecord[] {
-    const unstarted = this.unstarted();
-    return this.list(projectId).filter(record => !unstarted.has(record.session_id));
+    return this.db.all(`SELECT s.* FROM coding_sessions s WHERE s.archived = 0 AND NOT (${UNSTARTED})
+      ORDER BY s.updated_at DESC, s.session_id`).map(row => mapSession(row, projectId));
   }
 
   /** The ones nobody has begun: no name, no round, no goal. `words`: there is something written in it that was never sent. */
   unstarted(): Map<string, "empty" | "words"> {
     return new Map(this.db.all(`SELECT s.session_id, i.draft FROM coding_sessions s LEFT JOIN coding_inputs i ON i.session_id = s.session_id
-      WHERE s.archived = 0 AND s.untitled = 1 AND s.state = 'idle' AND s.runtime_session_id IS NULL AND s.goal_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM coding_saved_history h WHERE h.session_id = s.session_id)`)
+      WHERE s.archived = 0 AND ${UNSTARTED}`)
       .map(row => [String(row.session_id), String(row.draft ?? "").trim() ? "words" : "empty"]));
   }
 

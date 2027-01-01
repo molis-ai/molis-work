@@ -585,3 +585,22 @@ test("P2-3: readLineNews and newsOfWhole return cursor: null (never 'null') when
   assert.ok(populatedLines.cursor !== null && populatedLines.cursor !== "null");
   assert.deepEqual(populatedLines.added.map(e => e.position), ["l1"]);
 });
+
+test("the pages hear of each look at a followed project, also when nothing is new, and of none that was held back or never finished", async t => {
+  const s = await setup(t), looked: string[] = [];
+  const stop = s.service().follows.onChecked(project => { looked.push(project); });
+  await s.said("one", "Said before");
+  await s.round();
+  assert.deepEqual(looked, [], "nothing is followed");
+  await s.find(); await s.follow();
+  looked.length = 0;
+  await s.round();
+  assert.deepEqual([looked, s.heard.length], [["web"], 0]);
+  s.later(60_000);
+  await s.service().follows.check(undefined, () => true);
+  assert.deepEqual(looked, ["web"], "held back");
+  await s.follow(false); await s.round();
+  assert.deepEqual(looked, ["web"], "no longer followed");
+  stop(); await s.follow(); await s.round();
+  assert.deepEqual(looked, ["web"]);
+});

@@ -28,8 +28,9 @@ function page() {
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const call = (_path: string, body: unknown) => new Promise<never>((resolve, reject) => { calls.push({ body: body as { fresh: boolean },
     answer: projects => { resolve({ everything: false, projects } satisfies ElsewhereReadResult as never); return settle(); }, fail: () => { reject(new Error("no")); return settle(); } }); });
-  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); } } as never, () => true, () => false, () => { drawn += 1; });
-  return { away, calls, said, settle, drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
+  let hear: (project: string | null) => void = () => {};
+  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); }, heardElsewhere: (run: typeof hear) => { hear = run; } } as never, () => true, () => false, () => { drawn += 1; });
+  return { away, calls, said, settle, hear: (project: string | null) => hear(project), drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
 }
 
 test("what the settings take back is asked for again at once, not at the next minute", async () => {
@@ -48,6 +49,31 @@ test("what the settings take back is asked for again at once, not at the next mi
   assert.deepEqual(away.read()!.projects, [], "gone, whatever the one before still says");
   await calls[1]!.answer([project("甲")]);
   assert.deepEqual(away.read()!.projects, []);
+});
+
+test("the other projects are read again once one of them changed: not in between, not for one that is not shown, and a busy one no more than once a minute", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20T02:00:00.000Z") });
+  const { away, calls, hear } = page(), kept = globalThis.document;
+  Object.assign(globalThis, { document: { hidden: false } }); t.after(() => { Object.assign(globalThis, { document: kept }); });
+  Object.assign(globalThis.window, { setTimeout: globalThis.setTimeout });
+  /** Each look asks twice: what was kept, then what the open ones say now. */
+  const looks = () => calls.filter(one => !one.body.fresh).length;
+  away.watch(true); void away.now(); await calls[0]!.answer([project("甲")]); await calls[1]!.answer([project("甲")]);
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(looks(), 1, "nothing changed");
+  hear("乙"); t.mock.timers.tick(60_000);
+  assert.equal(looks(), 1, "not one that is shown here");
+  hear("甲"); hear("甲"); t.mock.timers.tick(700);
+  assert.equal(looks(), 2, "soon after the first change");
+  await calls[2]!.answer([project("甲")]); await calls[3]!.answer([project("甲")]);
+  for (let second = 0; second < 59; second += 1) { hear("甲"); t.mock.timers.tick(1_000); }
+  assert.equal(looks(), 2);
+  t.mock.timers.tick(1_000);
+  assert.equal(looks(), 3, "what came meanwhile is read then");
+  hear(null); away.watch(false); t.mock.timers.tick(120_000);
+  assert.equal(looks(), 3, "a page out of view reads nothing");
+  away.watch(true); hear(null); t.mock.timers.tick(700);
+  assert.equal(looks(), 4, "what was missed is not known, so it is read");
 });
 
 test("choosing waits for every project, also when the page's own reading comes between, and a second press is no second one", async () => {

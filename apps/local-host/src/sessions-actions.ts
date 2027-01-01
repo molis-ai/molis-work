@@ -15,6 +15,7 @@ import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { liveObservation } from "./observation-live.js";
+import { platformChanged } from "./platform-sync-catalog.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";
@@ -136,7 +137,10 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.boardSet, (input, caller) => service.pins.set(input, caller)),
   ];
 
+  // The pages that show them read them again then, and ask nothing in between.
+  service.follows.onChecked(project_id => platformChanged(homeDirectory, "sessions-checked", project_id));
   service.follows.onNews(({ session, project_id, news, added }) => {
+    platformChanged(homeDirectory, "sessions", project_id);
     if (!added) return;
     try {
       liveObservation(homeDirectory)?.sink("sessions").bind({ kind: "background", entry: "background", actor_id: `tool:${session.entry_id}`, project_id }).record({

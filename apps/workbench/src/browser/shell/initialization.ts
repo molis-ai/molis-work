@@ -392,6 +392,22 @@ function mountMainlineWidgets(
                     run();
                 },
               }),
+            heardElsewhere: (run) =>
+              void subscribeShellEvents({
+                frame(frame) {
+                  if (frame.kind === "reset") run(null);
+                  // A late answer is for the project that asked, and no change of its own.
+                  else if (
+                    frame.partition_id !== null &&
+                    frame.partition_id !== page.project.project_id &&
+                    (frame.kind === "attention" ||
+                      (frame.kind === "invalidate" &&
+                        frame.topics.includes("mainline") &&
+                        frame.reader_partition_id === undefined))
+                  )
+                    run(frame.partition_id);
+                },
+              }),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",

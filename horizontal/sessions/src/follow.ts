@@ -52,6 +52,7 @@ export class SessionFollows {
   private readonly inFlight = new Map<string, Set<{ readonly project_id: string; readonly controller: AbortController }>>();
   private readonly retryAt = new Map<string, number>();
   private readonly listeners = new Set<(read: SessionNewsRead) => void>();
+  private readonly checkedListeners = new Set<(project_id: string) => void>();
   private closed = false;
 
   constructor(
@@ -63,6 +64,12 @@ export class SessionFollows {
   onNews(listener: (read: SessionNewsRead) => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /** Heard once a round has looked at every session of a project, also when nothing was new: when it was last looked at is on the page. */
+  onChecked(listener: (project_id: string) => void): () => void {
+    this.checkedListeners.add(listener);
+    return () => { this.checkedListeners.delete(listener); };
   }
 
   private say(read: SessionNewsRead): void { for (const listener of this.listeners) listener(read); }
@@ -253,7 +260,10 @@ export class SessionFollows {
     for (const { project_id } of followed) {
       const sessions = await filedSessions(project_id, this.store, this.ports);
       if (signal.aborted || this.closed) return;
-      if (this.store.follow(project_id)?.following && !sessions.some(one => this.looking.has(sourceKey(one.entry_id, one.location_key)))) this.store.followChecked(project_id, nowIso(this.ports));
+      if (this.store.follow(project_id)?.following && !sessions.some(one => this.looking.has(sourceKey(one.entry_id, one.location_key)))) {
+        this.store.followChecked(project_id, nowIso(this.ports));
+        for (const listener of this.checkedListeners) listener(project_id);
+      }
     }
   }
 

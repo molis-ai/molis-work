@@ -6,11 +6,11 @@ type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): vo
 interface Stream { catchUp(reader: Reader): void; readers: Set<Reader>; rendered: Set<Reader>; start(): void; stop(): void; reconnect(): void }
 declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
 
-/** One reader per subscription. The first open has no missed events to read back. */
-export function platformChangeReader(topic: PlatformShellTopic, refresh: () => void, also?: (frame: ShellEventFrame) => boolean): Reader {
+/** One reader per subscription. The first open has no missed events to read back. `project`: another project's change of the topic is left alone. */
+export function platformChangeReader(topic: PlatformShellTopic, refresh: () => void, also?: (frame: ShellEventFrame) => boolean, project?: string): Reader {
   let lost = false;
   return {
-    frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === topic) || also?.(frame)) refresh(); },
+    frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === topic && (project === undefined || frame.partition_id === null || frame.partition_id === project)) || also?.(frame)) refresh(); },
     status(state) {
       if (state === "lost") lost = true;
       else if (state === "open" && lost) { lost = false; refresh(); }

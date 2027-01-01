@@ -25,20 +25,23 @@ interface FlowHost extends Pick<AskHost, "selection" | "page" | "progress" | "so
   installWords(journey: Journey): Promise<boolean>;
 }
 
-function applyMailDefaults(selection: FlowHost["selection"], sources: FlowHost["sources"]): void {
+function applyMailDefaults(selection: FlowHost["selection"], sources: FlowHost["sources"]) {
   const mail = selection.source("mail"), provider = sources.mailProvider(mail);
   if (!mail) return;
   if (!mail.service_id && provider) mail.service_id = provider.service_id;
   const [account] = sources.mailConnections(mail);
   if (!mail.connection_id && account) mail.connection_id = account.connection_id;
+  return provider;
 }
 
 /** Mail is read through the account's own connection. Without one the person signs in, in the page or in their own browser. */
-async function connectMailAccount(host: FlowHost, journey: Journey, watch: (ms: number) => void): Promise<void> {
-  const mail = host.selection.source("mail")!, provider = host.sources.mailProvider(mail);
+async function bringMailAccount(host: FlowHost, journey: Journey, watch: (ms: number) => void): Promise<void> {
+  const provider = applyMailDefaults(host.selection, host.sources);
   if (!provider) return;
-  mail.selected = true; mail.service_id = provider.service_id;
+  const mail = host.selection.source("mail")!;
+  mail.selected = true;
   await host.saves.save();
+  if (host.sources.mailConnections(mail).length) return;
   const { authorization_url } = await api<{ authorization_url: string }>("/api/settings/connectors/methods/oauth/start", {
     service_id: provider.service_id, display_name: provider.title, onboarding_id: journey.id, onboarding_first_run: host.firstRun,
   });
@@ -265,14 +268,14 @@ function createFlowActions(
     delete journey.pick;
     await saves.save();
   }
-  const connectMail = () => connectMailAccount(host, journeyOf(), watch);
+  const bringMail = () => bringMailAccount(host, journeyOf(), watch);
   const skipMail = async () => { selection.source("mail")!.selected = false; delete journeyOf().oauth_status; await saves.save(); };
   const chooseFolder = async () => { const { code_folder } = await api<{ code_folder: string | null }>(requests.endpoint("folder"), {}); if (code_folder) { journeyOf().code_folder = code_folder; choices.take = null; } };
   const decideSecret = async (key: string, decision: "strip" | "exclude") => {
     selection.journey = { ...await api<Journey>(requests.endpoint("secret"), { key, decision }), project_title: journeyOf().project_title };
     if (journeyOf().phase === "reading") { page.at = "talk"; watch(400); } else await afterReading();
   };
-  return { skipAction, back, connectMail, skipMail, chooseFolder, decideSecret };
+  return { skipAction, back, bringMail, skipMail, chooseFolder, decideSecret };
 }
 
 /**

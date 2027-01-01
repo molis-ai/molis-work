@@ -753,6 +753,18 @@ test("connecting mail in the first run comes back to the first run", { timeout: 
   await navigate(() => click("[data-bring=mail]"));
   await waitFor(`${on("ask")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
   assert.deepEqual(await evaluate("[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length]"), ["first_run", 7]);
+
+  const id = page.seed(journey => {
+    journey.oauth_status = "connected";
+    journey.sources = [{ kind: "mail", selected: true, service_id: "gmail", connection_id: "office", days: 30 }];
+  });
+  const back = `${NEW}&journey=${id}&oauth=connected`;
+  await go(back); await waitFor(`${on("ask")} && !!document.querySelector('[data-remove=mail]')`);
+  await click("[data-remove=mail]");
+  await waitFor(`${on("ask")} && !document.querySelector('[data-remove=mail]')`);
+  await go(back); await waitFor(on("ask"));
+  assert.equal(await evaluate("!!document.querySelector('[data-remove=mail]')"), false);
+  assert.equal(page.round(id).sources.find(source => source.kind === "mail")?.selected, false);
 });
 
 test("files whose originals are gone are asked for again, and nothing else is lost", { timeout: 60_000 }, async t => {

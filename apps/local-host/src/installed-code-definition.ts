@@ -6,7 +6,7 @@ import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginContribution, type Plugi
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { DocumentReader, RecentMailReader, SiteReader, WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { attachNonBlockingCall } from "@molis-ai/molis-work-kernel";
-import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertContributionMatchesManifest, buildEventContract, currentPluginAction, definitionOrigin, inPluginInstance, outsidePluginAction, type PluginLocaleReader, pluginRefusalDoor, validAvailabilityAsks } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure, ownerAvailability } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeSyncProjections, needsOwnerProjection, servesSyncCollection } from "./declared-plugin-sync.js";
@@ -159,7 +159,11 @@ const available = () => ({ available: true as const });
 /** How a loaded action says whether it is available: what only asks for its owner and other actions is the Host's to answer, any other is asked of the plugin. */
 function loadedAvailability(instance: Instance, action: NonNullable<PluginContribution["actions"]>[number] | undefined) {
   const asks = action?.availability_asks;
-  return asks ? (caller: ActionCallContext) => ownerAvailability(instance.context, asks, caller) : action?.availability;
+  if (asks === undefined) return action?.availability;
+  if (!validAvailabilityAsks(action!.capability_id, asks)) {
+    return () => ({ available: false as const, code: "actions.unredeemed", reason: "Invalid availability declaration", text_key: "common.error.invalid" });
+  }
+  return (caller: ActionCallContext) => ownerAvailability(instance.context, asks, caller);
 }
 let serial = 0;
 type Handler = (...args: never[]) => unknown;

@@ -205,8 +205,9 @@ test("words being written for a step are still there when the AI starts that ste
   await page.wait(TASK_COLUMN_SHOWN);
   await side.waitFor(`${draft}?.checkVisibility()`, 30_000);
   assert.equal(await side.evaluate(`${draft}.value`), "Write the guide for customers  today");
-  await side.evaluate(`${draft}.form.requestSubmit()`);
-  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers  today'))`, 30_000);
+  await side.evaluate(`(()=>{const area=${draft};area.focus();area.form.requestSubmit();area.value="Send the draft";area.dispatchEvent(new InputEvent('input',{bubbles:true}));area.blur();})()`);
+  await side.waitFor(`[...${tasks}.querySelectorAll('.mw-task-line')].some(line => line.textContent.includes('Write the guide for customers  today')) && ${tasks}.querySelector('.mw-step-said:not([data-problem])')`, 30_000);
+  assert.deepEqual(await side.evaluate(`[${draft}.value, document.activeElement === ${draft}]`), ["Send the draft", false]);
 });
 
 for (const narrow of [false, true]) test("a step whose reply the person stopped is said to stand still, and the board lets the AI go on from there, narrow=" + narrow, { timeout: 120_000 }, async t => {
@@ -251,9 +252,19 @@ for (const narrow of [false, true]) test("a step whose reply the person stopped 
   await side.click("[data-coding-tasks] button[data-task=guide][data-step-change]", 1, "center", 30_000);
   const field = "document.querySelector('[data-coding-tasks] [data-step-words] textarea')";
   await side.waitFor(field);
-  await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));area.form.requestSubmit();})()`);
+  await side.evaluate(`(() => {
+    const area = ${field};
+    area.focus();
+    area.setRangeText(" for customers", area.value.length, area.value.length, "end");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    area.form.requestSubmit();
+    area.value = "Add a screenshot";
+    area.setSelectionRange(6, 10);
+    area.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  })()`);
   // The change is said where it was made, and the one press is still the round's own.
   await side.waitFor("document.querySelector('[data-coding-tasks] .mw-step-said[data-under]')?.innerText.trim() === '已保存修改。'", 30_000);
+  assert.deepEqual(await side.evaluate(`[${field}?.value, document.activeElement === ${field}, ${field}?.selectionStart, ${field}?.selectionEnd]`), ["Add a screenshot", true, 6, 10]);
   assert.deepEqual([await frame.evaluate(own), await side.evaluate("!!document.querySelector('[data-board-go-on]')")], [true, false]);
   await frame.click("[data-coding-continue]", 1, "center", 30_000);
   await t.waitFor(async () => assert.equal((await read()).body.runs.length, 2), { timeout: 30_000 });

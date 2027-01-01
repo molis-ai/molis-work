@@ -172,13 +172,21 @@ function chosenItem(item: Picked, drop: () => void): HTMLLIElement {
   return row;
 }
 
-async function fetchPickerRows(base: string, files: boolean, text: string): Promise<{ rows: Row[]; notice?: "listing" | "partial" | "limited" }> {
+interface SearchNotice { text: string; refresh?: boolean }
+
+export function knowledgeSearchNotice(status: KnowledgeSearchResponse["status"]): SearchNotice | null {
+  if (status === "indexing") return { text: globalThis.t.text("workbench.picker.preparing"), refresh: true };
+  if (status === "partial") return { text: globalThis.t.text("workbench.picker.incomplete"), refresh: true };
+  return null;
+}
+
+async function fetchPickerRows(base: string, files: boolean, text: string): Promise<{ rows: Row[]; notice: SearchNotice | null }> {
   if (files) {
     const pattern = !text ? "**/*" : GLOB_CHARS.test(text) ? text : `**/*${text}*`;
     const found = await request()<KnowledgeGlobResponse>(base + "/glob?pattern=" + encodeURIComponent(pattern));
     return {
       rows: found.files.map(file => ({ title: file.path, plugin_title: file.workspace_name, note: "", file: file.subject.id })),
-      notice: found.more ? "limited" : undefined,
+      notice: found.more ? { text: globalThis.t.text("workbench.picker.only-part-listed-type-file-name-narrow") } : null,
     };
   }
   if (text) {
@@ -186,14 +194,15 @@ async function fetchPickerRows(base: string, files: boolean, text: string): Prom
     // Where the words were found says why a piece came up; its brief when there is no such passage.
     return {
       rows: found.cards.map(card => rowOf(card, card.hint || card.brief || "")),
-      notice: found.status === "indexing" ? "listing" : found.status === "partial" ? "partial" : undefined,
+      notice: knowledgeSearchNotice(found.status),
     };
   }
   const listed = await request()<KnowledgeCardsResponse>(base + "/overview?view=cards");
   return {
     rows: listed.cards.filter(card => !card.excluded && card.state !== "missing")
       .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief)),
-    notice: listed.listing ? "listing" : listed.total > listed.cards.length ? "limited" : undefined,
+    notice: listed.listing ? knowledgeSearchNotice("indexing")
+      : listed.total > listed.cards.length ? { text: globalThis.t.text("workbench.picker.first-page") } : null,
   };
 }
 
@@ -285,10 +294,8 @@ export function bindKnowledgePicker(): void {
       const { rows: nextRows, notice } = await fetchPickerRows(prefix() + "/api/knowledge", files, text);
       if (ticket !== seq) return;
       complete = !notice; lastQueryKey = queryKey; rows = nextRows;
-      status.textContent = notice === "listing" ? uiText.text("workbench.picker.preparing")
-        : notice === "partial" ? uiText.text("workbench.picker.incomplete")
-        : notice === "limited" ? files ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow") : uiText.text("workbench.picker.first-page") : "";
-      if (notice === "listing" || notice === "partial") reloadButton(uiText.text("workbench.side-panel-files.refresh-list"));
+      status.textContent = notice?.text ?? "";
+      if (notice?.refresh) reloadButton(uiText.text("workbench.side-panel-files.refresh-list"));
       const source = $<HTMLSelectElement>("source"), was = source.value;
       source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
       source.value = [...source.options].some(option => option.value === was) ? was : "";

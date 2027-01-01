@@ -93,7 +93,7 @@ type PluginScope = { manifest: PluginLocaleManifest; reader: PluginLocaleReader 
 
 const CATALOG_ROOT = "plugins/official-integrations/catalog/";
 /**
- * The person's own Assistant goes by the name they gave it (117-6, decision 153 ⑤), so a sentence about it has the platform fill the name in:
+ * The person's own Assistant goes by the name they gave it (117-6, decision 154 ⑤), so a sentence about it has the platform fill the name in:
  * `{assistant}`. The sentences about AI assistants in general, a role's example or somebody else's are listed with why; nothing else says the word.
  */
 export const ASSISTANT_GENERIC_WORDS_FILE = "tooling/gates/assistant-generic-words.json";

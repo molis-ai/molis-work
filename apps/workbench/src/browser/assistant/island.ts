@@ -2,7 +2,7 @@ import { ASSISTANT_SHOWN_EVENT } from "../assistant-shown.js";
 import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_WORK_STATE_TRAITS, assistantCanStop, assistantRoundOpen, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { changedElsewhere, notedAnswers } from "../memory/noted.js";
 import { nightLine } from "../memory/night-line.js";
@@ -51,7 +51,6 @@ import { createSetupCard } from "./setup-card.js";
 let windows: OpenWindows | undefined;
 const WORK_KIND = "assistant_work", MAX_EVENTS = 6;
 const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
-const isLive = (state: string) => state === "queued" || state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
 const ringState = (state: string): string => runStateRing(state), subtaskPhaseLabel = (state: string) => runStateText(state);
 
 function createIslandStore(): Store {
@@ -262,7 +261,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   });
   const { showError, showWorkError, adoptView, removed, snapshot, handoffFlight } = lifecycle;
   const follower = followWork({
-    route: host.route, session, get: getWork, live: isLive, failed: showError, api, adoptView, snapshot,
+    route: host.route, session, get: getWork, live: assistantCanStop, failed: showError, api, adoptView, snapshot,
     reconnected: id => drafts.draftAdapters.get(id)?.reconnected?.(),
     changed: (...args) => renderer.renderLive(...args),
     board: state => { session.board = state; if (!state) records.reset(); layout.paintLayout(); records.render(); receipts.redraw(thread); board.draw(); const work = session.view?.work; if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); } },
@@ -327,7 +326,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   page.root.hidden = true; thread.after(page.root); compose.after(page.input);
   const children = createSubtaskEntry({ readText, side, reviews, island, host, showError, page, base: () => { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const cardRoom = roomForCard(panel, lifetime.signal);
-  const stripPanel = createStrip({ arrive: cardRoom.arrive, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout, WAITING, workLabel, ringState });
+  const stripPanel = createStrip({ arrive: cardRoom.arrive, kit, readText, when, conversation, thread, island, getWork, display, session, isLive: assistantRoundOpen, panel, layout, WAITING, workLabel, ringState });
   const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
   const doneWhen = createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
@@ -353,7 +352,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   // Changed on the memory page, in the block beside the conversation or where else it is on show, the line under the answer says what is so now.
   document.addEventListener("molis-work:memory-changed", event => { if (!changedElsewhere(event, memories.mine)) return; if (nightly.kept().length) void nightly.reload().catch(() => undefined); if (session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });
-  const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen });
+  const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive: assistantRoundOpen, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen });
   const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });
   const select = (id: string | null) => { display.presentation?.closeDrawer(); composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); };
   const directory = conversationDirectory({ session, api, host, store, scoped, glyph: kit.glyph, say: readText, mark: heading.markOf, select, describe: work => workLabel(work) + " · " + scopeLabel(work.scope, work.scope_title), start() { display.presentation?.closeDrawer(); heading.startNew(); typeableOrCap(input, session.signal); }, problem: () => listing.problem(), refresh: () => listing.loadWorks(true), draft: id => composer.hasPending(id), archive: id => composer.hasPending(id) ? drafts.retainForRestore(id) : undefined, restored: id => drafts.restore(id) });
@@ -368,7 +367,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   if (session.project) watchAutomationOffers(host, island, session.signal);
   document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
   const settled = afterPress(target => island.contains(target), lifetime.signal);
-  const materials = createMaterials({ getWork, isLive, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
+  const materials = createMaterials({ getWork, isLive: assistantRoundOpen, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input,
     unavailable: () => host.showToast?.(readText("workbench.context-bus.action-no-longer-offered-what-have-open"), true),
     addQuestion: text => void composer.offer(text, "append") });
@@ -376,7 +375,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeDoneWhen: (work, words) => { void doneWhen.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
   const control = async (kind: string, extra?: object) => { const id = session.curId; if (!id) return; try { adoptView(id, await api(workApiPath(id, "/control"), "POST", { kind, ...extra })); } catch (error) { showWorkError(id, error); } finally { if (session.curId === id) poll(); } };
-  const composer = createComposer({ api, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
+  const composer = createComposer({ api, switchTo, scopeLabel, info, targeting, choices, openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo: (...args) => recipients.closeSendTo(...args), isLive: assistantRoundOpen, paintItemPill: () => workItem.paintItemPill(), sender, starters, showError, host, readText, getWork, reload, poll, session, store, editorState, compose, workNav, setWorks, worksToggle, materials, attention, layout, sideToggle, panel, display, island, setPanel, input });
   const workItem = createWorkItem({ readText, compose, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, and a message whose fate is not known yet stay where they are. */
   const carries = () => !session.curId && !drafts.draftFor(null).sending;

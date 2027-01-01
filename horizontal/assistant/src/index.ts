@@ -13,7 +13,7 @@ export { ASSISTANT_DUE_OWNER, AssistantFollowUps, createFollowUpRecords, type As
 export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, nobodyAsked, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
 export { checkDelivery } from "./assistant-inputs.js";
 export {
-  ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULES_PROVIDER, ASSISTANT_TASK_TABLE_ACTION,
+  ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULES_PROVIDER, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WAIT_ACTIONS,
   acceptanceSubjectOf, assistantBackgroundTasks, assistantLineRegistration, assistantLineSource, assistantRelatedAction,
   assistantRelatedRegistration, assistantThreadActions, assistantThreadRegistration, personTaskTable, registerAssistantRuleActions,
   type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource, type ToldNames,

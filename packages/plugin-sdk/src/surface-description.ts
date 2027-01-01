@@ -2,7 +2,7 @@ import { actionSubjectKey as subjectKey, ActionError, type ActionSubject } from 
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SURFACE_CONSEQUENCES, SURFACE_GENERIC_OPERATIONS } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDescription, SurfaceExclusion, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfaceItemAction, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { canonicalJsonText, isRecord } from "./json-value.js";
+import { canonicalJsonText, isPositiveSafeInteger, isRecord } from "./json-value.js";
 import { storedTextRefOf, textRefProblems } from "./ui/text-lookup.js";
 
 // The check of a composed surface against its candidates (specs/shared-sources-and-surfaces §6, §7; SSC-10, IUI-05). The composition
@@ -35,8 +35,8 @@ function text(value: unknown, part: string): string {
   return value;
 }
 function count(value: unknown, part: string): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 1) throw malformed(part);
-  return value as number;
+  if (!isPositiveSafeInteger(value)) throw malformed(part);
+  return value;
 }
 /** A word on the surface, bound to its owner by the service: it has an `owner` unless it is a `literal` (a-section §2.3, `owned: true`). */
 function ownedText(value: unknown, part: string): OwnedTextRef {

@@ -98,6 +98,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-remove.description" } },
   "system.assistant.rules/assistant.followups.restore": { title: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-restore.title" },
     description: { key: "workbench.capability-library.system-assistant-rules--assistant-followups-restore.description" } },
+  "system.assistant.rules/assistant.waits.withdraw": { title: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.title" },
+    description: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.description" } },
   "system.assistant.rules/assistant.methods.read": { title: { key: "workbench.capability-library.system-assistant-rules--assistant-methods-read.title" },
     description: { key: "workbench.capability-library.system-assistant-rules--assistant-methods-read.description" } },
   "system.notifications/notifications.quiet.add": { title: { key: "workbench.capability-library.system-notifications--notifications-quiet-add.title" },

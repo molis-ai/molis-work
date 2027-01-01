@@ -1,4 +1,4 @@
-import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { isPositiveSafeInteger, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { platformRefusal } from "./lifecycle.js";
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -276,9 +276,9 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   }
   const output = schemaOutput(request.output ?? "text");
   const text_materials = copyTextMaterials(request.text_materials);
-  const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
-  if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms must be a positive integer", { key: "common.error.invalid" });
-  if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens must be a positive integer", { key: "common.error.invalid" });
+  const optionalPositive = (value: number | undefined) => value === undefined || isPositiveSafeInteger(value);
+  if (!optionalPositive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms must be a positive integer", { key: "common.error.invalid" });
+  if (!optionalPositive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens must be a positive integer", { key: "common.error.invalid" });
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
   return { output, system, text_materials, retain_for_retry: request.retain_for_retry === true, timeout_ms, max_output_tokens: request.max_output_tokens } as const;

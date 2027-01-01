@@ -1,7 +1,7 @@
 import type { JsonSchema } from "../platform/json.js";
 
 /**
- * Who the Assistant is to the person (117-6, decision 153): the name they gave it, its shape and colour, how it talks, and what it calls them.
+ * Who the Assistant is to the person (117-6, decision 154): the name they gave it, its shape and colour, how it talks, and what it calls them.
  * One record for each person, theirs alone to change. A page writes the name through the text tools (`{assistant}`), never from here.
  */
 export interface AssistantIdentity {

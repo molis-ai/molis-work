@@ -10,6 +10,7 @@ import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contr
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantDelegations } from "./assistant-delegation.js";
+import type { OwnWait } from "./assistant-continuations.js";
 import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial, AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
 import { workItemOf } from "./assistant-work-line.js";
@@ -169,7 +170,9 @@ export class AssistantRoundMaterials {
   }
 
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
-  async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
+  async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[],
+    /** What this conversation waits for, and what of it was over and held for the person until they spoke. */
+    waits: { readonly open: readonly OwnWait[]; readonly over: readonly OwnWait[] },
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
     autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }, named?: readonly AssistantNamed[],
     /** The one plugin the round may hand work to (`chosenAt`): only its roles are listed. */
@@ -210,8 +213,10 @@ export class AssistantRoundMaterials {
       dynamic.push(planTextMaterial({ told_once: true, material_id: "handoff", title: "Selected conversation facts",
         text: JSON.stringify(work.handoff.facts) }, budgets.untrustedChars));
     }
-    const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
+    const setup = this.ports.setupMaterial?.(work, offered);
     if (setup) dynamic.push(setup);
+    const waiting = waitsMaterial(waits);
+    if (waiting) dynamic.push(planTextMaterial(waiting, budgets.untrustedChars));
     if (this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);
       dynamic.push(...workItemBlock);
@@ -566,7 +571,7 @@ export async function reaskMaterial(work: StoredWork, reask: unknown, rounds: re
 }
 
 /** Current owner facts for unfinished connector setups owned by this work. */
-export function assistantSetupMaterial(home: string, work: StoredWork, offered: readonly ActionView[], previousWaitWithdrawn: boolean): AgentTextMaterial | undefined {
+export function assistantSetupMaterial(home: string, work: StoredWork, offered: readonly ActionView[]): AgentTextMaterial | undefined {
   const action = connectorManagementActions.authorization;
   if (!work.session_id || !offered.some(view => view.capability_id === action.capability_id
     && view.provider.provider_id === "system.connectors" && view.availability.available)) return undefined;
@@ -579,5 +584,15 @@ export function assistantSetupMaterial(home: string, work: StoredWork, offered: 
   });
   if (!requests.length) return undefined;
   return { material_id: "connector-setups",
-    title: "Unfinished connector setups in this session (current state)", text: JSON.stringify({ previous_wait_withdrawn: previousWaitWithdrawn, requests }) };
+    title: "Unfinished connector setups in this session (current state)", text: JSON.stringify({ requests }) };
+}
+
+/** What the conversation still waits for as this round starts, each by the id it is given up with, and what of it ended and was left to the person. */
+function waitsMaterial({ open, over }: { readonly open: readonly OwnWait[]; readonly over: readonly OwnWait[] }): AgentTextMaterial | undefined {
+  // Of its helpers the round is told by the runtime; what is here by now is what this very round goes on from.
+  const own = (some: readonly OwnWait[]) => some.filter(({ wait }) => !wait.background_subtasks);
+  const waits = own(open).filter(({ wait }) => wait.state === "waiting").map(({ wait }) => ({ wait_id: wait.wait_id, for: wait.reason, since: wait.created_at, ...(wait.deadline_at ? { until: wait.deadline_at } : {}) }));
+  const ended = own(over).map(({ wait }) => ({ for: wait.reason, ended: wait.state, ...(wait.note ? { note: wait.note } : {}) }));
+  if (!waits.length && !ended.length) return undefined;
+  return { material_id: "waits", title: "What this conversation waits for", text: JSON.stringify({ ...(waits.length ? { waiting: waits } : {}), ...(ended.length ? { no_longer: ended } : {}) }) };
 }

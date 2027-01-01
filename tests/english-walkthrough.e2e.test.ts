@@ -13,28 +13,39 @@ import { TEXT_WRAP_AUDIT, type TextWrapIssue } from "./fixtures/text-wrap-audit.
 // switch the person is where they were, with the same panes. Which words are still Chinese in English is the language
 // system's to finish (specs/font-and-skin-system §6, its 2026-10-21 notes); this checks the layout they get.
 
-const SECTIONS = [...new Set([...PLATFORM_SETTINGS_REGISTRY.map(section => section.id),
-  builtinPluginUuid("coding"), "general", "guidance", "rules", "workspaces"])];
 const SIZES = [{ name: "desktop", width: 1440, height: 900 }, { name: "narrow", width: 480, height: 800 }];
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("VUX-40: every section of Settings fits in English and in Chinese, at a desktop and a narrow width", { timeout: 900_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
+  const sections = [
+    ...PLATFORM_SETTINGS_REGISTRY.map(({ id }) => `/settings/${id}`),
+    `/settings/${builtinPluginUuid("coding")}`,
+    ...["general", "guidance", "rules", "workspaces"].map(id => `/projects/${projectId}/settings/${id}`),
+  ];
   const found: string[] = [];
   let audited = 0;
   for (const lang of ["zh", "en"]) for (const size of SIZES) {
     await command("Emulation.setDeviceMetricsOverride", { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: false }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${lang}&next=%2F` }, sessionId));
-    for (const section of SECTIONS) {
-      await navigate(() => command("Page.navigate", { url: `${origin}/settings/${section}?project=${projectId}` }, sessionId));
-      await command("Page.bringToFront", {}, sessionId);
-      // Sections that read their rows after the page draws show 「正在读取…」 until they have them (a closed disclosure reads when opened).
-      const where = `${lang} ${size.name} ${section}`;
-      await waitFor("document.readyState === 'complete' && ![...document.querySelectorAll('[data-settings-panel] .mw-loading')].some((node) => node.checkVisibility())", 20_000)
+    // A fresh workbench per language and width. Inside it use the same links as the workbench and its plugins.
+    await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+    await command("Page.bringToFront", {}, sessionId);
+    await waitFor("document.readyState === 'complete' && document.querySelector('[data-directory-panel=settings]')", 20_000);
+    assert.equal(await evaluate("document.documentElement.lang"), lang === "zh" ? "zh-CN" : lang);
+    for (const path of sections) {
+      const where = `${lang} ${size.name} ${path}`;
+      const href = path.startsWith("/settings/") ? `${path}?project=${projectId}` : path;
+      assert.equal(await evaluate(`document.dispatchEvent(new CustomEvent('molis-work:open-settings-path',
+        { cancelable: true, detail: { href: ${JSON.stringify(href)} } }))`), false, where);
+      // A row can have several pages (e.g. Update, Sync and Storage). Wait for the requested page, not its row.
+      const shown = `[...document.querySelectorAll('[data-settings-panel]')].some(node => node.checkVisibility() &&
+        (node.dataset.settingsSource?.split('?')[0] ?? '/settings/' + node.dataset.settingsPanel) === ${JSON.stringify(path)})`;
+      await waitFor(`${shown} && ![...document.querySelectorAll('[data-settings-panel] .mw-loading')].some(node => node.checkVisibility())`, 20_000)
         .catch(async () => { throw new Error(`${where} never finished reading: ${await evaluate<string>("[...document.querySelectorAll('[data-settings-panel] .mw-loading')].map(n => n.parentElement.outerHTML.slice(0, 400)).join(' || ')")}`); });
-      assert.ok(await evaluate<boolean>("!!document.querySelector('[data-settings-panel]')"), where + " did not open a settings panel");
       await pause(500);
+      assert.ok(await evaluate<boolean>(shown), where + " did not open the requested settings panel");
       const layout = (await layoutFindings(evaluate)).filter((finding) => finding.kind !== "tiny-target");
       const spills = (await evaluate<TextWrapIssue[]>(TEXT_WRAP_AUDIT)).filter((issue) => issue.kind === "spill");
       audited++;
@@ -42,7 +53,7 @@ test("VUX-40: every section of Settings fits in English and in Chinese, at a des
       t.diagnostic(`${where}: ${layout.length + spills.length}`);
     }
   }
-  assert.equal(audited, 2 * SIZES.length * SECTIONS.length);
+  assert.equal(audited, 2 * SIZES.length * sections.length);
   assert.deepEqual(found, []);
 });
 

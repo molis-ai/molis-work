@@ -184,7 +184,7 @@ export function createAdoption(ctx: AdoptionContext) {
   }
   async function showPlan() {
     page.error = "";
-    try { await readPreview(); } catch (error) { page.error = keepFailure(error); }
+    try { await readPreview(); } catch (error) { preview = null; page.error = keepFailure(error); }
   }
   async function openPlan() {
     if (planAt() !== planned) {

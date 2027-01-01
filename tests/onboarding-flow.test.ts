@@ -81,6 +81,7 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
   const opened = open(), { flow, selection, page } = opened;
   return {
     ...opened, previews, applied, said, open,
+    miss(path: string) { missed = path; },
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
@@ -193,7 +194,12 @@ test("118-3 where a scene goes is its own say: the Assistant's next plan does no
   await flow.back(); selection.journey!.wish = "其实是办放映会"; await flow.begin();
   await round.proposes(draft("screening"));
   assert.deepEqual([flow.personal(), previews.at(-1)!.path, previews.at(-1)!.target.kind], [false, "/api/blueprints/preview", "new_project"]);
+  round.miss("/projects/personal/api/blueprints/preview");
   await flow.where();
+  assert.equal(flow.preview(), null, "the previous project's plan cannot be accepted for the personal space");
+  round.miss("");
+  await flow.showPlan();
+  assert.equal(flow.preview()?.target.kind, "current_project");
   await flow.back(); selection.journey!.wish = "放映会，再加一场"; await flow.begin();
   await round.proposes(draft("two-screenings"));
   assert.equal(flow.personal(), true, "pressed by the person, so it holds for the plan that corrects this one");

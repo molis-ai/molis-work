@@ -1,6 +1,6 @@
 {
   "revision": "14cd18e1aeee80ca8ba1efd03eb2d7160420c8ed",
-  "generatedAt": "2027-01-01T00:50:33Z",
+  "generatedAt": "2027-01-01T00:58:01Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -10236,6 +10236,10 @@
     {
       "number": 4935,
       "title": "项目设置测试共用页面输入，合并两次重复渲染"
+    },
+    {
+      "number": 4936,
+      "title": "长选文交给助理时，逐段核对正文和段间空行"
     }
   ]
 }

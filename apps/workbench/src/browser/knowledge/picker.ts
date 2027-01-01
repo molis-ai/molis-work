@@ -106,14 +106,16 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   stage.append(list, buildPreview(on.back));
   const picked = el("ul", "knowledge-picker-chosen");
   picked.dataset.knowledgePickerChosen = ""; picked.setAttribute("aria-label", uiText.text("workbench.picker.chosen-material"));
-  const status = el("p", "knowledge-picker-status");
+  const messages = el("div", "knowledge-picker-status"), status = el("div"), feedback = el("div");
+  feedback.setAttribute("role", "status"); feedback.dataset.knowledgePickerFeedback = "";
+  messages.append(status, feedback);
   status.setAttribute("role", "status"); status.dataset.knowledgePickerStatus = "";
   const foot = el("footer"), count = el("span", "knowledge-picker-count"), cancel = button(uiText.text("common.control.cancel"), "mw-btn--secondary"), confirm = button(uiText.text("workbench.picker.add"), "mw-btn--primary");
   count.dataset.knowledgePickerCount = ""; confirm.dataset.knowledgePickerConfirm = "";
   cancel.addEventListener("click", () => box.close());
   confirm.addEventListener("click", () => { on.confirm(); box.close(); });
   foot.append(count, cancel, confirm);
-  box.append(head, tools, stage, picked, status, foot);
+  box.append(head, tools, stage, picked, messages, foot);
   query.addEventListener("input", on.typed);
   kind.addEventListener("change", on.kind);
   source.addEventListener("change", on.source);
@@ -232,10 +234,14 @@ export function bindKnowledgePicker(): void {
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: id, outcome, items } }));
   };
   const hidePreview = () => { viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
+  const feedback = (text: string) => {
+    $("feedback").setAttribute("role", "status");
+    $("feedback").textContent = text;
+  };
   const choose = (item: Picked): boolean => {
     const max = asked?.max, key = keyOf(item.ref);
-    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
-    chosen.set(key, item); paintChosen(); return true;
+    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { feedback(uiText.text("workbench.picker.up-count-count-time", { count: max })); return false; }
+    feedback(""); chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
 
@@ -247,7 +253,7 @@ export function bindKnowledgePicker(): void {
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
       renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", file.data)); },
-      take: (item: Picked) => { if (choose(item)) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } } });
+      take: (item: Picked) => { if (choose(item)) feedback(uiText.text("workbench.picker.added-title", { title: item.title })); } });
     reader.close();
     $("preview-title").textContent = row.title;
     body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.assistant-tabs.loading")));
@@ -270,7 +276,7 @@ export function bindKnowledgePicker(): void {
     clearTimeout(timer);
     const ticket = ++seq, text = $<HTMLInputElement>("query").value.trim(), files = $<HTMLSelectElement>("kind").value === "files";
     const queryKey = `${files ? "files" : "pieces"}:${text}`, status = $("status");
-    complete = false;
+    complete = false; feedback("");
     if (queryKey !== lastQueryKey) rows = [];
     status.setAttribute("role", "status");
     status.textContent = uiText.text("workbench.picker.searching");
@@ -304,12 +310,12 @@ export function bindKnowledgePicker(): void {
       if (!owner || asked !== owner) return;
       const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
       if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;
-    } catch (error) { if (owner && asked === owner) { box.checked = false; $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
+    } catch (error) { if (owner && asked === owner) { box.checked = false; $("feedback").setAttribute("role", "alert"); request().show($("feedback"), error); } }
     finally { box.disabled = false; if (asked === owner) { reading -= 1; paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {
-    if (!box.checked) { chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? ""); paintChosen(); return; }
+    if (!box.checked) { feedback(""); chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? ""); paintChosen(); return; }
     if (row.ref) { if (!choose({ ref: row.ref, title: row.title })) box.checked = false; return; }
     void takeFile(row, box);
   };
@@ -322,7 +328,7 @@ export function bindKnowledgePicker(): void {
   }
   function paintChosen(): void {
     $("chosen").replaceChildren(...[...chosen].map(([key, item]) => chosenItem(item, () => {
-      chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
+      feedback(""); chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
     $<HTMLButtonElement>("confirm").disabled = reading > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);

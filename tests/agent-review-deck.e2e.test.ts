@@ -6,7 +6,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pageText } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { reviewPrimitives as p, row, receipt } from "./fixtures/agent-review-row.js";
 
 installHostUiText();
@@ -251,31 +251,69 @@ test("decision 143: a card that lists later steps is answered once for them all,
   asking.request = { ...asking.request, later: [{ step_id: "call-2", version: "v2", document: note("乙") }, { step_id: "call-3", version: "v3", document: note("丙") }] };
   await page.evaluate(`(async () => {
     const posts = []; let html = ${JSON.stringify(htmlFor([asking]))};
-    globalThis.t = {text:(key,args) => args?.text ?? key};
+    ${pageTextScript("zh")}
     globalThis.molisWorkRequest = async (path, options) => {
       if (!options.body) return {html,reviews:[1]};
-      posts.push(options.body); return {receipt:{review_id:options.body.review_id,status:"approved"}};
+      const saved = ({review_id,decision}) => ({review_id,receipt:{review_id,status:decision==="approve"?"approved":"rejected"}});
+      posts.push(options.body); return options.body.items ? {results:options.body.items.map(saved)} : saved(options.body);
     };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
-    const show = ${browserExport("agent-review/entry", "agentReviews")}({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:words=>{posts.push(words);return true},onDecision(){}});
-    const root = document.body.appendChild(document.createElement("div"));
-    Object.assign(window,{posts,again:()=>{ sessionStorage.clear(); return show(root,[{run_id:"run-a"}],null,null,{},{lifetime,signal:lifetime.signal}); }});
+    const reviews = ${browserExport("agent-review/entry", "agentReviews")};
+    Object.assign(window,{posts,again:(next=html)=>{
+      html = next;
+      const root = document.createElement("div");
+      document.body.replaceChildren(root);
+      const show = reviews({mountPluginClient:()=>lifetime,route:p=>p,headers:()=>({}),confirm:words=>{posts.push(words);return true},onDecision(){}});
+      return show(root,[{run_id:"run-a"}],null,null,{},{lifetime,signal:lifetime.signal});
+    }});
     await again();
   })()`);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-deck-card]')].map(card => [...card.querySelectorAll('.agent-review-group__name')].map(name => name.textContent))"), [["标题 甲", "标题 乙", "标题 丙"]], "one card, each by what tells it from the others");
-  const sent = () => page.evaluate<unknown>("posts.splice(0).filter(one => typeof one === 'object')[0]");
+  const sent = () => page.evaluate("posts.splice(0).filter(one => typeof one === 'object')");
   await page.click("[data-deck-member=call-2]");
   await page.click("[data-deck-choice=approve]");
   await page.wait("posts.some(one => typeof one === 'object')");
   assert.equal(await page.evaluate("posts[0].split('\\n').length"), 4, "the person is asked about all three");
   const version = asking.request.reference.version;
-  assert.deepEqual(await sent(), { review_id: "first", version, decision: "approve", later: [{ step_id: "call-2", version: "v2", decision: "reject" }, { step_id: "call-3", version: "v3", decision: "approve" }] });
+  const partial = { review_id: "first", version, decision: "approve", later: [{ step_id: "call-2", version: "v2", decision: "reject" }, { step_id: "call-3", version: "v3", decision: "approve" }] };
+  assert.deepEqual(await sent(), [partial]);
   // Its own thing taken out, the others kept for good.
   await page.evaluate("again()");
   await page.wait("document.querySelector('[data-deck-choice=always]:not([disabled])')");
-  await page.click("[data-deck-member=call-2]");
   await page.click("[data-deck-member=first]");
   await page.click("[data-deck-choice=always]");
   await page.wait("posts.some(one => typeof one === 'object')");
-  assert.deepEqual(await sent(), { review_id: "first", version, decision: "reject", later: [{ step_id: "call-2", version: "v2", decision: "approve", remember: "permanent" }, { step_id: "call-3", version: "v3", decision: "approve" }] });
+  assert.deepEqual(await sent(), [{ review_id: "first", version, decision: "reject", later: [{ step_id: "call-2", version: "v2", decision: "approve", remember: "permanent" }, { step_id: "call-3", version: "v3", decision: "approve" }] }]);
+
+  // Two cards wait for a final submission. Rebuild the viewer, keeping only this tab's drafts.
+  const pair = (title: string, revision: string) => {
+    const next = proposal("next", "run-a", note("丁"), "2026-12-15T01:00:01Z");
+    next.request = { ...next.request, later: [{ step_id: "last", version: revision, document: note(title) }] };
+    return htmlFor([asking, next]);
+  };
+  const picks = () => page.evaluate(`[...document.querySelectorAll('[data-deck-card]')].map(card => [
+    card.querySelector('[data-deck-choice=approve]').ariaPressed, ...[...card.querySelectorAll('[data-deck-member]')].map(box => box.checked)])`);
+  await page.evaluate(`again(${JSON.stringify(pair("戊", "v5"))})`);
+  for (const id of ["call-2", "last"]) {
+    await page.click(`[data-deck-member="${id}"]`);
+    await page.click("[data-deck-card]:not([hidden]) [data-deck-choice=approve]");
+  }
+  await page.evaluate("again()");
+  assert.deepEqual(await picks(), [["true", true, false, true], ["true", true, false]]);
+  await page.evaluate(`again(${JSON.stringify(pair("己", "v6"))})`);
+  assert.deepEqual(await picks(), [["true", true, false, true], ["false", true, true]]);
+  for (const id of ["next", "last"]) await page.click(`[data-deck-member="${id}"]`);
+  await page.evaluate("again()");
+  await page.evaluate("document.querySelector('[data-agent-review-item=next]').focus()");
+  assert.equal(await page.evaluate("document.activeElement.querySelector('[data-deck-choice=approve]')?.disabled"), true);
+  for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter" });
+  assert.deepEqual(await picks(), [["true", true, false, true], ["false", false, false]]);
+  await page.click("[data-agent-review-item=next] [data-deck-choice=skip]");
+  const words = pageText("zh");
+  assert.equal(await page.evaluate("document.querySelector('[data-deck-line]').textContent"),
+    [words("workbench.agent-review.deck-sum-approve", { n: 2 }), words("workbench.agent-review.deck-sum-skip", { n: 3 })].join(" · "));
+  assert.equal(await page.evaluate("posts.length"), 0);
+  await page.click("[data-deck-submit]");
+  await page.wait("posts.some(one => typeof one === 'object')");
+  assert.deepEqual(await sent(), [{ items: [partial, { review_id: "next", version, decision: "reject", later: [{ step_id: "last", version: "v6", decision: "reject" }] }] }]);
 });

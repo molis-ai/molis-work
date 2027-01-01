@@ -184,7 +184,7 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       memory.saveNote(id, input.value);
       if (!deck) { syncActions(row); return; }
       // Typing is already an answer. Turning the page must never send a previous approval.
-      memory.saveChoice(id, input.value.trim() ? { version: versionOf(row), choice: "note" } : null);
+      memory.saveChoice(id, versionOf(row), input.value.trim() ? "note" : null);
       decks.returned.delete(id); decks.status.delete(deckRun(deck)); decks.hydrate(deck);
     });
     lifetime.listen(root, "compositionstart", () => ime.start());

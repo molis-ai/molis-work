@@ -87,8 +87,10 @@ export interface ProjectPluginRegistry {
    * without (an `optional` dependency, V10: Coding's Git) may be removed alone. All of `companions` when absent.
    */
   requires?(pluginId: ProjectPluginId): readonly ProjectPluginId[];
-  /** Throws for a plugin that may not become a member of this partition, asked of each one a change would add, companions included. */
+  /** Throws for a plugin that may not become a member of this partition, or be switched on in it, asked of each one a change would add, companions included. */
   assertMayJoin?(pluginId: ProjectPluginId, partitionId: string): void;
+  /** The plugins that do not run in this partition for now. A member among them is off there (`disabledPartitionPlugins`) until that is over, and what is stored of it stays as it is. */
+  heldBack?(partitionId: string): ReadonlySet<ProjectPluginId>;
 }
 
 export interface ProjectPluginInput {
@@ -103,7 +105,7 @@ export interface ProjectPluginMembership {
 }
 
 export interface VersionedProjectPluginMembership extends ProjectPluginMembership {
-  /** Members the person switched off here (「停用」): still among `plugins`, and not on. Absent when there are none. */
+  /** Members the person switched off here (「停用」): still among `plugins`, and not on. Absent when there are none. As the Host tells it, one it holds back here (`heldBack`) is among them. */
   switched_off?: ProjectPluginId[];
   /** The caller keeps this opaque observation and sends it back as `expected_revision`. */
   revision: string;
@@ -531,7 +533,7 @@ export const partitionPluginActions = {
     operation: "query",
     action: {
       title: "View enabled plugins",
-      description: "List the plugins of this personal space or project and return the version to check when saving. Those also under switched_off are not running: the person turned them off here.",
+      description: "List the plugins of this personal space or project and return the version to check when saving. Those also under switched_off are not running: the person turned them off here, or is only trying them in the personal space.",
       kind: "query", effect: "read", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"], permissions: [], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",

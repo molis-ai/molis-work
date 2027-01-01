@@ -215,30 +215,33 @@ function createMakeOperations(
   async function make() {
     const chosen = state.rows.filter(row => row.keep);
     if (state.saving || !chosen.length || chosen.some(incomplete)) return;
-    // First press fixes the set. Unchecking later skips that row only for this attempt.
-    if (state.move && state.several && !state.move.split) {
-      state.move.split = [];
-      state.rows = chosen;
-      state.fallback = undefined;
-    }
     state.saving = true; stop(); state.failure = ""; ui.draw();
     try {
       const { made: out } = await api.make(chosen[0]!.draft, chosen.map(sending));
-      const split = state.move?.split, made = split ?? [];
+      const prior = state.move?.split, added: Created[] = [];
       for (const [index, row] of chosen.entries()) {
         const result = out[index];
         row.error = result ? result.error : uiText.text("common.error.unavailable");
-        if (result && !row.error) made.push({ row, result });
+        if (result && !row.error) added.push({ row, result });
       }
+      // First press with confirmed output fixes the set. Zero confirmed items must not lock move progress or drop move state.
+      if (state.move && state.several && !prior && added.length) {
+        state.move.split = added;
+        state.rows = chosen;
+        state.fallback = undefined;
+      } else if (prior) {
+        prior.push(...added);
+      }
+      const split = state.move?.split, made = split ?? added;
       const left = (split ? state.rows : chosen).filter(row => !row.keep || row.error);
       // Edits dismiss cards and their undo tokens. Keep the receipts together until completion or departure.
       if (split && signal.aborted) release();
       else if (made.length && (!split || !left.length)) announce(made, await replaceOriginal());
       state.saving = false;
       if (!left.length) { close("focus"); return; }
-      state.rows = left;
-      if (made.length) state.fallback = undefined;
+      if (made.length) { state.rows = left; state.fallback = undefined; }
       if (signal.aborted) {
+        release();
         const failed = chosen.filter(row => row.error);
         if (failed.length) unmade(failed, failed[0]!.error);
       } else ui.draw();

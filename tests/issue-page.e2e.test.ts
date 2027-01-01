@@ -6,6 +6,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { ISSUES_API, ISSUES_PAGE, issueView, personalIssues } from "./fixtures/issue-browser.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 test("129-2 Issues draws in both frames, saves the original text and refreshes the other view", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, null);
@@ -70,13 +71,8 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
     assert.equal(await capture.ask("$('[data-issue-page]').scrollWidth <= $('[data-issue-page]').clientWidth"), true);
   };
   await editorFits();
-  const touch = async (enabled: boolean) => {
-    const options = enabled ? { enabled, maxTouchPoints: 1 } : { enabled };
-    await browser.command("Emulation.setTouchEmulationEnabled", options, browser.sessionId);
-    await capture.frame.frameCommand("Emulation.setTouchEmulationEnabled", options);
-  };
+  const touch = (enabled: boolean) => setTouchInput(browser, enabled, capture.frame);
   await touch(true);
-  await capture.until("matchMedia('(pointer: coarse)').matches");
   await editorFits();
   const targets = await capture.ask<number[][]>(`[...d.querySelectorAll('[data-issue-editor] [data-type]')].map(node => {
     const { width, height } = node.getBoundingClientRect();

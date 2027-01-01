@@ -30,7 +30,7 @@ export function goalConversations(root: () => HTMLElement | null, host: Pick<UiP
     const turn = ++asked;
     let works: readonly AssistantRelatedWork[];
     // An Assistant that is off or cannot be asked now leaves the Goal's page as it was: the Goal itself is all there.
-    try { works = (await host.invokeAction<{ works: AssistantRelatedWork[] }>({ capability_id: "assistant.works.related" }, { kind: "goal", id: goal })).works; } catch { return; }
+    try { works = (await host.invokeAction<{ works: AssistantRelatedWork[] }>({ capability_id: "assistant.works.related" }, { kind: "goal", id: goal }, { readOnly: true })).works; } catch { return; }
     if (turn !== asked || signal.aborted || root()?.dataset.goalView !== goal) return;
     const acted = works.filter(work => work.acted_in);
     last = { goal, count: acted.length, html: acted.map(work => `<li><button type="button" class="goal-doc-child" data-goal-conversation="${escapeHtml(work.work_id)}" data-run="${escapeHtml(work.acted_in!)}"><span>${escapeHtml(work.title || globalThis.t.text("goals.conversations.unnamed"))}</span>${renderRunState(work.state, true)}</button></li>`).join("") };

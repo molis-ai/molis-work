@@ -1,5 +1,4 @@
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { Verification, VerificationRoute } from "./verification.js";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 import type { MovedProblem } from "./moved.js";
@@ -59,16 +58,6 @@ export interface StudioQaState {
   readonly requirements: readonly StudioRequirementState[];
 }
 
-/**
- * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
- * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
- * look of its own that nobody asked for, or while the person's data would not come along as it is.
- */
-export function studioQaVerdict({ version, requirements, drawn, moved, previous }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (previous || version === null || drawn.length || moved?.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
-  return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
-}
-
 type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; capability_id: string | null };
 type RecordRow = { requirement_id: string; result: StudioQaResult | "checking"; evidence: string; carried_from: string | null; verification: string | null };
 
@@ -119,16 +108,19 @@ export class StudioQa {
     return steps.length > 0 && steps.every(step => step.ok && step.kind === "invoke" && !step.plugin_uuid);
   }
 
-  /** Replace an older pass immediately. An interrupted run leaves its completed steps, never a pass. */
+  /** Replace an older pass immediately. An interrupted run leaves its completed steps, never a pass. One that settled nothing is withdrawn, and what was found before stands. */
   begin(buildUuid: string, version: string, session: string, requirement: string, instance: string) {
     const id = this.db(({ writer }) => writer.prepare(`INSERT INTO plugin_studio_qa_records
       (build_uuid, requirement_id, version, result, evidence, session_id, created_at, verification)
       VALUES (?, ?, ?, 'checking', '', ?, ?, ?)`).run(buildUuid, requirement, version, session, this.now().toISOString(), JSON.stringify({ instance, steps: [] })).lastInsertRowid);
-    return (verification: Verification, final?: { result: "passed" | "failed"; evidence: string }) => this.db(({ writer }) => {
-      writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
-        WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
-        .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
-    });
+    return {
+      keep: (verification: Verification, final?: { result: "passed" | "failed"; evidence: string }) => this.db(({ writer }) => {
+        writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
+          WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
+          .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
+      }),
+      withdraw: () => this.db(({ writer }) => { writer.prepare("DELETE FROM plugin_studio_qa_records WHERE record_id = ? AND build_uuid = ? AND result = 'checking'").run(id, buildUuid); }),
+    };
   }
 
   /** Each build QA checked, in the order it did: the first is what the team handed over by itself, each later one is what came of sending it back. */

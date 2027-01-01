@@ -166,7 +166,10 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   }
   function track<T>(result: Promise<T>, accepted?: (value: T) => boolean): Promise<T> {
     writes++;
-    void result.then(value => finished(!accepted || accepted(value)), () => finished(false));
+    void result.then(
+      value => finished(!accepted || accepted(value)),
+      error => finished((error as { name?: string } | null)?.name === "AbortError"),
+    );
     return result;
   }
   function trackWrite<T extends { readonly ok: boolean }>(operation: Promise<T>) {

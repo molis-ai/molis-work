@@ -401,7 +401,9 @@ const PANELS = {
   "change reader": { open: "document.querySelector('[data-coding-outcome] [data-coding-change-open]').click()", shown: "document.querySelector('[data-coding-change-reader]').checkVisibility()" },
 };
 const doneTask = "[data-coding-tasks] button[data-task=alpha]";
-const inRecord = `document.hasFocus() && document.activeElement.matches('[data-coding-records] [role=tab][aria-selected=true]') && document.activeElement.textContent.includes('first') && ${talkTurns}.checkVisibility()`;
+/** What was done at a step that is over stands alone, in the conversation's place. */
+const record = "document.querySelector('[data-coding-record-work]')";
+const inRecord = `document.hasFocus() && document.activeElement.matches('[data-coding-records] [role=tab][aria-selected=true]') && document.activeElement.textContent.includes('first') && ${record}.checkVisibility()`;
 
 for (const [name, { open, shown }] of Object.entries(PANELS)) for (const waits of [true, false]) test(`where the ${name} takes the conversation's place, a press on a ${waits ? "waiting" : "finished"} task puts it away and shows ${waits ? "the question" : "the record"}`, { timeout: 120_000 }, async t => {
   const { page, frame, side } = await asksInSecondRound(t);
@@ -714,13 +716,13 @@ test("each task of one round has a tab of its own, over a report too, and the li
   await frame.evaluate("document.querySelector('[data-coding-outcome] [data-coding-report-open]').click()");
   await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
   await side.evaluate(line("first") + ".click()");
-  await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-record-work]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
 
   // So is one whose record is on show already, under the report.
   await frame.evaluate("document.querySelector('[data-coding-outcome] [data-coding-report-open]').click()");
   await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
   await side.evaluate(line("first") + ".click()");
-  await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-record-work]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
 
   // The column put away while the conversation is not in front: the conversation says its tasks itself when it is back.
   const here = await page.evaluate<string>("document.querySelector('[data-tab-id][aria-current]').dataset.tabId"), visible = `document.querySelector('iframe[data-plugin-frame="${CODING_PLUGIN_ID}"]').checkVisibility()`;

@@ -4,12 +4,11 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { promisify } from "node:util";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID, SESSION_PAGE, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX } from "./fixtures/coding-composer.js";
-import { openConversation } from "./fixtures/coding-conversation.js";
+import { decide, openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 /**
@@ -27,15 +26,6 @@ async function shot({ page }: Pick<Conversation, "page">, name: string) {
 const node = (code: string) => ({ name: "run-command", input: { executable: "node", argv: ["-e", code] } });
 const run = (executable: string, ...argv: string[]) => ({ name: "run-command", input: { executable, argv } });
 
-/** The person answers each review as it comes: anything that names `refuse` is declined, the rest goes ahead. */
-function decide(t: TestContext, { home }: Pick<Conversation, "home">, refuse = "\0") {
-  const reviews = ensureSystemAgentService(home.host, home.home).agentHost.reviews, decided = new Set<string>();
-  const answering = setInterval(() => { for (const review of reviews.list(home.project.project_id, "pending")) if (!decided.has(review.review_id)) {
-    decided.add(review.review_id);
-    void reviews.respond({ review_id: review.review_id, version: review.reference.version, decision: JSON.stringify(review).includes(refuse) ? "reject" : "approve", actor_id: "web-user" });
-  } }, 50);
-  t.after(() => clearInterval(answering));
-}
 const back = ({ page }: Pick<Conversation, "page">) => page.evaluate("window.dispatchEvent(new Event('focus'))");
 async function writesOf({ home, id }: Conversation, run: string) {
   const result = await home.call<{ change: { files: { path: string; review: { review_id: string; execution: string } }[] } }>(
@@ -79,21 +69,22 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   assert.equal(ended.phase, "completed", JSON.stringify(ended.activity.map(item => [item.name, item.target, item.state, item.error_code])));
   await back(conversation);
   const at = `[data-run="${ref.run_id}"]`, within = (selector: string) => `${at} ${selector}`;
-  await frame.waitFor(`document.querySelectorAll('${within("[data-coding-after] .mw-made__item")}').length >= 4`, 60_000).catch(async error => {
+  await frame.waitFor(`document.querySelectorAll('${within("[data-coding-after] .mw-turn-end__fact")}').length >= 3`, 60_000).catch(async error => {
     throw new Error(await frame.evaluate<string>(words(at)) + JSON.stringify(ended.activity.map(item => [item.name, item.target, item.state, item.command_end, item.error_code, item.output?.slice(-300)])), { cause: error });
   });
+  const each = (selector: string) => frame.evaluate<string[]>(`[...document.querySelectorAll('${within("[data-coding-after] " + selector)}')].map(node=>node.innerText.replace(/\\s+/g,' ').trim())`);
 
   // How many lines is read once the round is over, and said when it is known.
-  await frame.waitFor(`document.querySelector('${within("[data-coding-after] .mw-made__count")}')`, 30_000);
+  await frame.waitFor(`document.querySelector('${within("[data-coding-after] .mw-turn-end__fact")}').innerText.includes('+3')`, 30_000);
 
-  // CUI-28, decision ②: the look before the change is only counted; what ran after it is listed, and the refusal is the person's own.
+  // CUI-28, decision ②: the look before the change is only counted; what ran after it is told of, and the refusal is the person's own.
   const line = await frame.evaluate<string>(words(within(".mw-process__line")));
   assert.match(line, /运行 \d+ 条命令，1 项未通过/); assert.match(line, /已拒绝「.*git push.*」，未执行/);
-  const rows = await frame.evaluate<string[]>(`[...document.querySelectorAll('${within("[data-coding-after] .mw-made__item")}')].map(row=>row.innerText.replace(/\\s+/g,' ').trim())`);
-  assert.match(rows[0]!, /^已修改 2 个文件 \+3 draft-store\.ts、composer\.ts 查看改动/);
-  // Decision ③: the commit is counted by what the repository gained, and nobody is said to have made it.
-  assert.match(rows[1]!, /^本轮新增 1 个提交 查看提交/);
-  assert.match(rows[2]!, /未通过 · 退出码 2/); assert.match(rows.slice(3).join(" "), /通过/);
+  // 115-7: what is left stands out, with one thing to press; the rest is one line of words. Decision ③: nobody is said to have made the commit.
+  assert.equal((await each(".mw-turn-end__item")).length, 1); assert.match((await each(".mw-turn-end__item"))[0]!, /未通过 退出码 2$/);
+  assert.deepEqual(await each(".mw-turn-end__act"), ["让它接着修"]);
+  const facts = await each(".mw-turn-end__fact");
+  assert.deepEqual(facts.slice(0, 2), ["2 个文件 +3", "本轮新增 1 个提交"]); assert.match(facts.slice(2).join(" "), / 通过/);
   assert.equal(await frame.evaluate(`document.querySelectorAll('${within(".mw-unsettled")}').length`), 0);
   // CUI-25: what the model was sent beside the words is not in the conversation; what the person attached is, by name.
   const said = await frame.evaluate<string>(words(at));
@@ -103,38 +94,43 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   const visibleRows = await frame.evaluate<string[]>(`[...document.querySelector('${at}').children]
     .filter(node => node.checkVisibility() && node.getBoundingClientRect().height > 0)
     .map(node => node.dataset.kind ?? Object.keys(node.dataset)[0])`);
-  assert.deepEqual(visibleRows, ["user", "codingGiven", "codingProcess", "assistant", "notice", "assistant", "codingAfter", "codingForkLine"], "top to bottom; a command had not succeeded as it was about to end, and the page says that it was told (115-7)");
+  assert.deepEqual(visibleRows, ["user", "codingGiven", "codingProcess", "assistant", "codingAfter", "codingForkLine"], "top to bottom; only its last answer stands there (115-7)");
   await shot(conversation, "round-1440");
 
-  assert.match(said, /未通过 · 退出码 2/);
-  assert.doesNotMatch(said, /全部检查都通过了/);
-  const original = within("[data-kind=assistant] [data-reading-original] > summary");
-  await frame.click(original, 1, "center", 30_000);
-  assert.match(await frame.evaluate<string>(words(at)), /全部检查都通过了。/);
-  await frame.click(original, 1, "center", 30_000);
-  assert.doesNotMatch(await frame.evaluate<string>(words(at)), /全部检查都通过了/);
+  // It was told of the command as it was about to end: that, and what it had said by then, is read among its steps, and its reply is not put away.
+  await frame.click(within(".mw-process__line"), 1, "center", 30_000);
+  assert.match(await frame.evaluate<string>(words(within("[data-reading-key^=reminded]"))), /已提醒 AI 处理：.*没有成功 它当时怎么说/);
+  await frame.click(within("[data-reading-key^=reminded] summary"), 1, "center", 30_000);
+  assert.match(await frame.evaluate<string>(words(within("[data-reading-key^=reminded]"))), /全部检查都通过了。/);
+  await shot(conversation, "round-process");
+  await frame.click(within(".mw-process__line"), 1, "center", 30_000);
+  assert.equal(await frame.evaluate(`document.querySelectorAll('${within("[data-reading-original]")}').length`), 0);
 
-  const output = within("[data-made-changes^='output:']");
+  const output = within("[data-made-changes^='behind:check:']");
   await frame.click(output, 1, "center", 30_000);
-  await frame.waitFor(`document.querySelector('${within(".mw-made__changes:not([hidden]) pre")}')?.innerText.includes('E2 one failing')`, 30_000);
+  await frame.waitFor(`document.querySelector('${within(".mw-did__behind:not([hidden]) pre")}')?.innerText.includes('E2 one failing')`, 30_000);
   await frame.click(output, 1, "center", 30_000);
 
-  // The changes open under their own row, the focus stays on the button, and pressed again they close.
-  const see = within("[data-made-changes^='changes:']");
-  await frame.click(see, 1, "center", 30_000);
-  await frame.waitFor(`document.querySelectorAll('${within(".coding-round-change")}').length === 2`, 30_000);
-  assert.deepEqual(await frame.evaluate(`[document.activeElement===document.querySelector(${JSON.stringify(see)}), document.querySelector(${JSON.stringify(see)}).getAttribute('aria-expanded'), document.querySelector('${within(".coding-round-change")}').innerText.includes('export const keep = 1;')]`), [true, "true", true]);
+  // Each file opens under its own row, the focus stays on what was pressed, and pressed again it closes.
+  const files = within("[data-made-changes^='behind:made:']"), file = within("[data-coding-file='draft-store.ts']"), diff = `document.querySelector('${within(".mw-did [data-coding-file] + .mw-did__behind:not([hidden])")}')?.innerText.includes('export const keep = 1;')`;
+  await frame.click(files, 1, "center", 30_000);
+  assert.deepEqual(await each(".mw-did__row[data-coding-file]"), ["draft-store.ts +2", "composer.ts +1"]);
+  await frame.click(file, 1, "center", 30_000);
+  await frame.waitFor(diff, 30_000);
+  assert.deepEqual(await frame.evaluate(`[document.activeElement===document.querySelector(${JSON.stringify(file)}), document.querySelector(${JSON.stringify(file)}).getAttribute('aria-expanded')]`), [true, "true"]);
   await back(conversation);
   await frame.evaluate("new Promise(resolve => setTimeout(() => resolve(true), 400))");
-  assert.equal(await frame.evaluate(`document.querySelectorAll('${within(".coding-round-change")}').length`), 2, "a read of the session leaves what is being read");
+  assert.equal(await frame.evaluate(diff), true, "a read of the session leaves what is being read");
   await shot(conversation, "round-changes");
-  await frame.click(see, 1, "center", 30_000);
-  assert.equal(await frame.evaluate(`document.querySelector('${within(".mw-made__changes")}').hidden`), true);
-  await frame.click(within("[data-made-changes^='commits:']"), 1, "center", 30_000);
+  await frame.click(file, 1, "center", 30_000);
+  assert.notEqual(await frame.evaluate(diff), true);
+  // Another word of the line takes the place of the one that is open.
+  await frame.click(within("[data-made-changes^='behind:commits:']"), 1, "center", 30_000);
   assert.match(await frame.evaluate<string>(words(within(".coding-round-commits"))), /^[0-9a-f]{7} 切换会话时保住草稿$/);
-  assert.equal(await frame.evaluate(words(within("[data-made-changes^='commits:']"))), "收起提交", "each row's button speaks of its own thing");
+  assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('${within(".mw-turn-end__fact[aria-expanded=true]")}')].map(node=>node.innerText)`), ["本轮新增 1 个提交"]);
 
-  // The rest of what can be done with it is in the row's menu; the full comparison comes back to the same place.
+  // What else can be done with the files is behind them; the full comparison comes back to the same place.
+  await frame.click(files, 1, "center", 30_000);
   const more = within("[data-coding-round-more]");
   await frame.click(more, 1, "center", 30_000);
   await frame.waitFor("document.querySelector('#coding-round-menu').matches(':popover-open')", 30_000);
@@ -167,7 +163,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   await frame.evaluate(`document.querySelector('${outline} button:first-child').focus()`);
   const first = await frame.evaluate<string>(words(outline));
   assert.match(first, /修一下切换会话丢草稿的问题/);
-  assert.doesNotMatch(first, /全部检查都通过了/);
+  assert.match(first, /草稿丢失修好了/, "what the conversation has of the round, the outline has");
   await frame.click(outline + " button:first-child", 1, "center", 30_000);
   await frame.waitFor(`document.activeElement===document.querySelector('${at}')`, 30_000);
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);
@@ -200,7 +196,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
     await frame.evaluate(`document.querySelector('${at}').scrollIntoView({block:'start'}); new Promise(resolve => setTimeout(() => resolve(true), 300))`);
     const wide = await frame.evaluate<string[]>(`[...document.querySelectorAll('${at} *')].filter(node=>node.checkVisibility()&&!node.closest('pre,.mw-diff-rows,[class*=diff]')&&node.getBoundingClientRect().right>document.querySelector('[data-coding-turns]').getBoundingClientRect().right+1).map(node=>node.className||node.localName).slice(0,5)`);
     assert.deepEqual(wide, [], `${width}: nothing past the edge`);
-    if (width < 1024) assert.deepEqual(await frame.evaluate(`matchMedia('(pointer: coarse)').matches ? [...document.querySelectorAll('${within(".coding-reading :is(button,summary)")},${original}')].filter(node=>node.checkVisibility()&&node.getBoundingClientRect().height<43.5).map(node=>node.innerText||node.ariaLabel) : []`), [], `${width}: 44px by touch`);
+    if (width < 1024) assert.deepEqual(await frame.evaluate(`matchMedia('(pointer: coarse)').matches ? [...document.querySelectorAll('${within(".coding-reading :is(button,summary)")}')].filter(node=>node.checkVisibility()&&node.getBoundingClientRect().height<43.5).map(node=>node.innerText||node.ariaLabel) : []`), [], `${width}: 44px by touch`);
     await shot(conversation, `round-${width}-${scheme}`);
   }
 });
@@ -318,7 +314,9 @@ export function firstMatch(pages, query) {
   assert.equal((await home.ended(ref)).phase, "completed");
   await back(conversation);
   const row = `[data-run="${ref.run_id}"] [data-coding-after]`;
-  const review = row + " .mw-made__acts [data-coding-change-open]";
+  const review = row + " .mw-turn-end__foot [data-coding-change-open]";
+  await visible(row + " .mw-turn-end__fact");
+  await frame.click(row + " [data-made-changes^='behind:made:']");
   await visible(review);
   assert.equal(await frame.evaluate(`!!document.querySelector('${row} [data-coding-commit-round]')`), false);
   await page.fill(CODING_BOX, draft);
@@ -363,7 +361,7 @@ export function firstMatch(pages, query) {
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
 
   // A second reader returns the same change while this one is still open. Re-read just that round.
-  await frame.click(row + " .mw-made__name[data-coding-change-open]");
+  await frame.click(row + " .mw-turn-end__fact[data-coding-change-open]");
   await visible("[data-review-do=revisit]");
   await frame.click("[data-review-do=revisit]");
   const path = "/runs/" + ref.run_id;
@@ -375,7 +373,7 @@ export function firstMatch(pages, query) {
   await visible("[data-review-do=revisit]");
   assert.match(await frame.evaluate<string>(words("[data-coding-verdict]")), /已退回修改/);
   await frame.click("[data-coding-change-close]");
-  await visible(review);
+  await visible(row + " .mw-turn-end__fact[data-coding-change-open]");
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
 });
 
@@ -442,7 +440,7 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   const path = "/runs/" + first.run_id;
   const other = await writesOf(conversation, first.run_id);
   const accept = (revision: number) => conversation.post(path + "/file-review", { revision, reviews: other.map(file => file.review.review_id), action: "accepted" });
-  const openFirst = () => frame.click(turn + " [data-coding-after] .mw-made__name[data-coding-change-open]");
+  const openFirst = () => frame.click(turn + " [data-coding-after] .mw-turn-end__fact[data-coding-change-open]");
   await accept(1);
   await openFirst();
   await visible("[data-review-do=revisit]");

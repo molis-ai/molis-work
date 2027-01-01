@@ -378,7 +378,7 @@ function settingsNotice(notice: SettingsNotice, projectId?: string) {
   const detail = status
     ? `<p class="mw-settings-section__note" data-project-plugin-status>${t("workbench.unavailable-plugin-stage.status-status", { status })}${notice.code ? ` <code>${escapeHtml(notice.code)}</code>` : ""}</p>`
     : "";
-  const note = state === "disabled" && projectId
+  const note = state === "trial" ? t("workbench.plugin-trial.off-here") : state === "disabled" && projectId
     ? t("workbench.settings.plugin-not-enabled", { name: label })
     : t("workbench.unavailable-plugin-stage.check-plugin-status-then-reopen");
   const href = `/projects/${encodeURIComponent(projectId || PERSONAL_SPACE_PROJECT_ID)}/settings/plugins`;

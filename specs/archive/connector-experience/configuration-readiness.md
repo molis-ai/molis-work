@@ -1,6 +1,6 @@
 # Connector 配置准备检查
 
-2026-09-27。当前目录 45 项：39 项有 API OAuth 实现，另 6 项采用密钥、企业应用或 MCP。用户决定暂停逐一注册应用；本轮只核对官方协议、修复实现及受控测试，没有新增外部应用、授权或部署。此文件是后续配置的交接入口；真实账号证据仍见 [provider-readiness.md](provider-readiness.md)。
+2026-09-27。当前目录 45 项：39 项有 API OAuth 实现，另 6 项采用密钥、企业应用或 MCP。用户决定暂停逐一注册应用；本轮只核对官方协议、修复实现及受控测试，没有新增外部应用、授权或部署。此文件是后续配置的交接入口；真实账号证据仍见 [provider-readiness.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/connector-experience/provider-readiness.md)。
 
 ## 结论与证据边界
 
@@ -8,7 +8,7 @@
 
 本轮修复 GitLab 刷新缺少 redirect_uri、Sentry 取错用户身份、Worker 忽略 HTTP 200 内的业务错误；飞书换码统一使用官方 SDK 的 v2 JSON 协议；Asana 显式请求 users/workspaces/tasks 只读 scopes，避免新建细粒度应用缺 scope；Hugging Face 允许官方支持的无密钥 PKCE 应用；Airtable 地址对齐官方文档的规范域名。HubSpot 的官方账号响应为 portalId，现有实现支持，未按猜测修改。
 
-`tests/connector-provider-contracts.test.ts` 的预期端点/响应独立于生产映射。首次运行 79 项中 GitLab、Sentry 的直连/代理共 4 项失败；修复后通过。额外验证 Sentry 同组织不同用户不能覆盖已有账号、缺失用户 ID 不保存令牌、公开 PKCE 客户端不发送 secret、Broker 不转发 Sentry 姓名邮箱、HTTP 200 错误仍失败。验证结果与命令见 [verification.md](verification.md)。
+`tests/connector-provider-contracts.test.ts` 的预期端点/响应独立于生产映射。首次运行 79 项中 GitLab、Sentry 的直连/代理共 4 项失败；修复后通过。额外验证 Sentry 同组织不同用户不能覆盖已有账号、缺失用户 ID 不保存令牌、公开 PKCE 客户端不发送 secret、Broker 不转发 Sentry 姓名邮箱、HTTP 200 错误仍失败。验证结果与命令见 [verification.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/connector-experience/verification.md)。
 
 ## 日后启用的共同步骤
 
@@ -76,7 +76,7 @@
 | 企业微信（wechat） | 企业自建应用 corpid:corpsecret → tenant/app token；应用可见范围、可信 IP 和部门读取许可需配置。不是个人微信登录，也不使用用户 OAuth Broker。原路径保留。 |
 | Loom（loom） | 仅官方 Atlassian Rovo MCP；无实现的通用 Loom REST OAuth，不能通过创建 OAuth App 激活不存在的 Feed。依赖 Atlassian 站点、账户内容权限和 MCP 能力。 |
 
-MCP/CLI 不需要重复实现 API OAuth：官方 MCP 经 SDK 发现其认证元数据，有动态注册的服务按官方流程授权，无动态注册的服务需要对应 MCP 客户端/合作伙伴资格。Dropbox、Box、Zoom、X 的 MCP 预配置不能使用上表的 REST client 顶替；Google Workspace 和 Microsoft Work IQ 的预览/租户许可亦不能由创建一般 OAuth 应用解决。Notion MCP 已真实通过，其余证据见 [provider-readiness.md](provider-readiness.md)，官方入口见 [逐服务方法参考](../connector-all-methods/provider-verification.md)。
+MCP/CLI 不需要重复实现 API OAuth：官方 MCP 经 SDK 发现其认证元数据，有动态注册的服务按官方流程授权，无动态注册的服务需要对应 MCP 客户端/合作伙伴资格。Dropbox、Box、Zoom、X 的 MCP 预配置不能使用上表的 REST client 顶替；Google Workspace 和 Microsoft Work IQ 的预览/租户许可亦不能由创建一般 OAuth 应用解决。Notion MCP 已真实通过，其余证据见 [provider-readiness.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/connector-experience/provider-readiness.md)，官方入口见 [逐服务方法参考](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/connector-all-methods/provider-verification.md)。
 
 官方 HTTP MCP 的已授权账号现在可在 Coding 设置中选择，自动带入地址并由 Host 刷新凭据；仍需用户连接及选择本轮工具，外部调用沿用宿主审查。项目尚未启用 Coding 时提供启用入口。本机 stdio、旧 SSE、专用认证头保留原生操作，不冒充可选 HTTP 账号；当前接入证据是本地协议集成，真实供应商 Agent 使用待验。
 

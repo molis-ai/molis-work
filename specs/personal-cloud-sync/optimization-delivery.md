@@ -26,11 +26,11 @@
 - **本机协调器与 Host（`OPT-06`、`07`、`08`、`09`、`13`、`14`、`15`、`16`）**：
   - 本机变更 1.5 秒防抖合并触发（覆盖 Web API、MCP HTTP 与动作网关非 `/api/sync` 写操作），空闲轮询退避至 120 秒，`Retry-After` 统一节流。
   - 上传/下载预算解耦 + 拓扑分层并发（`projects` 目录层 → 平台 `artifacts` 固定版本层 → 引用提供层 → 其他独立集合 3 路有界并发）+ 单附件分块双路并发 + 实时字节传输进度（`transfer: { done, total }`）。[同步协调器](../../modules/sync-replication/src/index.ts)
-  - 普通大附件下载分块落盘私有 `0600` 文件暂存并支持重启续传（`sync.db` 保持 `< 1 MB`），受保护内容严格沿用 S-110 加密缓存；`sync.db` v2 持久化失败重试次数与截止时间并提供 v1 → v2 连续升级。[分块文件暂存](../../modules/sync-replication/src/blob-files.ts) · [本机数据库](../../modules/sync-replication/src/database.ts)
+  - 普通大附件下载分块落盘私有 `0600` 文件暂存并支持重启续传（`sync.db` 保持 `< 1 MB`），受保护内容严格沿用 S-110 加密缓存；`sync.db` v2 持久化失败重试次数与截止时间并提供 v1 → v2 连续升级。[分块文件暂存](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/modules/sync-replication/src/blob-files.ts) · [本机数据库](../../modules/sync-replication/src/database.ts)
   - 彻底移除 Host 中 Goals/Todo 插件名特判；补齐未启用插件分区被动检查边界；新增 `ProjectDeletionService.finalizeExpiredPersonalProject`（核验云端 `server_purged_at`、全部子 owner 未结算队列、活动任务与终端后才执行本机最终删除）；新增本地→个人多选项目结构复制预览、隐藏暂存、原子发布与幂等重试链路（`/api/sync/copy/{projects,preview,execute}`）。[项目结构复制](../../apps/local-host/src/personal-project-copy.ts) · [项目删除服务](../../apps/local-host/src/project-deletion-service.ts)
 - **工作台 UI 与资源体积（`OPT-18`）**：
   - 同步设置按「平台与项目 / 插件内容」分组展示，状态栏与常驻指示器均展示实时附件字节进度，新增「从本地复制项目结构」多选预览与二次确认，明确文档、附件和其他插件内容保留在本地原项目，完善 Markdown 行级差异与图片缩略图对比，所有文案 100% 走中英双语词表。
-  - 通过复用已有本地翻译别名清理冗余 `globalThis.t.text` 展开，`/assets/molis-work-workbench.js` 较 merge-base 净缩减 651 字节（`1,350,265 → 1,349,614`）。[同步设置](../../apps/workbench/src/settings-sync.ts) · 版本对比（原路径 `../../apps/workbench/src/settings-sync-comparison.ts`，已移除或迁移） · [常驻指示器](../../apps/workbench/src/sync-indicator.ts)
+  - 通过复用已有本地翻译别名清理冗余 `globalThis.t.text` 展开，`/assets/molis-work-workbench.js` 较 merge-base 净缩减 651 字节（`1,350,265 → 1,349,614`）。[同步设置](../../apps/workbench/src/settings-sync.ts) · 版本对比（原路径 `../../apps/workbench/src/settings-sync-comparison.ts`，已移除或迁移） · [常驻指示器](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/sync-indicator.ts)
 
 ## 3. 逐项验收总览
 
@@ -41,7 +41,7 @@
 | `PCSYNC-OPT-03` | Schema 校验缓存 | 已调整（第 113 批 `BLIND-11`） | 写请求不再逐次比对触发器原文，读写共用实例缓存的基线版本检查，任何路由遇到存储或结构故障即失效缓存；旧库或缺结构仍拒绝（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs) `PCSYNC-01`、[history.test.mjs](../../apps/sync-worker/history.test.mjs)）。 |
 | `PCSYNC-OPT-04` | 大附件完成完整性与流式校验（S-126） | 通过 | 单分块 R2 `HEAD` + 直接核验；多分块先校验 `partsDigest` 再逐块（<= 4 MiB 驻留）流式核验整对象 SHA-256，伪造整对象 `digest` 即使 `partsDigest` 匹配亦拒返 `409` 且 `ready` 保持 `0`；2×50 MB 100 MB 满额通过（[attachments.test.mjs](../../apps/sync-worker/attachments.test.mjs)）。 |
 | `PCSYNC-OPT-05` | 动态分页 | 通过 | 50 条 2 KiB 首批返 20 条；400 KiB 多字节记录按约 2 MiB 截页且无游标遗漏（[cloud.test.mjs](../../apps/sync-worker/cloud.test.mjs)）。 |
-| `PCSYNC-OPT-06` | 本机秒级触发与空闲退避 | 通过 | 1.5s 防抖合并、空闲阶梯退避至 120s、`Retry-After` 统一节流；Web/MCP/动作非 `/api/sync` 写入口均触发 `notifyLocalChange`；指示器监听 `online` 与 `visibilitychange`（[sync-device.test.ts](../../tests/sync-device.test.ts)、[space-web-server.ts](../../apps/local-host/src/space-web-server.ts)、[sync-indicator.ts](../../apps/workbench/src/sync-indicator.ts)）。 |
+| `PCSYNC-OPT-06` | 本机秒级触发与空闲退避 | 通过 | 1.5s 防抖合并、空闲阶梯退避至 120s、`Retry-After` 统一节流；Web/MCP/动作非 `/api/sync` 写入口均触发 `notifyLocalChange`；指示器监听 `online` 与 `visibilitychange`（[sync-device.test.ts](../../tests/sync-device.test.ts)、[space-web-server.ts](../../apps/local-host/src/space-web-server.ts)、[sync-indicator.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/sync-indicator.ts)）。 |
 | `PCSYNC-OPT-07` | 读写预算解耦与分层并行 | 通过 | 下载积压不耗尽上传预算；拓扑分层并发实测 3 路峰值并发并保持依赖顺序与提速；附件双路分块并发（[security-invariants-personal-sync.test.ts](../../tests/security-invariants-personal-sync.test.ts)、[sync-device.test.ts](../../tests/sync-device.test.ts)）。 |
 | `PCSYNC-OPT-08` | 附件私有文件暂存与进度 | 通过 | 50 MB 续传与 24 MiB 下载全程 `sync.db < 1 MB`、`0600` 暂存并在提交后清理；受保护分块保持 S-110 加密缓存；上报字节传输进度（[security-invariants-sync-attachments.test.ts](../../tests/security-invariants-sync-attachments.test.ts)、[security-invariants-sync-cache-protection.test.ts](../../tests/security-invariants-sync-cache-protection.test.ts)）。 |
 | `PCSYNC-OPT-09` | 连接复用与轻量指示器即时刷新 | 通过 | 单轮复用连接；关闭自动同步时 `notifyLocalChange` 即时刷新指示器待上传数且空闲零 `refreshCatalog` 扫描（[sync-device.test.ts](../../tests/sync-device.test.ts)）。 |

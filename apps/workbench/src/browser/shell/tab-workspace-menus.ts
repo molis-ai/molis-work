@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CATEGORY_LABEL_KEYS } from "@molis-ai/molis-work-design-system/browser";
 import type { CarryDetail } from "../contextual/carry-source.js";
 import type { Group, LayoutNode, Pane, Tab } from "./ports.js";
@@ -160,7 +161,7 @@ function fillGroupMenu(
     workspace.panes.persist();
   });
   name.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229 || event.key !== "Enter") return;
+    if (composing(event) || event.key !== "Enter") return;
     event.preventDefault();
     commitTitle();
     workspace.tabMenu.hidePopover();
@@ -325,7 +326,7 @@ function bindMenuPopoverDismissAndKeys(
     });
   }
   plusMenu.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (composing(event)) return;
     if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), anchors.closePlus(true);
     const field = (event.target as HTMLElement).matches("input"),
       items = [...plusMenu.querySelectorAll<HTMLElement>("[role^=menuitem]")].filter(
@@ -340,7 +341,7 @@ function bindMenuPopoverDismissAndKeys(
     else item.click();
   });
   allTabsMenu.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (composing(event)) return;
     if (event.key === "Escape") return event.preventDefault(), event.stopPropagation(), anchors.closeAllTabs(true);
     const items = [...allTabsMenu.querySelectorAll<HTMLElement>("[role=menuitem]")].filter(
       (item) => !item.closest<HTMLElement>("[hidden]"),

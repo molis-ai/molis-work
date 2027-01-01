@@ -1353,6 +1353,13 @@ test("opening a plugin beside the current page from search gives the keyboard ba
   assert.equal(await b.evaluate(`document.hasFocus() && document.activeElement.matches('${menu}')`), true);
   await b.key("Enter");
   await b.waitFor("document.activeElement.matches('input[type=search]')");
+  for (const key of ["ArrowDown", "Escape"]) {
+    assert.equal(await b.evaluate(`(() => {
+      const field = document.activeElement;
+      const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, keyCode: 229, bubbles: true, cancelable: true });
+      return event.keyCode === 229 && field.dispatchEvent(event) && document.activeElement === field && field.checkVisibility();
+    })()`), true, key + " stays with the input method");
+  }
   await b.key("Escape");
   await b.waitFor(`document.activeElement.matches('${menu}')`);
 });

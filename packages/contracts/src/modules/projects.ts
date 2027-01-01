@@ -87,8 +87,10 @@ export interface ProjectPluginRegistry {
    * without (an `optional` dependency, V10: Coding's Git) may be removed alone. All of `companions` when absent.
    */
   requires?(pluginId: ProjectPluginId): readonly ProjectPluginId[];
-  /** Throws for a plugin that may not become a member of this partition, asked of each one a change would add, companions included. */
+  /** Throws for a plugin that may not become a member of this partition, or be switched on in it, asked of each one a change would add, companions included. */
   assertMayJoin?(pluginId: ProjectPluginId, partitionId: string): void;
+  /** The plugins that do not run in this partition for now. A member among them is off there (`disabledPartitionPlugins`) until that is over, and what is stored of it stays as it is. */
+  heldBack?(partitionId: string): ReadonlySet<ProjectPluginId>;
 }
 
 export interface ProjectPluginInput {

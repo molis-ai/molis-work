@@ -173,7 +173,7 @@ function cardPlans(read: ComposeRead, home: SurfaceHomePorts, groups: ReadonlyMa
     const card: SurfacePluginCard = open ? { open } : {};
     if (entries.every(plugin => plugin.state === "disabled" && !plugin.home.unavailable)) {
       const enable = enableFor(entries, read, used, considered);
-      return { owner, order, state: "disabled", card: enable ? { enable } : {} };
+      return { owner, order, state: "disabled", card: enable ? { enable } : entries.some(plugin => plugin.home.on_trial) ? { on_trial: true } : {} };
     }
     if (overview) {
       const start = startsFor(overview, read, home, considered, used);

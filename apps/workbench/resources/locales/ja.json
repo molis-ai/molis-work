@@ -2080,6 +2080,7 @@
     "workbench.plugin-trial.error.not-back": "前の版に戻せませんでした。データは残っています。設定でプラグインをもう一度オンにしてください。",
     "workbench.plugin-trial.error.data-changed": "新しい版が元の内容を変更したため、いまの版では表示されません。直してもらってから続けてください。",
     "workbench.plugin-trial.error.data-unseen": "これまでの内容の一部が、新しい版で見つかりませんでした。",
+    "workbench.plugin-trial.off-here": "試用中です。正式に使い始めると、ここでも使えます。",
     "workbench.prologue.error.text-unreadable": "テキストを最後まで読み込めなかったため、入力しませんでした。もう一度選択してください。",
     "workbench.prologue.error.instruction-limit": "指示が上限の {limit} 文字を超えたため、まだ開始していません。指示を短くするか、上限を引き上げてください。",
     "workbench.prologue.error.round-ended": "この回は終了したため、これ以上操作できません。",

@@ -218,7 +218,7 @@ for (const where of ["the turn that handed the part out", "a later turn", "a tur
   assert.deepEqual(await world.phases(part!.part_id), ["running"]);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "stop" } });
   await world.until(async () => (await world.phases(part!.part_id)).every(phase => ["stopped", "cancelled"].includes(phase)));
-  const view = await world.until(async () => { const read = await world.call<{ waits: AgentCollaborationSessionView | null; session: { latest_run: { phase: string; ended_at?: string } } }>("session.get", { build_uuid }); return read.session.latest_run.ended_at && !openWaits(read.waits ?? undefined).length && read; });
+  const view = await world.until(async () => { const read = await world.call<{ waits: AgentCollaborationSessionView | null; session: { latest_run: { phase: string; ended_at?: string } } }>("session.get", { build_uuid }); return read.session.latest_run.ended_at && !openWaits(read.waits ?? undefined).length ? read : undefined; });
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual([view.session.latest_run.phase, world.calls.length, done], ["stopped", calls, 0], "no turn of anybody's follows, and what they stopped is not done");
   sending.mock.restore();
@@ -430,7 +430,7 @@ test("S-plugin-trial an answer taken up after Molis Work was closed ends the wor
     await h.world.until(async () => (await h.world.session(h.build_uuid)).latest_run?.awaiting_input.length);
     await h.world.restart();
     type Asked = { ref: { run_id: string }; awaiting_input: ReadonlyArray<{ pending_id: string; pending_revision: number; parked?: unknown }> };
-    const asked = await h.world.until(async () => { const { latest_run } = (await h.world.call<{ session: { latest_run: Asked } }>("session.get", { build_uuid: h.build_uuid })).session; return latest_run.awaiting_input[0]?.parked && latest_run; }, 30_000);
+    const asked = await h.world.until(async () => { const { latest_run } = (await h.world.call<{ session: { latest_run: Asked } }>("session.get", { build_uuid: h.build_uuid })).session; return latest_run.awaiting_input[0]?.parked ? latest_run : undefined; }, 30_000);
     const { pending_id, pending_revision } = asked.awaiting_input[0]!, control = (given: object) => h.world.call("session.control", { build_uuid: h.build_uuid, run_id: asked.ref.run_id, control: given });
     await control({ kind: "answer", pending_id, pending_revision, text: "The first" });
     await control({ kind: "take-up", pending_id });

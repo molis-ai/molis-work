@@ -267,8 +267,10 @@ export class ProjectService {
     return this.repository.projects.listProjectPlugins(this.get(projectId).project_id);
   }
 
+  /** The members that are off here: switched off by the person, or held back by the Host for now. Every reader of what a partition runs asks this. */
   disabledPlugins(partitionId: string): ProjectPluginId[] {
-    return this.repository.projects.listDisabledPartitionPlugins(this.get(partitionId).project_id);
+    const id = this.get(partitionId).project_id, off = this.repository.projects.listDisabledPartitionPlugins(id), held = this.plugins.heldBack?.(id);
+    return held?.size ? this.repository.projects.listProjectPlugins(id).filter(plugin => held.has(plugin) || off.includes(plugin)) : off;
   }
 
   enabledPlugins(partitionId: string): ProjectPluginId[] {
@@ -279,6 +281,7 @@ export class ProjectService {
   setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
     const partition = this.get(partitionId), actor = requiredActorId(actorId);
     if (!isPluginUuid(pluginId)) throw errors.plugin_not_found("Invalid project plugin UUID", { key: "common.error.invalid" });
+    if (!disabled) this.plugins.assertMayJoin?.(pluginId, partition.project_id);
     return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, { disabled, at: this.now(), by: actor });
   }
 

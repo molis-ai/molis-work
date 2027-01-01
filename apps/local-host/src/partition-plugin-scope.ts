@@ -11,6 +11,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { homeListeners } from "@molis-ai/molis-work-host-base";
 import type { PluginPlatform } from "./plugin-platform.js";
+import { pluginsHeldBack } from "./plugin-install-records.js";
 import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
 
 export interface PartitionReach {
@@ -30,7 +31,7 @@ function withCatalogReach<T>(home: string, read: (projects: ProjectsModule, reac
       db: storage.db,
       projects_directory: path.join(home, "projects"),
       outputs_directory: path.join(home, "outputs"),
-      plugins: BUILTIN_PLUGIN_REGISTRY,
+      plugins: { ...BUILTIN_PLUGIN_REGISTRY, heldBack: partitionId => pluginsHeldBack(home, partitionId) },
     });
     return read(projects, partitionId => ({
       reachable: new Set(projects.query.projectPluginMembership(partitionId).plugins),

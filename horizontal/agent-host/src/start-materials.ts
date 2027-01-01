@@ -642,7 +642,8 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
       commands.push({ command: clip(entry.target, 200), status: exit_code === null ? "unknown" : "exited", exit_code });
     }
   }
-  const passed = newestRun(trailOf({ ...run, activity: run.activity.map(entry => ends.has(entry.call_id) ? { ...entry, command_end: ends.get(entry.call_id) } : entry) }), ({ end }) => end === 0);
+  // By the steps alone: a round cut off in the middle of a reply has no record yet of what that reply changed.
+  const passed = newestRun(trailOf({ activity: run.activity.map(entry => ends.has(entry.call_id) ? { ...entry, command_end: ends.get(entry.call_id) } : entry) }), ({ end }) => end === 0);
   const reads = [...new Set(run.activity.filter(entry => readsFile(entry.name) && entry.state === "completed" && entry.target).map(entry => entry.target))];
   const unfinished = run.activity.filter(entry => entry.state === "started" || entry.state === "unknown").map(({ name, target }) => ({ name, target }));
   const board = run.step_board, planOpen = Boolean(board && !board.terminal);

@@ -3961,7 +3961,7 @@
     "common.agent.note.unsettled-unchecked": "Nothing has been run or checked since the last change",
     "common.agent.note.unsettled-command": "“{command}” did not succeed",
     "common.agent.note.unsettled-check-failed": "“{name}” did not pass",
-    "common.agent.note.unsettled-check-not-run": "“{name}” could not run",
+    "common.agent.note.unsettled-check-not-run": "“{name}” did not complete",
     "common.agent.note.unsettled-check-stale": "Files changed after “{name}” passed",
     "common.agent.note.reminder-places": {
       "plural_arg": "count",

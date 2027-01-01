@@ -87,6 +87,43 @@ test("a command the person declined is not asked for again", LIMIT, async t => {
   assert.deepEqual([view.phase, told(view), round.requests.length], ["completed", [], 3]);
 });
 
+test("nor is the same command, which had run and failed before they declined it", async () => {
+  const declined = { ...ran("pnpm test", 0, 3), state: "failed", command_end: undefined, ended_by: "person-declined" } as unknown as TrailActivity;
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ran("pnpm test", 1, 2), declined] }]), []);
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ran("pnpm test", 1, 2), { ...declined, target: "git push" }] }]), [{ what: "command", command: "pnpm test", end: 1 }], "another one they declined says nothing of it");
+});
+
+test("a round with no turn left for it ends as done, not as one that ran out of turns; the note it never read goes to no later round", LIMIT, async t => {
+  const round = await open(t, [write("a.txt", "one"), say("Done."), say("It is a text file.")]);
+  await done(round, (await round.start(TOOLS, 2)).ref);
+  assert.equal(round.requests.length, 2);
+  const view = await done(round, (await round.start(TOOLS, 20, undefined, "carry")).ref);
+  assert.deepEqual([round.requests.length, told(view)], [3, []]);
+  assert.doesNotMatch(JSON.stringify(round.requests[2]!.messages), /You are about to end your turn/);
+});
+
+test("the note is all the round is told: nothing beside it says that a reason will not do", LIMIT, async t => {
+  const round = await open(t, [write("README.md", "typo fixed"), say("Done."), say("Nothing to run.")]);
+  await done(round, (await round.start(TOOLS, 20)).ref);
+  assert.doesNotMatch(JSON.stringify(round.requests[2]!.messages), /do not claim completion/);
+});
+
+for (const goal of [{ description: "Put the notes in order" }, { description: "Put the notes in order", with_open_steps: true as const }]) {
+  test(`a goal that waits with nothing to go by does not keep the look away${goal.with_open_steps ? " (the whole board)" : ""}`, LIMIT, async t => {
+    const round = await open(t, [write("a.txt", "one"), say("Done."), say("Nothing to run.")]);
+    await round.adapter.conversation!.setGoal(round.session, goal);
+    const view = await done(round, (await round.start(TOOLS, 20)).ref);
+    assert.deepEqual([told(view), (await round.adapter.conversation!.read(round.session)).goal?.state], [[[unchecked(1)]], "open"]);
+  });
+}
+
+test("a long command that succeeded once it was put right is not said to have failed", LIMIT, async t => {
+  const long = `test -f fixed ${"# the same long line ".repeat(14)}`, round = await open(t, [write("a.txt", "one"), run(long), write("fixed", "yes"), run(long), say("It passes now.")]);
+  const view = await done(round, (await round.start(TOOLS, 20)).ref);
+  assert.ok(view.activity.some(item => item.target.endsWith("…")), "its line was cut");
+  assert.deepEqual([told(view), round.requests.length], [[], 5]);
+});
+
 test("a later round of the person's starts afresh: what an earlier one left is not brought up again", LIMIT, async t => {
   const round = await open(t, [write("a.txt", "one"), say("Done."), say("Nothing to run."), say("It is a text file.")]);
   await done(round, (await round.start(TOOLS, 20)).ref);
@@ -141,6 +178,8 @@ test("a check of the person's: passed and changed since, came to nothing, or tur
   assert.deepEqual(await now([{ activity: two, checks: [check("not-run", { reason: "timed-out" })] }]), [{ what: "check", check_id: "types", name: "Types", state: "not-run" }]);
   assert.deepEqual(await now([{ activity: two, checks: [check("not-run", { reason: "turned-off" })] }]), []);
   assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)], checks: [check("not-run", { reason: "turned-off" })] }]), [unchecked(1)], "then nothing looked at the change");
+  const by_file = { pace: "file" as const, files: ["old.ts"] };
+  assert.deepEqual(await now([{ activity: [wrote("old.ts", 1)], checks: [check("failed", by_file)] }, { by_itself: true, activity: [wrote("a.ts", 2), ran("true", 0, 3)], checks: [check("passed", { ...by_file, gone: true, call_id: "w2" })] }]), [], "what was found of a file that is gone since is about nothing");
 });
 
 test("a sub-task that tests in the round's own folder is seen by the round that handed it out", LIMIT, async t => {

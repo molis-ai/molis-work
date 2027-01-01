@@ -207,7 +207,7 @@ test("a round is not held by a step whose wait goes on in a round of its own, no
   const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], assignee: { kind: "session", id: "talk" }, attempts: [], reports: [], ...more });
   const mine = step("module", "succeeded", { addedIn: { run: "before" }, attempts: [{ run: { id: "now" }, generation: 1 }] }), back = step("docs.part", "running", { parent: "docs" });
   let looked = 0;
-  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => { looked++; } } as never);
+  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => { looked++; return false; } } as never);
   const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes: [mine, ...nodes] } } as never)).status;
   assert.equal(await standing(step("docs", "waiting"), back), "met", "its wait is still open");
   assert.equal(await standing(step("docs", "ready", { continuation: { state: "eligible" } }), back), "met", "its wait is over and the platform starts its round");
@@ -222,7 +222,7 @@ test("a round is not held by a step whose wait goes on in a round of its own, no
 test("a work with a part out with another session is not sent back to its own steps, and is once that part has ended", async () => {
   const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });
   let looked = 0;
-  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => { looked++; } } as never), at = (id: string) => ({ parent: "work", assignee: { kind: "session", id } });
+  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => { looked++; return false; } } as never), at = (id: string) => ({ parent: "work", assignee: { kind: "session", id } });
   const standing = async (part: string) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes: [
     step("work", "running", { assignee: { kind: "session", id: "talk" } }), step("part-1", part, at("helper")), step("tidy", "ready", { parent: "work", addedIn: { run: "now", modelCall: "c" } })] } } as never)).status;
   assert.equal(await standing("running"), "met");
@@ -238,7 +238,7 @@ test("a work with a part out with another session is not sent back to its own st
 // 2A-2: what a step's helper left unfinished under it is that step's, whoever tried it first.
 test("a round goes on with what a sub-task left unfinished under a step of its own, and leaves an earlier list alone while it does something new", async () => {
   const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });
-  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => {} } as never), by = (run: string) => ({ attempts: [{ run: { id: run }, generation: 1 }] });
+  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => false } as never), by = (run: string) => ({ attempts: [{ run: { id: run }, generation: 1 }] });
   const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes } } as never)).status;
   const part = step("docs.part", "running", { parent: "docs", ...by("helper") });
   assert.equal(await standing(step("docs", "running", by("now")), part), "continue");
@@ -248,7 +248,7 @@ test("a round goes on with what a sub-task left unfinished under a step of its o
 // 2A-3: a step the person put on the list is part of it, for a round that works from the list and for no other.
 test("a round goes on with a step the person added while it works on its list, and one that only answers does not", async () => {
   const step = (id: string, state: string, more: object = {}) => ({ id, generation: 1, title: id, state, dependsOn: [], attempts: [], reports: [], ...more });
-  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => {} } as never), added = step("user-1a2b3c", "ready");
+  const check = goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => false } as never), added = step("user-1a2b3c", "ready");
   const standing = async (...nodes: object[]) => (await check({ session: { id: "talk" }, run: { id: "now" }, params: { own: true }, signal: new AbortController().signal, board: { ref: { id: "board" }, nodes } } as never)).status;
   assert.equal(await standing(step("draft", "succeeded", { addedIn: { run: "now" } }), added), "continue");
   assert.equal(await standing(step("draft", "succeeded", { addedIn: { run: "before" } }), added), "met");
@@ -285,13 +285,16 @@ test("完成条件 each of the board's own tasks is one thing: nothing under it 
 test("完成条件 what had ended when it was written does not count, a step that failed only with the one before it counts from then, and one held by a step put down sends the round on", async () => {
   assert.deepEqual(whole(node("old", "succeeded", { endedAtMs: 1_000 }), node("gone", "failed", { endedAtMs: 500 }), node("with", "failed", { endedAtMs: undefined, dependsOn: ["gone"] })), { done: 0, total: 0, open: [], cancelled: [] });
   assert.deepEqual(whole(node("a", "failed", down), node("b", "failed", { endedAtMs: undefined, dependsOn: ["a"] }), node("a2", "succeeded")).open, ["b"]);
-  const check = async (nodes: object[], asked = false) => { const board = { ref: { id: "board" }, nodes: [root, ...nodes] }; return (await goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => {}, asked: () => asked, readBoard: async () => board, stopped: (of: never) => stoppedByThem(of, "talk", records()) } as never)(
+  let looked = 0;
+  const check = async (nodes: object[], asked = false) => { const board = { ref: { id: "board" }, nodes: [root, ...nodes] }; return (await goalVerifier({ held: () => false, check: () => undefined, tellUnsettled: async () => { looked++; return false; }, asked: () => asked, readBoard: async () => board, stopped: (of: never) => stoppedByThem(of, "talk", records()) } as never)(
     { session: { id: "talk" }, run: { id: "now" }, params: GOAL, signal: new AbortController().signal, board } as never)).status; };
   const waits = (more: object = {}) => node("b", "blocked", { dependsOn: ["a"], ...more });
   assert.equal(await check([node("a", "failed", down), node("a2", "succeeded"), waits()]), "continue");
   assert.equal(await check([node("a", "cancelled", { ...began, reports: [{ human: { id: "person" } }] }), node("a2", "succeeded"), waits()]), "park", "the person stopped what it waits for: whether it goes on is theirs to say");
   assert.equal(await check([node("a", "running", began), waits({ state: "not-started" })]), "park", "what it waits for is still being done");
+  assert.equal(looked, 0, "what the work waits for is somebody else's to bring, so nothing of it is looked at yet (115-7)");
   assert.equal(await check([node("a", "ready")], true), "park", "the person asked something beside it");
+  assert.equal(looked, 1, "what that changed is looked at");
   assert.equal(await check([node("a", "ready"), node("c", "succeeded", { addedIn: { run: "now" } })], true), "continue", "this round is at it");
   assert.equal(await check([node("a", "succeeded")]), "met");
   // What somebody else finished says nothing of the person's words until the conversation has looked at it.

@@ -265,7 +265,7 @@ export function roundChecks(run: WriteRun): RoundChecks {
 }
 
 type OwnRun = { readonly kind: "own"; readonly run: AgentCheckRun };
-type Refused = { readonly kind: "refused" };
+type Refused = { readonly kind: "refused"; readonly command: string };
 /** A step of a whole piece of work: the person's checks stand where the reply they looked at does, and so does a command the person declined. */
 type WorkStep = TrailStep | OwnRun | Refused;
 
@@ -279,9 +279,9 @@ const inOrder = (steps: readonly Placed<WorkStep>[]) => [...steps].sort((a, b) =
 
 function stepsOf(run: WriteRun): Placed<WorkStep>[] {
   const calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
-  const own = (run.checks?.runs ?? []).filter(one => one.when === "after-changes" && !one.gone && one.state !== "running")
+  const own = (run.checks?.runs ?? []).filter(one => one.when === "after-changes" && one.state !== "running")
     .map((one): Placed<WorkStep> => ({ step: { kind: "own", run: one }, index: one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity }));
-  const refused = run.activity.flatMap((item, index): Placed<WorkStep>[] => item.activity_kind === "command" && item.ended_by === "person-declined" ? [{ step: { kind: "refused" }, index }] : []);
+  const refused = run.activity.flatMap((item, index): Placed<WorkStep>[] => item.activity_kind === "command" && item.ended_by === "person-declined" ? [{ step: { kind: "refused", command: item.target }, index }] : []);
   // Of one place, what was done comes before the check that looked at it.
   return inOrder([...placedOf(run), ...refused, ...own]);
 }
@@ -322,16 +322,20 @@ export function unsettledWork(rounds: readonly WorkRound[]): AgentUnsettledItem[
     standing.set(one.run.check_id, held);
   }
   const checks = [...standing].flatMap(([check_id, held]): AgentUnsettledItem[] => {
-    const all = [...held.values()], amiss = all.find(({ run }) => run.state === "failed") ?? all.find(({ run }) => run.state === "not-run" && !TAKEN_BACK.has(run.reason)), { run } = amiss ?? all.at(-1)!;
+    // One over a file that is gone is about nothing any more, and neither is what was found of that file before.
+    const all = [...held.values()].filter(({ run }) => !run.gone);
+    if (!all.length) return [];
+    const amiss = all.find(({ run }) => run.state === "failed") ?? all.find(({ run }) => run.state === "not-run" && !TAKEN_BACK.has(run.reason)), { run } = amiss ?? all.at(-1)!;
     const wrote = changes.filter(({ path }) => looks(run, path)).at(-1)?.at ?? -1, stale = all.every(({ at }) => at < wrote);
     if (!amiss && (!stale || run.state !== "passed")) return [];
     return [{ what: "check", check_id, name: run.display_name, state: amiss ? run.state === "failed" ? "failed" : "not-run" : "stale", ...(amiss && run.exit_code !== undefined ? { end: run.exit_code } : {}) }];
   });
-  const ran = steps.flatMap((step, at) => step.kind === "command" ? [{ ...step, at }] : []), looked = ran.at(-1)?.at ?? -1;
-  const unlooked = new Set(changes.filter(one => one.at > looked && !own.some(({ run, at }) => at > one.at && run.state !== "not-run" && looks(run, one.path))).map(({ key }) => key));
-  const results = ran.filter(cameToResult), commands = newestSince(results, first).filter(({ end }) => didNotPass(end)).map((one): AgentUnsettledItem => ({ what: "command", command: one.command,
+  // A line that was cut counts as the same command again: two that only begin alike are told of too seldom, never one that has succeeded since.
+  const ran = steps.flatMap((step, at) => step.kind === "command" ? [{ ...step, key: step.command || step.key, at }] : []), looked = ran.at(-1)?.at ?? -1;
+  const unlooked = new Set(changes.filter(one => one.at > looked && !own.some(({ run, at }) => at > one.at && run.state !== "not-run" && !run.gone && looks(run, one.path))).map(({ key }) => key));
+  const results = ran.filter(cameToResult), commands = newestSince(results, first).filter(one => didNotPass(one.end) && !steps.some((step, at) => step.kind === "refused" && step.command === one.command && at > one.at)).map((one): AgentUnsettledItem => ({ what: "command", command: one.command,
     end: one.end as Exclude<CommandEnd, "unknown" | "cancelled">, ...(one.at < last ? { changed_since: true as const } : {}), ...(failedBefore(results, one, first) ? { failed_before: true as const } : {}) }));
-  // A command the person declined is not asked for again.
+  // A command the person declined is not asked for again, and neither is anything else to be run after they declined one.
   return [...checks, ...(unlooked.size && !steps.some(step => step.kind === "refused") ? [{ what: "unchecked" as const, files: unlooked.size }] : []), ...commands];
 }
 

@@ -445,7 +445,7 @@ test("S-agent-handover C-08 a follow-up that is to hand work to Coding asks the 
   const set = async (id: string) => { const card = await h.card(id); assert.equal((await h.decide(id, "approve")).status, 200); return until(async () => (await h.read(id)).reviews.find(one => one.review_id !== card.review_id)); };
   const later = JSON.stringify(await set(first));
   assert.match(later, /再把按钮改一次/u, "what it is to hand over is on the card");
-  assert.match(later, /到点后/u, "and that it is for later");
+  assert.match(later, /到计划时间后/u, "and that it is for later");
   assert.equal((await h.read(first)).scheduled?.length, 1, "it is set, whatever they say to that");
   assert.equal((await h.decide(first, "reject")).status, 200);
   await h.settled(first, 1);
@@ -970,7 +970,7 @@ test("S-agent-handover S-13 S-skill-delegation C-08 what the person wrote, attac
   const { work: { work_id: id } } = await h.api<AssistantSendResult>("/api/assistant/send", { text: WORDS, request_id: randomUUID(), scope: h.project_id,
     materials: [{ material_id: "spec", kind: "text", title: "规范", text: SPEC, explicit: true }, { material_id: "skill", kind: "method", title: name, explicit: true, method: { kind: "skill", ref } }] });
   const card = await h.card(id), fields = card.fields.map(({ label, value }) => [label, value]);
-  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["点名的技能", name], ["你附上的 · 规范", SPEC], ["随附材料 · 备注", NOTE]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
+  for (const row of [["你的原话", WORDS], ["任务内容", "把登录页按钮改成蓝色"], ["指定技能", name], ["你附加的内容 · 规范", SPEC], ["随附材料 · 备注", NOTE]]) assert.ok(fields.some(field => JSON.stringify(field) === JSON.stringify(row)), JSON.stringify([row, fields]));
   await h.decide(id, "approve");
   await until(async () => (await h.parts(id))[0]?.state === "completed");
   const [session] = await h.sessions(), [run] = (await h.api<{ runs: AgentRunView[] }>(`/api/plugins/${CODING}/sessions/${session!.session_id}`)).runs;

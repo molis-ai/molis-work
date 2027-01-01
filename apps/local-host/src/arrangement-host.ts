@@ -143,7 +143,10 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
         // The first proposal of a space's own conversation is what begins its round: one the person can look over, take or leave.
         const journey = record.id === UNKEPT ? store.create(randomUUID(), record.project_id!) : store.get(record.id);
         if (record.id === UNKEPT) journey.phase = "arranging";
-        journey.arrangement = { ...(journey.arrangement ?? { target: record.target }), proposal, replaced };
+        // A new purpose may get only a question or a reply. Bind it to a plan only when there is a plan.
+        const wish = journey.wish?.trim() ?? journey.arrangement?.wish;
+        journey.arrangement = { ...(journey.arrangement ?? { target: record.target }), wish, proposal, replaced };
+        delete journey.wish;
         store.save(journey);
       });
     },

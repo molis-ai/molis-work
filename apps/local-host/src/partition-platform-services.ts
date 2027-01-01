@@ -275,8 +275,8 @@ export function platformDueEntries(home: string, ownerId: string) {
       if (services) { services.subscribeDue(owner(partitionId), entryKey, subscription); return; }
       read(due => { due.subscribe(owner(partitionId), entryKey, subscription); });
     },
-    /** What was told last of one object there, whoever did that (`DueRegistry.lastOf`). */
-    last: (partitionId: string, subject: ObjectChange["subject"]): ObjectChange | undefined => read(due => due.lastOf(partitionId, subject)),
+    /** What was told last of one object there, whoever did that (`DueRegistry.lastOf`); `work`: a piece of this owner's own. */
+    last: (partitionId: string, subject: ObjectChange["subject"], work: string) => read(due => due.lastOf(partitionId, subject, { plugin_uuid: ownerId, work })),
     cancel(partitionId: string, entryKey: string): void {
       const services = runningPartitionPlatformServices(home);
       if (services) { services.cancelDue(owner(partitionId), entryKey); return; }

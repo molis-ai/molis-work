@@ -293,6 +293,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-knowledge--knowledge-read.description" } },
   "system.knowledge/knowledge.search": { title: { key: "workbench.capability-library.system-knowledge--knowledge-search.title" },
     description: { key: "workbench.capability-library.system-knowledge--knowledge-search.description" } },
+  "system.knowledge/knowledge.standing": { title: { key: "workbench.capability-library.system-knowledge--knowledge-standing.title" },
+    description: { key: "workbench.capability-library.system-knowledge--knowledge-standing.description" } },
   "system.mainline/attention.waiting.read": { title: { key: "workbench.capability-library.system-mainline--attention-waiting-read.title" },
     description: { key: "workbench.capability-library.system-mainline--attention-waiting-read.description" } },
   "system.mainline/mainline.groups.edit": { title: { key: "workbench.capability-library.system-mainline--mainline-groups-edit.title" },

@@ -764,6 +764,7 @@ export function createTabWorkspace(host: TabHost): TabWorkspaceHandle {
     showObject: workspace.plugins.showSideObject,
     disposeObject: workspace.clones.disposeClone,
     toMain: (id) => workspace.plugins.moveToMain(id),
+    closing: (apply, close) => workspace.places.closing(apply, close),
   });
 
   bindWorkspaceRuntimeEvents(workspace, titlebarStrip, goneRecords, refreshPluginTitles);

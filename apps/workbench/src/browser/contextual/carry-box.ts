@@ -83,7 +83,10 @@ function shelfBox(box: Pick<MessageBox, "assistant" | "name" | "title" | "curren
           if (added) said(box.name, undo, ports, kept);
           if (refused || !added && !more.length) ports.refused(refused || text("workbench.carry.already-there"), "");
         }
-        if (left.length) ports.refused(text("workbench.carry.left-out", { files: left.map(one => one.item.name).join(" · ") }), left[0]!.why);
+        if (left.length) {
+          const names = left.map(one => one.item.name);
+          ports.refused(text("workbench.carry.left-out", { files: globalThis.format?.list ? globalThis.format.list.text(names) : names.join(" · ") }), left[0]!.why);
+        }
       } catch (error) { ports.refused(reasonOf(error, otherwise()), ""); }
     } };
 }

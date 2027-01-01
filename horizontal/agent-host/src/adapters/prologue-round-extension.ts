@@ -96,7 +96,7 @@ const codeIntelligenceRoundExtension: RoundExtension = {
         }),
       })
       : undefined;
-    const hooks: Array<() => void> = [];
+    const hooks: Array<() => void> = [], { session_id } = input;
     // A round that writes also has its writes formatted and checked before review (A4-2), with the same servers; off when it ends.
     const writes = codeIntelligence !== undefined && input.character.tools.some(tool => tool === "write" || tool === "edit-file");
     if (writes) {
@@ -106,6 +106,9 @@ const codeIntelligenceRoundExtension: RoundExtension = {
           rootPath: input.root_path!,
           intelligence: codeIntelligence, signal: context.signal,
         }));
+        const look = codeIntelligence.checkLanded;
+        state.landedLooks.set(session_id, look);
+        hooks.push(() => { if (state.landedLooks.get(session_id) === look) state.landedLooks.delete(session_id); });
       } catch (error) {
         void codeIntelligence.close().catch(() => undefined);
         throw error;

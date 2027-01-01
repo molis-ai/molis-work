@@ -75,7 +75,7 @@
     "planning-methods.skill.industry-investing-wealth.description": "为投资工具、财富管理或证券交易服务规划客户目标、适用范围、市场数据、交易全流程和风险披露。",
     "planning-methods.skill.industry-investing-wealth.when-to-use": "需要将「投资与财富管理」类目标拆解为可独立交付、可验收的成果，并理清依赖关系与完成依据时。",
     "planning-methods.skill.meta-domain-pack-builder.name": "为陌生领域制定规划方法",
-    "planning-methods.skill.meta-domain-pack-builder.description": "遇到陌生领域或现有方法不合适时，先梳理领域对象、生命周期、产物、证据和专业依赖，再拆解具体目标。",
+    "planning-methods.skill.meta-domain-pack-builder.description": "遇到陌生领域或现有方法不合适时，先梳理领域对象、生命周期、成果、证据和专业依赖，再拆解具体目标。",
     "planning-methods.skill.meta-domain-pack-builder.when-to-use": "现有方法不适合这个领域，需要先确定如何拆分、交付和验收目标时。",
     "planning-methods.skill.overlay-ai-human-review.name": "人工复核 AI 输出",
     "planning-methods.skill.overlay-ai-human-review.description": "AI 辅助决策、生成内容或自动操作可能影响用户、资金或专业判断时，规划人工查看、介入和出错恢复的方式。",

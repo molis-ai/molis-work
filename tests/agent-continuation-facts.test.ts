@@ -219,6 +219,8 @@ test("最后通过的检查之后又改过文件时，记录会说", async () =>
   const { record } = await resume({ runs: [run("r1", { activity, command_outputs: [] })] });
   assert.equal(record.edits_after_check, true);
   assert.deepEqual(record.commands.items, [{ command: "pnpm test", status: "exited", exit_code: 0 }]);
+  // Cut off in the middle of a reply, the round has no record of what that reply changed: the steps still say that it wrote.
+  assert.equal((await resume({ runs: [run("r1", { activity, command_outputs: [], turn_changes: [] })] })).record.edits_after_check, true);
 });
 
 test("派出过子任务的轮次也能接着做：列出子任务的状态、改动和结论；只交本人的原分工，读不到说读不到", async () => {

@@ -100,7 +100,7 @@ export { JUDGMENT_ANSWER, JUDGMENT_UNSURE, judgmentInput, judgmentResult, judgme
 export { CONVERSATION_ASIDE, PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { actionWords } from "./adapters/prologue-gateway-review.js";
 export { cardPage, mayHandWork, nobodyAsked, repositoryFrom, repositoryOfAnswer, reviewText, sendPermission } from "./review-decisions.js";
-export { isSkillSource, pickedTextMaterial, readPickedMaterials, saysArchived, saysNothing, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
+export { isSkillSource, pickedTextMaterial, readPickedMaterials, saysArchived, saysNothing, skillSource, skillStands, standsInKnowledge, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";

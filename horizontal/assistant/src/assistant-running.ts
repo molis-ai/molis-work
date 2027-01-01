@@ -57,7 +57,7 @@ function lookRow({ gate, enabled }: LookOver, project: string): SelfRunning[] {
 function waitRow({ work, wait }: Awaited<ReturnType<AssistantContinuations["standingIn"]>>[number], of: (changeId: string) => ChangeWait | undefined, kept: (one: ChangeWait) => boolean): SelfRunning {
   const ones = wait.conditions.flatMap(({ change_id }) => change_id && of(change_id) || []), what = wait.conditions.map(({ label }) => label).join(" · "), hidden = ones.some(kept), label = readWorkbenchText("workbench.common.assistant");
   return { id: `wait:${wait.wait_id}`, title: hidden ? what : wait.reason, when: { awaits: hidden ? what : ones.flatMap(({ title }) => title ?? []).join(" · ") || wait.reason }, next_at: null, state: work.continuation_hold ? "waiting" : "on",
-    open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || wait.reason, label },
+    open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || (hidden ? what : wait.reason), label },
     stop: { action: { capability_id: assistantRunningActions.stopWait.capability_id, provider_id: PROVIDER }, input: { work_id: work.work_id, wait_id: wait.wait_id } } };
 }
 

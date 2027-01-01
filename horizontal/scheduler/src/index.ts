@@ -401,9 +401,11 @@ export class DueRegistry {
       return waiting.size > 0;
     });
   }
-  /** What was told last of one object, whoever did that. */
-  lastOf(partitionId: string, { plugin_uuid, kind, id }: Subject): ObjectChange | undefined {
-    return eachOnce(this.db.prepare(`SELECT * FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).all(partitionId, plugin_uuid, kind, id) as unknown as ChangeRow[])[0];
+  /** What was told last of one object, whoever did that. `own`: this piece of work did, or had it done. */
+  lastOf(partitionId: string, { plugin_uuid, kind, id }: Subject, piece?: PieceOfWork): (ObjectChange & { readonly own?: true }) | undefined {
+    const rows = this.db.prepare(`SELECT * FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).all(partitionId, plugin_uuid, kind, id) as unknown as ChangeRow[], [last] = eachOnce(rows);
+    const own = last && piece && this.db.prepare("SELECT 1 FROM due_change_works WHERE seq = ? AND plugin_uuid = ? AND work = ? AND led = 0").get(rows[0]!.seq, piece.plugin_uuid, piece.work);
+    return last && { ...last, ...(own ? { own: true as const } : {}) };
   }
   private watchOf({ install_id, partition_id, entry_key }: Pick<DueEntryRecord, "install_id" | "partition_id" | "entry_key">) {
     return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way,

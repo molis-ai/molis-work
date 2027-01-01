@@ -86,17 +86,16 @@ function createFlowConversation(
     planAhead(): boolean;
     works(): string;
     running(): boolean;
-    saidWish(): boolean;
     asking(): Asking | undefined;
     watch(ms: number): void;
   },
 ) {
   const { selection, page, progress, choices, render, sources, saves, requests } = host;
-  const { journeyOf, pack, proposal, planAt, planAhead, works, running, saidWish, asking, watch } = helpers;
+  const { journeyOf, pack, proposal, planAt, planAhead, works, running, asking, watch } = helpers;
 
   const folderOf = (kind: SourceKind) => selection.grants[kind]?.path?.split("/").filter(Boolean).pop() ?? "";
-  function tell(text: string) {
-    const message = { text, request_id: crypto.randomUUID() }, before = lastRound(state.talk)?.run_id ?? "";
+  function tell(text: string, purpose = false) {
+    const message = { text, request_id: crypto.randomUUID(), ...(purpose && { purpose }) }, before = lastRound(state.talk)?.run_id ?? "";
     const { id, project_id, arrangement } = journeyOf(), work = arrangement?.work_id;
     // The first send may itself open the conversation. Only Retry asks the Assistant for the same receipt.
     const current = (journey = selection.journey) => journey?.id === id && journey.project_id === project_id && (!work || journey.arrangement?.work_id === work);
@@ -118,13 +117,12 @@ function createFlowConversation(
     return send();
   }
   /** Sources change only while the round is being chosen. Going back to them keeps the conversation and what was read. */
-  async function reopen(): Promise<boolean> {
-    if (journeyOf().phase === "selecting") return true;
+  async function reopen() {
+    if (journeyOf().phase === "selecting") return;
     const { wish, project_title, sources: read } = journeyOf();
     selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
-    if (wish) journeyOf().wish = wish;
+    if (wish !== undefined) journeyOf().wish = wish;
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
-    return true;
   }
   async function toMaterials() {
     page.folder = null;
@@ -133,7 +131,12 @@ function createFlowConversation(
     if (closed || empty) page.folder = { state: closed ? "closed" : "empty", kind: (closed ?? empty)!.kind, name: folderOf((closed ?? empty)!.kind) };
     journeyOf().previewed = true;
     page.at = "materials";
+  }
+  async function saveChoice(withoutMaterials = adoption.openPlan) {
+    const hasMaterials = selection.picked().length > 0;
+    if (hasMaterials) await toMaterials();
     await saves.save();
+    if (!hasMaterials) await withoutMaterials();
   }
   async function afterReading() {
     if (heldOf({ ...host, packs: () => state.packs, space: () => state.space, words: () => "", planAhead }).length) { page.at = "materials"; return; }
@@ -159,11 +162,11 @@ function createFlowConversation(
     if (journey.phase === "selecting" && selection.picked().length) return read();
     return openPlanOrTalk();
   }
-  function openPlanOrTalk() {
-    if (planAhead()) return adoption.openPlan();
+  function openPlanOrTalk(hasPlan = planAhead()) {
+    if (hasPlan) return adoption.openPlan();
     page.at = "talk";
     const { wish } = journeyOf();
-    return tell(wish?.trim() && !saidWish() ? wish : say("workbench.arrange.from-materials"));
+    return wish?.trim() ? tell(wish, true) : tell(say("workbench.arrange.from-materials"));
   }
   async function answer() {
     const { pick } = journeyOf(), picked = pack();
@@ -172,9 +175,7 @@ function createFlowConversation(
         pick.answer = answersOf(packQuestions(picked, wordsOfPack), replies)[0] ?? null;
         replies.clear();
       }
-      await saves.save();
-      if (selection.picked().length) await toMaterials(); else await adoption.openPlan();
-      return;
+      return saveChoice();
     }
     const question = questionOf(state.talk), round = lastRound(state.talk);
     if (!question || !round) return;
@@ -201,33 +202,24 @@ function createFlowConversation(
     if (journeyOf().phase === "failed") await reopen();
     const journey = journeyOf();
     // Their own words take the place of the scene picked before, and of where it was to go. In a conversation the Host drops it as it takes them.
-    const same = !journey.pick && proposal() && saidWish();
+    const same = !journey.pick && !!proposal();
     if (journey.pick || journey.phase === "selecting" && !same) choices.personal = null;
-    if (journey.phase !== "selecting") {
-      if (same) return adoption.openPlan();
-      page.at = "talk";
-      return tell(journey.wish?.trim() || say("workbench.arrange.from-materials"));
-    }
+    if (journey.phase !== "selecting") return openPlanOrTalk(same);
     delete journey.pick;
     if (same) journey.previewed = true;
-    await saves.save();
-    if (!selection.picked().length) return same ? adoption.openPlan() : onward();
-    await toMaterials();
+    return saveChoice(same ? adoption.openPlan : onward);
   }
   async function choosePack(id: string) {
-    if (!await reopen()) return;
+    await reopen();
     journeyOf().pick = { scene_id: id }; page.error = ""; adoption.clearPlanned(); choices.personal = null; choices.left.clear(); replies.clear();
-    await saves.save();
-    if (asking()) { page.at = "talk"; return; }
-    if (selection.picked().length) await toMaterials(); else await adoption.openPlan();
+    if (asking()) { await saves.save(); page.at = "talk"; return; }
+    return saveChoice();
   }
   /** The chosen folder gives nothing to read, or may not be read. The scene goes on without it. */
   async function withoutFolder() {
     for (const source of selection.picked()) if (source.error || source.metadata && !source.metadata.files.length) source.selected = false;
     page.folder = null;
-    if (selection.picked().length) return toMaterials();
-    await saves.save();
-    await adoption.openPlan();
+    return saveChoice();
   }
   return { tell, reopen, toMaterials, afterReading, read, onward, answer, settle, begin, choosePack, withoutFolder };
 }
@@ -290,19 +282,21 @@ export function createFlow(host: FlowHost) {
   const awaited = () => state.before !== null && (lastRound(state.talk)?.run_id ?? "") === state.before;
   const works = () => (selection.existing() ? inProject(journeyOf().project_id) : "") + "/api/assistant/works/" + encodeURIComponent(journeyOf().arrangement!.work_id!);
   const running = () => { const round = lastRound(state.talk); return Boolean(round && !isTerminalAgentPhase(round.phase) && !questionOf(state.talk)); };
-  const proposal = () => journeyOf().arrangement?.proposal ?? null;
+  const proposal = () => {
+    const { wish, arrangement } = journeyOf();
+    return (arrangement?.wish ?? "") === (wish ?? "").trim() ? arrangement?.proposal ?? null : null;
+  };
   const proposalAt = () => { const at = proposal()?.source; return !at ? "" : [at.kind === "draft" ? at.draft_id + "@" + at.revision : sceneIdOf(at), journeyOf().arrangement?.replaced?.change_id].join("#"); };
   const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.scene_id : proposalAt();
   const pack = () => state.packs.find(one => sceneIdOf(one.source) === journeyOf().pick?.scene_id);
   const planAhead = () => Boolean(journeyOf().pick);
   const packAsks = (): Asking | undefined => { const picked = pack(), questions = picked ? packQuestions(picked, wordsOfPack) : []; return questions.length ? { prompt: "", questions } : undefined; };
   const asking = (): Asking | undefined => { const { pick } = journeyOf(), question = questionOf(state.talk); return pick ? (pick.answer === undefined ? packAsks() : undefined) : question && { prompt: question.prompt, questions: question.questions! }; };
-  const saidWish = () => state.talk?.rounds.some(round => round.text === journeyOf().wish?.trim()) ?? false;
   const unsettled = () => { const journey = journeyOf(); return awaited() || journey.phase === "reading" || journey.phase === "adopting" || journey.oauth_status === "pending" || running() || journey.phase === "arranging" && journey.drafts?.status === "pending"; };
 
   const adoption = createAdoption({ ...host, packs: () => state.packs, space: () => state.space, journeyOf, pack, proposal, planAt, planAhead });
   const watch = (ms: number) => { clearTimeout(state.timer); if (!document.hidden) state.timer = window.setTimeout(() => void look(), ms); };
-  const conv = createFlowConversation(host, state, replies, adoption, { journeyOf, pack, proposal, planAt, planAhead, works, running, saidWish, asking, watch });
+  const conv = createFlowConversation(host, state, replies, adoption, { journeyOf, pack, proposal, planAt, planAhead, works, running, asking, watch });
 
   async function look() {
     const id = selection.journey?.id, mine = ++state.turn;
@@ -351,9 +345,7 @@ export function createFlow(host: FlowHost) {
     if (oauth === "failed" || oauth === "cancelled" || journey.oauth_status === "failed") page.error = journey.error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: sources.mailAccountTitle(selection.source("mail")) });
     if (adoption.takeUnderway()) { page.at = "plan"; void adoption.adopt().catch(error => { page.error = keepFailure(error); }).finally(() => render()); return; }
     if (journey.phase === "selecting" && pack() && !page.error) { if (asking()) { page.at = "talk"; return; } if (!selection.picked().length) return adoption.openPlan(); }
-    if (journey.phase === "selecting" && journey.previewed && !journey.pick && journey.arrangement?.work_id && proposal() && !selection.picked().length && !page.error) {
-      state.talk = await api<Talk>(works()); if (saidWish()) return adoption.openPlan();
-    }
+    if (journey.phase === "selecting" && journey.previewed && !journey.pick && proposal() && !selection.picked().length && !page.error) return adoption.openPlan();
     if (journey.phase === "selecting") { page.at = journey.previewed && selection.picked().length && !page.error ? "materials" : "ask"; return; }
     if (journey.adoption) { adoption.restoreExistingAdoption(journey.phase); return; }
     if (journey.arrangement?.work_id) state.talk = await api<Talk>(works());

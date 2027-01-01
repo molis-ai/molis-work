@@ -15,6 +15,7 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     }
     & > .assistant-attachments { gap:7px; margin-block:-1px 4px }
     & .assistant-attachment { gap:6px; min-height:30px; padding-inline:9px; border:1px solid var(--line); border-radius:9px; background:var(--paper); font-size:12px }
+    & .mw-made { font-size:inherit }
     & .mw-made__row > small { white-space:normal; overflow-wrap:anywhere; text-overflow:clip }
     & .mw-made__changes { border:1px solid var(--line); border-radius:12px }
     & .mw-made__verb { color:var(--muted) }
@@ -100,7 +101,20 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
     @media(pointer:coarse) { & .assistant-setup__part > label { min-height:44px } }
   }
   ${PANEL} .assistant-library-card[hidden] { display:none }
-  ${PANEL} .assistant-library-card > h4 { margin:0 8px 6px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px }
+  /* The column beside the floating sheet is a raised sheet too. With no list to switch to, its one tab is only the column's name,
+     set quietly at its left edge; and how the conversation stands is words on that sheet, not another card drawn inside it. */
+  ${PANEL}:not([data-max]) .assistant-side .info-tabs:not(:has([data-info-tab]:not([data-info-tab="info"]):not([hidden]))) > .info-tab { flex:none; justify-content:flex-start; padding-inline:8px; background:none; color:var(--muted); font-weight:600; cursor:default }
+  ${PANEL}:not([data-max]) .assistant-side .assistant-event-card .work-card-now { padding:2px 8px 6px; border-radius:0; background:none; box-shadow:none }
+  ${PANEL} .assistant-library-head {
+    display:flex; align-items:center; gap:6px; min-height:28px; margin:0 0 2px; padding:0 8px; border-radius:8px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px; list-style:none; cursor:pointer;
+    &::-webkit-details-marker { display:none }
+    &:hover { background:var(--nav-hover); color:var(--ink) }
+    &:focus-visible { outline:var(--focus-stroke); outline-offset:-1px }
+    & > .mw-num { margin-left:auto; font-weight:500 }
+    & > svg { flex:none; width:13px; height:13px; transition:rotate var(--dur-move) var(--ease-quint) }
+  }
+  ${PANEL} [data-info-library-fold][open] > .assistant-library-head > svg { rotate:180deg }
+  @media(pointer:coarse) { ${PANEL} .assistant-library-head { min-height:44px } }
   ${PANEL} > .assistant-made-menu { position:fixed; inset:auto; margin:0; min-width:168px }
   @media(pointer:coarse) { ${PANEL} .assistant-library-key { min-height:44px } }
   @media(max-width:760px),(pointer:coarse) { ${PANEL} .assistant-review-group__item { display:flex; align-items:center; min-height:44px; min-width:44px } ${PANEL} .assistant-review-group__item > input { margin-top:0 } }

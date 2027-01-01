@@ -116,7 +116,7 @@ test("CUI-18: folding the Assistant away keeps an old finished conversation and 
   const { evaluate, waitFor, click, workId } = page;
   const file = "document.querySelector('[data-assistant-composer] .mw-upload')";
   const close = async () => {
-    await click("[data-assistant-panel-close]");
+    await click(".work-expand[data-dialog-open]");
     await waitFor("document.querySelector('[data-assistant-panel]').hidden");
   };
   await evaluate(`(() => {

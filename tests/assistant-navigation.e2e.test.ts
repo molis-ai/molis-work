@@ -21,7 +21,7 @@ test("the ＋ menu starts and switches conversations without mixing their drafts
   };
   await openWork(page, work);
   await waitFor("document.querySelector('[data-assistant-head-title]').textContent.includes('你好')");
-  await click("[data-assistant-panel-close]");
+  await click(".work-expand[data-dialog-open]");
   await putInput(page, "你好");
   await waitWork(page, work, view => view.work.draft === "你好");
   assert.equal(await evaluate("!!document.querySelector('[data-assistant-composer] :is([data-composer-receiver], [data-composer-more])')"), false);
@@ -55,7 +55,7 @@ test("D-41: repeated genuine modifier and middle clicks open the chosen conversa
   const first = await seedWork(page, "原来的工作"), second = await seedWork(page, "查看另一个项目的进展");
   await openWork(page, first);
   await putInput(page, "这里的草稿不动");
-  await page.click("[data-assistant-panel-close]");
+  await page.click(".work-expand[data-dialog-open]");
   await page.click("[data-assistant-composer] [data-composer-add]");
   await page.click("[data-assistant-composer] [data-composer-control=conversations]");
   await waitFor(`!${nav}.hidden && ${nav}.contains(document.activeElement)`);
@@ -125,7 +125,7 @@ test("D-41: a failed list can be refreshed, focus survives a repeated read, only
   await evaluate(`window.oldItem = ${item}; ${nav}.querySelector('[role=alert] button').click(); oldItem.focus()`);
   await waitFor(`!${nav}.querySelector('[role=alert]')`);
   assert.equal(await evaluate(`${item} === oldItem && document.activeElement === oldItem`), true);
-  await click("[data-assistant-panel-close]");
+  await click(".work-expand[data-dialog-open]");
   await waitFor(`${nav}.hidden`);
   await openWork(page, first);
   await waitFor(`!${nav}.hidden && ${item}?.checkVisibility()`);

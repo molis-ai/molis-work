@@ -226,7 +226,7 @@ test("CUI-18: same words after a chooser change go only to B while A is checked 
     await browser.click("[data-assistant-more]"); await browser.click("[data-assistant-new]");
     await putInput(browser, "项目 A 的新工作", "项目 A 的材料");
     await browser.click("[data-assistant-composer] [data-composer-send]");
-    await browser.click("[data-assistant-panel-close]");
+    await browser.click(".work-expand[data-dialog-open]");
     await aimAt(browser, "personal");
     await putInput(browser, "项目 A 的新工作", "后来选择的材料");
     await barrier.release(draft);
@@ -257,7 +257,7 @@ test("CUI-18: same words after a chooser change go only to B while A is checked 
     assert.deepEqual(personalBody.materials.map((item: { title: string }) => item.title), ["后来选择的材料"]);
     await barrier.release(personal);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
-    await browser.click("[data-assistant-panel-close]");
+    await browser.click(".work-expand[data-dialog-open]");
     await aimAt(browser, browser.projectId!);
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
     const reads: string[] = [];
@@ -337,7 +337,7 @@ test("B10-R3: two new-work scopes keep independently checkable lost Send intents
     for (const [space, text] of [[browser.projectId!, "项目的未知发送"], ["personal", "个人的未知发送"]] as const) {
       await aimAt(browser, space); await putInput(browser, text); await browser.click("[data-assistant-composer] [data-composer-send]");
       await barrier.drop(await barrier.next()); await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
-      await browser.click("[data-assistant-panel-close]");
+      await browser.click(".work-expand[data-dialog-open]");
     }
     await aimAt(browser, browser.projectId!);
     await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
@@ -442,7 +442,7 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
 test("B10-R6: the receiver opens by keyboard with a draft present and does not send it", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const work = await seedWork(browser, "键盘打开的工作"); await openWork(browser, work); await putInput(browser, "还没有发送的草稿");
-  await browser.click('[data-assistant-panel-close]');
+  await browser.click('.work-expand[data-dialog-open]');
   await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
   const press = async (key: string, code: number, modifiers = 0) => {
     const params = { key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers };
@@ -806,13 +806,13 @@ test("PWA-130: viewing a background task's progress does not change where the co
   // through Home, without changing the conversation that owns the editor.
   await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]')");
   assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-assistant-side] [data-task-open]')].some(row => row.checkVisibility())"), false);
-  await browser.click("[data-assistant-panel-close]");
+  await browser.click(".work-expand[data-dialog-open]");
   const list = await browser.evaluate<string>(`[...document.querySelectorAll('[data-assistant-side] [data-task-open]')].find(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)})?.closest('[data-work-list-rows]')?.dataset.workListRows`);
   assert.ok(list, "the project list contains the actual task");
   const CARD = "document.querySelector('[data-work-task-float] [data-task-card]')";
   const viewTask = async () => {
     if (await browser.evaluate(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`)) return;
-    if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click("[data-assistant-panel-close]");
+    if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click(".work-expand[data-dialog-open]");
     await browser.click("[data-work-state]");
     // The conversation is an event of the line: its row opens in the list, and there is the way to how its task goes.
     const way = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;

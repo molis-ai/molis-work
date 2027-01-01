@@ -570,8 +570,10 @@ function windowsOf(browser: Browser) {
 
   const newWork = async () => {
     await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true } }))`);
-    await waitFor("document.querySelector('[data-assistant-panel-close]')?.checkVisibility()");
-    await browser.click("[data-assistant-panel-close]");
+    // The sheet's own key folds it where the input has none to do it (maximized, or a page without the work line).
+    const fold = "[...document.querySelectorAll('.work-expand[data-dialog-open], [data-assistant-panel-close]')].find(key => key.checkVisibility())";
+    await waitFor(fold);
+    await browser.click(await evaluate<boolean>(`${fold}.matches('.work-expand')`) ? ".work-expand[data-dialog-open]" : "[data-assistant-panel-close]");
     await waitFor("document.querySelector('[data-assistant-panel]').hidden");
   };
 

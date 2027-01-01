@@ -241,7 +241,7 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
   await browser.waitFor("document.querySelector('.workbench-bar [data-assistant-panel]:not([hidden])') && document.querySelector('[data-side-tool=browser][aria-pressed=true]')");
   const reachable = await browser.evaluate(`(() => {
     const selectors = ['[data-browser-action=approve-once]', '[data-browser-action=approve-site]',
-      '[data-browser-action=reject]', '[data-browser-action=sites]', '[data-assistant-panel-close]'];
+      '[data-browser-action=reject]', '[data-browser-action=sites]', '.work-expand[data-dialog-open]'];
     return selectors.map(selector => {
       const target = document.querySelector(selector), box = target.getBoundingClientRect();
       return [.1,.5,.9].flatMap(x => [.1,.5,.9].map(y => target.contains(document.elementFromPoint(box.left + x*box.width, box.top + y*box.height)))).filter(Boolean).length;

@@ -319,7 +319,7 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
     await browser.click("[data-assistant-composer] [data-composer-send]");
     await waitFor(`${CURRENT_WORK} && ${ready} && ${stop}`);
     // The project clock is available on the closed bar. In the panel its place is the conversation's own task board.
-    if (await evaluate("document.querySelector('[data-assistant-panel-close]')?.checkVisibility()")) await browser.click("[data-assistant-panel-close]");
+    if (await evaluate("!document.querySelector('[data-assistant-panel]').hidden && document.querySelector('.work-expand[data-dialog-open]')?.checkVisibility()")) await browser.click(".work-expand[data-dialog-open]");
     await putInput(browser, "补充两份账单");
     const positions = new Map<number, Awaited<ReturnType<typeof check>>>();
     for (const width of widths) positions.set(width, await check(width, true));

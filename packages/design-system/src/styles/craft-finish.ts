@@ -149,6 +149,9 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-side-dot[hidden], ${ASSIST} .assistant-panel[data-side="open"] .assistant-side-dot { display: none; }
   /* The information column is always there on a window; a phone opens it over the conversation from this key, and has no maximise. */
   ${ASSIST} .assistant-panel[data-layout="split"] [data-assistant-side-toggle], ${ASSIST} .assistant-panel[data-layout="drawer"] :is([data-assistant-expand], [data-assistant-retract]) { display: none; }
+  /* The input has its own key that folds the conversation, so the sheet over it does not repeat it. The sheet's key stands where
+     the input's does not: maximized, on a page without the work line, and while a recording holds the input's keys. */
+  ${ASSIST} .work-line-slot:has(.work-keys > .work-expand):not(:has(.mw-composer__box[data-dictating])) .assistant-panel:not([data-max]) [data-assistant-panel-close] { display: none; }
   /* A page that takes the words itself is not repeated here (helm.html .dd-own): one card at the conversation's foot says so,
      with the way to ask the Assistant instead. */
   ${ASSIST} .assistant-page-takes { flex: none; display: flex; align-items: flex-start; gap: 10px; min-width: 0; margin: auto 22px 18px; padding: 12px 14px; border-radius: 12px; background: var(--surface-soft); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 13px; }

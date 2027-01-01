@@ -274,7 +274,7 @@ for (const outcome of ["completed", "failed"]) test(`CUI-11/19: short work holds
       });
       observer.observe(row,{attributes:true});
     })()`);
-    await click("[data-assistant-panel-close]");
+    await click(".work-expand[data-dialog-open]");
     await waitFor("row.hidden");
     assert.deepEqual(await evaluate("window.leaving"), [true, false, false], "an exiting row releases space and actions before it fades");
   }

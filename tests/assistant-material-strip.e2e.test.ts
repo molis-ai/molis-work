@@ -131,7 +131,7 @@ test("related work retries in place and follows the current project even when ob
     await barrier.release(await barrier.next());
     await waitFor(`${work(project)}?.checkVisibility()`);
     assert.equal(await evaluate(`!!${work(personal)}`), false);
-    await click("[data-assistant-panel-close]");
+    await click(".work-expand[data-dialog-open]");
     await aimAt(page, "personal");
     const changed = await barrier.next();
     assert.equal(new URL(changed.request.url).pathname, "/api/assistant/related");

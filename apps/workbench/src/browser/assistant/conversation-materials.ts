@@ -31,6 +31,9 @@ export function createConversationMaterials({ island, thread, session, readText,
   /** What the list hangs from, and where the focus goes back to. */
   const holder = () => key.checkVisibility() ? key : more;
   const card = island.querySelector<HTMLElement>("[data-info-library]")!, cardList = card.querySelector<HTMLElement>("[data-info-library-list]")!;
+  // Beside the conversation, which names each thing where it was read or made, the list is one line and a count until it is opened.
+  const cardFold = card.querySelector<HTMLDetailsElement>("[data-info-library-fold]")!, cardCount = card.querySelector<HTMLElement>("[data-info-library-count]")!;
+  cardFold.addEventListener("toggle", () => cardFold.querySelector("summary")!.setAttribute("aria-expanded", String(cardFold.open)));
   const pop = el("div", "mw-popover assistant-library"); pop.popover = "auto"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", readText("workbench.assistant-reading.library"));
   const panel = key.closest<HTMLElement>(".assistant-panel")!;
   panel.append(pop);
@@ -95,7 +98,7 @@ export function createConversationMaterials({ island, thread, session, readText,
     const { total, html } = listHtml(), side = beside();
     key.hidden = item.hidden = !total || side; card.hidden = !total || !side;
     const label = readText("workbench.assistant-reading.library-count", { n: total }); if (key.getAttribute("aria-label") !== label) { key.setAttribute("aria-label", label); key.title = label; }
-    if (count.textContent !== String(total)) count.textContent = String(total);
+    for (const node of [count, cardCount]) if (node.textContent !== String(total)) node.textContent = String(total);
     const next = JSON.stringify([html, side]);
     if (next === drawn) return;
     drawn = next;

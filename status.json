@@ -1,6 +1,6 @@
 {
-  "revision": "28912ab82ac1a46d7a96c98df4efac20809bfc3c",
-  "generatedAt": "2027-01-01T18:09:44Z",
+  "revision": "feb878d18449dd1fa87d164259b5f523a2eb5d98",
+  "generatedAt": "2027-01-01T18:19:40Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9214,7 +9214,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/feb878d18449dd1fa87d164259b5f523a2eb5d98/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10189,10 +10189,6 @@
     {
       "number": 5028,
       "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
-    },
-    {
-      "number": 5046,
-      "title": "数据多了以后 Coding 每轮不再越聊越慢"
     },
     {
       "number": 5051,

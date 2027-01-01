@@ -13,8 +13,9 @@ export interface PersonActions {
   /** With `select`, only the actions it keeps are checked and listed. */
   discover(select?: (definition: Pick<ActionView, "action">) => boolean): Promise<readonly ActionView[]>;
   discoverOne?(reference: ActionReference): Promise<ActionView | undefined>;
-  /** `for_model`: what it answers goes to a model, so a piece the person keeps from AI is refused (`answersModel`); `audit_actor_id` says whose reading it was. */
-  invoke(reference: ExactActionReference, input: unknown, as?: Pick<ActionCallContext, "for_model" | "audit_actor_id">): Promise<unknown>;
+  /** `for_model` keeps excluded material from the model (`answersModel`), `audit_actor_id` says whose reading it was.
+   * `assertCurrent` keeps the initiating work's check alongside the person's for this call alone. */
+  invoke(reference: ExactActionReference, input: unknown, as?: Pick<ActionCallContext, "for_model" | "audit_actor_id"> & { assertCurrent?(): void }): Promise<unknown>;
 }
 
 /** An authenticated click in the workbench, held only while that request still counts. */

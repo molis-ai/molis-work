@@ -115,6 +115,7 @@ export const feedManifest: PluginManifest = {
       { type: "source_fault", object_kind: "source", reasons: [{ id: "source_fault", attention: "failed" }] },
     ],
     waiting: ["feed_item", "source_fault"],
+    tells_of: ["feed:read"],
   },
   notifications: { channels: [
     { channel_id: NEW_MAIL_CHANNEL_ID, name: "新来信", name_text: { key: "feed.notification.new-mail" }, description: "订阅的来源自动拉到了新消息", description_text: { key: "feed.notification.new-mail-about" }, recommended: "gentle" },

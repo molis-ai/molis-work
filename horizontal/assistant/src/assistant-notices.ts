@@ -15,7 +15,6 @@ import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import { NEWS, type StoredNotice } from "@molis-ai/molis-work-service-notifications";
-import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { actionSubjectKey as subjectKey, findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
 import type { ScheduledWorks } from "./assistant-scheduled.js";
@@ -35,7 +34,7 @@ const waitKey = (work: Pick<StoredWork, "work_id">, wait: string): string => `${
  */
 export class AssistantNotices {
   readonly #learnedBeforeWait = new Map<string, string>();
-  constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
   subtaskResult(parent: StoredWork, title: string, key: string): void {
@@ -291,7 +290,7 @@ export interface ScanLook { project_id: string; works: number; capabilities?: nu
  * actions in a work's scope, and where to record how far it got in each project.
  */
 interface ScanEnvironment {
-  store: Pick<AssistantStore, "setting" | "setSetting" | "list" | "notices" | "relations">;
+  store: Pick<AssistantStore, "preferences" | "setting" | "setSetting" | "list" | "notices" | "relations">;
   identity: (work: StoredWork) => WorkIdentity;
   actorId: string;
   now: Date;
@@ -312,9 +311,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
   // The first look only learns what is already there. The source window is independent of notice expiry.
   const known = store.setting(actorId, "material_seen");
   const seen = new Set<string>(known ? JSON.parse(known) as string[] : []), firstLook = known === null;
-  const savedRange = store.setting(actorId, "lookback");
-  const hours = lookbackHours(savedRange === null ? LOOKBACK_DEFAULT : JSON.parse(savedRange));
-  const from = new Date(now.getTime() - hours * 3_600_000);
+  const from = store.preferences.lookbackStart(actorId, now);
   // Every recently active work (A7: no count of its own). A longer look can also reach works active further back.
   const workSince = Math.min(now.getTime() - 7 * 24 * 3_600_000, from.getTime());
   const works = store.list(actorId).filter(work => !work.archived && !work.delegated_by && !work.look && Date.parse(work.updated_at) >= workSince);

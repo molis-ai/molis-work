@@ -310,7 +310,18 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync/quota':value=await readSyncQuota(service);break;
         case '/api/sync/history/keys':value=await readSyncHistoryKeys(service,namespace,query.get('after')??undefined);break;
         case '/api/sync/history':value=await readSyncHistoryVersions(service,namespace,key,query.has('before')?Number(query.get('before')):undefined);break;
-        case '/api/sync/history/version':value=await readSyncHistoryVersion(service,namespace,key,Number(query.get('revision')));break;
+        case '/api/sync/history/version': {
+          const revision = Number(query.get('revision'));
+          if (query.get('label') === '1') {
+            const detail = await service.history.inspect(namespace, key, revision, true);
+            value = { title: detail.preview?.title };
+          } else {
+            const detail = await readSyncHistoryVersion(service, namespace, key, revision);
+            // Never send the wire record, pictures or embedded references alongside the text preview.
+            value = detail.preview ? { ...detail, value: undefined } : detail;
+          }
+          break;
+        }
         default:sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;
       }
       sendLocalWebJson(response,200,value);return;

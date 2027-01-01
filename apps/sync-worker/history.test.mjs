@@ -173,3 +173,87 @@ test('F-modules-server-29/31 24h folded retention keeps accurate retainedAt and 
  assert.deepEqual(await replayed.json(),firstReceipt);
  assert.equal((await archive(f,v3,{text:'tampered'},'archive-replay-op',[],'folded-doc')).status,409);
 });
+
+test('plan deadlines are decided at replacement for individual, batch and restored heads', async t => {
+  const day = 86400000;
+  let days = '30';
+  const f = await cloudFixture(t, {billing:(_req,Response)=>Response.json({data:{
+    active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:'1000000',historyRetentionDays:days},
+  }})});
+  const pages = ['94020ba8-1177-4976-a21a-f2ee58b702e2','documents'];
+  const ppt = ['a1be8c16-c50b-45ea-9235-3bc9a4df9e89','presentations'];
+  const kinds = [pages,ppt,['system.appearance','appearance'],['system.artifacts','versions'],['other','documents']];
+  const selections = kinds.map(([plugin_uuid,collection_id])=>({plugin_uuid,collection_id}));
+  assert.equal((await f.call('/v1/policy','alice',{spaceId:f.space('alice'),revision:0,selections},'PUT')).status,200);
+  const post = (path,body) => f.call('/v1/'+path,'alice',body);
+  const objectKey = kind => JSON.stringify(['p',kind,'id']);
+  const change = (index,kind,id,base=0,value={title:id}) => ({
+    namespace:JSON.stringify(kinds[index]),policyRevision:1,attachments:[],
+    mutation:{operationId:id,key:index===2 ? "appearance" : index===3 ? objectKey(kind) : JSON.stringify(['p',objectKey(kind)]),base,value},
+  });
+  const put = async input => {
+    const response = await post('changes',input);
+    assert.equal(response.status,200);
+    return (await response.json()).revision;
+  };
+  const retention = revision => f.db.prepare('SELECT retained_at,retained_until FROM sync_version_retention WHERE revision=?').bind(revision).first();
+  const span = async revision => {
+    const r=await retention(revision);
+    return (r.retained_until-r.retained_at)/day;
+  };
+  const doc = change(0,'document','doc'), deck = change(1,'presentation','deck');
+  const first = await put(doc), slide = await put(deck);
+  days='90';
+  const batch = {historyRetentionDays:1,changes:[{...change(0,'document','next',first),historyRetentionDays:365},change(1,'presentation','s2',slide)]};
+  const {receipts} = await (await post('changes',batch)).json();
+  const next = receipts[0].revision;
+  const frozen = await retention(first);
+  assert.equal(await span(first),90);
+  assert.equal(await span(slide),90);
+  days='30';
+  assert.deepEqual((await (await post('changes',batch)).json()).receipts, receipts);
+  const subject = {namespace:doc.namespace,key:doc.mutation.key,policyRevision:1};
+  const recover = { ...subject,sourceRevision:first,revision:next,operationId:'restore'};
+  const restored = await (await post('history/restore',recover)).json();
+  assert.ok(restored.revision>next);
+  assert.equal(await span(next),30);
+  assert.deepEqual(await retention(first),frozen);
+  assert.equal((await post('history/restore',{...recover,operationId:'stale'})).status,409);
+  days='47';
+  await put(change(0,'document','renewal',restored.revision));
+  assert.equal(await span(restored.revision),47);
+  assert.equal(await span(next),30);
+  for (const [index,kind,expected] of [[0,'folder',30],[4,'document',30],[2,'pref',0],[3,'artifact',0]]) {
+    const revision=await put(change(index,kind,kind+'-a'));
+    await put(change(index,kind,kind+'-b',revision));
+    if(expected) assert.equal(await span(revision),expected);
+    else assert.equal(await f.db.prepare('SELECT 1 FROM sync_events WHERE revision=?').bind(revision).first(),null);
+  }
+  const detail = () => f.call('/v1/history/version?'+new URLSearchParams({...subject,revision:first}));
+  assert.equal((await (await detail()).json()).retainedUntil,frozen.retained_until);
+  await f.db.prepare('UPDATE sync_version_retention SET retained_until=unixepoch()*1000 WHERE revision=?').bind(first).run();
+  days='90';
+  assert.equal((await detail()).status,404);
+  const list = await (await f.call('/v1/history?'+new URLSearchParams(subject))).json();
+  assert.ok(!list.items.some(item=>item.revision===first));
+  assert.equal((await post('history/restore',{...recover,revision:list.currentRevision,operationId:'expired'})).status,404);
+  const before=await used(f);
+  await f.scheduled();
+  const after=await used(f);
+  assert.ok(after<before);
+  await f.scheduled();
+  assert.equal(await used(f),after);
+});
+
+test('latest state credits only the unpinned bytes released by the same transaction',async t=>{
+  const selection={plugin_uuid:'system.appearance',collection_id:'appearance'};
+  const f=await cloudFixture(t,{selection,quota:'4'});await f.enable();
+  const original=await (await f.write('a','appearance','X')).json();
+  const next=await f.write('b','appearance','Y',{base:original.revision});
+  assert.equal(next.status,200);
+  assert.equal(await used(f),3);
+  const {revision}=await next.json();
+  assert.equal((await f.call('/v1/history/pin','alice',{namespace:f.namespace,key:'appearance',revision,policyRevision:1})).status,200);
+  assert.equal((await f.write('c','appearance','Z',{base:revision})).status,413);
+  assert.equal(await used(f),3);
+});

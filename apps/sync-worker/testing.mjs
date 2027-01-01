@@ -19,7 +19,7 @@ export async function applyMigrations(db){
 }
 
 /** Synthetic upstream + ephemeral D1 only. No Cloudflare credentials or live Auth. */
-export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true,quota=100000000,billing,teamAuth,managedAI}={}) {
+export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,signedAuth,permanentCleanup=true,quota='100000000',selection={plugin_uuid:'58428a6b-851a-40e2-93d3-8aae2772b3fd',collection_id:'records'},billing,teamAuth,managedAI}={}) {
   const {Miniflare,Response,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const requests=[], billingRequests=[];
   const billingRead=async request=>{
@@ -32,7 +32,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     assert.equal(url.searchParams.get('ownerKind'),'USER');
     billingRequests.push(url.searchParams.get('ownerId'));
     if(billing)return billing(request,Response);
-    return Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:quota}}});
+    return Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,historyRetentionDays:'30',storageLimitBytes:quota}}});
   };
   const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/rust-worker.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,BILLING_ORIGIN:'https://billing.example.test',APPLICATION_ID:'work'},outboundService:async request=>{
     if(new URL(request.url).origin==='https://billing.example.test')return billingRead(request);
@@ -84,7 +84,6 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   if(schema)await applyMigrations(db);
   const call=(path,user='alice',body,method=body===undefined?'GET':'POST',origin='https://sync.example.test',ip='192.0.2.1')=>mf.dispatchFetch(origin+path,{method,headers:{Authorization:'Bearer '+user,'Content-Type':'application/json','CF-Connecting-IP':ip},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const space=user=>personalStorageSpace(authOrigin,'work',user).spaceId;
-  const selection={plugin_uuid:'58428a6b-851a-40e2-93d3-8aae2772b3fd',collection_id:'records'};
   const namespace=JSON.stringify([selection.plugin_uuid,selection.collection_id]);
   const enable=async(user='alice')=>{
     const policy={spaceId:space(user),revision:0,selections:[selection]};const result=await call('/v1/policy',user,policy,'PUT');assert.equal(result.status,200);

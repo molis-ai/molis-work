@@ -15,6 +15,7 @@ mod protocol;
 mod quota;
 mod realtime;
 mod retention;
+mod retention_policy;
 mod round;
 mod routes;
 mod schema;

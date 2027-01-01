@@ -3,7 +3,9 @@ import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript, pluginIdOf } from "./fixtures/page-text.js";
+import { shippedRegistration } from "./fixtures/shipped-registrations.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 
 const subject = { ownerId: "alice", ownerKind: "USER", spaceId: "space-a" };
@@ -44,7 +46,7 @@ const fresh = (tab = "credits/ledger") => [...first.slice(0, 3), tab].map(path =
 
 // Transport promises stay under test control. Each reply crosses a browser task boundary
 // so both the response and its dependent microtasks have finished before an assertion.
-async function open(t: TestContext, browser: ChromeHarness, origin: string) {
+async function open(t: TestContext, browser: ChromeHarness, origin: string, locale?: "zh" | "en" | "ja") {
   const context = await browser.context();
   t.after(() => context.close());
   const page = await context.page();
@@ -53,7 +55,7 @@ async function open(t: TestContext, browser: ChromeHarness, origin: string) {
   await page.wait("location.hostname === '127.0.0.1' && document.readyState === 'complete'");
   const evaluate = <T = unknown>(code: string) => page.evaluate<T>(code);
   await evaluate(`(() => {
-    ${pageTextScript("zh")}
+    ${pageTextScript(locale ?? "zh")}
     const mount = ${browserExport("settings/subscription/entry", "mount")};
     const stage = document.querySelector("main"), root = document.querySelector("section");
     const calls = [], get = selector => root.querySelector(selector);
@@ -69,6 +71,10 @@ async function open(t: TestContext, browser: ChromeHarness, origin: string) {
         }
       },
       molisWorkRequest(path, options) {
+        if (path === "/api/settings/plugin-context") {
+          if (${Boolean(locale)}) return new Promise((resolve, reject) => Object.assign(globalThis, { resolveLabels: resolve, rejectLabels: reject }));
+          return Promise.resolve({ plugins: [] });
+        }
         return new Promise(resolve => calls.push({ path: path.replace("/api/settings/subscription/", ""), ...options, resolve }));
       }
     });
@@ -107,6 +113,71 @@ test("subscription settings with independently delayed Billing replies", { timeo
   const browser = await ChromeHarness.start("subscription", { executable: requiredHeadlessTestBrowser() });
   t.after(() => browser.close());
   const start = (child: TestContext) => open(child, browser, "http://127.0.0.1:" + address.port);
+
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const text = pageText(locale);
+    const dictionary = pageText(locale, "pages", "ppt");
+    const plugins = ["pages", "ppt"].map(prefix => {
+      const plugin_uuid = pluginIdOf(prefix);
+      const { name_text, sync } = shippedRegistration(plugin_uuid).manifest;
+      assert.ok(name_text && "key" in name_text);
+      const history_preview = sync?.collections.find(row => row.history_preview)?.history_preview;
+      assert.equal(history_preview, prefix === "pages" ? "document" : "slides");
+      return { plugin_uuid, title: dictionary(name_text.key), history_preview };
+    });
+    const names = plugins.map(plugin => plugin.title);
+    const expected = (days: string) => text("workbench.subscription.retention", { plugin: listArg(names), days });
+    const catalog = ["30", "90"].map((days, index) => ({
+      ...plan, planId: index ? "second" : plan.planId, tierRank: plan.tierRank + index,
+      entitlements: { ...rights, syncEnabled: true, historyRetentionDays: days },
+    }));
+    for (const currentPeriod of [null, period, { ...period, entitlements: { ...rights, syncEnabled: true, historyRetentionDays: "47" } }]) {
+      const state = !currentPeriod ? "first purchase" : currentPeriod.entitlements.syncEnabled ? "active" : "sync off";
+      await t.test(`history cards ${locale} ${state} resolve labels after opening`, async child => {
+        const { evaluate, reply, action } = await open(child, browser, "http://127.0.0.1:" + address.port, locale);
+        await reply(0, ok({ ...subscription, currentPeriod }));
+        await reply(1, ok(balance));
+        await reply(2, ok(batch(catalog)));
+        await reply(3, ok(batch([])));
+        await action("plans");
+        await action("YEAR");
+        await action("select-1");
+        const cards = () => evaluate<string[]>("[...root.querySelectorAll('[data-choice] article')].map(card => card.textContent)");
+        assert.ok((await cards())[0]!.includes(text("workbench.subscription.history-scope", { days: "30" })));
+        await evaluate(`globalThis.resolveLabels?.(${JSON.stringify({ plugins: [...plugins].reverse() })})`);
+        const rendered = await cards();
+        for (const [index, days] of ["30", "90"].entries()) {
+          assert.ok(rendered[index]!.includes(expected(days)), rendered[index]);
+          for (const name of names) assert.equal(rendered[index]!.split(name).length, 2);
+        }
+        assert.equal(await evaluate("!!get('dialog[open]') && get('[data-do=YEAR]').getAttribute('aria-pressed') === 'true'"), true);
+        const cloud = await evaluate<string>("get('[data-cloud]').textContent");
+        if (state === "active") assert.ok(cloud.includes(expected("47")));
+        else assert.ok(cloud.includes(text("workbench.subscription.off")) && !names.some(name => cloud.includes(name)));
+        await action("cancel");
+        await evaluate("frame()");
+        await action("MONTH");
+        assert.ok((await cards())[1]!.includes(expected("90")));
+        await action("back");
+        if (currentPeriod) {
+          await action("renew");
+          assert.deepEqual((await cards()).map(card => card.includes(expected("30"))), [true]);
+        }
+      });
+    }
+    for (const failure of ["missing", "offline"]) {
+      await t.test(`history cards ${locale} keep safe scope when labels are ${failure}`, async child => {
+        const { evaluate, reply, action } = await open(child, browser, "http://127.0.0.1:" + address.port, locale);
+        await reply(0, ok({ ...subscription, currentPeriod: null }));
+        await reply(2, ok(batch(catalog)));
+        await action("plans");
+        await evaluate(failure === "missing" ? `resolveLabels({ plugins: ${JSON.stringify(plugins.slice(1))} })` : "rejectLabels(new Error('offline'))");
+        const card = await evaluate<string>("get('[data-choice] article').textContent");
+        assert.ok(card.includes(text("workbench.subscription.history-scope", { days: "30" })));
+        assert.ok(!names.some(name => card.includes(name)));
+      });
+    }
+  }
 
   await t.test("the first folded batch waits only for its owner, counts towards five and survives a late catalog", async child => {
     const { evaluate, reply, paths, click, change, ids } = await start(child);

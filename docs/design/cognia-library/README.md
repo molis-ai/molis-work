@@ -1,20 +1,12 @@
 # Cognia 定样（第 91B-3 批）
 
-2026-12-20 出稿，一骏当天确认「照样稿做」，实现与定样同一个 PR。数据和等待时间都是编的。落地核对完后按决定 60 移入归档。
+2026-12-20 出稿，一骏当天确认「照样稿做」，实现与定样同一个 PR。数据和等待时间都是编的。
 
-先 `pnpm build`，再生成一个能直接打开的网页：
-
-```bash
-node docs/design/cognia-library/build.mjs
-```
-
-打开同目录的 `cognia.html`。顶上的黑条是样稿自己的：换屏、宽度、深浅、中英。地址后面加 `#屏名` 直接到那一屏，例如 `cognia.html#draft&th=dark&w=390`。想对照现在的产品，把截图目录作第二个参数传给 `build.mjs`。
-
-页面的控件、行、选择条、弹窗都来自平台给插件页的样式表，`page.css` 只写布局。
+现行实现见[资料列表、草稿与阅读](../../../plugins/native/cognia/src/browser/page.ts)，相关验证见[浏览器用例](../../../tests/cognia-directory-navigation.e2e.test.ts)。[定样时的模拟页面与生成脚本](https://github.com/molis-ai/molis-work/tree/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/design/cognia-library)保留在 Git 历史中。
 
 ## 改了什么
 
-| 现在 | 样稿 |
+| 改版前 | 确认的设计 |
 | --- | --- |
 | 列表上面有五层：按钮、说明、筛选、整理与问答、模型提示 | 只剩一条：搜索框，旁边是两个筛选和管理 |
 | 问答要先点按钮，再在弹窗里写问题 | 搜索框里写什么，就能拿什么提问（`⌘↵`）。搜不到字面时，提问就在眼前 |

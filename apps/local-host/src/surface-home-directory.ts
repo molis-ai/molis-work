@@ -21,6 +21,7 @@ import { installedManifestMatches, installedStageIdentity, installedStageRelease
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
 import { installedPluginEntries } from "./installed-stage-identity.js";
+import { pluginsHeldBack } from "./plugin-install-records.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugin-state.js";
@@ -114,7 +115,7 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
   const catalogPlugins = installedProjectPlugins(ports.homeDirectory);
   const membership = homeMembership(ports);
   const project = currentProjectPluginState(store, project_id), installed = currentInstalledPluginHost(store, project_id);
-  const installedHere = installedPluginEntries(store.db);
+  const installedHere = installedPluginEntries(store.db), held = pluginsHeldBack(ports.homeDirectory, project_id);
   const entries = [
     ...installedHere.map(item => ({ ...item, scope: "project" as const })),
     ...(membership.removed.size ? catalogPlugins.filter(entry => entry.manifest && membership.removed.has(entry.manifest.plugin_uuid)
@@ -131,6 +132,7 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
     if (!stage && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     const wanted = partitionReachesPlugin(id, exact, membership.shown, membership.disabled, !!fixture);
+    const onTrial = held.has(id);
     const switchedOffHere = packaged && record.state === "disabled" && membership.disabled.has(id);
     const removed = !wanted && !switchedOffHere && membership.removed.has(id) && (record.state === "disabled" || record.state === "installed");
     if (!wanted && !removed && !switchedOffHere) return [];
@@ -145,9 +147,9 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
     const route = owner && sameInstalledRelease(owner.installation, record) ? homeRoute(owner) : undefined;
     const forms = formsFor(record, scope, exact, route);
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
-      : record.state !== "disabled" || !packaged ? undefined
+      : record.state !== "disabled" || !packaged || onTrial ? undefined
         : installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
-    const unavailable = record.state === "running" ? !active : record.state === "disabled" && !removed && !enable;
+    const unavailable = record.state === "running" ? !active : record.state === "disabled" && !removed && !enable && !onTrial;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.views?.flatMap(view => view.descriptor.slots) ?? [];
@@ -158,10 +160,10 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
     if (exact) worded.set(record.manifest_digest, directory);
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
     const homeViews = active ? directory.ui.views.flatMap(view => view.slot === "home" ? [{ plugin_id: id, view_id: view.view_id, title: view.title, height: view.home_height ?? "medium" as const }] : []) : [];
-    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable, homeViews }];
+    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, onTrial, unavailable, homeViews }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
-  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable, homeViews }) => {
+  return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, onTrial, unavailable, homeViews }) => {
     const rawIcon = entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon ?? entry.ui.icon;
     return {
       record, installation, route, homeViews,
@@ -172,7 +174,7 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
         home: {
           order: ordered.get(entry.plugin_id) ?? ordered.size, installation_generation: installation.installation_generation,
           manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
-          ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}),
+          ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(onTrial ? { on_trial: true as const } : {}), ...(unavailable ? { unavailable: true } : {}),
         },
       },
     };

@@ -1,17 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
-import type { ActionErrorKind, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import type { ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { actionErrorKind, movedOperation, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
-import { isDifference, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
+import { actionErrorKind, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
+import { isDifference, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { type Answer, answered, type Answers, compareAnswers, declaredFields, type Entry, openReads, places, readAll, type RehearsedFinding, spot, type Told, type Unsteady, unsteadyIn } from "../plugin-answers.js";
 import { DECLARED_SERVICES, hostServiceEffect } from "../plugin-callers.js";
-import { openReads } from "../plugin-holdings.js";
-import { requestKeys } from "../plugin-requests.js";
+import { fold, hasTable, type Library, onlyKey, quoted, recorded, rowsLeft, rowsOf, stepsOf } from "../plugin-rows.js";
 import { leavesRoom } from "../room-reach.js";
 import { copyAgain, type PluginCopy } from "./sandbox-copy.js";
 import { raced, type SandboxPlugin, SandboxSpace } from "./sandbox-space.js";
@@ -24,11 +23,14 @@ import { raced, type SandboxPlugin, SandboxSpace } from "./sandbox-space.js";
 const READ_MS = 30_000;
 /** Between the two times the installed version is asked: what it tells to the second is then told apart by itself. */
 const TOLD_BY_THE_SECOND_MS = 1_100;
-/** So many of them are named by their place. */
-const NAMED = 20;
 
-export type RehearsedFinding = StudioRehearsalFinding & { readonly told?: readonly StudioRehearsalTold[] };
-export interface RehearsedSpace { readonly findings: readonly RehearsedFinding[]; readonly started_ms?: number }
+export type { RehearsedFinding };
+export interface RehearsedSpace {
+  readonly findings: readonly RehearsedFinding[];
+  readonly started_ms?: number;
+  /** What the installed version says otherwise when it is asked twice, or after it was started again (`spot`). The Host's own: a name in it may be content. */
+  readonly otherwise?: Unsteady;
+}
 
 export interface RehearsalOptions {
   readonly installed: PluginDefinition;
@@ -44,199 +46,20 @@ export interface RehearsalOptions {
   readonly signal?: AbortSignal;
 }
 
-// ---- what a read answers ---------------------------------------------------------------------------------------------------------------
-
-type Entry = Record<string, unknown>;
-interface Answer {
-  /** Its lists of records, by where they stand; a list that comes in pages is one. */
-  readonly lists: ReadonlyMap<string, readonly Entry[]>;
-  /** All it says outside them. */
-  readonly rest: ReadonlyMap<string, unknown>;
-  /** Not all of it was read. */
-  readonly unfinished?: true;
-}
-type Answers = ReadonlyMap<string, Answer | { readonly refused: ActionErrorKind }>;
-const answered = (answer: Answer | { readonly refused: ActionErrorKind } | undefined): answer is Answer => answer !== undefined && "lists" in answer;
-
-const isRecords = (value: unknown): value is Entry[] => Array.isArray(value) && value.every(isRecord);
-
-function answerOf(pages: readonly unknown[], unfinished: boolean): Answer {
-  const lists = new Map<string, Entry[]>(), rest = new Map<string, unknown>();
-  for (const [index, page] of pages.entries()) {
-    const look = (value: unknown, at: string): void => {
-      if (isRecords(value)) { const list = lists.get(at); if (list) for (const one of value) list.push(one); else lists.set(at, [...value]); }
-      else if (isRecord(value)) for (const [key, one] of Object.entries(value)) look(one, at ? `${at}.${key}` : key);
-      // Where the next page begins is told in the version's own way.
-      else if (index === 0 && at !== "next_cursor") rest.set(at, value);
-    };
-    look(page, "");
-  }
-  return { lists, rest, ...(unfinished ? { unfinished: true } : {}) };
-}
-
-/** Whether all that was said is said still. What is said besides is no difference: a version may well tell more. */
-function stillSays(now: unknown, before: unknown): boolean {
-  if (before === null || before === undefined) return now === null || now === undefined;
-  if (Array.isArray(before)) return Array.isArray(now) && now.length === before.length && before.every((one, index) => stillSays(now[index], one));
-  if (isRecord(before)) return isRecord(now) && Object.entries(before).every(([key, one]) => stillSays(now[key], one));
-  return Object.is(now, before);
-}
-
-/** The ids of the rows that were there: an entry that names one of them is that row's. */
-type Ids = ReadonlySet<unknown>;
-/**
- * What entries are known by in both: of the fields in which no two of either are the same, one that names the rows they are of, and else the one
- * by which most are found again.
- */
-function knownBy(before: readonly Entry[], now: readonly Entry[], ids: Ids): string | undefined {
-  const own = (entries: readonly Entry[], field: string): Set<unknown> | undefined => {
-    const said = new Set(entries.map(entry => entry[field]));
-    return said.size === entries.length && [...said].every(one => typeof one === "string" || typeof one === "number") ? said : undefined;
-  };
-  let best: { readonly field: string; readonly names: boolean; readonly found: number } | undefined;
-  for (const field of Object.keys(before[0] ?? {})) {
-    const had = own(before, field), has = had && own(now, field);
-    if (!has) continue;
-    const names = [...had].every(one => ids.has(one)), found = [...had].filter(one => has.has(one)).length;
-    if (found && (!best || (names === best.names ? found > best.found : names))) best = { field, names, found };
-  }
-  return best?.field;
-}
-
-/** What the installed version says otherwise when it is asked twice, or after it was started again: of a list, by the field. Nothing of it is held against the next version. */
-type Unsteady = ReadonlySet<string>;
-const spot = (capability_id: string, at: string, field = "") => JSON.stringify([capability_id, at, field]);
-
-/** Names the Manifest declares for what the action answers. Any other name in an answer may be content, a record kept by its title among them. */
-function declaredFields(manifest: PluginManifest, capability_id: string): ReadonlySet<string> {
-  const names = new Set<string>();
-  const look = (schema: unknown): void => {
-    if (!isRecord(schema)) return;
-    if (isRecord(schema.properties)) for (const name of Object.keys(schema.properties)) names.add(name);
-    for (const inner of Object.values(schema)) if (Array.isArray(inner)) inner.forEach(look); else look(inner);
-  };
-  look(manifest.actions?.find(action => action.capability_id === capability_id)?.action.output_schema);
-  return names;
-}
-
-const places = (indexes: readonly number[]) => ({ count: indexes.length, at: indexes.slice(0, NAMED).map(index => index + 1) });
-
-/** Lists whose entries nothing tells apart: each is met by one that says the same, and what is left on both sides changed, or came or went. */
-function compareUnnamed(capability_id: string, before: readonly Entry[], now: readonly Entry[]): RehearsedFinding[] {
-  const fields = [...new Set(before.flatMap(entry => Object.keys(entry)))], said = (entry: Entry) => JSON.stringify(fields.map(field => entry[field] ?? null));
-  const there = new Map<string, Entry[]>(), gone: number[] = [];
-  for (const entry of now) { const key = said(entry); there.set(key, [...there.get(key) ?? [], entry]); }
-  for (const [index, entry] of before.entries()) if (!there.get(said(entry))?.pop()) gone.push(index);
-  const more = [...there.values()].flat(), told = gone.slice(0, NAMED).map((index, at) => ({ before: before[index], ...(gone.length === more.length ? { after: more[at] } : {}) }));
-  if (gone.length && gone.length === more.length) return [{ code: "entries-changed", capability_id, ...places(gone), told }];
-  return [...(gone.length ? [{ code: "entries-gone", capability_id, ...places(gone), told } as const] : []), ...(more.length ? [{ code: "entries-added", capability_id, count: more.length, told: more.slice(0, NAMED).map(after => ({ after })) } as const] : [])];
-}
-
-function compareLists(capability_id: string, at: string, before: readonly Entry[], now: readonly Entry[], { unsteady, ids }: Told, declared: ReadonlySet<string>): RehearsedFinding[] {
-  const field = knownBy(before, now, ids);
-  if (field === undefined && before.length && now.length) return compareUnnamed(capability_id, before, now);
-  const found = new Map(now.map((entry, index) => [field === undefined ? index : entry[field], entry]));
-  const gone: number[] = [], changed: number[] = [], fields = new Set<string>(), told: StudioRehearsalTold[] = [], met = new Set<Entry>();
-  for (const [index, entry] of before.entries()) {
-    const same = field === undefined ? undefined : found.get(entry[field]);
-    if (!same) { gone.push(index); continue; }
-    met.add(same);
-    const other = Object.keys(entry).filter(name => !unsteady.has(spot(capability_id, at, name)) && !stillSays(same[name], entry[name]));
-    if (!other.length) continue;
-    changed.push(index);
-    for (const name of other) if (declared.has(name)) fields.add(name);
-    if (told.length < NAMED) told.push({ before: entry, after: same });
-  }
-  const more = now.filter(entry => !met.has(entry));
-  return [
-    ...(gone.length ? [{ code: "entries-gone", capability_id, ...places(gone), told: gone.slice(0, NAMED).map(index => ({ before: before[index] })) } as const] : []),
-    ...(more.length ? [{ code: "entries-added", capability_id, count: more.length, told: more.slice(0, NAMED).map(after => ({ after })) } as const] : []),
-    ...(changed.length ? [{ code: "entries-changed", capability_id, ...places(changed), ...(fields.size ? { fields: [...fields] } : {}), told } as const] : []),
-  ];
-}
-
-/** What the installed version said, what it says otherwise from one time to the next, and the rows it said it of. */
-interface Told { readonly answers: Answers; readonly unsteady: Unsteady; readonly ids: Ids; readonly reminders: readonly boolean[]; /** Lists that are longer or shorter once it is started again. */ readonly restless: ReadonlySet<string> }
-
-function compareAnswers(capability_id: string, before: Answer, now: Answer, told: Told, declared: ReadonlySet<string>): RehearsedFinding[] {
-  const { unsteady } = told;
-  const findings: RehearsedFinding[] = [];
-  if ([...before.lists.keys()].some(at => unsteady.has(spot(capability_id, at)))) findings.push({ code: "read-not-compared", capability_id });
-  for (const [at, entries] of before.lists) {
-    if (unsteady.has(spot(capability_id, at))) continue;
-    const own = told.restless.has(spot(capability_id, at)), again = now.lists.get(at) ?? [];
-    // Where the installed one adds to a list at each start, only what was there before either of them started is held against the other.
-    if (own) {
-      const there = entries.filter(entry => Object.values(entry).some(value => told.ids.has(value)));
-      if (entries.length && !there.length) findings.push({ code: "read-not-compared", capability_id });
-      findings.push(...compareLists(capability_id, at, there, again, told, declared).filter(({ code }) => code !== "entries-added"));
-    }
-    else findings.push(...compareLists(capability_id, at, entries, again, told, declared));
-  }
-  const other = [...before.rest].filter(([at, value]) => !unsteady.has(spot(capability_id, at)) && !stillSays(now.rest.get(at) ?? now.lists.get(at), value));
-  if (other.length) {
-    const fields = [...new Set(other.flatMap(([at]) => at.split(".").slice(-1)))].filter(name => declared.has(name));
-    findings.push({ code: "figures-changed", capability_id, count: other.length, ...(fields.length ? { fields } : {}), told: other.slice(0, NAMED).map(([at, value]) => ({ before: value, after: now.rest.get(at) })) });
-  }
-  if (before.unfinished || now.unfinished) findings.push({ code: "read-unfinished", capability_id });
-  return findings;
-}
-
-/** What it said the first time and not the second. */
-function unsteadyIn(first: Answers, second: Answers, ids: Ids): Unsteady {
-  const unsteady = new Set<string>();
-  for (const [id, before] of first) {
-    const now = second.get(id);
-    if (!answered(before) || !answered(now)) continue;
-    for (const [at, value] of before.rest) if (!stillSays(now.rest.get(at), value)) unsteady.add(spot(id, at));
-    for (const [at, entries] of before.lists) {
-      const again = now.lists.get(at) ?? [];
-      if (stillSays(again, entries)) continue;
-      const field = knownBy(entries, again, ids), found = new Map(again.map(entry => [entry[field!], entry]));
-      if (again.length !== entries.length || entries.length && (field === undefined || entries.some(entry => !found.has(entry[field])))) { unsteady.add(spot(id, at)); continue; }
-      for (const entry of entries) for (const [name, value] of Object.entries(entry)) if (!stillSays(found.get(entry[field!])![name], value)) unsteady.add(spot(id, at, name));
-    }
-  }
-  return unsteady;
-}
+type OnCopyOptions = Omit<RehearsalOptions, "next">;
 
 // ---- what is in the library ------------------------------------------------------------------------------------------------------------
 
-/** SQLite takes `Entries` and `entries` for one table, and folds only ASCII letters. */
-const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
-const hasTable = (db: { prepare(sql: string): { all(): unknown[] } }, name: string): boolean => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).some(table => fold(table.name) === fold(name));
-const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
-/** The hops both versions declare. One the next version leaves out is still a hop: a space that never ran the installed version has all of it before it. */
-const hopsOf = (...manifests: readonly PluginManifest[]): RowMove[] => [...new Map(manifests.flatMap(({ databases }) => databases?.partition?.moved ?? [])
-  .map(hop => [movedOperation(hop), hop])).values()];
-
-interface Library { readonly file: string; readonly partition_id: string; readonly plugin_uuid: string }
-/** The ids a hop has a record of (`moveRows`). */
-const recorded = (db: Parameters<Parameters<typeof readSqliteStore>[1]>[0], { partition_id, plugin_uuid }: Library, hop: RowMove, ids: readonly string[]) => requestKeys(db as unknown as Parameters<typeof requestKeys>[0], partition_id, plugin_uuid, movedOperation(hop), ids);
-
-/** A name for the id beside all of a row's own columns. */
-const ROW_ID = "molis_row_id";
 /** The rows of an old table that are not in the one they go to: without a record, or with a new one and no row for it. */
-function rowsLeft(library: Library, before: Library, hops: readonly RowMove[]): RehearsedFinding[] {
+function rowsBehind(library: Library, before: Library, steps: readonly RowMove[]): RehearsedFinding[] {
   if (!existsSync(library.file)) return [];
-  return readSqliteStore(library.file, db => hops.flatMap((hop): RehearsedFinding[] => {
-    if (!hasTable(db, hop.from)) return [];
-    const ids = db.prepare(`SELECT ${quoted(hop.key)} AS id FROM ${quoted(hop.from)}`).all().map(row => String(row.id));
-    const done = recorded(db, library, hop, ids), had = readSqliteStore(before.file, old => recorded(old, before, hop, ids)), met = new Set<string>();
-    const there = hasTable(db, hop.to) ? new Set(db.prepare(`SELECT ${quoted(hop.to_key)} AS id FROM ${quoted(hop.to)}`).all().map(row => String(row.id))) : new Set<string>();
-    const left: number[] = [], rows: Entry[] = [];
-    let index = -1;
-    for (const { [ROW_ID]: named, ...row } of db.prepare(`SELECT ${quoted(hop.key)} AS ${quoted(ROW_ID)}, * FROM ${quoted(hop.from)} ORDER BY ${quoted(hop.key)}`).iterate()) {
-      const id = String(named), again = met.has(id);
-      index += 1;
-      met.add(id);
-      // One record is one row's: of two by the same id, one came along.
-      if (!again && done.has(id) && (had.has(id) || there.has(id))) continue;
-      left.push(index);
-      if (rows.length < NAMED) rows.push({ ...row });
-    }
+  return readSqliteStore(library.file, db => steps.flatMap((step): RehearsedFinding[] => {
+    if (!hasTable(db, step.from)) return [];
+    const ids = db.prepare(`SELECT ${quoted(step.key)} AS id FROM ${quoted(step.from)}`).all().map(row => String(row.id)), had = readSqliteStore(before.file, old => recorded(old, before, step, ids));
+    const there = hasTable(db, step.to) ? new Set(db.prepare(`SELECT ${quoted(step.to_key)} AS id FROM ${quoted(step.to)}`).all().map(row => String(row.id))) : new Set<string>();
+    const { places: left, rows } = rowsLeft(db, library, step, id => had.has(id) || there.has(id));
     const empty = Object.keys(rows[0] ?? {}).filter(column => rows.every(row => row[column] === null || row[column] === ""));
-    return left.length ? [{ code: "rows-left", table: hop.from, to: hop.to, ...places(left), ...(empty.length ? { fields: empty } : {}), told: rows.map(row => ({ before: row })) }] : [];
+    return left.length ? [{ code: "rows-left", table: step.from, to: step.to, ...places(left), ...(empty.length ? { fields: empty } : {}), told: rows.map(row => ({ before: row })) }] : [];
   }));
 }
 
@@ -274,17 +97,6 @@ function columnsUndone({ file }: Library, { databases }: PluginManifest): Rehear
 function onLibrary<T>(file: string, work: (db: SqliteDatabase) => T): T {
   const db = openSqliteConnection(file, { fileMustExist: true });
   try { return work(db); } finally { db.close(); }
-}
-
-const onlyKey = (columns: readonly { readonly name: string; readonly pk: number }[]) => { const keys = columns.filter(({ pk }) => pk); return keys.length === 1 ? keys[0]!.name : undefined; };
-
-/** The tables of a library, and the ids of their rows. */
-function rowsOf({ file }: Library): { readonly tables: ReadonlySet<string>; readonly ids: Ids } {
-  if (!existsSync(file)) return { tables: new Set(), ids: new Set() };
-  return readSqliteStore(file, db => {
-    const { tables } = describeSqliteSchema(db);
-    return { tables: new Set(Object.keys(tables)), ids: new Set(Object.entries(tables).flatMap(([table, { columns }]) => { const key = onlyKey(columns); return key ? db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => row.id) : []; })) };
-  });
 }
 
 interface TakenOut { readonly table: string; readonly key: string; readonly id: string | number }
@@ -393,7 +205,7 @@ class OnCopy {
   readonly short = new Set<string>();
   /** It looked as it started, and may go by that in all it says. */
   #startedShort = false;
-  constructor(private readonly copy: PluginCopy, private readonly options: RehearsalOptions) {
+  constructor(private readonly copy: PluginCopy, private readonly options: OnCopyOptions) {
     this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, changed: () => undefined });
   }
 
@@ -406,7 +218,7 @@ class OnCopy {
   close(): Promise<void> { return this.#space.close(); }
 
   /** One call. What it is refused with is the plugin's own to word, so no more than its kind is told. */
-  async #ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
+  async ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
     const { signal, locale } = this.options, limit = AbortSignal.timeout(READ_MS), either = signal ? AbortSignal.any([signal, limit]) : limit;
     const { manifest } = this.#plugin.definition;
     try { return { output: await raced(this.#space.call(manifest, { capability_id, input }, locale, either), either) }; }
@@ -416,25 +228,8 @@ class OnCopy {
     } finally { if (this.#space.lacked().length || this.#startedShort || wantsMore(manifest, capability_id)) this.short.add(capability_id); }
   }
 
-  /** Every read that needs nothing to be told, to its last page. */
-  async answers(only?: ReadonlySet<string>): Promise<Answers> {
-    const { manifest } = this.#plugin.definition, all = new Map<string, Answer | { readonly refused: ActionErrorKind }>();
-    for (const capability_id of openReads(manifest)) {
-      if (only && !only.has(capability_id)) continue;
-      const pages: unknown[] = [], seen = new Set<string>(), paged = Object.hasOwn((manifest.actions!.find(action => action.capability_id === capability_id)!.action.input_schema as ActionSchema & { properties?: object }).properties ?? {}, "cursor");
-      let cursor: string | undefined, refused: ActionErrorKind | undefined, unfinished = false;
-      do {
-        const said = await this.#ask(capability_id, cursor === undefined ? {} : { cursor });
-        if ("refused" in said) { refused = said.refused; break; }
-        pages.push(said.output);
-        const next = isRecord(said.output) ? said.output.next_cursor : undefined;
-        cursor = typeof next === "string" ? next : undefined;
-        if (cursor !== undefined && (!paged || seen.has(cursor))) { unfinished = true; break; }
-        if (cursor !== undefined) seen.add(cursor);
-      } while (cursor !== undefined);
-      all.set(capability_id, refused && !pages.length ? { refused } : answerOf(pages, unfinished || refused !== undefined));
-    }
-    return all;
+  answers(only?: ReadonlySet<string>): Promise<Answers> {
+    return readAll(this.#plugin.definition.manifest, (capability_id, input) => this.ask(capability_id, input), only);
   }
 
   /** Which of the reminders that have not come yet it still speaks for. Its own work (`work`) and what waits for a change is not begun here. */
@@ -460,7 +255,7 @@ class OnCopy {
   }
 
   readonly #import = async (capability_id: string, input: unknown): Promise<StudioSandboxCall> => {
-    const said = await this.#ask(capability_id, input);
+    const said = await this.ask(capability_id, input);
     return "refused" in said ? { ok: false, invalidated: [], error: { code: said.refused, text: said.refused } } : { ok: true, output: said.output, invalidated: [] };
   };
   /** How far it is with each of the tables the person handed to this draft. */
@@ -474,11 +269,11 @@ const sizes = (answers: Answers) => new Map([...answers].flatMap(([id, answer]) 
 const resized = (before: Answers, now: Answers): string[] => { const again = sizes(now); return [...sizes(before)].flatMap(([at, size]) => again.get(at) === size ? [] : [at]); };
 
 /** What the installed version says of what is there, asked on a copy of its own; undefined where it does not start on it. */
-async function saysNow(copy: PluginCopy, options: RehearsalOptions): Promise<ToldOnCopy | undefined> {
+async function saysNow(copy: PluginCopy, options: OnCopyOptions): Promise<ToldOnCopy | undefined> {
   const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   try {
     try { await here.start(options.installed); } catch { options.signal?.throwIfAborted(); return undefined; }
-    const answers = await here.answers(), { ids } = rowsOf({ file: copy.library, partition_id: copy.space.partition_id, plugin_uuid: options.installed.manifest.plugin_uuid });
+    const answers = await here.answers(), { ids } = rowsOf({ file: copy.library });
     await pause(TOLD_BY_THE_SECOND_MS, undefined, options.signal ? { signal: options.signal } : {});
     const unsteady = unsteadyIn(answers, await here.answers(), ids);
     let restless: ReadonlySet<string> = new Set();
@@ -499,8 +294,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
   if (!before) findings.push({ code: readable(copy.library) ? "installed-does-not-start" : "installed-unreadable" });
   const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   const kept: Library = { file: copy.library, partition_id: copy.space.partition_id, plugin_uuid: next.manifest.plugin_uuid }, library: Library = { ...kept, file: own.library };
-  const hops = hopsOf(installed.manifest, next.manifest), kepts = existsSync(kept.file);
-  const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(started_ms === undefined ? {} : { started_ms }) });
+  const hops = stepsOf(installed.manifest, next.manifest), kepts = existsSync(kept.file);
+  const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(started_ms === undefined ? {} : { started_ms }), ...(before ? { otherwise: new Set([...before.unsteady, ...before.restless]) } : {}) });
   const again = async (meanwhile?: () => void): Promise<boolean> => { try { await here.start(next, meanwhile); return true; } catch { signal?.throwIfAborted(); return false; } };
   try {
     const began = performance.now();
@@ -508,8 +303,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     catch (error) {
       signal?.throwIfAborted();
       const kind = actionErrorKind(error);
-      // Where the installed one does not start either, that this one does not is no fault of its own that could be told.
-      return ended(before ? [{ code: "start-failed", kind }, ...(kepts ? rowsLeft(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
+      // Where the installed one does not start either, that this one does not is no fault of its own that could be told. Held back there, neither was ever to start on it until now.
+      return ended(before || copy.space.held_back ? [{ code: "start-failed", kind }, ...(kepts ? rowsBehind(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
     }
     const started_ms = Math.round(performance.now() - began), now = await here.answers();
     if (before) {
@@ -528,7 +323,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       }
       for (const id of untold) if (!findings.some(({ code, capability_id }) => code === "read-not-compared" && capability_id === id)) findings.push({ code: "read-not-compared", capability_id: id });
     }
-    if (kepts) findings.push(...rowsLeft(library, kept, hops), ...oldTablesWritten(library, kept, hops), ...columnsUndone(library, next.manifest));
+    if (kepts) findings.push(...rowsBehind(library, kept, hops), ...oldTablesWritten(library, kept, hops), ...columnsUndone(library, next.manifest));
 
     // Started again, it has what it had. What the installed one does at each start as well is no news.
     if (!await again()) return ended([{ code: "restart-changed" }], started_ms);

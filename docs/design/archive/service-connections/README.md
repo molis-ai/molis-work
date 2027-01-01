@@ -1,18 +1,10 @@
-# 服务与模型连接：可点的定样（路线书第 13 批）
+# 服务与模型连接：定样（路线书第 13 批）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/service-connections)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：用户已选定（2026-11-04）：三块都是 **A**——直接连接用按用途分组的一列、就地展开；高级配置放在服务详情最下面收起的「高级」；从别处发现缺连接时在原处就地连。B、C 留在原型里作对照，不再实施。决定记在[服务接入需求 §13.1](../../../../specs/assistant-service-connections/spec.md#131-服务与模型连接的界面定样第-13-批2026-11-04)。同日按新规则（[开发流程 §5](../../../../specs/post-anticorruption-roadmap/reference/development-workflow.md)：定样先用组件板）把整份原型改到组件板控件与真实「服务连接」设置页上，选项没变，外观变了；用户同日重看后确认，照这份进组件板。第 13 批④a（2026-11-06）按块 ①、② 的方案 A 改了设置里的「服务连接」页，用的是组件板「服务连接」一节的实件，实现中的决定和没做到的一处（密钥先查后存）记在[服务接入需求 §13.6](../../../../specs/assistant-service-connections/spec.md)；块 ③（原处的连接卡）不在这一片。
 
-这是参考原型，不是产品界面。需求来源是[个人助理统一接入和管理外部服务](../../../../specs/assistant-service-connections/spec.md)（§4.6.1、§4.7、§5、§7、§8.1，ASC-45～53）和[全平台治理](../../../../specs/product-flow-governance/spec.md)的 PF-A03～07（细则在 [audit-2026-10-27.md](../../../../specs/product-flow-governance/audit-2026-10-27.md)）；排期见[第 13 批](../../../../specs/post-anticorruption-roadmap/reference/batches/13.md)，现状核账也写在那里。界面按[组件板](../../../DESIGN.md#component-board)（`/__ui/catalog`）和现在的「服务连接」设置页（`apps/workbench/src/settings-connectors.ts`）搭：样式是产品样式表的只读快照，控件是组件板上已有的，新做的只有下面「组件板新增」里列的几处，各写了理由；定下后先补成组件板标本，再进产品。
-
-## 怎么打开
-
-在仓库根目录运行，然后打开 <http://127.0.0.1:4419>（端口随意）：
-
-```sh
-python3 -m http.server 4419 --bind 127.0.0.1 --directory docs/design/service-connections
-```
-
-顶上一条是**原型控制**，不是产品的一部分：选「块」（三块）、「方案」（每块 A、B、C）、「状态」（正常、取消登录、登录失效、换账号、服务限流、密钥被拒）；第三块多一个「从哪里来」；还有中英文、浅深色、「标出组件板新增」（虚线框加标签，默认开）和「重来」。
+这是参考原型，不是产品界面。需求来源是[个人助理统一接入和管理外部服务](../../../../specs/assistant-service-connections/spec.md)（§4.6.1、§4.7、§5、§7、§8.1，ASC-45～53）和[全平台治理](../../../../specs/product-flow-governance/spec.md)的 PF-A03～07（细则在 [audit-2026-10-27.md](../../../../specs/product-flow-governance/audit-2026-10-27.md)）；排期见[第 13 批](../../../../specs/post-anticorruption-roadmap/reference/batches/13.md)，现状核账也写在那里。界面按[组件板](../../../../tooling/design-board/README.md)（`/__ui/catalog`）和现在的「服务连接」设置页（`apps/workbench/src/settings-connectors.ts`）搭：样式是产品样式表的只读快照，控件是组件板上已有的，新做的只有下面「组件板新增」里列的几处，各写了理由；定下后先补成组件板标本，再进产品。
 
 ## 三块各定什么
 
@@ -118,12 +110,11 @@ python3 -m http.server 4419 --bind 127.0.0.1 --directory docs/design/service-con
 
 三个部件的样式是 `SERVICE_CONNECTION_PART_STYLES`；页面程序在 `apps/workbench/src/browser/service-connection-item.ts`：`mountConnectionItems`（行开合）、`updateConnectionProgress`（就地改进度，文字用服务端画进去的模板与步骤名）、`startConnectionCard`（卡里开始连，焦点到进度那一行）、`foldConnectionCard`（卡收成一行，焦点落到这一行）。现在只有组件板页带它们，组件板脚本只管计时；产品的连接页、插件与助理用到时把它们装进自己的样式表和页面程序，不另写一套。
 
-## 样式从哪里来、怎样重新生成
+## 定样时的样式来源
 
 - `board.css`：`renderMolisWorkSettingsStylesheet()`（`/assets/molis-work-settings.css`，组件板页用的同一份）的只读快照，去掉 `@font-face` 和外部地址，再裁到原型用得到的规则（完整的约 0.9 MB，裁后约 120 KB）。文件头写着取自哪个提交。
 - `board.js`：图标精灵（`renderIconSprite()`）、状态环（`renderStateRing()`）和各家服务标记（`connectorMark()`）的快照。
 - `conn.css`：只有原型条、示意外框和上表的「组件板新增」，颜色、圆角、阴影都用令牌。
-- 产品样式变了要重新生成：先 `pnpm build`，再在 `apps/workbench` 里跑 `node ../../docs/design/service-connections/tools/snap.mjs <临时目录> $(git rev-parse --short HEAD)`，回到仓库根目录跑 `node docs/design/service-connections/tools/prune.mjs <临时目录>/board.css docs/design/service-connections docs/design/service-connections/board.css`，把 `<临时目录>/board.js` 拷回来。`app.js` 用了新的类名后也要重跑 `prune.mjs`。
 
 ## 和第 12 批的假设
 

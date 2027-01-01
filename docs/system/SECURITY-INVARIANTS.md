@@ -31,7 +31,7 @@ The approval card offers the full diff of the original proposal. A longer diff c
 
 Who may read the person's notifications and set how they reach the person is in [S-notification-source](security-invariants/S-notification-source.md).
 
-Trying a plugin before keeping it, and the one replacement that needs no press, are in [S-plugin-trial](security-invariants/S-plugin-trial.md).
+Trying a plugin before keeping it, and the one replacement that needs no press, are in [S-plugin-trial](security-invariants/S-plugin-trial.md). Going back to the version before, and clearing what it left behind, are in [S-plugin-earlier-version](security-invariants/S-plugin-earlier-version.md).
 
 What a plugin may learn of the person's current work, and where each field of a call may go, is in [S-plugin-context](security-invariants/S-plugin-context.md).
 

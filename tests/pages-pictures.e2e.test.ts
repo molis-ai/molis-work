@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -14,7 +15,7 @@ const widths = "[...document.querySelectorAll('.ProseMirror .pages-image')].map(
 const drawn = (count: number, side: number) => `JSON.stringify(${widths}) === '${JSON.stringify(Array(count).fill(side))}'`;
 
 test("Pages: large pictures are drawn in the document itself, also after it is opened again, and go out in every file", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 1050);
   const { projectId, homeDirectory, command, sessionId, origin } = browser;
@@ -130,7 +131,7 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
 });
 
 test("Pages: a passage pasted from a web page keeps its words and its picture, and the document only refers to the picture", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 1050);
   const { projectId, homeDirectory, command, sessionId, origin } = browser;

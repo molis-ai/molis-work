@@ -1,6 +1,6 @@
 # 系统级个人工作助理：实现方案与进度
 
-日期：2026-09-28 起。需求见 [spec.md](./spec.md)，目标见 [goal-prompt.md](./goal-prompt.md)。本文件只记录实现决定、分期、证据与未完成项；需求有变化时改 spec.md，不在这里另立一套。
+日期：2026-09-28 起。需求见 [spec.md](./spec.md)，目标见 [goal-prompt.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/system-assistant/goal-prompt.md)。本文件只记录实现决定、分期、证据与未完成项；需求有变化时改 spec.md，不在这里另立一套。
 
 分支 `feature/system-assistant`（工作树 `~/code/goalboard-assistant`，基于 origin/main c2028d20）。
 
@@ -642,7 +642,7 @@
 
 **第五片：工作用量（AC26）**
 
-工作详情显示这项工作及其委派子任务合计的已上报 token、轮数与未完整上报的轮数。2026-12-10 的裁定取消了累计额度与派发前检查。[现行需求](../../assistant-usage-statistics/spec.md)
+工作详情显示这项工作及其委派子任务合计的已上报 token、轮数与未完整上报的轮数。2026-12-10 的裁定取消了累计额度与派发前检查。[取消每日预算的决定](../../post-anticorruption-roadmap/reference/decisions.md#decision-52-detail)
 
 **第六片：可撤销的修改直接执行（D08，2026-09-29）**
 - 契约：动作元数据 `undo: { capability_id, version, input: { 字段: "输出里的路径" 或 ["路径"] } }`。只能用在可撤回的命令上；校验不合格，声明就无效。

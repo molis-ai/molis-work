@@ -694,7 +694,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   await browser.click(STOP);
   await browser.waitFor(`!document.querySelector(${JSON.stringify(STOP)})`, WAIT_MS);
   await frame.waitFor(`document.querySelector(${JSON.stringify(SWAP)})?.checkVisibility()`, WAIT_MS);
-  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop-waiting" } }]);
+  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop" } }]);
   assert.match(String(await frame.evaluate(`document.querySelector(${JSON.stringify(SWAP)}).closest(".as-look").innerText`)), /november\.csv/u);
   assert.deepEqual(of("plugin_builder.tables.move"), []);
   await frame.click(SWAP);

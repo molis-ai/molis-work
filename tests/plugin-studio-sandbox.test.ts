@@ -5,7 +5,7 @@
  * the Host all remove it. Its reports never refuse anything.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -18,8 +18,10 @@ import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioQaState, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { comes } from "../apps/local-host/dist/plugin-studio/qa-layout.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { adds, checksBooks, counts, reopen } from "./fixtures/studio-books.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -115,7 +117,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.deepEqual(listed.output, ["first"]);
   const own = { build_uuid: draft.build_uuid, conversation: "person" }, same = sandbox.instance(own);
   assert.ok(same);
-  assert.equal(await sandbox.reopen(own), true);
+  assert.equal(await sandbox.reopen({ ...own, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null }), null);
   assert.equal(sandbox.instance(own), same);
   const reopened = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
   assert.deepEqual(reopened.output, ["first"], "restarting keeps the sandbox database without reseeding it");
@@ -459,7 +461,7 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       kept: () => [],
       reset: async () => { throw new Error("unused"); },
       observePage: async () => { throw new Error("Unexpected page check"); },
-      running: () => null, instance: () => null, reopen: async () => false,
+      running: () => null, instance: () => null, reopen: async () => null,
       clear: async () => { resetEntered.resolve(); await resetRelease.promise; },
     }),
   }));
@@ -653,4 +655,57 @@ test("a draft keeps private values and ranks its own texts in the sandbox as it 
   await sandbox.clear(draft.build_uuid);
   assert.deepEqual(await call("private.get"), { last: null, first: 1 });
   await sandbox.clear(draft.build_uuid);
+});
+
+test("114-2 QA a plugin that does not start a second time has failed, and QA is told where; a sandbox that went meanwhile says nothing of it", { timeout: 60_000 }, async t => {
+  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved" }, { statement: "Books are listed", expected: "All of them", via: "action" }]);
+  await h.build("await keep('Its own first book');");
+  assert.equal((await h.call<StudioSandboxReport>("sandbox.test")).ok, true, "once it starts");
+  const [stays, listed] = await h.record([0, [adds({ title: "Emma" }), reopen, counts(2)]], [1, [counts(2)]]);
+  assert.deepEqual([stays!.result, stays!.recorded, stays!.steps.map(({ kind, ok }) => [kind, ok])], ["failed", true, [["invoke", true], ["reopen", false]]]);
+  assert.match(stays!.problem!, /src\/index\.ts:\d+/u, "where in the draft's own files");
+  assert.deepEqual([listed!.result, listed!.recorded], [null, false], "its sandbox is over: nothing more was run in it");
+  await h.build("await new Promise(resolve => setTimeout(resolve, 300));");
+  await h.call("sandbox.test");
+  const cut = h.record([0, [adds({ title: "Emma" }), reopen, counts(1)]]);
+  cut.catch(() => undefined);
+  const underWay = async () => (await h.call<StudioQaState>("requirements.get")).requirements[0]!;
+  while ((await underWay()).verification?.steps.length !== 1) await new Promise(resolve => setTimeout(resolve, 10));
+  await h.call("sandbox.reset");
+  await assert.rejects(cut, { code: "plugin_builder.qa_unfounded" });
+  assert.equal((await underWay()).result, null);
+});
+
+test("114-2 QA a finding that is written wrong is answered with what is wrong and not recorded, and the others of the call are", { timeout: 60_000 }, async t => {
+  const routes = ["action", "saved", "table", "page", "page_saved", "layout", "person", "refused", "action"] as const;
+  const h = await checksBooks(t, routes.map((via, at) => ({ statement: `Need ${at}`, expected: "So it is", via })), { answers: "already" });
+  const click = { kind: "click", node: "node_add", shows: "Book saved" };
+  const wrong: readonly (readonly [number, object[]])[] = [
+    [0, [adds({ title: "Emma" })]], [1, [adds({ title: "Emma" }), counts(1)]], [2, [{ kind: "tables" }, reopen, counts(1)]], [3, [{ ...click, hides: "Gone" }]], [4, [click, reopen, counts(1)]], [5, [{ kind: "layout" }]], [6, [counts(0)]], [7, [adds({ title: "" }, { refused: "actions.input_invalid" }), counts(0)]]];
+  const answers = await h.record(...wrong, [8, [counts(0)]]);
+  for (const { result, recorded } of answers.slice(0, -1)) assert.deepEqual([result, recorded], [null, false]);
+  assert.equal(new Set(answers.slice(0, -1).map(({ problem }) => problem)).size, wrong.length, "each is told its own");
+  assert.equal(answers.at(-1)!.result, "passed");
+  assert.deepEqual(await h.titles(), [], "nothing of them was carried out");
+  // Written right, but true before the control was used.
+  assert.deepEqual((await h.record([3, [click]])).map(({ result, recorded }) => [result, recorded]), [[null, false]]);
+});
+
+test("114-2 QA words have gone once they stay away, not where the page is drawn anew with them", async () => {
+  const answers = (...given: boolean[]) => async () => given.length > 1 ? given.shift()! : given[0]!, current = () => undefined;
+  assert.equal(await comes(answers(true, false), current, 400, 120), false, "it was so for a moment");
+  assert.equal(await comes(answers(false, true, false, true), current, 5_000, 120), true);
+  assert.equal(await comes(answers(true, false), current, 400), true, "what comes counts at once");
+});
+
+test("114-2 QA the examples QA is given work as they are written", { timeout: 60_000 }, async t => {
+  const prompt = readFileSync(new URL("../horizontal/plugin-studio/prompts/plugin-studio-qa.md", import.meta.url), "utf8");
+  const examples = [...prompt.matchAll(/`(\{"kind".*?\})`/gu)].map(([, example]) => JSON.parse(example!) as { kind: string; refused?: string; checks?: unknown });
+  const of = (kind: string, more: (example: typeof examples[number]) => boolean = () => true) => examples.find(example => example.kind === kind && more(example))!;
+  const h = await checksBooks(t, [{ statement: "Lists", expected: "One book", via: "action" }, { statement: "Press", expected: "It says so", via: "page" }, { statement: "Keeps", expected: "One more", via: "saved" }, { statement: "Refuses", expected: "It is not taken", via: "refused" }]);
+  await h.put("Middlemarch");
+  for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record(example.refused ? [3, [example, of("reopen"), counts(1)]] : [0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
+  assert.ok(of("invoke", ({ refused }) => refused !== undefined) && of("invoke", ({ checks }) => checks !== undefined) && of("tables") && of("layout"));
+  assert.equal((await h.record([2, [adds({ title: "Emma" }), of("reopen"), counts(2)]]))[0]!.result, "passed");
+  for (const example of examples.filter(({ kind }) => kind === "click")) assert.equal((await h.record([1, [example]]))[0]!.result, "passed");
 });

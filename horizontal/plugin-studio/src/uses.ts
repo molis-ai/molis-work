@@ -31,7 +31,9 @@ export interface StudioOffer {
 /** What a build is, read from its package: its pages and what it does, by the names the person sees, and where it could be used. */
 export interface StudioMade { readonly pages: readonly string[]; readonly does: readonly string[]; readonly offers: readonly StudioOffer[];
   /** Why it asks for each permission. Why it calls another plugin is written for developers: there the action's own name says it. */
-  readonly reasons: Readonly<Record<string, string>> }
+  readonly reasons: Readonly<Record<string, string>>;
+  /** What each of its own actions goes by, by the action's id. */
+  readonly titles: Readonly<Record<string, string>> }
 
 /** What the Studio asks of the Host about the rest of Molis Work: it reads, and nothing here calls anything. */
 export interface StudioCatalogPort {

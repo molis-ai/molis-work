@@ -488,7 +488,11 @@ test("AUT-08 undo leaves on a skill that a scene adopted since still uses", { ti
   const undo = (await sample.read()).undoable?.find(row => row.state === "available");
   assert.ok(undo);
   const after = await fixture.web.post<AssistantWorkView>(sample.path + "/undo/" + undo.undo_id, {});
-  assert.match(after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "", /场景包|scene pack/u);
+  const sceneUsesDetail = after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "";
+  assert.ok(
+    sceneUsesDetail.includes(pageTextForPacks("zh", [shippedPagePack("workbench", "zh")])("workbench.automation-adoption.scene-uses")),
+    sceneUsesDetail,
+  );
   assert.equal((await named()).state, "auto");
   await user.invoke(blueprintActions.revert, { adoption_id: adopted.applied.adoption_id, request_id: "let-go" });
   assert.equal(uses(), false);

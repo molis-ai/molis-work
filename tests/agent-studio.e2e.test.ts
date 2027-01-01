@@ -890,7 +890,7 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   assert.deepEqual(stillRunning, ["from installed plugin"], "installed plugin keeps running after draft deletion");
 });
 
-test("114-2 a draft is tried on a copy of a project: what is really there is in it, and what the person does to it is not in the project", { timeout: 180_000 }, async t => {
+test("114-2 a plugin the person keeps is tried on a copy of a project and added to it: what is really there is in the next copy, and what they do to that is not in the project", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 960);
@@ -903,20 +903,20 @@ test("114-2 a draft is tried on a copy of a project: what is really there is in 
   for (const [file, text] of [["manifest.json", JSON.stringify({ ...makeStudioNotesManifest(plugin_uuid), ui })], ["src/index.ts", STUDIO_NOTES_SOURCE], ["src/client.ts", STUDIO_NOTES_CLIENT]] as const) await writeFile(join(folder, file), text);
   const build = await actions.invoke(studio.build, { build_uuid });
   assert.ok(build.ok, JSON.stringify(build.errors));
-  // It is used in the project already, which is where there is something to try it on.
-  const project = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath })), { bundle } = await actions.invoke(studio.package, { build_uuid });
-  const installer = { ...person(projectId), permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "studio-copy:install", message_ref: "studio-copy:confirm" } };
-  const { preview_id } = await project.invoke(installer, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
-  await project.invoke(installer, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id, consent: true });
-  const base = person(projectId), caller = { ...base, permissions: [...(base.permissions ?? []), "notes:read", "notes:write"] };
+  // They keep it in their own space, as the Studio's sheet has it.
+  const own = localHost.actionClient(await testProjectReference(localHost, homeDirectory)(PERSONAL_SPACE_PROJECT_ID)), { bundle } = await actions.invoke(studio.package, { build_uuid });
+  const installer = { ...person(PERSONAL_SPACE_PROJECT_ID), permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "studio-copy:install", message_ref: "studio-copy:confirm" } };
+  const { preview_id } = await own.invoke(installer, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
+  await own.invoke(installer, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id, consent: true });
+  const project = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath })), base = person(projectId), caller = { ...base, permissions: [...(base.permissions ?? []), "notes:read", "notes:write"] };
   const real = async (action: string, input: object = {}) => operate(project, caller, await operationsOf(project, caller, plugin_uuid), action, input);
-  await real("notes.add", { text: "Boats at nine" });
 
   const streams: string[] = [];
   t.after(browser.on("Network.requestWillBeSent", params => { const { url } = (params as { request: { url: string } }).request; if (url.includes("/events?i=copy-")) streams.push(url); }));
   await browser.command("Network.enable", {}, sessionId);
   const VIEW = "[data-plugin-embedded=sandbox] iframe", page = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), tool = await pluginFrameBrowser(t, browser, "studio-sandbox", VIEW, "[data-studio-sandbox-frame]");
   const stands = (copy: boolean) => browser.waitFor(`(() => { const view = document.querySelector(${JSON.stringify(VIEW)}); return !!view?.checkVisibility() && view.getAttribute("src").includes("i=copy-") === ${copy} && view.contentDocument?.body?.dataset.studioSandboxReady === "mounted"; })()`, WAIT_MS);
+  const inUse = () => browser.waitFor(`!!document.querySelector('[data-plugin-embedded="${plugin_uuid}"] iframe[data-plugin-frame]')?.checkVisibility() && !document.querySelector(${JSON.stringify(VIEW)})`, WAIT_MS);
   const notes = () => tool.evaluate<string[]>("[...document.querySelectorAll('#sandbox-note-list li')].map(row => row.textContent)");
   const pick = async (value: string) => {
     await page.click("[data-act=data]");
@@ -927,8 +927,17 @@ test("114-2 a draft is tried on a copy of a project: what is really there is in 
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
   await page.waitFor(`Boolean(document.querySelector('[data-act=open][data-value="${build_uuid}"]'))`, WAIT_MS);
   await page.click(`[data-act=open][data-value="${build_uuid}"]`);
-  await stands(false);
+  await inUse();
+
+  // Where it is not used yet there is nothing of it to copy. They add it there, and use it.
+  await pick(projectId);
+  await stands(true);
   assert.deepEqual(await notes(), []);
+  await page.waitFor("Boolean(document.querySelector('[data-act=join]')?.checkVisibility())", WAIT_MS);
+  await page.click("[data-act=join]");
+  await page.waitFor("!document.querySelector('[data-act=join]')", WAIT_MS);
+  await inUse();
+  await real("notes.add", { text: "Boats at nine" });
 
   await pick(projectId);
   await stands(true);
@@ -946,9 +955,11 @@ test("114-2 a draft is tried on a copy of a project: what is really there is in 
   await stands(true);
   await tool.waitFor("document.getElementById('sandbox-add-note')?.textContent === 'Add another note' && document.querySelectorAll('#sandbox-note-list li').length === 2", WAIT_MS);
 
-  await pick("own");
+  await pick("start");
   await stands(false);
   assert.deepEqual([await notes(), await real("notes.list")], [[], ["Boats at nine"]]);
+  await pick("own");
+  await inUse();
 });
 
 test("Studio preview mounts only the default function exported by client.mjs", async t => {

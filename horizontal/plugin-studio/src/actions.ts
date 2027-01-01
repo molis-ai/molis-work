@@ -172,8 +172,8 @@ export interface StudioSandboxPort {
   spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]>;
   /** The draft's build on a copy of one of them: the copy that stands, unless it is another one's or is to be made `again`. One stands at a time. */
   trySpace(draft: SandboxDraftRef, space: string, again: boolean, signal?: AbortSignal): Promise<StudioSpacePreview>;
-  /** The draft's copy of a space goes. */
-  leaveSpace(buildUuid: string): Promise<void>;
+  /** The draft's copy of that space goes, and not the one that took its place. */
+  leaveSpace(buildUuid: string, space: string): Promise<void>;
   /** Every sandbox of a draft that is deleted. */
   clear(buildUuid: string): Promise<void>;
 }
@@ -459,7 +459,8 @@ export const pluginStudioActions = {
     { type: "object", properties: { ...preview, space_name: { type: "string" }, beside: { type: "array", items: { type: "object", required: ["name", "state"], properties: { name: { type: "string" }, state: { enum: ["brought", "empty", "stopped"] }, problem } } },
       placed: placedSheets, short: { type: "integer" }, stands: { const: true } }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views", "beside"] }),
   spacesLeave: define<{ ok: true }>(PERSON_ONLY, STUDIO_RUN, ON_THEIR_COPY)("plugin_builder.spaces.leave", "local_write", "Stop trying a draft on a copy",
-    "Remove the copy of a space that this draft is tried on, with all that was done on it.", buildUuid, okOutput),
+    "Remove the copy of this space that the draft is tried on, with all that was done on it. A copy of another space stays.",
+    { type: "object", properties: { build_uuid: idString, space: idString }, required: ["build_uuid", "space"] }, okOutput),
   spacesJoin: define<{ ok: true }>(PERSON_ONLY, STUDIO_WRITE, ON_THEIR_COPY)("plugin_builder.spaces.join", "local_write", "Add a draft's plugin to a space",
     "Turn on this draft's plugin, which the person has installed for good, in one of their projects, where it works with what is really there. Nothing done on a copy is carried over. Only the person's own page may ask for it.",
     { type: "object", properties: { build_uuid: idString, space: idString }, required: ["build_uuid", "space"] }, okOutput),
@@ -1253,7 +1254,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       atTheirPage(caller);
       const { build_uuid } = drafts.get(input.build_uuid);
       await caller.beforeEffect();
-      await sandbox().leaveSpace(build_uuid);
+      await sandbox().leaveSpace(build_uuid, input.space);
       return { ok: true as const };
     }),
     defineAction(pluginStudioActions.spacesJoin, async (caller, input) => {

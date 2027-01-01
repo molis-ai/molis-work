@@ -337,7 +337,7 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
 }
 
 /** Where the tool will stand, or cannot stand now: its name, alone on the page's own ground, and one line of how it is with it. */
-/** What the draft is tried with: what it is used with now (`own`), the start data where it is installed, or a copy of one of the person's spaces. */
+/** What the draft is tried with: what it is used with now (`own`), which is the start data until it is installed; the start data; or a copy of one of the person's spaces. */
 export type OnData = { readonly kind: "own" } | { readonly kind: "start" } | { readonly kind: "space"; readonly space: string; readonly name: string };
 /** The names of plugins and spaces as they stand in a sentence. */
 const quoted = (names: readonly string[]) => listArg(names.map(name => t("common.punctuation.quoted", { value: name })));
@@ -348,11 +348,11 @@ function usesWords({ uses }: StudioSpace): string {
 }
 /** What the person can try it with, in the tool's place: the start data, their own space, then their projects, the one they were in last first. */
 export function dataView({ spaces, on, installed }: { readonly spaces: readonly StudioSpace[] | null; readonly on: OnData; readonly installed: boolean }): string {
-  const start = installed ? "start" : "own", at = on.kind === "space" ? on.space : on.kind;
-  const row = (value: string, name: string, hint: string) => renderObjectRow({ name, ...(hint ? { hint } : {}), attrs: { "data-reading-key": `data:${value}` },
-    action: value === at ? renderBadge({ label: t("plugin-builder.page.data.using") }) : press("use", t("plugin-builder.page.data.use"), { variant: "secondary", value, attrs: { "data-name": name } }) });
-  return `<div class="as-data"><h2 class="as-lead">${esc(t("plugin-builder.page.data.title"))}</h2><p class="as-note">${esc(t("plugin-builder.page.data.note"))}</p><div>${row(start, t("plugin-builder.page.data.start"), t("plugin-builder.page.data.start-hint"))}${spaces === null ? "" : spaces.map(one =>
-    installed && one.space === PERSONAL_SPACE_PROJECT_ID ? row("own", one.name, t("plugin-builder.page.data.real-hint")) : row(one.space, one.name, usesWords(one))).join("")}</div>${spaces === null ? nowView(t("plugin-builder.page.data.reading")) : ""}</div>`;
+  const at = on.kind === "space" ? on.space : installed ? on.kind : "start";
+  const row = (value: string, name: string, hint: string, act = t("plugin-builder.page.data.use")) => renderObjectRow({ name, ...(hint ? { hint } : {}), attrs: { "data-reading-key": `data:${value}` },
+    action: value === at ? renderBadge({ label: t("plugin-builder.page.data.using") }) : press("use", act, { variant: "secondary", value, attrs: { "data-name": name } }) });
+  return `<div class="as-data"><h2 class="as-lead">${esc(t("plugin-builder.page.data.title"))}</h2><p class="as-note">${esc(t(installed ? "plugin-builder.page.data.note-installed" : "plugin-builder.page.data.note"))}</p><div>${row("start", t("plugin-builder.page.data.start"), t("plugin-builder.page.data.start-hint"))}${spaces === null ? "" : spaces.map(one =>
+    installed && one.space === PERSONAL_SPACE_PROJECT_ID ? row("own", one.name, t("plugin-builder.page.data.real-hint"), t("plugin-builder.page.data.to-real")) : row(one.space, one.name, usesWords(one))).join("")}</div>${spaces === null ? nowView(t("plugin-builder.page.data.reading")) : ""}</div>`;
 }
 /** What is missing beside the draft on a copy: a plugin that did not start before one that the space does not use, and one thing at a time. */
 export function besideWords({ beside }: StudioSpacePreview, name: string): string {

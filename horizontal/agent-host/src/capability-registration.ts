@@ -1,8 +1,8 @@
 import { requireSynchronous, setOffByItself, type ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
-import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentAsideInput, type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { exportConversation } from "./conversation-export.js";
 import { conversationText, goesOnFrom, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -74,6 +74,15 @@ export interface AgentCallPorts<C extends Call> {
   takeBack(call: C, run: AgentRunView, undoId: string): Promise<AgentStepUndo>;
 }
 
+/** The page chooses by ID only. An unavailable selection never sends the model back to a different folder. */
+async function asideFolder(authority: AgentStartAuthority, choice: AgentAsideInput["folder_selection"], last: AgentRunView | undefined) {
+  if (!choice || last && !agentRoundOver(last)) return last?.frozen.directory?.canonical_path;
+  if (authority.noFolderFor || !authority.directories) return undefined;
+  if (choice.worktree_id === undefined) return authority.directories.folders.find(row => row.workspace_id === choice.workspace_id)?.canonical_path;
+  if (choice.workspace_id !== authority.directories.default.workspace_id) return undefined;
+  return (await authority.worktrees?.())?.find(tree => tree.worktree_id === choice.worktree_id)?.canonical_path;
+}
+
 /** The model a round's calls go to now, where one was chosen: switched to, or started with. */
 function modelNow({ model_switch, frozen }: AgentRunView): AsideMeans["model"] {
   const provider_id = model_switch?.now_provider_id ?? frozen.provider_id, model_id = model_switch?.now ?? frozen.model_id;
@@ -130,13 +139,14 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       const view = await ports.readScopedSession(call, session);
       return exportConversation(ports.agentHost(call).adapter(session.runtime_id), view, format, title, run => ports.readableRun(call, run));
     }),
-    register(actions.ask, async (call, { session, question, earlier = [], model_selection }) => {
+    register(actions.ask, async (call, { session, question, earlier = [], model_selection, folder_selection }) => {
       const adapter = ports.agentHost(call).adapter(session.runtime_id);
       if (!ports.pluginFor(call)) throw ports.denied();
       const last = await goesOnFrom(adapter, await ports.readScopedSession(call, session));
       const tasks = (await adapter.conversationBoard?.read(session))?.tasks.map(({ title, state }) => ({ title, state })) ?? [], conversation = await conversationText(adapter, session);
-      (await ports.authority(call)).assertMayStart?.();
-      const model = model_selection ?? (last && modelNow(last)), folder = last?.frozen.directory?.canonical_path;
+      const authority = await ports.authority(call);
+      authority.assertMayStart?.();
+      const model = model_selection ?? (last && modelNow(last)), folder = await asideFolder(authority, folder_selection, last);
       return ports.answerAside(call, { question, earlier, tasks, conversation }, { ...(model ? { model } : {}), ...(folder ? { folder } : {}) });
     }),
   ];

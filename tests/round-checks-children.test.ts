@@ -36,7 +36,7 @@ test("the round that sent a sub-task hears that it was the person who stopped it
   });
 });
 
-test("a sub-task stopped after the round that sent it was over is told to the next round as it opens, once, and not when it was gone on with", LIMIT, async t => {
+test("a sub-task stopped after the round that sent it was over is told to the next round as it opens, and once", LIMIT, async t => {
   const guard = { display_name: "Guard", when: "before-step" as const, steps: "edit" as const, command: "echo start >> guard.log; until [ -f .go ]; do sleep 0.05; done" };
   const { project, adapter, ref, session, helper, heard, next } = await handedOut(t, { checks: [guard], background: true });
   await until(async () => (await adapter.read(ref)).phase === "completed" && (await text(join(project, "guard.log"))) === "start\n");
@@ -44,11 +44,11 @@ test("a sub-task stopped after the round that sent it was over is told to the ne
   assert.equal(said(), 0);
   await adapter.subagents!.command!(ref, subagent_id, { kind: "stop", child_run: child_run!, request_id: "stop" }, { actor_id: "user", by_person: true, execution: {} } as never);
   await until(async () => (await helper())?.state === "cancelled");
-  assert.deepEqual((await adapter.subagents!.stoppedByPerson!(session.session.session_id))?.subtasks.map(one => one.subagent), [subagent_id]);
+  assert.deepEqual((await adapter.subagents!.stoppedByPerson!([session.session_id]))?.subtasks.map(one => one.subagent), [subagent_id]);
   for (const _ of ["the next", "the one after"]) {
     const run = await next("What is left?");
     await until(async () => (await adapter.read(run)).phase === "completed");
     assert.equal(said(), 1);
   }
-  assert.equal(await adapter.subagents!.stoppedByPerson!(session.session.session_id), undefined);
+  assert.equal(await adapter.subagents!.stoppedByPerson!([session.session_id]), undefined);
 });

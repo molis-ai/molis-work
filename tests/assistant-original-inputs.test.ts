@@ -314,15 +314,20 @@ test("a sub-task with no file tools is not said to share the folder, and goes on
   assert.notEqual(went.state, "not-applied", JSON.stringify(went));
 });
 
-test("work a plugin handed over asks about each change until the person speaks there", { timeout: 90_000 }, async t => {
-  const PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336", home = await openTestHome(t), { project_id, reference } = await home.createProject("Cinema", [PLUGIN]), path = `/projects/${project_id}/api/assistant/works/`;
+test("work a plugin handed over asks about each change and each check until a round there starts with the person's own words", { timeout: 90_000 }, async t => {
+  const PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336", home = await openTestHome(t), { project_id, reference } = await home.createProject("Cinema", [PLUGIN]), path = `/projects/${project_id}/api/assistant/works/`, { system } = await owner(home);
+  const [own] = (await home.web.get<ProjectDirectories>(`/projects/${project_id}/api/project-settings/directories`)).directories;
+  await home.web.post(`/projects/${project_id}/api/agent/checks?workspace=${own!.workspace_id}`, { save: { display_name: "Pages", when: "after-changes", pace: "batch", command: "true", files: [".html"] }, shared: false });
   await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 || turn === 3 ? { name: "write", input: { path: `${turn}.html`, text: "<h1>Cinema</h1>" } } : "Done.", home.withCatalog);
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "plugin", principal: { kind: "human", entry: "workbench" }, delegated_by: PLUGIN, host_plugin: { plugin_id: PLUGIN },
     permissions: ["agent:run"], beforeEffect: async () => {}, assert_authority_current: () => {} } as unknown as ActionExecutionContext;
   const { work_id } = await hostedPlaceOf.get(home.home)!.start({ plugin_id: PLUGIN, request_id: randomUUID(), title: "Site", task: "Start the site", materials: [] }, reference, caller);
-  const handed = await settledAt(home, path + work_id)(1), [review] = handed.reviews, folder = (await home.web.get<ProjectDirectories>(`/projects/${project_id}/api/project-settings/directories`)).directories[0]!.canonical_path;
+  const handed = await settledAt(home, path + work_id)(1), [review] = handed.reviews, folder = own!.canonical_path;
   assert.deepEqual([handed.work.state, handed.reviews.length, await readdir(folder)], ["waiting-review", 1, []], "the plugin's words change nothing by themselves");
   await home.web.post(`${path}${work_id}/reviews/${review!.review_id}`, { decision: "approve", version: review!.version });
+  const check = await untilSetup(async () => (await home.web.get<AssistantWorkView>(path + work_id)).reviews.find(one => one.review_id !== review!.review_id), "the check asked about");
+  assert.equal(system.agentHost.reviews.get(check.review_id)!.document.kind, "command");
+  await home.web.post(`${path}${work_id}/reviews/${check.review_id}`, { decision: "approve", version: check.version });
   await settledAt(home, path + work_id)(1, "completed");
   await home.web.post(`/projects/${project_id}/api/assistant/send`, { work_id, text: "And the second page", request_id: randomUUID() });
   const theirs = await settledAt(home, path + work_id)(2);

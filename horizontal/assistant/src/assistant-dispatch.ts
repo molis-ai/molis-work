@@ -217,9 +217,9 @@ export class AssistantDispatch {
       held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work), givenWith(work));
       if (!held) return { ...intent, no_folder: chosen ? { workspace_id: chosen.workspace_id, name: chosen.name } : { default: true } };
     }
-    // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.
-    // What a plugin had it do is not in the person's words: until they speak there, nothing is changed without them (S-agent-works).
+    // What a plugin had it do is not in the person's words: until a round there starts with theirs, nothing is changed without them (S-agent-works).
     if (work.handed_by && writtenBy && !rounds.some(round => !round.written_by)) held = asksEach(held);
+    // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.
     const { folder } = held, before = [from?.folder, rounds.filter(round => round.folder).at(-1)?.folder].find(one => one && one.workspace_id !== folder.workspace_id);
     return { ...intent, folder: before ? { ...held, folder: { ...folder, before: before.name } } : held };
   }

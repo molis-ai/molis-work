@@ -74,7 +74,7 @@ export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["sub
     ...(subagents.listForRuns ? { listForRuns: parents => subagents.listForRuns!(parents, read) } : {}),
     ...(subagents.admission ? { admission: async (parent, child) => { await read(parent); return subagents.admission!(parent, child); } } : {}),
     ...(subagents.questionCandidates ? { questionCandidates: session => subagents.questionCandidates!(session) } : {}),
-    ...(subagents.stoppedByPerson ? { stoppedByPerson: session => subagents.stoppedByPerson!(session) } : {}),
+    ...(subagents.stoppedByPerson ? { stoppedByPerson: sessions => subagents.stoppedByPerson!(sessions) } : {}),
     ...(subagents.queuedParents ? { queuedParents: owner => subagents.queuedParents!(owner) } : {}),
     ...(subagents.queueCandidates ? { queueCandidates: sessions => subagents.queueCandidates!(sessions) } : {}),
     ...(subagents.queueUnconfirmed ? { queueUnconfirmed: subagents.queueUnconfirmed } : {}),

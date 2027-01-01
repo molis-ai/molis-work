@@ -219,9 +219,9 @@ async function bindStartSession(
   if (part && !lead && state.request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
   const handing = state.request.action_gateway ? await ctx.host.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !authority.one_call, () => questionsRef.current) : undefined;
   if (handing) resolvedTextMaterials.push(...handing.materials);
-  const undone = authority.undone?.([session_id, ...session.continues ? [session.continues.session_id] : []]);
+  const sessions = [session_id, ...session.continues ? [session.continues.session_id] : []], undone = authority.undone?.(sessions);
   if (undone) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.undone, title: undone.title, text: undone.text }));
-  const stopped = await adapter.subagents?.stoppedByPerson?.(session_id);
+  const stopped = await adapter.subagents?.stoppedByPerson?.(sessions);
   if (stopped) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.stopped, title: "Sub-tasks the person stopped",
     ...led(SUBTASK_STOPPED, { text: JSON.stringify({ source: "subtasks-stopped", subtasks: stopped.subtasks }) }, HOST_MATERIALS.stopped) }));
   const done_when = handouts?.session(session_id)?.done_when;

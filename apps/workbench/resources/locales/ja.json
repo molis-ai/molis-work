@@ -2018,7 +2018,7 @@
     "workbench.memory.error.card-missing": "このカードが見つかりません。削除された可能性があります。",
     "workbench.memory.error.card-name": "先にカード名を入力してください。",
     "workbench.memory.error.card-words": "名前と説明はそれぞれ 1 行で入力してください。",
-    "workbench.memory.error.incognito": "シークレットモード中の内容はメモリに保存されません。覚えてほしい場合は、シークレットモードがオフの状態でもう一度伝えてください。",
+    "workbench.memory.error.incognito": "シークレットモード中の内容はメモリに保存されません。覚えてほしい場合は、オフにしてからもう一度伝えてください。",
     "workbench.memory.error.skip-follows": "この作業は別の会話から渡されたもので、そちらでこのメモリを使わない設定です。ここで使うには、先に元の会話で戻してください。",
     "workbench.memory.error.incognito-follows": "この作業は別の会話から渡されたもので、そちらの会話がシークレットです。そちらでオフにすると、ここでも記録できます。",
     "workbench.plugin-vcs.error.call-ended": "この操作はすでに終了しているため、続行できません。",

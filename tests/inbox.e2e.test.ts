@@ -311,14 +311,24 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await press("Escape", "Escape", 27);
   await waitFor(`${openDetail(first)} && document.activeElement?.matches('[aria-haspopup=menu][aria-expanded=false]')`);
   assert.equal(handled(first), "open");
-  // Handling it opens the next one waiting, in the same view; 撤销 brings back the page of the one handled.
-  await click(`${detail} [data-inbox-action=done]`);
-  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '1 / 3'`);
-  assert.equal(handled(first), "done");
-  await toastSays(`已处理「${first}」`);
-  await b.click("[data-toast-action]");
-  await waitFor(`${openDetail(first)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '1 / 4'`);
-  assert.equal(handled(first), "open");
+  // UXP-09. Immediate undo returns to the first entry. After browsing, even the same second entry is the person's choice.
+  for (const browse of [false, true]) {
+    await click(`${detail} [data-inbox-action=done]`);
+    await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '1 / 3'`);
+    assert.equal(handled(first), "done");
+    await toastSays(`已处理「${first}」`);
+    if (browse) {
+      await press("ArrowDown", "ArrowDown", 40);
+      await waitFor(openDetail(order[2]!));
+      await press("ArrowUp", "ArrowUp", 38);
+      await waitFor(openDetail(second));
+    }
+    await b.click("[data-toast-action]");
+    await waitFor(`${openDetail(browse ? second : first)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '${browse ? 2 : 1} / 4'`);
+    assert.equal(handled(first), "open");
+  }
+  await click('[data-inbox-detail]:not([hidden]) [data-inbox-step="-1"]');
+  await waitFor(openDetail(first));
 
   // Inbox refuses: nothing moves, the page says why, and the entry still waits.
   const pattern = { patterns: [{ urlPattern: "*/entries/*/status*" }] };

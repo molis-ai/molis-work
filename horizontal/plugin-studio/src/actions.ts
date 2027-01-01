@@ -27,8 +27,8 @@ import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { movedProblems, type MovedProblem } from "./moved.js";
-import { exercise, validateExercise, verificationRoute, verify, type LayoutSample } from "./verification.js";
-import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
+import { exercise, UNFOUNDED, validateExercise, verificationRoute, verify, type LayoutSample, type Unfounded } from "./verification.js";
+import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState, type StudioRequirement } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 import { PLUGIN_STUDIO_QA_ROLE_ID } from "./team.js";
 
@@ -616,13 +616,16 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const answered = (buildId: string, built: StudioBuildResult, locale: string | null) => localizeBuildResult({ ...built, warnings: [...built.warnings, ...(built.ok ? movedIn(buildId) : []).map(problem =>
     ({ code: problem.code, file: PLUGIN_PACKAGE_FILES.manifest, text: problem.reason, message: { owner: "workbench", key: problem.text_key, args: textArgs(problem.text_args) } }))] }, locale);
   const changed = (build_uuid: string) => studioErrors.package_changed("The version being reviewed has changed", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
-  /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
-  const leadInTurn = (buildId: string, what: string) => {
+  /** The creation assistant's own round, begun with a message; `undefined` for every other. */
+  const turnOfLead = (buildId: string) => {
     const speaker = speakerIn(buildId) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
-    if (!speaker || speaker.member || speaker.words === null || speaker.mayEditRequirements === false) {
-      throw studioErrors.requirements_locked(`${what} changes only in a turn that began with a message, by the creation assistant`, { key: "workbench.plugin-studio.error.requirements-locked" });
-    }
-    return { session_id: speaker.session_id, words: speaker.words };
+    return !speaker || speaker.member || speaker.words === null || speaker.mayEditRequirements === false ? undefined : { session_id: speaker.session_id, words: speaker.words };
+  };
+  /** The team never moves its own goal, nor the plan it works to. */
+  const leadInTurn = (buildId: string, what: string) => {
+    const turn = turnOfLead(buildId);
+    if (!turn) throw studioErrors.requirements_locked(`${what} changes only in a turn that began with a message, by the creation assistant`, { key: "workbench.plugin-studio.error.requirements-locked" });
+    return turn;
   };
   const workOn = (item: StudioDraft): StudioDraftWork => ({
     build_uuid: item.build_uuid, title: item.title, directory: realpathSync(drafts.folders(item.build_uuid).draft),
@@ -752,6 +755,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: ports.agent?.()?.lastSaid(input.build_uuid) ?? null,
         own: (speakerIn(input.build_uuid) !== undefined || isDirectPerson(caller)) && drafts.elsewhere(input.build_uuid) === null });
+      // Building is work, whether or not the list was saved first: from here on the round is held to both.
+      const lead = result.ok && !qa.requirements(input.build_uuid).length ? turnOfLead(input.build_uuid) : undefined;
+      if (lead) await agent().setGoal(lead.session_id, lead.words);
       return answered(input.build_uuid, result, caller.locale ?? null);
     }),
     defineAction(pluginStudioActions.planSave, async (caller, { build_uuid: id, title, ...content }) => {
@@ -901,16 +907,19 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const { build_uuid } = drafts.get(input.build_uuid), member = speakerIn(build_uuid)?.member;
       if (member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });
       const { version, findings } = input, service = sandbox(), own = sandboxed(caller, build_uuid);
-      const unfounded = (reason: string) => studioErrors.qa_unfounded(reason, { key: "workbench.plugin-studio.error.qa-unfounded" }, { version });
+      const unfounded = (why: Unfounded, detail: string, need?: Pick<StudioRequirement, "requirement_id" | "capability_id">) => studioErrors.qa_unfounded(detail, {
+        key: UNFOUNDED[why], ...(need ? { args: { requirement: need.requirement_id, action: need.capability_id ?? "" } } : {}) }, { version, why, ...(need ? { requirement_id: need.requirement_id } : {}) });
       const requirements = qa.requirements(build_uuid), tables = imports.of(build_uuid), seen = new Set<string>();
       const instance = findings.some(one => one.run) ? service.instance(own) : null;
       const current = () => {
         callGuard(caller).assertCurrent();
         const now = speakerIn(build_uuid)?.member;
-        if (now?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID || now.session_id !== member.session_id || drafts.version(build_uuid) !== version
-          || instance && (service.instance(own) !== instance || service.running(own) !== version)
+        if (drafts.version(build_uuid) !== version) throw unfounded("not_latest", "The draft was built again");
+        if (now?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID || now.session_id !== member.session_id
+          || instance && service.instance(own) !== instance
           || !isDeepStrictEqual(qa.requirements(build_uuid), requirements)
-          || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw unfounded("The build, requirement, table or sandbox changed during verification");
+          || !isDeepStrictEqual(imports.of(build_uuid), tables)) throw unfounded("changed", "The requirement, table or sandbox changed during verification");
+        if (instance && service.running(own) !== version) throw unfounded("not_running", "The sandbox runs another build");
       };
       current();
       const prior = qa.state(build_uuid, version).requirements;
@@ -918,29 +927,30 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       for (const { requirement_id, result, carried_from, run } of findings) {
         const need = requirements.find(item => item.requirement_id === requirement_id);
         if (!need) throw studioErrors.requirement_unknown(`${requirement_id} is not on this draft's requirement list`, { key: "workbench.plugin-studio.error.requirement-unknown" }, { requirement_id });
-        if (seen.has(requirement_id)) throw unfounded("Submit one finding per requirement");
+        if (seen.has(requirement_id)) throw unfounded("repeated", "Submit one finding per requirement", need);
         seen.add(requirement_id);
         const last = prior.find(item => item.requirement_id === requirement_id);
-        if (!run && last?.verification && (last.result === "failed" || carried_from !== undefined)) throw unfounded("Rerun this check instead of replacing the measured result");
+        if (!run && last?.verification && (last.result === "failed" || carried_from !== undefined)) throw unfounded("measured", "Rerun this check instead of replacing the measured result", need);
         if (carried_from !== undefined) {
           const manifest = drafts.description(build_uuid, "work")?.manifest;
           if (run || result !== "passed" || version === carried_from || need.via !== "action" || own.tables || own.needs?.length || !manifest || manifest.requires?.length
-            || !qa.passedOn(build_uuid, requirement_id, carried_from) || !drafts.onlyPageChanged(build_uuid, carried_from)) throw unfounded("Verify the changed behavior directly");
+            || !qa.passedOn(build_uuid, requirement_id, carried_from) || !drafts.onlyPageChanged(build_uuid, carried_from)) throw unfounded("not_carried", "Verify the changed behavior directly", need);
         } else if (result === "passed") {
-          if (!instance || !run) throw unfounded("Start the build and give the host steps to verify before claiming a pass");
-          validateExercise(need, run, unfounded);
+          if (!run) throw unfounded("steps_missing", "Give the host steps to verify before claiming a pass", need);
+          if (!instance) throw unfounded("not_running", "Start the build before claiming a pass");
+          validateExercise(need, run, (why, detail) => unfounded(why, detail, need));
           if (need.via === "saved" || need.via === "page_saved" || need.via === "table") {
             const actions = drafts.description(build_uuid, "work")?.manifest.actions ?? [];
             const last = run.at(-1)!;
             if (last.plugin_uuid || !actions.some(one => one.capability_id === last.capability_id && one.operation === "query"))
-              throw unfounded("Finish with a read of this plugin's saved data");
+              throw unfounded(need.via, "Finish with a read of this plugin's saved data", need);
             if (need.via === "saved" && !run.some(step => !step.plugin_uuid && actions.some(one => one.capability_id === step.capability_id && one.operation === "command")))
-              throw unfounded("Exercise the write before reopening the plugin");
+              throw unfounded("saved", "Exercise the write before reopening the plugin", need);
             if (need.via === "page_saved" && !actions.some(one => one.capability_id === (need.capability_id ?? run[0]?.capability_id) && one.operation === "command"))
-              throw unfounded("Name the command the page must call to save");
-            if (need.via === "table" && !own.tables) throw unfounded("This sandbox has no assigned table");
+              throw unfounded("page_saved", "Name the command the page must call to save", need);
+            if (need.via === "table" && !own.tables) throw unfounded("no_table", "This sandbox has no assigned table", need);
           }
-        } else if (run) throw unfounded("Submit a run for the host to judge, or explain an observed failure or missing test condition");
+        } else if (run) throw unfounded("steps_unwanted", "Submit a run for the host to judge, or explain an observed failure or missing test condition", need);
       }
       await caller.beforeEffect();
       for (const finding of findings) {

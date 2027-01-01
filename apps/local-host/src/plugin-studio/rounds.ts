@@ -314,7 +314,7 @@ export class PluginStudioRounds implements StudioAgentPort {
   async setGoal(session_id: string, description: string): Promise<void> {
     const { conversation } = this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID);
     if (!conversation) throw studioErrors.agent_unavailable("Runtime keeps no conversation goals", { key: "common.error.unavailable" });
-    await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description });
+    await conversation.setGoal({ runtime_id: PROLOGUE_RUNTIME_ID, session_id }, { description }, PLUGIN_STUDIO_AGENT.conversation!.done);
   }
 
   lastSaid(buildUuid: string): string | null { return this.#bound.get(buildUuid)?.said ?? null; }

@@ -65,13 +65,17 @@ export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"
 
 const PROMPTS = [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_BASE_PROMPT_ID];
 
+/** What `plugin_builder.qa.check` reads (`studioQaVerdict`), said to the lead that would stop before it holds. */
+const STUDIO_WANTS = "the requirement list saved with `plugin_builder.requirements.save`, and for each requirement what QA itself recorded on the latest build. "
+  + "What you tried yourself does not count. Once it builds, hand the check to QA with `delegate-work`: QA has a sandbox of its own and a browser to open the pages in. Have what QA reports as failed mended and checked again";
+
 /**
  * The Studio's Agent: one conversation for a draft, led by the creation assistant. It writes in the draft's folder with the same file tools
  * and Host permission checks as Coding; no role has shell access.
  */
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
   conversation: { role_id: PLUGIN_STUDIO_ROLE_ID, full: { prompt_id: "plugin-studio-compaction" },
-    done: { done_action: "plugin_builder.qa.check" }, materials_action: "plugin_builder.session.materials" },
+    done: { done_action: "plugin_builder.qa.check", wants: STUDIO_WANTS }, materials_action: "plugin_builder.session.materials" },
   roles: [{ role_id: PLUGIN_STUDIO_ROLE_ID, name: "Plugin Builder", execution: "operate", prompts: [...PROMPTS, PLUGIN_STUDIO_ROLE_ID], host_tools: [...STUDIO_LEAD.host_tools] },
     ...STUDIO_MEMBERS.map(({ role_id, name, execution, prompt_id, host_tools }) => ({ role_id, name, execution, prompts: [...PROMPTS, prompt_id], host_tools: [...host_tools] }))],
 };

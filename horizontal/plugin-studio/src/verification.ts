@@ -49,33 +49,57 @@ export interface Verification {
   readonly steps: readonly Observation[];
 }
 
-export function validateExercise(need: StudioRequirement, run: Exercise, reject: (detail: string) => Error): void {
+/** Why what QA sent is not recorded, and the words that tell it what to send instead (decision 144: the model reads the sentence a person would). */
+export const UNFOUNDED = {
+  not_latest: "workbench.plugin-studio.error.qa-not-latest",
+  not_running: "workbench.plugin-studio.error.qa-not-running",
+  changed: "workbench.plugin-studio.error.qa-changed",
+  repeated: "workbench.plugin-studio.error.qa-repeated",
+  measured: "workbench.plugin-studio.error.qa-measured",
+  not_carried: "workbench.plugin-studio.error.qa-not-carried",
+  steps_missing: "workbench.plugin-studio.error.qa-steps-missing",
+  steps_unwanted: "workbench.plugin-studio.error.qa-steps-unwanted",
+  other_action: "workbench.plugin-studio.error.qa-other-action",
+  no_table: "workbench.plugin-studio.error.qa-no-table",
+  action: "workbench.plugin-studio.error.qa-steps-action",
+  saved: "workbench.plugin-studio.error.qa-steps-saved",
+  table: "workbench.plugin-studio.error.qa-steps-table",
+  page: "workbench.plugin-studio.error.qa-steps-page",
+  page_saved: "workbench.plugin-studio.error.qa-steps-page-saved",
+  layout: "workbench.plugin-studio.error.qa-steps-layout",
+  person: "workbench.plugin-studio.error.qa-steps-person",
+} as const satisfies Record<VerificationRoute, string> & Record<string, string>;
+export type Unfounded = keyof typeof UNFOUNDED;
+
+/** Steps that could not show what the requirement asks for are refused with the steps its route takes (`via`), whichever of them was wrong. */
+export function validateExercise(need: StudioRequirement, run: Exercise, reject: (why: Unfounded, detail: string) => Error): void {
   const last = run.at(-1);
   const { via } = need;
-  if (!last || via === "person") throw reject("A direct pass needs a runnable check, and personal judgment stays with the person");
+  const wrong = (detail: string) => reject(via, detail);
+  if (!last || via === "person") throw wrong("A direct pass needs a runnable check, and personal judgment stays with the person");
   if (via === "layout") {
-    if (run.length !== 1 || last.kind !== "layout" || !last.shows?.trim()) throw reject("Identify the content to check on the rendered page");
+    if (run.length !== 1 || last.kind !== "layout" || !last.shows?.trim()) throw wrong("Identify the content to check on the rendered page");
     return;
   }
   const page = via === "page" || via === "page_saved";
   const durable = via === "saved" || via === "page_saved" || via === "table";
   const first = run[0]!;
   if (page && (first.kind !== "click" && first.kind !== "press" || !first.shows?.trim()
-    || (first.kind === "click" ? !first.node : !first.keys?.length))) throw reject("Use a control from the last look and name a new visible result");
-  if (via === "page" && run.length !== 1) throw reject("A page check must observe the result of the control itself");
-  if (page && need.capability_id && first.capability_id && need.capability_id !== first.capability_id) throw reject("Test the agreed page action");
-  if ((via === "page_saved" || via === "table") && run.length !== 3) throw reject("Reopen and read back immediately without intervening writes");
-  if (via === "table" && first.kind !== "tables") throw reject("Repeat the import in the seeded sandbox first");
+    || (first.kind === "click" ? !first.node : !first.keys?.length))) throw wrong("Use a control from the last look and name a new visible result");
+  if (via === "page" && run.length !== 1) throw wrong("A page check must observe the result of the control itself");
+  if (page && need.capability_id && first.capability_id && need.capability_id !== first.capability_id) throw reject("other_action", "Test the agreed page action");
+  if ((via === "page_saved" || via === "table") && run.length !== 3) throw wrong("Reopen and read back immediately without intervening writes");
+  if (via === "table" && first.kind !== "tables") throw wrong("Repeat the import in the seeded sandbox first");
   const start = page || via === "table" ? 1 : 0;
-  if (durable && (run.length < 3 || run.at(-2)?.kind !== "reopen")) throw reject("Write first, reopen on the same data and read the result back");
-  if (via !== "page" && (last.kind !== "invoke" || !last.checks?.length)) throw reject("Check the final action output against an independent expectation");
+  if (durable && (run.length < 3 || run.at(-2)?.kind !== "reopen")) throw wrong("Write first, reopen on the same data and read the result back");
+  if (via !== "page" && (last.kind !== "invoke" || !last.checks?.length)) throw wrong("Check the final action output against an independent expectation");
   for (let index = start; index < run.length; index++) {
     if (durable && index === run.length - 2) continue;
     const step = run[index]!;
-    if (step.kind !== "invoke" || !step.capability_id) throw reject("Name a sandbox action for each invocation");
+    if (step.kind !== "invoke" || !step.capability_id) throw wrong("Name a sandbox action for each invocation");
   }
-  if (!page && via !== "table" && !run.some(step => step.kind === "invoke" && !step.plugin_uuid)) throw reject("Test this draft, not only a peer");
-  if (!page && need.capability_id && !run.some(step => step.kind === "invoke" && !step.plugin_uuid && step.capability_id === need.capability_id)) throw reject("Exercise the action agreed for this requirement");
+  if (!page && via !== "table" && !run.some(step => step.kind === "invoke" && !step.plugin_uuid)) throw wrong("Test this draft, not only a peer");
+  if (!page && need.capability_id && !run.some(step => step.kind === "invoke" && !step.plugin_uuid && step.capability_id === need.capability_id)) throw reject("other_action", "Exercise the action agreed for this requirement");
 }
 
 /** Exact values and ordered lists. No evaluation of model-supplied expressions or access through prototypes. */

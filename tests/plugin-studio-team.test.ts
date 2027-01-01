@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { finishSteps } from "./fixtures/board-report.js";
 import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
 
 // Batch 114-1: the creation assistant hands parts to the members a task needs, QA's records decide when the team may stop, and a draft
@@ -65,6 +66,42 @@ test("114-1 what QA did not record is not done, a new build needs a new check, a
   assert.deepEqual(state.requirements.map(({ result, carried_from }) => [result, carried_from]), [["passed", first], ["unverifiable", undefined]]);
   await world.until(async () => { const { latest_run } = await world.session(draft); return latest_run?.ended_at && !world.slots.reserved((await world.parts(draft)).at(-1)!.part_id); }, 30_000);
   assert.notEqual((await world.goal(draft))?.state, "met", "what cannot be verified is never called done");
+});
+
+test("114-3 a lead that would stop before QA looked is told what is still wanted: in its own words, and once when it reports the step blocked, which stands when it says so again", { timeout: 90_000 }, async t => {
+  const save = (draft: () => string) => () => act("plugin_builder.requirements.save", { build_uuid: draft(), requirements: [{ via: "action", statement: "Books can be added", expected: "A new book is in the list" }] });
+  const blocked: StudioTurn = body => finishSteps(body.messages as never, "blocked", "Waiting for QA") ?? "Waiting for QA.";
+  const wants = /QA itself recorded on the latest build[^]*delegate-work/u;
+  // Told, it hands the check over, and QA's word ends the work.
+  let draft = "";
+  const world = await studioWorld(t, {
+    lead: [save(() => draft), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("qa", "QA checks"), blocked, blocked, () => handTo("qa", "Verify r1"), () => "QA is on it.", finish, finish, finish],
+    qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Added a book and listed it." }] }), () => "It passes."],
+  });
+  draft = (await world.draft("Reading list")).build_uuid;
+  await world.send(draft, "Make me a reading list");
+  await world.until(async () => (await world.goal(draft))?.state === "met", 60_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), wants);
+  // It may be the person who has to go on: said a second time, the step is blocked and the turn ends with the goal open.
+  let second = "";
+  const other = await studioWorld(t, { lead: [save(() => second), () => act("plugin_builder.build", { build_uuid: second }), () => openStep("wait", "Wait for them"), ...Array.from({ length: 8 }, () => blocked)] });
+  second = (await other.draft("Another")).build_uuid;
+  await other.send(second, "Make one and wait for me");
+  const ended = await other.until(async () => { const { latest_run } = await other.session(second); return latest_run?.ended_at ? latest_run : undefined; }, 30_000);
+  assert.deepEqual([ended.phase, (await other.goal(second))?.state], ["completed", "open"]);
+  const said = saidIn(other.calls.at(-1)!.body);
+  assert.match(said, wants);
+  assert.match(said, /wait is blocked/u);
+});
+
+test("114-3 a draft that was built without a requirement list is not done either", { timeout: 60_000 }, async t => {
+  let draft = "";
+  const world = await studioWorld(t, { lead: [() => act("plugin_builder.build", { build_uuid: draft }), () => "It is ready.", body => saidIn(body).includes("the requirement list saved with")
+    ? act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more" }] }) : "It is ready."] });
+  draft = (await world.draft("Counter")).build_uuid;
+  await world.send(draft, "Make a counter");
+  await world.until(async () => (await world.qa(draft)).requirements.length === 1, 30_000);
+  assert.equal((await world.goal(draft))?.description, "Make a counter");
 });
 
 test("114-1 a turn the restart cut off goes on from where it stopped, on the person's own message", { timeout: 90_000 }, async t => {

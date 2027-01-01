@@ -241,6 +241,8 @@ export const TOOL_PROMPTS = {
     "Send a notice to at most {{limit}} sessions at a time. No message was sent."),
   stepHeld: internalPrompt("system:agent-host", "tool.step-held",
     "The person did not let the next step start, so no step was taken up. Say where the work stands and end the round. They will say when to go on."),
+  goalOpen: internalPrompt("system:agent-host", "tool.goal-step.blocked",
+    "Nothing changed yet. The goal still needs: {{needs}}.\nIf you can do any of that or hand it out, do it now, with this step still yours. If the person told you to stop or to check with them, or the step waits for them or for something nobody here can bring, report it blocked again and end your turn."),
   workHeld: internalPrompt("system:agent-host", "tool.work-step.held",
     "You already hold this work's own step for the whole round, so nothing was taken up. To start a step that is already under it, report that step running. Add a new one with board-plan. Report each step succeeded once it is done and checked."),
   workListed: internalPrompt("system:agent-host", "tool.work-step.listed",

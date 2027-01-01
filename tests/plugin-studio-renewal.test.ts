@@ -4,7 +4,7 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, studioQaVerdict, type StudioSpeaker, type StudioLayoutSample, type PluginStudioPorts, type SandboxDraftRef, type StudioQaState, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
@@ -264,14 +264,14 @@ test("a version that would leave the person's rows behind is built and answered 
 
 test("114-2 QA cannot replace a page action with startup or a server call, or certify another sandbox", async t => {
   const h = await studio(t), { build_uuid, qa } = h, version = h.version();
-  let instance = "first", loseOnRestart = false, clicked = false, rows: number[] = [], layout: StudioLayoutSample[] = [];
+  let instance: string | null = "first", running = version, loseOnRestart = false, clicked = false, rows: number[] = [], layout: StudioLayoutSample[] = [];
   const gate = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   const unused = async (): Promise<never> => { throw new Error("Unexpected sandbox action"); };
   h.reviewing({
     sandbox: () => ({
       observePage: async (_own, id, check) => ({ visible: await check(), completed: id === "expenses.add" && !loseOnRestart }),
-      instance: () => instance, running: () => version, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused,
-      preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance }),
+      instance: () => instance, running: () => running, start: unused, reset: unused, kept: () => [], clear: unused, rehearse: unused,
+      preview: async own => ({ build_uuid, plugin_uuid: own.plugin_uuid, has_client: true, ok: true, actions: [], views: [], problems: [], preview_url: "/preview", version, instance_id: instance! }),
       invoke: async (own, call) => {
         assert.equal(own.conversation, "isolated");
         if (call.capability_id === "expenses.add") { rows.push(2956); return { ok: true, output: { added: true }, invalidated: [] }; }
@@ -296,13 +296,32 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState>("qa.record", { build_uuid, version, findings: [
     { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },
   ] }, "agent");
-  const refused = { code: "plugin_builder.qa_unfounded" };
+  // Each refusal says what to send instead (decision 144): which one it was is what QA goes on by.
+  const refused = (why: string, index?: number) => (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "plugin_builder.qa_unfounded");
+    const requirement_id = index === undefined ? undefined : needs[index]!.requirement_id;
+    assert.deepEqual(error.details, { version, why, ...(requirement_id ? { requirement_id } : {}) });
+    assert.equal((error.text_args as { requirement?: string } | undefined)?.requirement, requirement_id, "the sentence names the requirement");
+    return true;
+  };
   const read = { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["rows", "length"], equals: 1 }, { path: ["rows"], equals: [2956] }] };
-  await assert.rejects(record(0), refused);
-  await assert.rejects(record(0, [read]), refused);
-  await assert.rejects(record(4, [read]), refused);
-  await assert.rejects(record(1, [read, { kind: "reopen" }, read]), refused);
   const press = [{ kind: "click", node: "node_add", shows: "Recorded" }];
+  await assert.rejects(record(0), refused("steps_missing", 0));
+  await assert.rejects(record(0, [read]), refused("page", 0));
+  await assert.rejects(record(4, [read]), refused("person", 4));
+  await assert.rejects(record(1, [read, { kind: "reopen" }, read]), refused("other_action", 1));
+  await assert.rejects(record(1, [{ kind: "invoke", capability_id: "expenses.add" }, read]), refused("saved", 1));
+  await assert.rejects(record(5, [...press, read]), refused("page_saved", 5));
+  await assert.rejects(record(2, [read]), refused("layout", 2));
+  await assert.rejects(record(3, [{ kind: "invoke", capability_id: "expenses.list" }]), refused("action", 3));
+  await assert.rejects(record(0, press, { result: "failed" }), refused("steps_unwanted", 0));
+  // Its own reset stops the build: told only that a record was missing, QA sent the same steps again and again (evaluation, 2027-01-01).
+  instance = null;
+  await assert.rejects(record(0, press), refused("not_running"));
+  instance = "first"; running = "0123456789abcdef";
+  await assert.rejects(record(0, press), refused("not_running"));
+  running = version;
   assert.equal((await record(0, press)).requirements[0]!.result, "failed");
   clicked = true;
   assert.equal((await record(0, press)).requirements[0]!.result, "passed");
@@ -317,7 +336,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   assert.deepEqual(duplicated.verification?.steps.at(-1)?.mismatches, [1, 2]);
   loseOnRestart = true;
   assert.equal((await record(1, save)).requirements[1]!.result, "failed", "a successful write that disappears cannot pass");
-  await assert.rejects(record(5, [...press, ...save]), refused, "a tester cannot supply a missing write");
+  await assert.rejects(record(5, [...press, ...save]), refused("page_saved", 5), "a tester cannot supply a missing write");
   const confirm = [...press, { kind: "reopen" }, read];
   const disconnected = (await record(5, confirm)).requirements[5]!;
   assert.equal(disconnected.result, "failed", "the label changed without a page write");
@@ -336,7 +355,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   const bad = (await record(2, visual)).requirements[2]!;
   assert.equal(bad.result, "failed");
   assert.deepEqual(bad.verification?.steps[0]?.layout, layout);
-  await assert.rejects(record(2, undefined, { result: "unverifiable" }), refused);
+  await assert.rejects(record(2, undefined, { result: "unverifiable" }), refused("measured", 2));
   assert.equal(qa.state(build_uuid, version).requirements[2]?.result, "failed");
   const earlier = await record(3, [{ ...read, checks: [{ path: ["rows"], equals: [] }] }]);
   assert.equal(earlier.requirements[3]?.result, "passed");
@@ -345,7 +364,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null, "a rerun invalidates the previous pass immediately");
   instance = "replacement";
   resume.resolve();
-  await assert.rejects(late, refused);
+  await assert.rejects(late, refused("changed"));
   assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null);
   const changed = qa.save(build_uuid, [{ ...needs[3]!, via: "page" }]);
   assert.notEqual(changed[0]?.requirement_id, needs[3]?.requirement_id);

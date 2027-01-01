@@ -24,6 +24,12 @@ const read = (more: Partial<WorkPathInput>) => workPathOf({ events: [], tasks: [
   dayOf: value => new Date(value).toISOString().slice(0, 10), ...more });
 const now = (path: ReturnType<typeof read>) => path.now.map(step => [step.subject.id, step.reason.code]);
 
+test("MLN-33 what a plugin does for whoever handed it over is told once, though its own row can be ended with its tab; a command of its own still shows", () => {
+  const teller = task("work", { carried_in: { ...subject("talk"), plugin_id: "x" } }), command = (role: "end" | "stop") => ({ role, action: { capability_id: "x.stop" }, input: {}, summary: role });
+  const told = (roles: readonly ("end" | "stop")[]) => toldOnce({ tasks: [teller, task("talk", { commands: roles.map(command) })], events: [] }).tasks.map(({ id }) => id);
+  assert.deepEqual([told([]), told(["end"]), told(["stop", "end"])], [["work"], ["work"], ["work", "talk"]]);
+});
+
 test("who stopped for the person comes first, longest wait first; then what went wrong, then what is due, then what arrived in the order of their matters", () => {
   const path = read({
     events: [event("mail-b", { needs_attention: true }), event("mail-a", { needs_attention: true }), event("due", { subject: subject("due", "todo"), scheduled_at: at(3), wing: "next" }),

@@ -20,6 +20,3 @@ export function dedicatedBuilderBrowser(): string {
   if (!executable) throw new Error("A test Chrome/Chromium executable is required");
   return executable;
 }
-
-/** The Chrome the builder's own browser (G7 acceptance, visual inspection) launches in tests: the test machine's, CI's wrapper included. */
-export const builderBrowserExecutable = locateTestChrome() ?? undefined;

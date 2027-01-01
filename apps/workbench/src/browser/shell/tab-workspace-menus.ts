@@ -136,7 +136,7 @@ function fillTabMenu(
     ),
     "x",
     "close",
-    () => workspace.places.closeTabBack(pane.id, tab.id),
+    () => workspace.places.closeByPerson(pane.id, tab.id),
   );
 }
 
@@ -193,9 +193,18 @@ function fillGroupMenu(
   add(globalThis.t.text("workbench.tab-workspace-menus.ungroup"), "x", "ungroup", () =>
     workspace.ops.ungroup(workspace.state, paneId, group.id),
   );
-  add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", () =>
-    workspace.ops.closeGroup(workspace.state, paneId, group.id),
-  );
+  add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", () => {
+    workspace.places.closing(
+      (state) => workspace.ops.closeGroup(state, paneId, group.id),
+      () => {
+        workspace.ops.closeGroup(workspace.state, paneId, group.id);
+        workspace.panes.apply();
+        workspace.panes.persist();
+        if (!document.activeElement || document.activeElement === document.body) workspace.strip.focusActiveTab();
+      },
+    );
+    return false;
+  });
   return name;
 }
 

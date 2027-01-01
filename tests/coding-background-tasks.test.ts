@@ -203,8 +203,12 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
   assert.deepEqual([stopAction?.operation, stopAction?.action.audiences], ["command", ["user"]]);
   const panel = await home.web.post<BackgroundTasksReadResult>(`/projects/${alpha.project_id}/api/mainline/tasks`, {});
   const commands = panel.tasks.flatMap(row => row.commands.map(command => ({ row, ...command })));
-  assert.deepEqual(commands.map(command => [command.role, command.action.capability_id, command.input, command.summary]), [
+  assert.deepEqual(commands.filter(command => command.role !== "end").map(command => [command.role, command.action.capability_id, command.input, command.summary]), [
     ["stop", "coding.background.stop", { session_id: "a9", task_id: "t9" }, "命令 t9"]]);
+  // §5.9, 32: what is under way ends with its last tab. A step that is only left with the person (a4) is not under way, and stays.
+  const ends = commands.filter(command => command.role === "end");
+  assert.deepEqual(ends.map(command => command.row.subject.id).sort(), ["a1", "a3", "a6", "a7", "a8", "a9"]);
+  assert.ok(ends.every(command => command.action.capability_id === "coding.sessions.end" && command.input.session_id === command.row.subject.id));
   assert.ok(commands.every(command => command.action.provider_id === command.row.source.provider_id), "the action is the answering provider's own");
 
   // W5-01-CODING-50: the same read in the selected language.

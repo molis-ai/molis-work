@@ -12,6 +12,8 @@ export interface AssistantMemorySourceRef {
   /** @record-revision Initial revision of immutable source input. */
   version: "1";
   original?: AgentOriginalInputRef;
+  /** `input_id` names what they wrote on a question card (`AgentSaidAnswer.input_id`), not a supplement. */
+  answer?: true;
 }
 
 /** Only references cross the durable learning queue. Their bodies stay with the original owners. */

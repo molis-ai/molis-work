@@ -4,7 +4,7 @@ import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ShelfDeviceSettings } from "../../contract.js";
 import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, post } from "./dom.js";
 import { batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { expandShelfStage, flushEdit, saveCopies, showProblem } from "./preview.js";
+import { flushEdit, saveCopies } from "./preview.js";
 import { applySnapshot } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -84,16 +84,6 @@ export async function admitFiles(page: ShelfPage, files: readonly Source[]): Pro
     if (!page.lifetime.alive) return;
     await run();
   }
-}
-
-export function showAdmissionError(page: ShelfPage, error: unknown): void {
-  if (!page.lifetime.alive || isAbort(error)) return;
-  expandShelfStage(page, true);
-  if (!page.selected) {
-    showProblem(page, uiText.text("shelf.admit.could-not-add-material"), error);
-    page.stickyHint = molisWorkRequest.text(error, uiText.text("shelf.admit.could-not-add-material"));
-  } else page.stickyHint = { error };
-  renderBar(page, page.lastBarKind);
 }
 
 function sayHint(page: ShelfPage, text: string, ms?: number): void {

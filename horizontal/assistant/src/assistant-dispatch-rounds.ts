@@ -17,7 +17,7 @@ import { asHanded, chosenAt } from "./assistant-hosted.js";
 import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, relaysWords, type SendIntent } from "./assistant-inputs.js";
 import { assertSendCurrent, assertStoredCharacter, conversationOf, givenWith, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
-import { limited, limitOf, mayUsePanel } from "./assistant-given.js";
+import { byPerson, limited, limitOf, mayUsePanel } from "./assistant-given.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -211,7 +211,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   });
   // A time that came and nobody there: this round and those the Host goes on with from it only read, and hand on to whom the person chose.
   const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
-  const limit = limitOf(work, intent, () => work.delegated_by && link.delegations.parentOf(work));
+  const limit = limitOf(work, intent, writtenBy, () => work.delegated_by && link.delegations.parentOf(work));
   if (limit !== work.limited_to) work = store.update(actorId, work.work_id, null, { limited_to: limit }, false);
   const roundAuthority = async () => { const now_so = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }), authority = limited(now_so, limit); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : authority; };
   let base = await roundAuthority();
@@ -341,7 +341,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     let authority = await deps.refreshAuthority();
     const { offered, unavailable } = await actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
-    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, { open: await link.continuations.waits(work), over, here: !intent?.byHost || intent.given !== undefined }, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
+    const ready: RoundMaterials = await (work.thread_round ? threadReplyMaterials(work.thread_round) : link.roundMaterials(work, materials, context, offered, unavailable, { open: await link.continuations.waits(work), over, here: !intent?.byHost || intent.given !== undefined || byPerson(intent, writtenBy) }, autoSkills, intent?.bindings, intent?.folder?.folder ?? (intent?.no_folder ? { unavailable: intent.no_folder.default ? "the default folder" : intent.no_folder.name } : undefined), intent?.hand_to, chosen?.plugin_id));
     prepared = ready;
     deps.prepared(ready);
     authority = { ...authority, ...(ready.earlierText ? { readHeldText: ready.earlierText } : {}), ...(ready.sourceStands ? { sourceStands: ready.sourceStands } : {}) };
@@ -381,7 +381,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
-          : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait ? { queued: "leave" as const } : {}),
+          : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait && !intent.persons_part ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(agentWork ? { work: agentWork } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => mayUsePanel(work.limited_to, deps.ports.surfaces?.() ?? []) } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),

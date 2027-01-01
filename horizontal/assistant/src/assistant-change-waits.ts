@@ -115,8 +115,8 @@ export interface ChangeWaitsPorts {
     subscribe(partitionId: string, entryKey: string, subscription: DueSubscription): void;
     register(partitionId: string, entry: PluginDueEntry): string;
     cancel(partitionId: string, entryKey: string): void;
-    /** What was told last of one object there, whoever did that. */
-    last(partitionId: string, subject: Subject): ObjectChange | undefined;
+    /** What was told last of one object there, whoever did that; `own`: that piece of this owner's work did. */
+    last(partitionId: string, subject: Subject, own: string): (ObjectChange & { readonly own?: true }) | undefined;
     attach(owner: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void }): () => void;
   };
   /** What of the project lists its objects and what reads one, as the person has them: which kinds tell of their changes, and what there is to take back. */
@@ -131,14 +131,14 @@ export interface ChangeWaitsPorts {
    * way that may come to wait for one. Throws when it cannot be told now.
    */
   standing(work: StoredWork): Promise<{ readonly open: ReadonlySet<string>; readonly waiting: ReadonlySet<string>; readonly under_way: boolean }>;
-  /** The person's default text model, for one short judgment. None: none is set up. */
+  /** The person's default text model, for one short judgment; `actions.model_required` where none is set up. None: nothing can be judged here. */
   judge(work: StoredWork): AgentJudgment | undefined;
   /** Whether the person holds back all that runs by itself where the work is: nothing is judged meanwhile. */
   paused(work: StoredWork): boolean;
   /** From here on it is noticed when the person takes one of these back (`createWaitRights`). */
   hold(projectId: string, names: readonly string[]): void;
-  /** Ends these waits of the work and tells the person: what they were to be read by was taken back. */
-  end(work: StoredWork, changeIds: ReadonlySet<string>): Promise<void>;
+  /** Ends these waits of the work, and nothing goes on from them. `taken-back`: what they were to be read by was, and the person is told. */
+  end(work: StoredWork, changeIds: ReadonlySet<string>, why: "deleted" | "taken-back"): Promise<void>;
   /** Has the work asked about once more whether it may go on from what is here. */
   goOn(work: StoredWork): void;
   /** How long changes that come together are gathered. */
@@ -271,7 +271,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   const setAside = (wait: ChangeWait, things: readonly Thing[], unsure: boolean): void => looked(wait, things.map(({ change }) => change), things.map(({ change, context }) => ({ ...objectOf(change, context.title), ...(unsure ? { unsure: true as const } : {}) })));
 
   /** What was told last of the one object it waits for, by whoever did that: its own wait does not hear of what the conversation did. */
-  const standsNow = (wait: ChangeWait, partition: string): ObjectChange | undefined => isOne(wait.to) ? due.last(partition, { plugin_uuid: wait.to.plugin_uuid, kind: wait.to.kind, id: wait.to.id }) : undefined;
+  const standsNow = (wait: ChangeWait, partition: string) => isOne(wait.to) ? due.last(partition, { plugin_uuid: wait.to.plugin_uuid, kind: wait.to.kind, id: wait.to.id }, wait.work_id) : undefined;
 
   /** What can be told without a model: the one object is gone, or stands where it is waited for. Answers what is left to be judged. */
   function plain(wait: ChangeWait, partition: string): ChangeWait | undefined {
@@ -293,14 +293,14 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     // A work that is gone took its rows along; one put away or stopped has none of its waits left.
     if (!work) return;
     const partition = workPartition(work), paused = ports.paused(work), came = !paused && kept.some(({ answer, pending }) => !answer && pending.length) ? await access(work) : undefined;
-    const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [];
+    const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [], own_end = new Set<string>();
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
       if (!open.has(wait.change_id)) { if (!under_way) letGo(wait, partition); continue; }
       if (!waiting.has(wait.change_id) || wait.answer) continue;
-      // One the conversation deleted itself never comes either.
-      const now_stands = wait.pending.length ? undefined : standsNow(wait, partition);
-      if (now_stands?.what === "gone" && now_stands.at >= wait.created_at) { answered(wait, partition, "gone", objectOf(now_stands, wait.title)); continue; }
+      // One the conversation deleted itself never comes, and nobody has to tell it so.
+      const now_stands = standsNow(wait, partition);
+      if (now_stands?.what === "gone" && now_stands.own) { own_end.add(wait.change_id); continue; }
       if (!wait.pending.length) continue;
       // An entry of a work's own is held back until the pause is over, and falls due then.
       if (paused) { remind(wait, partition, at); continue; }
@@ -311,6 +311,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       if (left?.again_at && left.again_at > at) remind(left, partition, left.again_at);
       else if (left) due_now.push(left);
     }
+    if (own_end.size) await ports.end(work, own_end, "deleted");
     if (!due_now.length) return;
     const ids = new Set(due_now.map(({ change_id }) => change_id)), left = () => records.of(workId).filter(wait => ids.has(wait.change_id) && !wait.answer);
     const changes = [...new Map(due_now.flatMap(({ pending }) => pending).map(one => [`${keyOf(one.subject)} ${one.at}`, one])).values()].sort((a, b) => Number(!!a.refused) - Number(!!b.refused) || (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)), so_far: SoFar = { worked: new Set(), told: new Set(), alone: new Map() };
@@ -360,7 +361,10 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     } catch (error) {
       if (stopped.signal.aborted) return;
       // Given up or taken back meanwhile: looked at anew as it stands now.
-      if ((error as { code?: unknown }).code === "assistant.action_revoked") { soon(workId); return; }
+      const { code } = error as { code?: unknown };
+      if (code === "assistant.action_revoked") { soon(workId); return; }
+      // None is set up: that is for the person, and no failure.
+      if (code === "actions.model_required") { later_on("no_model"); return; }
       failures.failed(workId, error);
       later_on("failed");
     }
@@ -436,7 +440,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       // What nobody reads just now, as its plugin is off or being updated, was not taken back.
       const views = await ports.kinds(work), readable = views.filter(({ action }) => isSubjectReader(action));
       const over = waits.filter(({ to, given }) => { const readers = to === "project" ? readable : findSubjectReaders(views, to.kind, { plugin_id: to.plugin_uuid }); return readers.length > 0 && !readers.some(view => given.includes(nameOf(view))); });
-      if (over.length) await ports.end(work, new Set(over.map(({ change_id }) => change_id)));
+      if (over.length) await ports.end(work, new Set(over.map(({ change_id }) => change_id)), "taken-back");
     },
 
     /** What a round that goes on from these may do at most: what every round that began one of them could. */

@@ -449,7 +449,7 @@ export function scheduleClient(host: ScheduleHost): void {
   }
   const stopOther = (row: AutomaticRow) => onOpen(async () => {
     await call("schedule.others.stop", { source: row.source, id: row.id });
-    host.showToast(uiText.text("schedule.other.stopped", { name: row.origin.title }));
+    host.showToast("awaits" in row.when ? uiText.text("schedule.stop.wait-stopped") : uiText.text("schedule.other.stopped", { name: row.origin.title }));
     await loadOthers();
   });
   async function holdAll(until: string | null): Promise<void> {

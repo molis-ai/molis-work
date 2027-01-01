@@ -149,7 +149,7 @@ func handle(_ request: [String: Any]) {
 extension Dictionary where Key == String, Value == Any {
     func originalWindow() throws -> WindowTarget {
         guard let facts = self["expected_window"] as? [String: Any] else {
-            throw HelperError("window.changed", "缺少原应用窗口")
+            throw HelperError("window.changed", "Missing expected_window")
         }
         return try WindowTarget(facts)
     }

@@ -228,7 +228,7 @@ test("real Host: the file tab lists and previews plugin files through the action
     const gone = await fetch(`${origin}/projects/${a.project_id}/side/nothing/side`);
     assert.equal(gone.status, 404);
     assert.match(gone.headers.get("content-type") ?? "", /text\/html/u);
-    assert.match(await gone.text(), /侧栏内容已经不在了/u);
+    assert.match(await gone.text(), /侧栏内容已不存在/u);
 
     // Hidden from this project, a plugin leaves the side panel as it leaves the page: no tab, no files; shown again, back.
     const membership = (hide: boolean) => withHostCatalog({ homeDirectory: home }, catalog => {

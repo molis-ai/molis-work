@@ -359,7 +359,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     firstRun.step_board!.version++;
     const staleReport = (await request(reportPath)).body.report;
     assert.match(staleReport.body_markdown, /历史评价：曾要求返工/);
-    assert.match(staleReport.body_markdown, /当前版本尚待核对/);
+    assert.match(staleReport.body_markdown, /当前版本仍待核对/);
     firstRun.phase = "failed";
     firstRun.step_board!.nodes[0].state = "running";
     const incompleteReport = (await request(reportPath)).body.report;

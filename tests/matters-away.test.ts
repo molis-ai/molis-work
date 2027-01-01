@@ -3,7 +3,7 @@ import test from "node:test";
 import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { createAway } from "../apps/workbench/src/browser/matters/away.js";
+import { createAway, turnsAt } from "../apps/workbench/src/browser/matters/away.js";
 import { asSaid, buildPathView, readPath } from "../apps/workbench/src/browser/matters/model.js";
 import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
 import { createRelationReader, linkedNow, markOf, matterKin, sceneView } from "../apps/workbench/src/browser/matters/relations.js";
@@ -11,12 +11,15 @@ import { renderMenuPath, renderPath } from "../apps/workbench/src/matters-parts.
 import { projectLineNow } from "../apps/workbench/src/arrival/project-line.js";
 import { dayWithin, dayWords, sentences } from "../apps/workbench/src/matters-words.js";
 import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { changedElsewhere, platformChangeReader } from "../apps/workbench/src/browser/shell-event-stream.js";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 
 // The other projects' matters as the personal space's page holds them (122-3 ⑤, specs/work-mainline/contract-design.md §12): what is read when,
 // what is said of a line that did not come, and one row for each matter that waits.
 
 const row = (title: string, way: ProjectLineRow["way"], more: Partial<ProjectLineRow> = {}): ProjectLineRow => ({ title, subjects: [{ kind: "todo_item", id: title }], way, open: null, ...more });
 const project = (id: string, more: Partial<ElsewhereProject> = {}): ElsewhereProject => ({ project_id: id, title: `项目${id}`, joined: true, live: true, line: { read_at: "2026-12-20T02:00:00.000Z", past: null, now: null, rows: [], waiting: 0, yours: 0 }, ...more });
+const stepsIn = ({ line }: ElsewhereProject) => [...line?.now ? [line.now] : [], ...line?.rows ?? []];
 const inChinese = <T>(run: () => T): T => withPagePacks("zh", chinesePagePacks(), run);
 const empty: WorkPath = { done: [], now: [], ahead: [], idle: [], resting: [] };
 
@@ -28,8 +31,9 @@ function page() {
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const call = (_path: string, body: unknown) => new Promise<never>((resolve, reject) => { calls.push({ body: body as { fresh: boolean },
     answer: projects => { resolve({ everything: false, projects } satisfies ElsewhereReadResult as never); return settle(); }, fail: () => { reject(new Error("no")); return settle(); } }); });
-  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); } } as never, () => true, () => false, () => { drawn += 1; });
-  return { away, calls, said, settle, drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
+  let hear: (project: string | null) => void = () => {};
+  const away = createAway({ call, projectId: "personal", toast: (error: unknown) => { said.push(error); }, heardElsewhere: (run: typeof hear) => { hear = run; } } as never, () => true, () => false, () => { drawn += 1; });
+  return { away, calls, said, settle, hear: (project: string | null) => hear(project), drawn: () => drawn, allowed: () => { window.dispatchEvent(new Event("molis:authorization-changed")); return settle(); } };
 }
 
 test("what the settings take back is asked for again at once, not at the next minute", async () => {
@@ -48,6 +52,31 @@ test("what the settings take back is asked for again at once, not at the next mi
   assert.deepEqual(away.read()!.projects, [], "gone, whatever the one before still says");
   await calls[1]!.answer([project("甲")]);
   assert.deepEqual(away.read()!.projects, []);
+});
+
+test("the other projects are read again once one of them changed: not in between, not for one that is not shown, and a busy one no more than once a minute", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-20T02:00:00.000Z") });
+  const { away, calls, hear } = page(), kept = globalThis.document;
+  Object.assign(globalThis, { document: { hidden: false } }); t.after(() => { Object.assign(globalThis, { document: kept }); });
+  Object.assign(globalThis.window, { setTimeout: globalThis.setTimeout });
+  /** Each look asks twice: what was kept, then what the open ones say now. */
+  const looks = () => calls.filter(one => !one.body.fresh).length;
+  away.watch(true); void away.now(); await calls[0]!.answer([project("甲")]); await calls[1]!.answer([project("甲")]);
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(looks(), 1, "nothing changed");
+  hear("乙"); t.mock.timers.tick(60_000);
+  assert.equal(looks(), 1, "not one that is shown here");
+  hear("甲"); hear("甲"); t.mock.timers.tick(700);
+  assert.equal(looks(), 2, "soon after the first change");
+  await calls[2]!.answer([project("甲")]); await calls[3]!.answer([project("甲")]);
+  for (let second = 0; second < 59; second += 1) { hear("甲"); t.mock.timers.tick(1_000); }
+  assert.equal(looks(), 2);
+  t.mock.timers.tick(1_000);
+  assert.equal(looks(), 3, "what came meanwhile is read then");
+  hear(null); away.watch(false); t.mock.timers.tick(120_000);
+  assert.equal(looks(), 3, "a page out of view reads nothing");
+  away.watch(true); hear(null); t.mock.timers.tick(700);
+  assert.equal(looks(), 4, "what was missed is not known, so it is read");
 });
 
 test("choosing waits for every project, also when the page's own reading comes between, and a second press is no second one", async () => {
@@ -91,7 +120,7 @@ test("an open project that does not answer is said not to have, not that it was 
   await calls[3]!.answer([project("甲")]);
   assert.deepEqual(notes(), [["当前没有需要你处理的事项"]]);
   void away.now(); await calls[4]!.answer([project("甲", { live: false, line: null })]);
-  assert.deepEqual(notes(), [["尚未读取。打开该项目一次后，会在这里显示。"]]);
+  assert.deepEqual(notes(), [["还未读取。打开该项目一次后，事项会显示在这里。"]]);
 });
 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {
@@ -240,4 +269,56 @@ test("122-4 what was left open is one of the paused rows, with a way on and a wa
   assert.deepEqual([few.resting.length, few.restingMore, all.resting.length, all.restingMore], [5, 3, 8, 0]);
   assert.match(inChinese(() => renderMenuPath(few, new Map(), false)), /data-mt-resting-more/u);
   assert.match(inChinese(() => renderPath(few)), /data-mt-resting-more[^>]*>[\s\S]*显示其余 3 段对话/u);
+});
+
+test("they are read once more when a time comes that changes what stands here, and after a read that failed until one succeeds; not on a beat", async t => {
+  const start = Date.parse("2026-12-20T02:00:00.000Z");
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: start });
+  const kept = globalThis.document;
+  Object.assign(globalThis, { document: { hidden: false } }); t.after(() => { Object.assign(globalThis, { document: kept }); });
+  const looks = ({ calls }: ReturnType<typeof page>) => calls.filter(one => !one.body.fresh).length, line = project("甲").line!;
+  const at = new Date(start + 5 * 3_600_000).toISOString(), timed = project("甲", { line: { ...line, rows: [{ title: "发布会", subjects: [{ kind: "event", id: "e" }], way: { code: "dated", at } }] } as never });
+  assert.equal(turnsAt(stepsIn(timed), start), Date.parse(at));
+  assert.equal(turnsAt(stepsIn(timed), Date.parse(at)), new Date(start).setHours(24, 0, 0, 0), "then the day is over next");
+
+  const due = page(); Object.assign(globalThis.window, { setTimeout: globalThis.setTimeout });
+  due.away.watch(true); void due.away.now(); await due.calls[0]!.answer([timed]); await due.calls[1]!.answer([timed]);
+  t.mock.timers.tick(5 * 3_600_000 - 1_000);
+  assert.equal(looks(due), 1);
+  t.mock.timers.tick(3_000);
+  assert.equal(looks(due), 2);
+  due.away.watch(false); t.mock.timers.tick(48 * 3_600_000);
+  assert.equal(looks(due), 2, "a page out of view reads nothing");
+
+  const silent = page(); Object.assign(globalThis.window, { setTimeout: globalThis.setTimeout });
+  silent.away.watch(true); void silent.away.now(); await silent.calls[0]!.fail();
+  silent.hear("甲"); t.mock.timers.tick(59_000);
+  assert.equal(looks(silent), 1);
+  t.mock.timers.tick(1_000);
+  assert.equal(looks(silent), 2, "nothing was read yet, so nobody knows whose change it is");
+  await silent.calls[1]!.answer([project("甲")]); await silent.calls[2]!.answer([project("甲", { unread: true })]);
+  t.mock.timers.tick(60_000);
+  assert.equal(looks(silent), 3, "one that is open did not answer");
+  await silent.calls[3]!.answer([project("甲")]); await silent.calls[4]!.answer([project("甲")]);
+  t.mock.timers.tick(10 * 60_000);
+  assert.equal(looks(silent), 3);
+});
+
+test("which words are a change of another project: theirs by name, the Assistant's of any, and none that is this page's own or only an answer", () => {
+  const told = (frame: object) => changedElsewhere({ seq: 1, ...frame } as ShellEventFrame, "own");
+  assert.deepEqual([told({ kind: "attention", partition_id: "a" }), told({ kind: "attention", partition_id: null }), told({ kind: "attention", partition_id: "own" })], ["a", null, undefined]);
+  const invalid = (more: object) => told({ kind: "invalidate", plugin_uuid: "p", topics: ["mainline"], partition_id: "a", ...more });
+  assert.deepEqual([invalid({}), invalid({ topics: ["self"] }), invalid({ reader_partition_id: "own" }), invalid({ partition_id: null }), invalid({ partition_id: "own" })], ["a", undefined, undefined, undefined, undefined]);
+  assert.deepEqual([told({ kind: "directory", partition_id: "a" }), told({ kind: "directory", partition_id: null }), told({ kind: "reset" }), told({ kind: "platform", topic: "sync", partition_id: null })], ["a", undefined, null, undefined]);
+});
+
+test("a page reads a platform topic again for its own project and for the Home, not for another project", () => {
+  let read = 0;
+  const own = platformChangeReader("sessions", () => { read += 1; }, undefined, "a"), frame = (topic: "sessions" | "sync", partition_id: string | null): ShellEventFrame => ({ seq: 1, kind: "platform", topic, partition_id });
+  own.frame(frame("sessions", "b")); own.frame(frame("sync", "a"));
+  assert.equal(read, 0);
+  own.frame(frame("sessions", "a")); own.frame(frame("sessions", null)); own.frame({ seq: 2, kind: "reset" });
+  assert.equal(read, 3);
+  platformChangeReader("sessions", () => { read += 1; }).frame(frame("sessions", "b"));
+  assert.equal(read, 4, "a reader that names no project hears them all");
 });

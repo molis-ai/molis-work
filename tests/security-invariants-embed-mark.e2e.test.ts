@@ -64,9 +64,9 @@ test("114-2 on the tool itself the person points at a part or draws over it: the
   const [x, y] = [box.x + button.box[0] + button.box[2] / 2, box.y + button.box[1] + button.box[3] / 2];
   await mouse("mouseMoved", x, y);
   await browser.waitFor(`document.querySelector('${layer} b')?.textContent === ${JSON.stringify(button.name)}`, WAIT_MS);
-  assert.ok(!await browser.evaluate<boolean>("document.body.innerText.includes('指着「')"), "looking hands nothing over");
+  assert.ok(!await browser.evaluate<boolean>("document.body.innerText.includes('已标注「')"), "looking hands nothing over");
   await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y);
-  await browser.waitFor(`document.body.innerText.includes(${JSON.stringify(`指着「${button.name}」`)})`, WAIT_MS);
+  await browser.waitFor(`document.body.innerText.includes(${JSON.stringify(`已标注「${button.name}」`)})`, WAIT_MS);
 
   // A script of the page's own opens nothing: each press of the person's opens it once, and that one is used up.
   await page.evaluate("document.querySelector('[data-act=show-part]').click()");
@@ -80,7 +80,7 @@ test("114-2 on the tool itself the person points at a part or draws over it: the
   await mouse("mouseReleased", sheet.x + 180, sheet.y + 96);
   await browser.waitFor(`document.querySelector('${layer} [data-mark=done]').disabled === false`, WAIT_MS);
   await browser.evaluate(`document.querySelector('${layer} [data-mark=done]').click()`);
-  await browser.waitFor("document.body.innerText.includes('画在工具上.png')", WAIT_MS);
+  await browser.waitFor("document.body.innerText.includes('页面批注.png')", WAIT_MS);
 
   await open("show-part");
   // While one lies there, no other comes over it, though the person presses for it.

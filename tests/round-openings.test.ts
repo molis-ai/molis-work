@@ -9,6 +9,7 @@ import { at, conversation, finish, goesOn, holds, list, look, read } from "./fix
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { compactionOf } from "./fixtures/compaction.js";
 import { roundOpening, roundSourceTexts } from "./fixtures/round-parts.js";
+import { slowDocuments } from "./fixtures/slow-documents.js";
 
 /** What the conversation keeps of what its rounds opened with (handbook 13.6): `prologue-openings.ts` alone decides what a round tells, what it takes back and what stands. */
 
@@ -127,6 +128,17 @@ test("taken back while a request waits for another source, it is not in that req
   look.slow.set("SLOW", 100); look.gone.add("SLOW");
   setTimeout(() => look.stop(), 20);
   assert.deepEqual([await look.now(), r.texts()], [[], ["SLOW", "ALL_OF_SLOW"]]);
+});
+
+test("one owner asked about several at once: what it took back while another of its own was waited for is not in that request either", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), docs = slowDocuments();
+  await staged(openings, ["QUICK", "SLOW"].map(id => ({ ...doc(id), quotes: [docs.source(id)] })));
+  docs.takes.set("SLOW", 600);
+  setTimeout(() => docs.archived.add("QUICK"), 300);
+  const gone = await openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: () => false, goneSources: async (quotes, during) =>
+    (await docs.gone(quotes.map(({ subject }) => subject.id), 15_000, during === "archived" ? undefined : during)).map(docs.source) });
+  assert.deepEqual(gone.map(({ name }) => name), ["record:QUICK"]);
+  assert.deepEqual(docs.calls, [["QUICK", "SLOW"], ["SLOW"], ["QUICK"]]);
 });
 
 test("of two owners that both take long, neither's answer is older when the request goes out than it takes to give one more", async () => {

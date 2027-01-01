@@ -28,8 +28,8 @@ const isDue = (next: AgentContinuationView | undefined): boolean => next?.state 
 
 type Ports = Pick<AssistantHostParts, "serveStarts"> & {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
-  /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. `changes`: the waits for something to appear or change that it takes up. */
-  start(work: StoredWork, from: { readonly rounds: readonly string[]; readonly changes?: readonly AgentCollaborationWait[] } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
+  /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. `changes`: the waits for something to appear or change that it takes up. `persons_part`: it was the person's to bring about. `handed`: the runtime has the round. */
+  start(work: StoredWork, from: { readonly rounds: readonly string[]; readonly changes?: readonly AgentCollaborationWait[]; readonly persons_part?: true; handed(): void } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
   nothingBack?: AssistantDelegations["nothingBack"];
   sdkReturn?: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["returnGuard"];
@@ -236,12 +236,15 @@ export class AssistantContinuations {
     if (session.recovery || session.latest_run && !agentRoundOver(session.latest_run)) return laterAnswer("agent.session_busy");
     // Something that appeared or changed has it go on only while the person lets what runs by itself go on, and never past what they said that no round has read (S-continuation-start).
     // What was over at about the same time is taken up by the same round, so what holds for one of them holds for that round.
-    const changes = [view, ...await Promise.all((request.together ?? []).map(id => this.#read(work, id)))].flatMap(one => one?.wait && waitsForChange(one.wait) ? [one.wait] : []);
-    const change = changes.length > 0, paused = () => change && !!this.ports.pausedThere?.(work);
+    const all = [view, ...await Promise.all((request.together ?? []).map(id => this.#read(work, id)))].flatMap(one => one?.wait ? [one.wait] : []), changes = all.filter(waitsForChange);
+    // One the runtime has begins, whatever the person does from then on.
+    let handed = false;
+    const paused = () => !handed && changes.length > 0 && !!this.ports.pausedThere?.(work);
     /** What is not started now: asked about once more when the pause is over, or as the work stands then. */
     const notNow = () => { if (!paused()) return laterAnswer("assistant.work_changed"); this.ports.afterPause?.(work); return laterAnswer("assistant.automatic_paused"); };
     if (paused()) return notNow();
-    if (change) {
+    // It never goes on by itself from something it waited for past what they said: that may be just what changes it. What it handed out comes back all the same.
+    if (all.some(one => one.by !== "app" && !one.background_subtasks && !one.conditions.some(personsPart))) {
       // A queue nobody could read says nothing of what is in it. A note of the Host's in it has no text: only what the person wrote is asked about.
       if (!session.queued_inputs) return { later: { code: "assistant.queue_unread", again: true } };
       if (session.queued_inputs.some(({ text }) => text)) { this.ports.held?.(work, unreadFirst(work.title)); return { refused: { code: "assistant.unread_words", text_key: "workbench.assistant.error.unread-words" } }; }
@@ -270,7 +273,7 @@ export class AssistantContinuations {
     this.enter(work.work_id);
     entered = true;
     try {
-      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(change ? { changes } : {}), ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
+      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(changes.length ? { changes } : {}), ...(wait?.conditions.some(personsPart) ? { persons_part: true as const } : {}), handed: () => { handed = true; }, ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : laterAnswer("assistant.not_started");
     } catch (error) {

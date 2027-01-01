@@ -90,7 +90,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   onRevoked?(listener: () => void): () => void;
   /** What of the side panel the person lets their AI use now. */
   surfaces?(): readonly import("./assistant-given.js").Surface[];
-  /** One short judgment on the person's default text model, told apart from any round. None: no text model is set up. */
+  /** One short judgment on the person's default text model, told apart from any round. Refused with `actions.model_required` while none is set up. */
   judge?(work: StoredWork): import("@molis-ai/molis-work-service-agent-host").AgentJudgment | undefined;
   homeDirectory?: string;
   /** The plugins of a space that take work an AI hands out, after the person's yes. */

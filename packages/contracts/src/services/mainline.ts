@@ -87,7 +87,8 @@ export interface WorkLineEvent extends WorkEvent {
   suggestion?: WorkItemNextStep;
 }
 /** The line, with the task table its events were placed with (the caller's own rows and the table's own issues: one read for both). */
-export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string }
+/** `tasks`: this source answers for what the plugin has under way. */
+export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string; tasks?: true }
 export interface WorkLineReadResult { slices?: WorkLineSlice[]; events: WorkLineEvent[]; table: BackgroundTasksReadResult; issues: MainlineIssue[] }
 
 /** One command of one row, as the reader was given it. It is run only if the provider, asked again, still offers exactly this. */
@@ -323,7 +324,7 @@ export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, propertie
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
-const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
+const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume", "end"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string" } },
   required: ["role", "action", "input", "summary"] } as const;
 
 const count = { type: "integer", minimum: 0 } as const;
@@ -379,7 +380,7 @@ export const mainlineActions = {
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineReadRequest>()(WORK_LINE_READ_SCHEMA),
     output_schema: { type: "object", properties: { slices: { type: "array", items: { type: "object",
-      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, revision: { type: "string" } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id"] } },
+      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, revision: { type: "string" }, tasks: { const: true } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id"] } },
       events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"] } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
   contains: { capability_id: "mainline.line.contains", operation: "query", action: { ...metadata,
     title: "Check a work timeline event", description: "Check whether the object is still on a timeline the person can read within the current time range.",
@@ -424,10 +425,10 @@ export const mainlineActions = {
    * The command's action is then called as the caller, so its own audience, permissions and diagnostics apply; only the person may ask.
    */
   command: { capability_id: "background.tasks.command", operation: "command", action: { ...metadata,
-    title: "Control a background task", description: "Recheck that the task provider still offers this stop, pause or resume command, then invoke its specified action as the person.",
+    title: "Control a background task", description: "Recheck that the task provider still offers this stop, pause, resume or end command, then invoke its specified action as the person.",
     kind: "operation", effect: "local_write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"] } as const),
-    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
+    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume", "end"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
   /**
    * Answer what a task asks: the provider is asked again, and the answer is run only if the task still asks exactly this and still
    * offers it. The answer's action is the provider's own and is called as the caller; only the person may ask.

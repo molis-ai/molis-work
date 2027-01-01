@@ -84,7 +84,8 @@ export function drawOrigin(page: Page, data: SessionData): void {
   if (place.parentElement !== turns || place.previousElementSibling !== after) { if (after) after.after(place); else turns.prepend(place); }
   const title = from.session && (sessionTitle(from.session) || uiText.text("coding.session.untitled")), busy = roundActive(page) || sessionSending(page), own = from.apart && s.worktree;
   const env = s.state.environment_readiness;
-  const separable = env?.workspace_id === s.workspaceId && env?.status !== "unavailable" && env?.separable === true;
+  // Git creates a folder from the project root, never from a worktree shared with the parent.
+  const separable = !s.worktree && env?.workspace_id === s.workspaceId && env?.status !== "unavailable" && env?.separable === true;
   const key = JSON.stringify([title, from.session?.archived, from.rounds, from.apart, s.worktree?.canonical_path, busy, separable]);
   if (place.dataset.drawn === key) return;
   place.dataset.drawn = key;

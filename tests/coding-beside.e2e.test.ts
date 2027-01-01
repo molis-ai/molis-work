@@ -244,6 +244,18 @@ test("115-5: where both would change one file the person says which way, over th
   assert.equal(await left.evaluate(`document.querySelector("[data-coding-turns]").textContent.includes("下拉框")`), false);
   await c.shot("fork-apart");
 
+  // A branch of this branch shares its worktree. A clean project root cannot supply that tree's uncommitted work.
+  const trees = await c.home.call<{ worktrees: { canonical_path: string }[] }>(c.project, `/api/plugins/${CODING_PLUGIN_ID}/workspaces/${c.home.workspaceId}/worktrees`);
+  const tree = trees.body.worktrees[0]!.canonical_path;
+  await writeFile(join(tree, file), "export const sessions = [2];\n");
+  await c.page.viewport(2160, 900);
+  await right.click("[data-coding-fork]");
+  const nested = await c.half(2, 3);
+  await nested.waitFor(`document.querySelector("[data-coding-fork-origin]")?.textContent.includes(${JSON.stringify(words("coding.fork.same-folder"))})`, 20_000);
+  await nested.waitFor(`document.querySelector("[data-coding-workspace-label]")?.title === ${JSON.stringify(tree)}`, 20_000);
+  assert.equal(await nested.evaluate(`Boolean(${ownButton})`), false, "a nested branch cannot split the project root instead of its shared worktree");
+  await c.shot("fork-shared-worktree");
+
   await right.click("[data-coding-fork-folder=back]");
   await right.waitFor(`${origin}.includes(${JSON.stringify(words("coding.fork.same-folder"))})`, 20_000);
   // A change nobody committed would not come along: that way out is not offered, and the words can be taken back.

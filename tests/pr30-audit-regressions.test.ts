@@ -21,6 +21,14 @@ function walkTs(dir: string): string[] {
   return out;
 }
 
+// Only details.problems[].text_key. Plugin declaration tests exercise these messages and the outer refusal.
+const movedDetails = new Set([
+  "common.plugin-declaration.moved-invalid", "common.plugin-declaration.moved-same-table",
+  "common.plugin-declaration.moved-repeated", "common.plugin-declaration.moved-synced",
+  "common.plugin-declaration.moved-table-missing", "common.plugin-declaration.moved-column-missing",
+  "common.plugin-declaration.moved-key-repeats", "common.plugin-declaration.moved-key-type",
+]);
+
 test("P1-31: SDK refusals use SHARED_REFUSAL_TEXT_KEYS and no SDK text key belongs to workbench.*", () => {
   const root = join(process.cwd(), "packages/plugin-sdk/src");
   const offenders: string[] = [];
@@ -34,13 +42,6 @@ test("P1-31: SDK refusals use SHARED_REFUSAL_TEXT_KEYS and no SDK text key belon
     "subject-pages.ts",
   ]);
   const hostManifestKeys = new Set(["common.plugin-manifest.unknown-top-level-field"]);
-  // Only details.problems[].text_key. Plugin declaration tests exercise these messages and the outer refusal.
-  const movedDetails = new Set([
-    "common.plugin-declaration.moved-invalid", "common.plugin-declaration.moved-same-table",
-    "common.plugin-declaration.moved-repeated", "common.plugin-declaration.moved-synced",
-    "common.plugin-declaration.moved-table-missing", "common.plugin-declaration.moved-column-missing",
-    "common.plugin-declaration.moved-key-repeats", "common.plugin-declaration.moved-key-type",
-  ]);
   for (const file of walkTs(root)) {
     const source = readFileSync(file, "utf8");
     const base = file.split("/").at(-1) ?? "";
@@ -229,6 +230,7 @@ test("3C #14: refuseDeclarations adds English message and localized overflow cod
     (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "plugin.declaration_invalid");
+      assert.equal(error.text_key, "common.error.invalid");
       const problems = error.details?.problems as readonly { code?: string; reason: string; text_key?: string; text_args?: { count?: number } }[];
       assert.equal(problems.length, 31);
       assert.equal(problems[0]?.reason, "Route r0 has invalid method");
@@ -243,6 +245,6 @@ test("3C #14: refuseDeclarations adds English message and localized overflow cod
   );
   for (const lang of ["en", "zh", "ja"]) {
     const data = JSON.parse(readFileSync(join(process.cwd(), `apps/workbench/resources/locales/${lang}.json`), "utf8")) as { messages: Record<string, string> };
-    assert.ok(data.messages["common.plugin-declaration.more-problems"], `${lang} missing overflow key`);
+    for (const key of ["common.plugin-declaration.more-problems", ...movedDetails]) assert.ok(data.messages[key], `${lang} missing ${key}`);
   }
 });

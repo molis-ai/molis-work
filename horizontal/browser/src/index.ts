@@ -5,3 +5,4 @@ export { createPersonPageLook } from "./person-page.js";
 export { locateBrowser, type LocatedBrowser } from "./locate.js";
 export { FIXED_BROWSER, fetchFixedBrowser, fetchHomeBrowser, homeBrowser, lendHomeBrowser, type FetchFixedBrowserOptions, type FixedBrowserArchive, type FixedBrowserRelease, locateFixedBrowser } from "./fixed-browser.js";
 export { browserErrors, isBrowserError } from "./errors.js";
+export { askFramed } from "./surface-observation.js";

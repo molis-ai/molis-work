@@ -53,7 +53,8 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
   await world.send(draft, "Make a counter");
   await world.until(() => told["goes on by itself"] !== undefined && told.unknown !== undefined, 60_000);
   for (const [what, code] of [["lead records", "actions.missing"], ["other draft", "draft_missing"], ["delete", "actions.missing"], ["goes on by itself", "requirements_locked"], ["member", "actions.missing"],
-    ["not run", "qa_unfounded"], ["old build", "qa_unfounded"], ["carried from nowhere", "qa_unfounded"], ["unknown", "requirement_unknown"]] as const) assert.ok(told[what]!.includes(code), `${what}: ${told[what]}`);
+    ["old build", "qa_unfounded"]] as const) assert.ok(told[what]!.includes(code), `${what}: ${told[what]}`);
+  for (const what of ["not run", "carried from nowhere", "unknown"]) assert.match(told[what]!, /recorded[\\":\s]+false/u, `${what}: ${told[what]}`);
   const { requirements } = await world.qa(draft);
   assert.deepEqual(requirements.map(({ statement, result }) => [statement, result]), [["It counts", null]]);
   assert.equal(world.drafts.version(other), null, "the other draft was not built");

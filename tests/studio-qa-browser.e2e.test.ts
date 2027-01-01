@@ -14,7 +14,10 @@ import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PRO
   StudioDrafts, StudioQa, type StudioQaState, type PluginStudioPorts } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
+import { measureLayout } from "../apps/local-host/dist/plugin-studio/qa-layout.js";
+import { createFrameAssets } from "../apps/local-host/dist/web-assets.js";
 import { writeHandbookPlugin } from "./fixtures/handbook-plugin.js";
+import { LAYOUT_PAGES } from "./fixtures/layout-pages.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 
 // S-studio-qa-browser with a real browser: QA reads and uses a page drawn in the preview's sandboxed frame, and nothing but that preview loads.
@@ -47,7 +50,9 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
       const box = document.createElement("div");
       box.innerHTML = '<style>@media(max-width:330px){.total-probe { overflow:hidden; white-space:nowrap; width:10px; }}'
         + '[data-resolved-theme=dark] .balance-probe { color:#222; background:#222; }</style>'
-        + '<div class="total-probe">Total amount 2956</div><div class="balance-probe">Outstanding balance</div>';
+        + '<div class="total-probe">Total amount 2956</div><div class="balance-probe">Outstanding balance</div><p class="old">An old note</p><button type="button" class="tell">Tell me</button><button type="button" class="drop">Drop it</button>';
+      box.querySelector(".tell")!.addEventListener("click", () => host.showToast("Kept for you", { undo: () => undefined }));
+      box.querySelector(".drop")!.addEventListener("click", () => box.querySelector(".old")!.remove());
       host.root.append(box);
     }`);
   // It also works with other plugins for the person, so its page is answered in the person's name.
@@ -108,8 +113,15 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   const dim = await check(3, [{ kind: "layout", shows: "Outstanding balance" }]);
   assert.deepEqual(dim.verification?.steps[0]?.layout?.filter(sample => sample.issues.includes("contrast")).map(sample => sample.theme), Array(5).fill("dark"));
   assert.deepEqual(records.state(build_uuid, version).requirements.map(one => one.result), ["passed", "passed", "failed", "failed"]);
-  assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, "Middlemarch", call), false,
+  assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: node(typed, "Add") }, { words: "Middlemarch" }, call), "already",
     "a result that was already visible cannot certify a second press");
+  const press = async (name: string, change: { readonly words: string; readonly goes?: true }) => qa.check(of, preview.preview_url!, { action: "click", node: node(await qa.look(of, preview.preview_url!, call), name) }, change, call);
+  const gone = async () => { for (let i = 0; i < 100 && /Said outside the page/u.test(await qa.look(of, preview.preview_url!, call)); i++) await new Promise(resolve => setTimeout(resolve, 100)); };
+  // What the workbench says for the page is said around it, and only for a while: said again, it is news again.
+  for (let time = 0; time < 2; time++) { await gone(); assert.equal(await press("Tell me", { words: "Kept for you" }), "met"); }
+  assert.equal(await press("Drop it", { words: "An old note", goes: true }), "met");
+  assert.equal(await press("Drop it", { words: "An old note", goes: true }), "already", "what is not there cannot go");
+  await gone();
   let page = "";
   for (let i = 0; i < 100 && !/Middlemarch/u.test(page.split("Visible text:")[1] ?? ""); i++) page = await qa.look(of, preview.preview_url!, call);
   assert.match(page.split("Visible text:")[1]!, /Middlemarch/u, page);
@@ -133,6 +145,11 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.match(page, /scroll position 0\/[1-9]/u, "and the page says that there is more");
   await seen(/Middlemarch/u, () => qa.act(of, preview.preview_url!, { action: "scroll" }, call));
   await seen(/Volume 24\b/u, () => qa.act(of, preview.preview_url!, { action: "scroll", to: "up" }, call));
+  // What is out of sight is scrolled to for the measuring, and the page is where it was afterwards.
+  const far = await qa.measure(of, preview.preview_url!, "Middlemarch", call);
+  assert.deepEqual(far?.filter(({ issues }) => issues.includes("missing")), []);
+  assert.match(await qa.look(of, preview.preview_url!, call), /scroll position 0\/[1-9]/u);
+  assert.equal(await qa.measure(of, preview.preview_url!, "Middle", call), null, "a part of a name is not on the page");
 
   for (let i = 0; i < 100 && !frames.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual([...frames[0]!.subarray(0, 2)], [0xff, 0xd8], "a picture");
@@ -168,4 +185,29 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.equal(over, 1, "whoever still watched is told that it is over, and whoever left is not");
   assert.equal(qa.viewOf(draft.build_uuid), null);
   assert.equal(qa.mayWatch(draft.build_uuid, view, key), false);
+});
+
+test("QA's measuring lets through what a person can read and reach, and finds what they cannot, in every width and theme", { timeout: 240_000, skip: locateBrowser() ? false : "no Chrome-family browser here" }, async t => {
+  const pages = Object.entries(LAYOUT_PAGES), asset = createFrameAssets(), escaped = (html: string) => html.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  const framed = (html: string, origin: string) => `<!doctype html><html lang="en" data-theme="light" data-resolved-theme="light"><head><meta charset="utf-8"><link rel="stylesheet" href="${origin}/assets/molis-work-plugin-base.css">`
+    + "<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>[data-work-surface]{position:relative;width:100%;height:100%;min-width:0}</style>"
+    + `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/feature-charts.css"></head><body class="immersive-workbench"><section class="desktop-work-surface plugin-stage-shell" data-ui-client-root data-work-surface="x">${html}</section>`
+    + '<script>document.querySelector("[data-open]")?.showModal()</script></body></html>';
+  const server = createServer((request, response) => { void (async () => {
+    const { pathname } = new URL(request.url!, "http://pages"), page = pages[Number(pathname.slice(1))]?.[1];
+    if (await asset(request, response, pathname)) return;
+    response.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
+    response.end(page && `<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts" srcdoc="${escaped(framed(page.html, origin))}"></iframe>`);
+  })(); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = loopbackOrigin((server.address() as { port: number }).port), profile = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-layout-"))), browser = new BrowserHost({ homeDirectory: profile }), shown = browser.page("layout");
+  t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); rmSync(profile, { recursive: true, force: true }); });
+  await shown.ensure();
+  for (const [at, [name, { says, finds = [], where }]] of pages.entries()) await t.test(name, async () => {
+    assert.equal((await shown.navigate(`${origin}/${at}`))?.problem, undefined);
+    for (const words of says) for (const { width, theme, issues } of await measureLayout(shown, words, () => undefined)) {
+      const wrong = (!where?.width || where.width.includes(width)) && (!where?.theme || where.theme === theme);
+      assert.deepEqual([width, theme, words, [...issues].sort()], [width, theme, words, wrong ? [...finds].sort() : []]);
+    }
+  });
 });

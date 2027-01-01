@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import type { HostSurfaceObservationKind, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import type { BrowserPageSession } from "./browser-page.js";
 import { browserErrors } from "./errors.js";
 import { coverPng } from "./png-cover.js";
 import { SENSITIVE_AUTOCOMPLETE, placesToCover } from "./surface-cover.js";
@@ -25,7 +27,25 @@ export function contentFrame(tree: FrameTreeNode | undefined, framed: boolean): 
   return typeof drawn?.frame?.id === "string" && drawn.frame.id ? drawn.frame.id : undefined;
 }
 
-async function isolatedContext(session: BrowserSurfaceSession, frameId: string, worldName: string): Promise<number> {
+// Built from the type-checked program beside it, as the outline's are (`surface-nodes.ts`).
+const MEASURE = readFileSync(new URL("./surface-measure.js", import.meta.url), "utf8").trim();
+
+/**
+ * Asks the one document a page frames about words on it (`programs/surface-layout.ts`): whether it says them (`says`), whether a person can read
+ * them there (`shows`), or how they and its controls stand in a theme (`measure`). Only this fixed program runs, in a world of its own; the words
+ * are an argument, never code.
+ */
+export async function askFramed(session: BrowserPageSession, ask: "says" | "shows" | "measure", words: string, theme?: "light" | "dark"): Promise<unknown> {
+  const { frameTree } = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode }, frame = frameTree?.childFrames?.length === 1 ? contentFrame(frameTree, true) : undefined;
+  if (!frame) throw browserErrors.load_failed("The framed document is gone", { key: "common.error.unavailable" });
+  const answer = await session.send("Runtime.callFunctionOn", { executionContextId: await isolatedContext(session, frame, "molis-surface-measure"), functionDeclaration: MEASURE,
+    arguments: [{ value: ask }, { value: words }, { value: theme }], returnByValue: true, awaitPromise: true });
+  session.assertCurrent();
+  if (answer.exceptionDetails || !answer.result || typeof answer.result !== "object" || !("value" in answer.result)) throw browserErrors.load_failed("The page could not be measured", { key: "common.error.unavailable" });
+  return answer.result.value;
+}
+
+async function isolatedContext(session: Pick<BrowserPageSession, "send" | "assertCurrent">, frameId: string, worldName: string): Promise<number> {
   const world = await session.send("Page.createIsolatedWorld", { frameId, worldName });
   session.assertCurrent();
   if (!Number.isInteger(world.executionContextId)) {

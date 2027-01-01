@@ -9,11 +9,11 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { HostSurfaceAction, HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { homeBinding, hostLog, runWithLocale, secretMatches, trackHostListener } from "@molis-ai/molis-work-host-base";
-import { type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxRef, studioErrors } from "@molis-ai/molis-work-plugin-studio";
+import { type StudioQaBrowserPort, type StudioQaChange, type StudioQaStep, type StudioSandboxRef, studioErrors } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
 import { isWebLocale, WEB_LOCALES } from "../web-locale.js";
-import { containsVisible, measureLayout } from "./qa-layout.js";
+import { measureLayout, pageSays } from "./qa-layout.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
 /**
@@ -159,24 +159,26 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     return this.#read(shown, call.signal);
   }
 
-  async check(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, shows: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<boolean> {
+  async check(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, { words, goes = false }: StudioQaChange, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<"met" | "unmet" | "already"> {
     const shown = await this.#open(sandbox, address, call);
     const current = () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); };
+    // What is told outside the page goes by itself after a while, so it is no sign that something went from the page.
+    const beside = async () => !goes && (await outside(shown.page)).told.some(told => plain(told) === plain(words));
     // Use the token from the last observation. Another look would retire it before the press.
-    if (await containsVisible(shown.page, shows, current)) return false;
+    if ((await pageSays(shown.page, "says", words, current) || await beside()) !== goes) return "already";
     await this.act(sandbox, address, step, call);
     const until = Date.now() + DRAWS_WITHIN_MS;
     do {
       current();
-      if (await containsVisible(shown.page, shows, current)) return true;
+      if (goes ? !await pageSays(shown.page, "says", words, current) : await pageSays(shown.page, "shows", words, current) || await beside()) return "met";
       await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
     } while (Date.now() < until);
-    return false;
+    return "unmet";
   }
 
   async measure(sandbox: StudioSandboxRef, address: string, shows: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }) {
-    const shown = await this.#open(sandbox, address, call);
-    return measureLayout(shown.page, shows, () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); });
+    const shown = await this.#open(sandbox, address, call), current = () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); };
+    return await pageSays(shown.page, "says", shows, current) ? measureLayout(shown.page, shows, current) : null;
   }
 
   async download(signal?: AbortSignal): Promise<{ name: string; version: string }> {
@@ -353,16 +355,20 @@ const keyOf = ({ build_uuid, conversation }: StudioSandboxRef): string => conver
 const unavailable = (message: string) => studioErrors.qa_browser_page(message, { key: "workbench.plugin-studio.error.qa-browser-page" });
 const target = async ({ driver, context }: ReadyShown) => ({ identity: await driver.identity(context), scope: await driver.scope(context), assertCurrent: () => context.assertCurrent() });
 
+const plain = (words: string): string => words.replace(/\s+/gu, " ").trim();
+
 /** Whoever watches a page hears that it is gone. */
 function goneFrom({ watched }: Shown): void { for (const over of [...watched]) over(); watched.clear(); }
 
-/** What the preview's own document says of the page it frames. */
-async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: boolean; error: string; said: string }> {
+/** What the preview's own document says of the page it frames. `said`: the notices that are drawn there now, `told` each with its parts, since a notice offers what can be done about it beside what it tells. */
+async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: boolean; error: string; said: string; told: string[] }> {
   const session = await page.session();
+  // The regions a screen reader is spoken to through keep their last words, long after the notice itself is gone.
   const { result } = await session.send("Runtime.evaluate", { returnByValue: true, expression: `(() => { const { studioSandboxReady, studioSandboxError } = document.body?.dataset ?? {};
-    const said = [...document.querySelectorAll('[role="status"],[role="alert"]')].filter(item => !item.hidden && !item.matches('[data-studio-sandbox-error]')).map(item => item.innerText.trim()).filter(Boolean).join('\\n');
-    return { ready: studioSandboxReady !== undefined || document.querySelector('[data-studio-sandbox-no-client]') !== null, error: studioSandboxError ?? '', said }; })()` }) as { result?: { value?: { ready: boolean; error: string; said: string } } };
-  return result?.value ?? { ready: false, error: "", said: "" };
+    const notices = [...document.querySelectorAll('[role="status"],[role="alert"]')].filter(item => item.checkVisibility() && !item.matches('[data-studio-sandbox-error],[data-mw-announce]')), wordsOf = item => item.innerText.trim();
+    return { ready: studioSandboxReady !== undefined || document.querySelector('[data-studio-sandbox-no-client]') !== null, error: studioSandboxError ?? '',
+      said: notices.map(wordsOf).filter(Boolean).join('\\n'), told: notices.flatMap(item => [item, ...item.children]).map(wordsOf) }; })()` }) as { result?: { value?: { ready: boolean; error: string; said: string; told: string[] } } };
+  return result?.value ?? { ready: false, error: "", said: "", told: [] };
 }
 
 /** One step of QA's as the browser's own: a control is pressed where it is now, and typing replaces what a field holds. */

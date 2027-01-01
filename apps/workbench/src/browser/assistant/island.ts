@@ -491,7 +491,7 @@ export function createAssistant(host: Host) {
     subtasks: () => {
       const sdk = session.view && session.view.work.work_id === session.curId && session.view.sdk_subtasks && session.view.sdk_subtasks.children || [];
       return [...session.works.filter((work) => work.delegated_by && !work.delegated_by.taken_back_at && !work.archived).map((work) => ({ parent: { kind: WORK_KIND, id: work.delegated_by!.work_id }, subject: { kind: WORK_KIND, id: work.work_id },
-        key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: mounted.session.works.find(w => w.work_id === work.work_id) ? subtaskPhaseLabel(work.pending_control ?? work.state) : "" })),
+        key: JSON.stringify([work.work_id]), title: work.title, ring: ringState(work.state), step: subtaskPhaseLabel(work.pending_control ?? work.state) })),
         ...sdk.map((child) => ({ parent: { kind: WORK_KIND, id: session.curId }, key: JSON.stringify([session.curId, child.parent_run.run_id, child.subagent_id]), title: child.role_name || child.role_id, 
           ring: ringState(child.queued ? "queued" : child.state), step: subtaskPhaseLabel(child.queued ? "queued" : child.state) }))];
     },

@@ -185,12 +185,13 @@ test("a reply only clears the words sent, leaving the next edit ready to submit"
   const hand: BoardHand = { at: "write" }, at = take(hand, async () => ({ node: "revised", told: true }));
   const first = "写说明", next = "写说明，附上图";
   assert.equal(await at.write(["[data-step-words]"], first, next), next);
-  const place = { querySelector: () => null } as unknown as HTMLElement;
+  const area = { value: next }, place = { querySelector: () => area } as unknown as HTMLElement;
   keepHand(place, hand, tasks, {});
+  area.value += "  周五";
   keepHand(place, hand, [task("revised", "queued", { changeable: true })], {});
-  assert.deepEqual([hand.at, hand.words], ["revised", next]);
-  assert.equal(await at.write(["[data-step-words]"], next), "");
-  assert.deepEqual(at.sent, [{ kind: "rename", node: "write", title: first }, { kind: "rename", node: "revised", title: next }]);
+  assert.deepEqual([hand.at, hand.words], ["revised", next + "  周五"]);
+  assert.equal(await at.write(["[data-step-words]"], area.value), "");
+  assert.deepEqual(at.sent, [{ kind: "rename", node: "write", title: first }, { kind: "rename", node: "revised", title: next + "  周五" }]);
 });
 
 test("what came of a change stands under the step it was about, not after the last one", async () => {

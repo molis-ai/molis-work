@@ -335,7 +335,7 @@ export async function readWorkLine(caller: ActionCallContext, client: MainlineCl
   const revisions = new Map(answers.map(answer => [answer.view, answer.revision]));
   const slices = selected.flatMap(view => view.availability.available && view.provider.plugin_id && (isWorkEventSource(view) || isTaskSource(view)) ? [{
     ...referenceOf(view), plugin_uuid: view.provider.plugin_id, partition_id: view.provider.project_id ?? null,
-    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }),
+    ...(revisions.get(view) === undefined ? {} : { revision: revisions.get(view) }), ...(isTaskSource(view) ? { tasks: true as const } : {}),
   }] : []);
   return { ...(slices.length ? { slices } : {}), events: rankWorkLineEvents(events), table, issues: [...issues, ...table.issues, ...scope?.issues ?? []] };
 }

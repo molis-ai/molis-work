@@ -697,8 +697,8 @@ function codingBackgroundTasksOf(sessions: readonly CodingBackgroundSession[], s
       commands: (session.commands ?? []).map(command => ({ role: "stop", action: { capability_id: "coding.background.stop" },
         input: { session_id: session.session_id, task_id: command.task_id }, summary: command.summary }) as BackgroundTaskCommand).concat(
         // Steps that are only left over are not under way: the session keeps them for when the person goes on.
-        !beforeRestart && UNDER_WAY.has(session.state) || session.commands?.length || subtasks
-          ? [{ role: "end", action: { capability_id: "coding.sessions.end" }, input: { session_id: session.session_id }, summary: title || uiText.text("coding.home-background.open-session") }] : []),
+        !beforeRestart && (UNDER_WAY.has(session.state) || session.commands?.length || subtasks)
+          ? [{ role: "end", action: { capability_id: "coding.sessions.end" }, input: { session_id: session.session_id }, summary: uiText.text("coding.action.sessions-end.title") }] : []),
       decisions: [],
       ...(agentSession && ids?.length ? { held_reviews: { session_id: agentSession, ids } } : {}),
       open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || uiText.text("coding.home-background.open-session"), label: uiText.text("coding.home-background.open-session") } };

@@ -193,9 +193,17 @@ function fillGroupMenu(
   add(globalThis.t.text("workbench.tab-workspace-menus.ungroup"), "x", "ungroup", () =>
     workspace.ops.ungroup(workspace.state, paneId, group.id),
   );
-  add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", () =>
-    workspace.ops.closeGroup(workspace.state, paneId, group.id),
-  );
+  add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", () => {
+    workspace.places.closing(
+      (state) => workspace.ops.closeGroup(state, paneId, group.id),
+      () => {
+        workspace.ops.closeGroup(workspace.state, paneId, group.id);
+        workspace.panes.apply();
+        workspace.panes.persist();
+      },
+    );
+    return false;
+  });
   return name;
 }
 

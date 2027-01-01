@@ -1,8 +1,8 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
-import { closeAsked } from "./close-working.js";
-import type { Pane, Tab, Workspace } from "./ports.js";
+import { closeAsked, goesWith } from "./close-working.js";
+import type { Pane, Tab, Workspace, WorkspaceState } from "./ports.js";
 
 type PlacesWorkspace = Workspace;
 
@@ -381,17 +381,26 @@ export function createPlaces(workspace: PlacesWorkspace) {
             : pane.viewPlugin === detail.surface || pane.tabs.some((tab) => tab.plugin === detail.surface))),
     );
   });
+  /** What the person closes: asked about first where work would stop with it. `apply` is the same close, on the arrangement it is given. */
+  const closing = (apply: (state: WorkspaceState) => unknown, close: () => void) =>
+    closeAsked(goesWith(workspace.state, apply), { route: workspace.host.route, say: (words) => workspace.showToast?.(words) }, close);
   return {
     coverLabel,
     leaveCoverDirectory,
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
-    /** The person's own close, which asks first where work would stop with the tab. `after`: once it is closed. */
+    closing,
+    /** The person's own close of a tab. `after`: once it is closed, unless they went on somewhere else while its work was being stopped. */
     closeByPerson(paneId: string, tabId: string | undefined, after?: () => void) {
-      const pane = workspace.panes.paneById(paneId);
-      closeAsked(workspace.state, workspace.ops, { route: workspace.host.route, say: (words) => workspace.showToast?.(words) }, pane, pane?.tabs.find((tab) => tab.id === tabId), () => {
-        closeTabBackInWorkspace(workspace, paneId, tabId);
-        after?.();
-      });
+      const from = document.activeElement;
+      closing(
+        (state) => tabId && workspace.ops.closeTab(state, paneId, tabId),
+        () => {
+          // It can have been moved to the other half meanwhile.
+          const pane = workspace.state.panes.find((one) => one.tabs.some((tab) => tab.id === tabId));
+          closeTabBackInWorkspace(workspace, pane?.id ?? paneId, tabId);
+          if (!document.activeElement || document.activeElement === document.body || document.activeElement === from) after?.();
+        },
+      );
     },
     rememberTab,
     announcePlace,

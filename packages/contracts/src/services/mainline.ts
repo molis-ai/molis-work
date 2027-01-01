@@ -87,7 +87,8 @@ export interface WorkLineEvent extends WorkEvent {
   suggestion?: WorkItemNextStep;
 }
 /** The line, with the task table its events were placed with (the caller's own rows and the table's own issues: one read for both). */
-export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string }
+/** `tasks`: this source answers for what the plugin has under way. */
+export interface WorkLineSlice extends Required<ActionReference> { plugin_uuid: string; partition_id: string | null; revision?: string; tasks?: true }
 export interface WorkLineReadResult { slices?: WorkLineSlice[]; events: WorkLineEvent[]; table: BackgroundTasksReadResult; issues: MainlineIssue[] }
 
 /** One command of one row, as the reader was given it. It is run only if the provider, asked again, still offers exactly this. */
@@ -379,7 +380,7 @@ export const mainlineActions = {
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineReadRequest>()(WORK_LINE_READ_SCHEMA),
     output_schema: { type: "object", properties: { slices: { type: "array", items: { type: "object",
-      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, revision: { type: "string" } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id"] } },
+      properties: { plugin_uuid: { type: "string" }, partition_id: { type: ["string", "null"] }, provider_id: { type: "string" }, capability_id: { type: "string" }, revision: { type: "string" }, tasks: { const: true } }, required: ["plugin_uuid", "partition_id", "provider_id", "capability_id"] } },
       events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"] } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
   contains: { capability_id: "mainline.line.contains", operation: "query", action: { ...metadata,
     title: "Check a work timeline event", description: "Check whether the object is still on a timeline the person can read within the current time range.",

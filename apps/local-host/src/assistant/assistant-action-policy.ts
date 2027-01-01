@@ -127,12 +127,17 @@ function scopedWork(store: AssistantStore, scope: ConnectorSetupCheckScope): Sto
 
 /** `molis.change-arrived` (S-27): reads only the answer the Assistant keeps for that wait of that very conversation. It calls no action and no model, and needs no service running. */
 const assistantChangeChecker = (home: string) => changeArrivedChecker({ async kept(scope, change_id) {
-  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+  let db: ReturnType<typeof openHomeSqliteDatabase> | undefined;
   try {
+    db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
     const store = new HostAssistantStore(db, undefined, () => activePermissionService(home)), work = scopedWork(store, scope), wait = store.changeWaits.get(change_id);
     if (wait?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation has no such wait", { text_key: "common.error.forbidden" });
     return wait.answer?.outcome;
-  } finally { db.close(); }
+  } catch (error) {
+    // A library that cannot be read just now says no to nobody: this look tells nothing, and the next one reads it again.
+    if (error instanceof ActionError && error.code === "actions.forbidden") throw error;
+    throw new ActionError("actions.conflict", "What is kept of the wait cannot be read now", { text_key: "common.error.unavailable", cause: error });
+  } finally { db?.close(); }
 } });
 
 /** The factory is shared by the composition root and isolated integration verification. */

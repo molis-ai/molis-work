@@ -11,7 +11,7 @@ import { arrivalAsk } from "../horizontal/assistant/dist/assistant-change-waits.
 import { CHANGE_WAIT_QUESTIONS, type ChangeWaitQuestion } from "./fixtures/change-wait-questions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const askOf = ({ waits_for, object, came }: ChangeWaitQuestion) => arrivalAsk([{ wait: { waits_for, ...(object ? { title: object } : {}) }, among: came.map((_, at) => `t${at + 1}`) }],
+const askOf = ({ waits_for, object, came }: ChangeWaitQuestion) => arrivalAsk([{ waits_for, becomes: object !== undefined, among: came.map((_, at) => `t${at + 1}`) }],
   came.map(({ kind, happened, title, text }, at) => ({ key: `t${at + 1}`, change: { subject: { plugin_uuid: "p", kind, id: `o${at}` }, what: happened === "appeared" ? "made" : "changed", at: `2027-01-04T0${at + 1}:00:00.000Z` }, context: { title, content: text } })));
 
 test("120-4 every question has one right answer among what came, half of them that none is it, and most are kept from whoever words the instruction", () => {
@@ -20,7 +20,7 @@ test("120-4 every question has one right answer among what came, half of them th
     assert.ok(question.right === "none" || question.came[question.right], question.id);
     const { questions: { w1 }, material } = askOf(question);
     assert.deepEqual(Object.keys(w1!.options), [...question.came.map((_, at) => `t${at + 1}`), "none", "cannot_tell"], question.id);
-    assert.ok(question.came.every(({ text }) => !w1!.instructions.includes(text)) && Object.keys(JSON.parse(material) as object).length === question.came.length, `${question.id}: what came is material, never part of the instruction`);
+    assert.ok(question.came.every(({ title, text }) => !w1!.instructions.includes(text) && (question.waits_for.includes(title) || !w1!.instructions.includes(title))) && Object.keys(JSON.parse(material) as object).length === question.came.length, `${question.id}: what came is material, never part of the instruction`);
   }
   const none = CHANGE_WAIT_QUESTIONS.filter(({ right }) => right === "none").length, held = CHANGE_WAIT_QUESTIONS.filter(({ use }) => use === "held").length;
   assert.ok(Math.abs(none - CHANGE_WAIT_QUESTIONS.length / 2) <= 2, `${none} of ${CHANGE_WAIT_QUESTIONS.length}`);

@@ -5,7 +5,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { agentRoundOver, type AgentActionReviewControl, type AgentBoardChange, type AgentBoardChangeResult, type AgentBoardStepWork, type AgentDelegation, type AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_PLUGIN_ID, assistantRoundOpen, assistantStateUnknown, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantChanges, type AssistantContextSnapshot, type AssistantControl, type AssistantHeldDraft, type AssistantNameable, type AssistantRecovery, type AssistantRoundsPage, type AssistantSendInput, type AssistantSendResult, type AssistantWork, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { nameableRoles, withManagedBillingTask } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService, AssistantMemoryBindingProjection } from "@molis-ai/molis-work-service-memory";
@@ -535,9 +535,9 @@ function wireAssistantCollaborators(
     given: async work => (await (await ports.authority(work)).actions?.(RUNTIME))?.discover().then(views => views.map(({ capability_id, provider: { provider_id } }) => actionKey({ capability_id, provider_id }))) ?? [],
     reads: onlyReads, keptFromAi: (work, { kind, id }) => ports.keptFromAi?.(workPartition(work), { kind, id }) ?? false, paused, goOn: work => { void continuations.again(work).catch(error => hostLog.warn("assistant", "waited_not_asked_again", error)); }, judge: work => ports.judge?.(work),
     standing: async work => {
-      const waits = (await continuations.waits(work)).flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ? [{ change_id, waiting: wait.state === "waiting" }] : [])), state = await reads.stateSafely(work);
-      if (assistantStateUnknown(state)) throw assistantErrors.state("Whether the conversation still waits cannot be told now", { key: "common.error.unavailable" });
-      return { open: new Set(waits.map(one => one.change_id)), waiting: new Set(waits.filter(one => one.waiting).map(one => one.change_id)), under_way: assistantRoundOpen(state) };
+      // The round first: one that ends between the two reads has registered its wait by the second.
+      const latest = await reads.latestRun(await ports.host(), work), waits = (await continuations.waits(work)).flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ? [{ change_id, waiting: wait.state === "waiting" }] : []));
+      return { open: new Set(waits.map(one => one.change_id)), waiting: new Set(waits.filter(one => one.waiting).map(one => one.change_id)), under_way: !!latest && !agentRoundOver(latest) };
     } });
   continuations.signal.addEventListener("abort", () => changeWaits.close(), { once: true });
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), inLine: work => delegations.inLine(work), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),

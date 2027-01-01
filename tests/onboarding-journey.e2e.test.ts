@@ -712,7 +712,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await go(`${NEW}&name=${encodeURIComponent(LONG_NAME)}`); await waitFor(on("ask"));
   assert.deepEqual(await evaluate(skipLabels), ["跳过，创建空项目", "跳过，创建空项目"]);
   await page.view(390);
-  assert.deepEqual(await evaluate(skipLabels), ["建空项目", "跳过，创建空项目"]);
+  assert.deepEqual(await evaluate(skipLabels), ["创建空项目", "跳过，创建空项目"]);
   await navigate(() => click("#cx-skip"));
   const [made] = (await page.projects()).filter(project => project.name === LONG_NAME);
   assert.equal(await evaluate("location.pathname"), `/projects/${made!.id}/`, "named as it was asked for in the project list");

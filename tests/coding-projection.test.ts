@@ -19,9 +19,9 @@ const groups = (html: string) => html.split("<section").slice(1).map(group => [/
 const line = (html: string, id: string) => /class="mw-item__end">([\s\S]*?)<\/li>/.exec(html.slice(html.indexOf(`data-coding-session="${id}"`)))![1]!;
 
 test("等你的在最前，在做的其次，其余按时间；没有的组不画", () => {
-  assert.deepEqual(groups(draw(SESSIONS)), [["等你", ["s2"]], ["在做", ["s1", "s5"]], ["最近", ["s3", "s4"]]]);
+  assert.deepEqual(groups(draw(SESSIONS)), [["待你处理", ["s2"]], ["进行中", ["s1", "s5"]], ["最近", ["s3", "s4"]]]);
   assert.deepEqual(groups(draw([SESSIONS[2]!])), [["最近", ["s3"]]]);
-  assert.deepEqual(groups(draw([{ ...SESSIONS[2]!, checkpoint_busy: true }])), [["等你", ["s3"]]], "一次等你看过才回退的，也是等你");
+  assert.deepEqual(groups(draw([{ ...SESSIONS[2]!, checkpoint_busy: true }])), [["待你处理", ["s3"]]], "一次等你看过才回退的，也是等你");
 });
 
 test("只有本人能了结的才算等你：失败和暂停都不算", () => {
@@ -33,7 +33,7 @@ test("只有本人能了结的才算等你：失败和暂停都不算", () => {
 test("一行只说它所在的组没说的：在做和做完的不重复状态，失败、等什么、暂停写出来", () => {
   const html = draw(SESSIONS);
   assert.doesNotMatch(line(html, "s1"), /进行中/); assert.match(line(html, "s1"), /让首次使用不再卡在连接/, "关联了目标的写目标名");
-  assert.match(line(html, "s2"), /data-tone="waiting"[^>]*>.*等你决定/s);
+  assert.match(line(html, "s2"), /data-tone="waiting"[^>]*>.*待你决定/s);
   assert.doesNotMatch(line(html, "s3"), /mw-rails__fact/);
   assert.match(line(html, "s4"), /data-tone="failed"[^>]*>.*失败/s);
   assert.match(line(html, "s5"), /已暂停/);

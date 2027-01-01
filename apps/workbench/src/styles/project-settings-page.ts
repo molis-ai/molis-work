@@ -172,6 +172,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
       flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 15px; white-space: normal; overflow-wrap: anywhere;
     }
     :is(body.project-preferences-page, .settings-stage) .settings-content { padding: 24px 24px 48px; scrollbar-gutter: auto; }
+    .assistant-capability-effect { white-space: normal; overflow-wrap: anywhere; }
     .project-preferences-chrome:has(+ .settings-shell .kit-reading-bar) { display: none; }
     body.project-preferences-page .settings-content:has(.kit-reading-bar) { padding-top: 0; }
     body.project-preferences-page .kit-reader:has(.kit-reading-bar) { grid-template-columns: minmax(0,1fr); }

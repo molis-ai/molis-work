@@ -38,7 +38,7 @@ export const ROLE_CREATION_STYLES = SKILL_CARD_STYLES + `
   .roles-index { min-width: 0; }
   .roles-study { display: none; }
   .roles-preference { padding-top: 8px; border-top: 1px solid var(--line); }
-  .roles-preference .mw-select { max-width: min(42cqi, 244px); }
+  .roles-preference .mw-select { max-width: min(100%, 244px); }
   .roles-page .roles-library summary { display: flex; width: 100%; padding-block: 12px; font-size: 14px; color: var(--ink-soft); justify-content: space-between; }
   .roles-page .roles-library summary:hover { color: var(--ink); }
   .roles-index .roles-row:last-child { border-bottom: none; }
@@ -240,7 +240,7 @@ export const ROLE_CREATION_STYLES = SKILL_CARD_STYLES + `
   }
   @container role-editor (max-width: 520px) {
     .roles-opening h2 { font-size: 20px; }
-    .roles-drawer[data-role-view] .roles-drawer__foot { flex-wrap: nowrap; gap: 12px; }
+    .roles-drawer[data-role-view] .roles-drawer__foot:not(:has(.roles-where, .roles-btns, .roles-ask)) { flex-wrap: nowrap; gap: 12px; }
     .roles-drawer[data-role-view] .roles-impact { font-size: 12px; }
     .roles-drawer[data-role-view] .roles-drawer__foot kbd { display: none; }
     .roles-drawer[data-role-view] .roles-drawer__foot > .mw-btn { padding-inline: 12px; max-width: 52%; white-space: normal; line-height: 1.5; }

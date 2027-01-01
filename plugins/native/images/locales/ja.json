@@ -29,7 +29,7 @@
     "images.compose.size-help": "選べるサイズは選択したサービスとモデルによって異なります。",
     "images.compose.size-placeholder": "空欄で提供元の既定値（例：1024x1024、2K）",
     "images.compose.submitting": "送信中…",
-    "images.compose.unconfirmed": "送信結果を確認できませんでした（自動再試行しません）。生成履歴を更新してタスクが作成されたか確認してください。未作成の場合、もう一度「画像を生成」を押しても直前のリクエストが再利用され、重複は作成されません。",
+    "images.compose.unconfirmed": "送信結果が未確認です（自動再試行しません）。生成履歴を更新してタスクが作成されたか確認してください。未作成の場合、もう一度「画像を生成」を押しても直前のリクエストが再利用され、重複は作成されません。",
     "images.compose.describe": "説明を先に書く",
     "images.directory.name": "画像",
     "images.directory.summary": "説明文から画像を生成・管理・ダウンロードできます。",
@@ -40,7 +40,7 @@
     "images.error.request": "リクエストを完了できませんでした。しばらくしてからもう一度お試しください。",
     "images.error.shelf": "シェルフに追加できませんでした。",
     "images.error.account-disconnected": "今回の画像生成に使ったサービスまたはキーが無効になりました。再生成する前に、提供元で利用状況を確認してください。",
-    "images.error.busy": "画像を生成中のタスクが {count} 件あります。いずれかが完了するか、この端末での待機を停止してから次の画像を生成してください。",
+    "images.error.busy": "画像を生成中のタスクが {count} 件あります。いずれかが完了するか、このコンピューターでの待機を停止してから次の画像を生成してください。",
     "images.error.connection-unavailable": "この画像モデルは現在利用できません。「設定 › モデル設定」でキーとアドレスを確認してください。",
     "images.error.copy-required": "編集するには、先にコピーを保存してください。",
     "images.error.dimensions": "Gemini API はアスペクト比、OpenAI 互換 API は画像サイズを指定してください。",
@@ -58,7 +58,7 @@
     "images.error.job-not-found": "この生成履歴が見つかりません。",
     "images.error.original-missing": "元の画像が見つからないか、データが欠けているため、履歴は削除しませんでした。",
     "images.error.picture-without-recipe": "この画像は単独で保存されたため、対応する画像生成タスクはありません。",
-    "images.error.running": "生成が終わるまで待つか、この端末での待機を停止してから履歴を削除してください。",
+    "images.error.running": "生成が終わるまで待つか、このコンピューターでの待機を停止してから履歴を削除してください。",
     "images.error.service-required": "利用できる画像モデルがまだありません。「設定 › モデル設定」で追加してください。",
     "images.error.sync-busy": "このコンピューターで画像を生成中です。完了してから同期してください。",
     "images.failure.interrupted": "このコンピューターでの処理が中断され、提供元での結果は未確認です（自動再試行しません）。提供元の利用状況を確認してから、新たに生成するか判断してください。",
@@ -178,11 +178,11 @@
     "images.permission.images-generate.reason": "新しい画像生成タスクを開始、またはこのコンピューターでの待機を停止します",
     "images.permission.images-read.reason": "現在のプロジェクトの画像生成タスク・履歴・生成済み画像を読み取ります",
     "images.permission.model-invoke.reason": "画像生成を明示的に実行したとき、選択した画像生成サービスを呼び出します",
-    "images.permission.model-read.reason": "モデル設定の画像モデルを確認するため（アドレスとキーは見えません）",
+    "images.permission.model-read.reason": "モデル設定の画像モデルを確認します（アドレスとキーは表示されません）",
     "images.permission.storage-private.reason": "プロジェクトの生成履歴と画像ファイルをこのコンピューターに保存します",
     "images.search.record-title": "生成履歴",
     "images.files.default-folder": "生成された画像",
     "images.notification.unfinished": "画像生成が未完了です",
-    "images.notification.unfinished-about": "この端末で生成画像を受信できなかったときに通知します"
+    "images.notification.unfinished-about": "このコンピューターで生成画像を受信できなかったときに通知します"
   }
 }

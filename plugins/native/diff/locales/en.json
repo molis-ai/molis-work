@@ -82,7 +82,7 @@
     "diff.notice.proposed-delete": "Proposed file deletion",
     "diff.review.applied": "Applied this turn",
     "diff.review.failed": "An error occurred while applying this change",
-    "diff.review.unknown": "It’s unclear whether this change was applied. Check the file.",
+    "diff.review.unknown": "Outcome unconfirmed: couldn’t verify whether this change was applied. Check the file.",
     "diff.review.pending": "Awaiting approval",
     "diff.review.rejected": "Rejected and not applied",
     "diff.review.cancelled": "Canceled and not applied",

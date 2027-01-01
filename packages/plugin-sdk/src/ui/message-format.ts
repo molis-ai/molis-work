@@ -1,3 +1,4 @@
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { type TextArg, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fillMessage } from "../json-value.js";
 
@@ -63,9 +64,8 @@ function momentOf(at: string): Moment | null {
 function todayUtcDay(now: number, timeZone?: string): number {
   const today = new Date(now);
   if (!timeZone) return Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(today);
-  const part = (type: string) => Number(parts.find(item => item.type === type)?.value);
-  return Date.UTC(part("year"), part("month") - 1, part("day"));
+  const [year, month, day] = formatLocalDate(today, timeZone).split("-").map(Number);
+  return Date.UTC(year!, month! - 1, day!);
 }
 
 function relativeText(moment: Moment, locale: Locale, now: number, timeZone?: string): string {

@@ -15,6 +15,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { partitionEnablementSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectCatalogSyncSelection } from "./platform-sync-catalog.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { fixedVersionsCollection } from "./plugin-sync-database.js";
 import { assertProjectSyncChildren, type ProjectDeletionService } from "./project-deletion-service.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -52,6 +53,7 @@ const catalogTitles = new Map<string, () => string>([
 ]);
 
 type PluginWords = (namespace: string) => PluginTextReader | null;
+type CollectionTitle = (namespace: string) => string | null;
 type SyncStatus = ReturnType<PersonalSync["status"]>;
 type SyncProblems = SyncStatus["error"];
 type PresentedProblems = { error: string | null; problems: SyncProblems };
@@ -62,12 +64,25 @@ type PresentedCollection = SyncCollection & {
   failures: PresentedItem<SyncCollection["failures"][number]>[];
 };
 
-export function presentSyncProblems(problems: SyncProblems, pluginWords: PluginWords): PresentedProblems {
+function localizedCollectionTitle(namespace: string | undefined, fallback: string, collectionTitle?: CollectionTitle, collectionId?: string): string {
+  const platformTitle = namespace ? catalogTitles.get(namespace)?.() : undefined;
+  if (platformTitle) return platformTitle;
+  const discoveredTitle = namespace ? collectionTitle?.(namespace) : null;
+  if (discoveredTitle) return discoveredTitle;
+  const suffix = ` · ${fixedVersionsCollection.title}`;
+  if ((collectionId === fixedVersionsCollection.id || collectionId === undefined) && fallback.endsWith(suffix)) {
+    return `${fallback.slice(0, -fixedVersionsCollection.title.length)}${readWorkbenchText("workbench.settings-storage.fixed")}`;
+  }
+  return fallback;
+}
+
+export function presentSyncProblems(problems: SyncProblems, pluginWords: PluginWords, collectionTitle?: CollectionTitle): PresentedProblems {
   const error = problems?.map(({ code, collection, namespace, details }) => {
     const plugin = namespace ? () => pluginWords(namespace) : undefined;
     const message = readSyncReason(code, { count: details?.count, collection_id: details?.collection_id, plugin });
     const reasons = details?.reasons?.map(reason => readSyncReason(reason, { plugin })) ?? [];
-    return [(namespace && catalogTitles.get(namespace)?.()) || collection, message, ...reasons].filter(Boolean).join(" · ");
+    const title = collection ? localizedCollectionTitle(namespace, collection, collectionTitle) : (namespace && (catalogTitles.get(namespace)?.() ?? collectionTitle?.(namespace))) || "";
+    return [title, message, ...reasons].filter(Boolean).join(" · ");
   }).join("\n") ?? null;
   return { error, problems };
 }
@@ -77,16 +92,17 @@ export function presentSyncReason<T extends { reason: string; waiting?: boolean 
   return { ...item, reason_code: code, reason: readSyncReason(code, { waiting: item.waiting, plugin }) };
 }
 
-export function presentSyncStatus(status: SyncStatus, pluginWords: PluginWords): Omit<SyncStatus, "error" | "collections"> & PresentedProblems & { collections: PresentedCollection[] } {
+export function presentSyncStatus(status: SyncStatus, pluginWords: PluginWords, collectionTitle?: CollectionTitle): Omit<SyncStatus, "error" | "collections"> & PresentedProblems & { collections: PresentedCollection[] } {
   const collections = status.collections.map(row => {
-    const plugin = () => pluginWords(syncNamespace(row.selection));
+    const namespace = syncNamespace(row.selection);
+    const plugin = () => pluginWords(namespace);
     return {
-      ...row, title: catalogTitles.get(syncNamespace(row.selection))?.() ?? row.title,
+      ...row, title: localizedCollectionTitle(namespace, row.title, collectionTitle, row.selection.collection_id),
       conflicts: row.conflicts.map(item => presentSyncReason(item, plugin)),
       failures: row.failures.map(item => presentSyncReason(item, plugin)),
     };
   });
-  return { ...status, ...presentSyncProblems(status.error, pluginWords), collections };
+  return { ...status, ...presentSyncProblems(status.error, pluginWords, collectionTitle), collections };
 }
 
 export interface CatalogSyncLifecycle { service: ProjectDeletionService; assertChildrenSettled(projectId: string): void; refreshChildren?(): Promise<void> }

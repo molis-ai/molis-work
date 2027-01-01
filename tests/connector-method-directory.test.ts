@@ -129,7 +129,7 @@ test("ASC-28: MCP method facts distinguish authentication from OAuth client regi
   assert.match(github.mcp?.note ?? "", /认证方式：OAuth 或 Bearer/);
   assert.match(github.mcp?.note ?? "", /OAuth 客户端注册要求仅供参考/);
   assert.match(mcp("notion").mcp?.note ?? "", /认证方式：OAuth。/);
-  assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需鉴权。/);
+  assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需认证。/);
 });
 
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {

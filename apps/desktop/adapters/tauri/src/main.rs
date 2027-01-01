@@ -229,7 +229,7 @@ fn grant_host_capabilities(app: &tauri::AppHandle) {
     }
     for capability in host_port::capabilities(port) {
         if let Err(error) = app.add_capability(capability) {
-            eprintln!("Molis Work 页面授权未装上：{error}");
+            eprintln!("Molis Work page capability not installed: {error}");
             return;
         }
     }
@@ -1861,7 +1861,7 @@ fn main() {
       }
       #[cfg(target_os = "macos")]
       if let Err(error) = drop_wheel_macos::install(app.handle()) {
-        eprintln!("Molis Work 轮盘未装上：{error}");
+        eprintln!("Molis Work drop wheel not installed: {error}");
       }
       #[cfg(target_os = "macos")]
       clipboard_watch_macos::install(app.handle().clone());
@@ -1869,7 +1869,7 @@ fn main() {
       system_notices_watch_macos::install(app.handle());
       #[cfg(target_os = "macos")]
       if let Err(error) = shelf_hotkeys_macos::install(app.handle()) {
-        eprintln!("Molis Work 热键未装上：{error}");
+        eprintln!("Molis Work global shortcuts not installed: {error}");
       }
       Ok(())
     })

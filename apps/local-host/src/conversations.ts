@@ -279,7 +279,7 @@ function toolLooked(tool: Tool, whole: boolean): ConversationSource {
  * its to say, and it takes out keys itself. Those of the projects joined to the personal space are asked for there alone (`elsewhere`).
  */
 async function outsideSessions(ports: ConversationPorts, caller: ActionCallContext, query: string | undefined, { limit, elsewhere, all = false, after = null, of }: { limit: number; elsewhere: boolean; all?: boolean; after?: string | null; of?: ReadonlySet<string> }): Promise<{ found: ConversationFound[]; next: string | null; sources: ConversationSource[] }> {
-  const name = tryUiText("workbench.conversations.outside-tools") ?? "Outside tools", project_id = caller.project_id!, view = all ? "all" as const : "project" as const;
+  const name = tryUiText("workbench.conversations.outside-tools") ?? "External tools", project_id = caller.project_id!, view = all ? "all" as const : "project" as const;
   const project_title = (await ports.partitions()).find(one => one.project_id === project_id)?.display_name ?? "";
   const row = (session_key: string, title: string | null, tool: { entry_id: string; display_name: string }, last_activity_at: string, passages: ConversationPassage[]): ConversationFound =>
     ({ conversation: session_key, outside: true, title: title ?? "", with: localizedToolName(tool.entry_id, tool.display_name), project_id, project_title: all ? "" : project_title, last_activity_at, passages, more: 0 });

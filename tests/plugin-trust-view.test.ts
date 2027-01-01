@@ -38,7 +38,7 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
   for (const [lang, change, access] of [
     ["zh", "安装包声明的作者由 Calendar Studio 变为 molis-samples", "包括已登录的外部账号"],
     ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts"],
-    ["ja", "作者が Calendar Studio から molis-samples に変わります", "ログイン済みの外部アカウントも含まれます"],
+    ["ja", "作者が Calendar Studio から molis-samples に変わります", "サインイン済みの外部アカウントも含まれます"],
   ] as const) {
     const words = workbenchText(lang);
     const uninstall = words["workbench.settings-plugins.uninstall-first"]!;

@@ -93,7 +93,7 @@ test("under a comment that begins with /molis stands what became of it, while th
   assert.deepEqual(page(own()), ["检测到后将自动开始处理。", false]);
   assert.deepEqual(page(own({ at: "2026-12-22T00:00:00Z" })), ["发表于启用自动执行之前，不会自动运行。", true]);
   assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: "要修的文件在 pickup 分支上，先切过去才能修。" }] }), ["未执行：要修的文件在 pickup 分支上，先切过去才能修。", true]);
-  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["未自动开始。如需处理，可点「去修复」。", true], "this computer stopped right as it was to begin");
+  assert.deepEqual(page(own(), { taken: [{ id: "n1", refused: null }] }), ["未自动开始。需要处理时，可选择「去修复」。", true], "this computer stopped right as it was to begin");
   assert.deepEqual(page(own(), { on: false }), [null, true], "off, the person can still have it done by a press");
   for (const [note, said] of [["stranger", /非你本人发表/u], ["edited", /发表后被编辑过/u], ["folded", /已被折叠隐藏/u], ["unseen", /不可见的隐藏内容/u], ["empty", /未填写具体要求/u]] as const) {
     const [words, button] = page(own({ note, mine: note !== "stranger" }));
@@ -219,7 +219,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.
   for (const none of [{ fixes: null }, { fixes: fixes({ takers: [] }) }, { fixes: fixes(), detail: detail({ here: true, mine: false }) }]) assert.deepEqual(starts(none), []);
   assert.deepEqual(starts({ fixes: fixes(), starting: "check:phone" }), [["thread:t1", false]], "one at a time");
-  for (const [more, said] of [[{ detail: detail({ here: false }) }, /请先切换到该分支。 切换到此分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /修改了项目规则文件/u], [{ detail: detail({ here: true, files_total: 140 }) }, /共改动 140 个文件，无法完整检查/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /请先拉取更新后再修复/u], [{ fixes: fixes({ takers: [{ ...taker, here: false }] }) }, /其他文件夹/u]] as [Partial<State>, RegExp][]) {
+  for (const [more, said] of [[{ detail: detail({ here: false }) }, /请先切换到这个分支。 切换到此分支/u], [{ detail: detail({ here: true, rules: ["AGENTS.md"] }) }, /修改了项目规则文件/u], [{ detail: detail({ here: true, files_total: 140 }) }, /共改动 140 个文件，无法完整检查/u], [{ fixes: fixes({ local: { ...local, head: "x", behind: true } }) }, /请先拉取更新后再修复/u], [{ fixes: fixes({ takers: [{ ...taker, here: false }] }) }, /其他文件夹/u]] as [Partial<State>, RegExp][]) {
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }
@@ -238,7 +238,7 @@ test("what can be fixed is offered on one's own pull request where it can be don
   assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, beside: ["pnpm-lock.yaml"] }] }) })), /pnpm-lock\.yaml 也发生了变化，无法确认是否属于本次修复，不会一并提交/u);
   const away = { detail: detail({ here: false, head: "pickup" }) };
   assert.deepEqual(ships(away), [[], null, false], "what is not committed goes along to another branch, and is not pushed there");
-  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*请先切换到该分支再提交并推送/u);
+  assert.match(words(drawn({ ...open, ...away, fixes: fixes({ fixes: [done] }) })), /这些改动属于 pickup 分支.*请先切换到这个分支再提交并推送/u);
   assert.deepEqual(ships({ waits: "other" }), [[["fix-ship", false]], "修复检查「phone」", false], "one review at a time");
   assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
   assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);

@@ -75,7 +75,7 @@ test("an issue is named by the one card its prompt declares, until the person cl
 
   // Issues has no AI of its own: it is on this card's list and on no other's.
   const issues = async (card: string) => (await readersOf(f.web, card)).find(one => one.reader === ISSUES);
-  assert.deepEqual(await issues(NAMING), { reader: ISSUES, name: (await issues(NAMING))!.name, opens: true, because: "asked", reason: "给问题起名时，照你的命名习惯来" });
+  assert.deepEqual(await issues(NAMING), { reader: ISSUES, name: (await issues(NAMING))!.name, opens: true, because: "asked", reason: "生成问题标题时，按你的命名习惯处理" });
   assert.equal(await issues(`${TALK}/notices`), undefined);
   const listed = async () => { const { opens, closed, only } = (await f.web.get<{ who: MemoryReaderCards[] }>("/api/memory/choices?scope=personal")).who.find(one => one.reader === ISSUES)!; return [opens, closed, only]; };
   assert.deepEqual(await listed(), [["对话"], [], ["命名习惯"]]);

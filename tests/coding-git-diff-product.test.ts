@@ -37,7 +37,8 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
   assert.ok(write, JSON.stringify(settled.body));
   assert.deepEqual([write.receipt.status, write.receipt.source?.kind === "policy" ? write.receipt.source.owner : write.receipt.source?.kind, write.receipt.effect_settled, write.receipt.effect_error],
     ["approved", "agent.folder-write", true, null]);
-  assert.equal(f.requests.length, 3); assert.equal(await readFile(join(f.directory, "note"), "utf8"), after);
+  // The fourth is the one look at what nothing has checked before the round ends (115-7).
+  assert.equal(f.requests.length, 4); assert.equal(await readFile(join(f.directory, "note"), "utf8"), after);
   assert.equal(await git("show", ":note"), before, "the SDK writer did not stage its file");
   const fixedCoding = await f.call<{ reference: ArtifactReference; change: CodingChangeSet }>(project, coding + `/sessions/${session.body.session.session_id}/runs/${run.ref.run_id}/changeset`, {});
   assert.equal(fixedCoding.status, 200, JSON.stringify(fixedCoding.body)); assert.ok(fixedCoding.body.reference);

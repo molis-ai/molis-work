@@ -24,7 +24,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
-import { workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-connections.js";
+import { workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-rows.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";

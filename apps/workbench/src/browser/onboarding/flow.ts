@@ -86,13 +86,12 @@ function createFlowConversation(
     planAhead(): boolean;
     works(): string;
     running(): boolean;
-    saidWish(): boolean;
     asking(): Asking | undefined;
     watch(ms: number): void;
   },
 ) {
   const { selection, page, progress, choices, render, sources, saves, requests } = host;
-  const { journeyOf, pack, proposal, planAt, planAhead, works, running, saidWish, asking, watch } = helpers;
+  const { journeyOf, pack, proposal, planAt, planAhead, works, running, asking, watch } = helpers;
 
   const folderOf = (kind: SourceKind) => selection.grants[kind]?.path?.split("/").filter(Boolean).pop() ?? "";
   function tell(text: string, purpose = false) {
@@ -159,11 +158,11 @@ function createFlowConversation(
     if (journey.phase === "selecting" && selection.picked().length) return read();
     return openPlanOrTalk();
   }
-  function openPlanOrTalk() {
-    if (planAhead()) return adoption.openPlan();
+  function openPlanOrTalk(hasPlan = planAhead()) {
+    if (hasPlan) return adoption.openPlan();
     page.at = "talk";
     const { wish } = journeyOf();
-    return wish?.trim() && !saidWish() ? tell(wish, true) : tell(say("workbench.arrange.from-materials"));
+    return wish?.trim() ? tell(wish, true) : tell(say("workbench.arrange.from-materials"));
   }
   async function answer() {
     const { pick } = journeyOf(), picked = pack();
@@ -201,13 +200,9 @@ function createFlowConversation(
     if (journeyOf().phase === "failed") await reopen();
     const journey = journeyOf();
     // Their own words take the place of the scene picked before, and of where it was to go. In a conversation the Host drops it as it takes them.
-    const same = !journey.pick && proposal();
+    const same = !journey.pick && !!proposal();
     if (journey.pick || journey.phase === "selecting" && !same) choices.personal = null;
-    if (journey.phase !== "selecting") {
-      if (same) return adoption.openPlan();
-      page.at = "talk";
-      return journey.wish?.trim() ? tell(journey.wish, true) : tell(say("workbench.arrange.from-materials"));
-    }
+    if (journey.phase !== "selecting") return openPlanOrTalk(same);
     delete journey.pick;
     if (same) journey.previewed = true;
     await saves.save();
@@ -290,8 +285,10 @@ export function createFlow(host: FlowHost) {
   const awaited = () => state.before !== null && (lastRound(state.talk)?.run_id ?? "") === state.before;
   const works = () => (selection.existing() ? inProject(journeyOf().project_id) : "") + "/api/assistant/works/" + encodeURIComponent(journeyOf().arrangement!.work_id!);
   const running = () => { const round = lastRound(state.talk); return Boolean(round && !isTerminalAgentPhase(round.phase) && !questionOf(state.talk)); };
-  const saidWish = () => (journeyOf().arrangement?.wish ?? "") === (journeyOf().wish ?? "").trim();
-  const proposal = () => saidWish() ? journeyOf().arrangement?.proposal ?? null : null;
+  const proposal = () => {
+    const { wish, arrangement } = journeyOf();
+    return (arrangement?.wish ?? "") === (wish ?? "").trim() ? arrangement?.proposal ?? null : null;
+  };
   const proposalAt = () => { const at = proposal()?.source; return !at ? "" : [at.kind === "draft" ? at.draft_id + "@" + at.revision : sceneIdOf(at), journeyOf().arrangement?.replaced?.change_id].join("#"); };
   const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.scene_id : proposalAt();
   const pack = () => state.packs.find(one => sceneIdOf(one.source) === journeyOf().pick?.scene_id);
@@ -302,7 +299,7 @@ export function createFlow(host: FlowHost) {
 
   const adoption = createAdoption({ ...host, packs: () => state.packs, space: () => state.space, journeyOf, pack, proposal, planAt, planAhead });
   const watch = (ms: number) => { clearTimeout(state.timer); if (!document.hidden) state.timer = window.setTimeout(() => void look(), ms); };
-  const conv = createFlowConversation(host, state, replies, adoption, { journeyOf, pack, proposal, planAt, planAhead, works, running, saidWish, asking, watch });
+  const conv = createFlowConversation(host, state, replies, adoption, { journeyOf, pack, proposal, planAt, planAhead, works, running, asking, watch });
 
   async function look() {
     const id = selection.journey?.id, mine = ++state.turn;

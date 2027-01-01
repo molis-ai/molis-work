@@ -245,6 +245,15 @@ test("118-3 the same scene proposed again opens again, with what the person chan
   assert.equal(round.said.at(-1), "写代码，不用推送");
 });
 
+test("118-3 the current purpose goes with the materials", async t => {
+  const round = openRound(t), { flow, selection } = round;
+  await round.start("办放映会"); await round.proposes(draft("screening"));
+  await flow.back(); selection.journey!.wish = "写代码"; await flow.begin(); await round.read();
+  await flow.back(); await flow.reopen(); round.bring("files", "笔记.md");
+  selection.journey!.wish = "办放映会"; await flow.begin(); await flow.onward();
+  assert.deepEqual(round.said, ["办放映会", "写代码", "办放映会"]);
+});
+
 test("118-3 going back from a scene to one's own words leaves the scene behind, with materials read or not", async t => {
   const round = openRound(t), { flow, page, selection } = round;
   await flow.load();

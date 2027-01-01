@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/mo
 import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentConversationActions as conversation, type AgentConversationExport } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensureSystemAgentService, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { codingPage } from "./fixtures/coding-page.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -104,6 +104,19 @@ test("115-5 a side question follows the selected folder of an idle branch, inclu
   await ask(2468);
   await choose();
   await ask(1357);
+  // Only the last round's settlement is simulated. The question still reads the actual file.
+  const adapter = ensureSystemAgentService(c.f.host, c.f.home).agentHost.adapter("prologue"), read = adapter.readSession.bind(adapter);
+  let ended = false;
+  const pending = t.mock.method(adapter, "readSession", async (...args: Parameters<typeof read>) => {
+    const view = await read(...args), last = view.latest_run;
+    if (last?.ref.run_id !== run.ref.run_id) return view;
+    return { ...view, latest_run: { ...last, phase: "reconcile-required" as const, ended_at: ended ? last.ended_at : null } };
+  });
+  try {
+    await ask(2468);
+    ended = true;
+    await ask(1357);
+  } finally { pending.mock.restore(); }
   await choose("missing");
   await c.ok(`/${branch}/ask`, { question: "场次数量？" });
   assert.deepEqual(toolsOf(c.f.requests.filter(aside).at(-1)!), [], "a missing selection never opens the previous folder");

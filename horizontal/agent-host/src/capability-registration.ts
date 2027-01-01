@@ -2,7 +2,7 @@ import { requireSynchronous, setOffByItself, type ActionDefinition, ActionError 
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentAsideInput, type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { exportConversation } from "./conversation-export.js";
 import { conversationText, goesOnFrom, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -76,7 +76,7 @@ export interface AgentCallPorts<C extends Call> {
 
 /** The page chooses by ID only. An unavailable selection never sends the model back to a different folder. */
 async function asideFolder(authority: AgentStartAuthority, choice: AgentAsideInput["folder_selection"], last: AgentRunView | undefined) {
-  if (!choice || last && !isTerminalAgentPhase(last.phase)) return last?.frozen.directory?.canonical_path;
+  if (!choice || last && !agentRoundOver(last)) return last?.frozen.directory?.canonical_path;
   if (authority.noFolderFor || !authority.directories) return undefined;
   if (choice.worktree_id === undefined) return authority.directories.folders.find(row => row.workspace_id === choice.workspace_id)?.canonical_path;
   if (choice.workspace_id !== authority.directories.default.workspace_id) return undefined;

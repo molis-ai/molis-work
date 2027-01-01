@@ -1,6 +1,6 @@
 {
-  "revision": "4a82a141cae8186ef6eaefd984ddf15ca9558b89",
-  "generatedAt": "2027-01-01T02:33:39Z",
+  "revision": "c7831da7e5cee0fe6ff71340283c35da14bf00fb",
+  "generatedAt": "2027-01-01T02:36:35Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9193,7 +9193,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4a82a141cae8186ef6eaefd984ddf15ca9558b89/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c7831da7e5cee0fe6ff71340283c35da14bf00fb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10184,10 +10184,6 @@
     {
       "number": 4911,
       "title": "补齐工作台、插件和桌面端 21 组操作的等待、失败提示与重试"
-    },
-    {
-      "number": 4943,
-      "title": "十份业务测试共用模型截断回复，去掉重复的流式消息拼装"
     },
     {
       "number": 4944,

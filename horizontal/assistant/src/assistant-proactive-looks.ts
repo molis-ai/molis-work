@@ -39,9 +39,8 @@ export interface ProactiveLooksPorts extends HostedPorts {
   skills(project: LocalHostProjectReference): Promise<readonly SkillCatalogEntry[]>;
   /** Until when everything that runs by itself there is held back (`automatic.hold`). */
   heldUntil(projectId: string): string | null;
-  changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null>;
-  /** What the work records say happened there of late, for the round to start from. */
-  lately(project: LocalHostProjectReference, since: string | null): Promise<Pick<LookEvent, "changed" | "by_hand">>;
+  changes(project: LocalHostProjectReference, since: string): Promise<LookEvent["changed"] | null>;
+  byHand(project: LocalHostProjectReference, since: string): Promise<LookEvent["by_hand"]>;
   /** Settles the use of rounds that ended, so that a limit is held against all of it. */
   settleUse(): Promise<unknown>;
   /** The Assistant's own reads there, without a model's round behind them. None: nothing can be read now. */
@@ -233,7 +232,11 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       const kinds = kindsOf(await ports.skills(project));
       await ports.settleUse();
       await closeEnded();
-      const chosen = preference(), answer = await gate.begin({ project_id, preference: chosen, skills: kinds.size > 0, held_until: ports.heldUntil(project_id), changedSince: at => ports.changedSince(project, at) });
+      const from = store.preferences.lookbackStart(actorId, new Date()).toISOString();
+      const changes = (at: string | null) => ports.changes(project, at && at > from ? at : from);
+      let changed: LookEvent["changed"] | null = null;
+      const chosen = preference(), answer = await gate.begin({ project_id, preference: chosen, skills: kinds.size > 0, held_until: ports.heldUntil(project_id),
+        changedSince: async at => { changed = await changes(at); return changed && changed.length > 0; } });
       if ("hold" in answer) return answer;
       const { look } = answer, room = chosen.daily_suggestions - gate.said(look.day), ofLook = () => works(project_id).find(one => one.look!.look_id === look.look_id);
       // Asked until the model has it, and again as it hands in: what the person switches off meanwhile does not begin after all.
@@ -241,7 +244,8 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       try {
         const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false), before = gate.lastRun(project_id);
         // One whose source is gone or says something else took its words along: they are not told to a later round either.
-        const event: LookEvent = { source: "look", looked_before: before, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })), ...await ports.lately(project, before),
+        const event: LookEvent = { source: "look", looked_before: before, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })),
+          changed: changed ?? await changes(before) ?? [], by_hand: await ports.byHand(project, from),
           said_before: said.filter(one => one.answer !== "withdrawn").slice(-SAID_BEFORE).map(one => ({ words: one.body.words, said_at: one.said_at, answer: one.answer ?? (gate.lapsed(one) ? "lapsed" : "none") })) };
         const title = readWorkbenchText("workbench.assistant-proactive.look-title");
         // Each kind's Skill goes along whole, as one the person would bring with “/”: when to keep quiet is in its body, and a round left to open it by itself does not.

@@ -128,13 +128,22 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
 export const arriveAtProject = ({ service, defaultFolder }: Assistant, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ look: boolean; hold?: string }> =>
   service.looks.arrive(project, caller, defaultFolder satisfies HoldFolder).then(answer => "hold" in answer ? { look: false, hold: answer.hold } : { look: true });
 
-/** How far back a look asks what changed, and how far back a habit is looked for: three weeks hold a weekly thing three times. */
-const CHANGED_DAYS = 7, HABIT_DAYS = 21, CHANGED_SHOWN = 40;
-/** The work records summed up for a look: the objects that have a new version, the latest first, and what the person keeps doing by hand. */
-export async function lookedLately(layer: Pick<HostObservation["layer"], "objectTouches" | "handiwork"> | undefined, person: ActionCallContext, since: string | null): Promise<Pick<LookEvent, "changed" | "by_hand">> {
-  if (!layer) return { changed: [], by_hand: [] };
-  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const week = ago(CHANGED_DAYS);
-  const { touches } = await layer.objectTouches(person, since && since > week ? since : week, { changed: true }), latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
-  return { changed: [...latest.values()].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, CHANGED_SHOWN), by_hand: await layer.handiwork(person, ago(HABIT_DAYS), PROACTIVE_OCCASIONS, at => localDate(new Date(at), zone)) };
+const CHANGED_SHOWN = 40;
+const within = (since: string, days: number) => {
+  const oldest = new Date(Date.now() - days * 86_400_000).toISOString();
+  return since > oldest ? since : oldest;
+};
+
+/** The same changes decide whether to look again and tell the Assistant what changed. */
+export async function recentChanges(layer: HostObservation["layer"] | undefined, person: ActionCallContext, since: string): Promise<LookEvent["changed"] | null> {
+  if (!layer) return null;
+  const { touches, missing } = await layer.objectTouches(person, within(since, 7), { changed: true });
+  if (!touches.length && missing.length) return null;
+  const latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
+  return [...latest.values()].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, CHANGED_SHOWN);
+}
+
+export function repeatedByHand(layer: HostObservation["layer"] | undefined, person: ActionCallContext, since: string) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return layer?.handiwork(person, within(since, 21), PROACTIVE_OCCASIONS, at => localDate(new Date(at), zone)) ?? [];
 }

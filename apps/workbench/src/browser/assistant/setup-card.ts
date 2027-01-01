@@ -193,11 +193,11 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       const receipt = previous && receipts.get(previous);
       adopted = receipt && receipt.project === here ? receipt : undefined;
       open = null; preview = null; problem = ""; aside = null; paint();
-    } else if (offers === count) {
+    } else {
       if (preview && !adopted && node.isConnected) {
         setText(node.querySelector('[data-setup-act="adopt"] [data-slot="button-label"]')!, adoptLabel());
       }
-      return;
+      if (offers === count) return;
     }
     offers = count; void look();
   };

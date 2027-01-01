@@ -22,7 +22,8 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
     const { work_id, capability_id } = (event as CustomEvent).detail;
     effects.push(work_id, capability_id ?? name);
   });
-  const card = Object.assign(new EventTarget(), { dataset: { setupAct: "" }, hidden: true, innerHTML: "", isConnected: false,
+  const label = { textContent: readText("workbench.arrange.plan.go") };
+  const card = Object.assign(new EventTarget(), { querySelector: () => label, dataset: { setupAct: "" }, hidden: true, innerHTML: "", isConnected: false,
     closest() { return this; }, remove() { this.isConnected = false; } });
   const thread = { append() { card.isConnected = true; } }, document = { createElement: () => card };
   const source = after === "switch" ? { kind: "saved", setup_id: "film" } : after === "busy" ? { kind: "draft", draft_id: "draft" } : { kind: "package", plugin_id: "film" };
@@ -59,7 +60,14 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
     session.curId = next.work.work_id; session.project.id = next.work.scope.project_id; session.view = next; ui.sync(); await tick();
   };
   const click = (act: string) => { assert.ok(card.isConnected && card.innerHTML.includes(`data-setup-act="${act}"`)); card.dataset.setupAct = act; card.dispatchEvent(new Event("click")); };
-  await show(after === "finishing" ? { ...a, work: { ...a.work, state: "running" } } : a);
+  await show(after === "finishing" || after === "stay" ? { ...a, work: { ...a.work, state: "running" } } : a);
+  if (after === "stay") {
+    assert.ok(card.innerHTML.includes(label.textContent));
+    const { activity } = a.rounds[0]!;
+    activity.push(activity[0]!);
+    await show(a);
+    assert.equal(label.textContent, readText("workbench.assistant-setup.adopt"));
+  }
   assert.ok(card.innerHTML.includes('data-setup-part="doors"'));
   if (source.kind === "saved") assert.ok(card.innerHTML.includes("校对") && card.innerHTML.includes(readText("workbench.skill-picks.state-off")));
   click("adopt");

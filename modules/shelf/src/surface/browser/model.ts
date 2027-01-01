@@ -330,8 +330,8 @@ export function syncShelfLayout(page: ShelfPage): void {
 
 /** Says in the hint line why something asked for did not happen. What is open, and what is being written in it, stays. */
 export function showHintFailure(page: ShelfPage, error: unknown): void {
-  if (!page.lifetime.alive) return;
-  if (!isAbort(error)) page.stickyHint = { error };
+  if (!page.lifetime.alive || isAbort(error)) return;
+  page.stickyHint = { error };
   renderBar(page, page.lastBarKind);
 }
 

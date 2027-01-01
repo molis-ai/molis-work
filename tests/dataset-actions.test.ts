@@ -931,6 +931,70 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
   assert.equal(titleInput.value, "表 B");
 });
 
+test("Dataset history does not show a previous table's snapshots when the next read fails", { timeout: 45_000 }, async t => {
+  let failed = "", attempts = 0;
+  const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
+    if (failed && url.includes(failed) && ++attempts < 3) throw new Error("versions unavailable");
+    return next();
+  } });
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try {
+    db.saveVersion(f.a.id, "A 快照");
+    db.saveVersion(f.b.id, "B 快照");
+  } finally { db.close(); }
+  const idle = () => f.bench.getAttribute("aria-busy") === "false";
+  const version = () => f.bench.querySelector(".dataset-version-note")?.textContent;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => idle() && version() === "A 快照", "A has a snapshot");
+  failed = `/datasets/${f.b.id}/versions`;
+  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
+  await f.wait(() => idle() && attempts === 1, "B history fails");
+  assert.equal(version(), undefined);
+  f.bench.querySelector("[data-open-history]")!.click();
+  await f.wait(() => idle() && attempts === 2, "B history still unavailable");
+  assert.equal(f.bench.querySelector("[data-version-preview]"), null);
+  assert.equal(f.bench.querySelector("[data-dataset-note]")!.hidden, false);
+  f.bench.querySelector("[data-panel-back]")!.click();
+  f.bench.querySelector("[data-open-history]")!.click();
+  await f.wait(() => idle() && version() === "B 快照", "opening again reads B's history");
+  assert.equal(f.bench.querySelectorAll("[data-version-preview]").length, 1);
+});
+
+test("Dataset previews spreadsheet escapes exactly as imported, and restores a columnless draft with its title and description", { timeout: 45_000 }, async t => {
+  const f = await mountDatasetClient(t);
+  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  const idle = () => f.bench.getAttribute("aria-busy") === "false";
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try {
+    db.update(f.a.id, { columns: [], rows: [], title: "初稿", description: "说明一" });
+    db.saveVersion(f.a.id, "旧版");
+    db.update(f.a.id, { title: "现稿", description: "说明二" });
+  } finally { db.close(); }
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => idle() && find("title").value === "现稿", "opened a draft");
+  f.bench.querySelector("[data-open-history]")!.click();
+  await f.wait(() => idle() && f.bench.querySelector("[data-version-preview]")!.checkVisibility(), "history visible");
+  f.bench.querySelector("[data-version-preview]")!.click();
+  find("rollback").click();
+  await f.wait(() => idle() && find("title").value === "初稿", "rollback with no columns");
+  const restored = () => idle() && find("title").value === "现稿" && find("description").value === "说明二" && f.readStored(f.a.id).columns.length === 0;
+  f.toasts.at(-1)!.undo!();
+  await f.wait(restored, "undo restores the columnless draft");
+  find("paste-open").click();
+  await f.wait(() => idle() && find("csv").checkVisibility(), "open CSV");
+  const paste = find("csv");
+  paste.value = "内容\n'=1+2\n'+44\n'-2.3e-4\n'@abc\n'普通文本";
+  paste.dispatchEvent({ type: "input" });
+  const shown = f.bench.querySelector(".dataset-preview")!.querySelectorAll("td").map(cell => cell.textContent);
+  assert.deepEqual(shown, ["=1+2", "'+44", "'-2.3e-4", "@abc", "'普通文本"]);
+  assert.equal(f.readStored(f.a.id).columns.length, 0);
+  find("import").click();
+  await f.wait(() => idle() && f.readStored(f.a.id).rows.length === shown.length, "replacement imported");
+  assert.deepEqual(f.readStored(f.a.id).rows.map(row => row.cells["col-1"]), shown);
+  f.toasts.at(-1)!.undo!();
+  await f.wait(restored, "initial import can be undone");
+});
+
 for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   test(`Dataset in ${acceptLanguage} reports imported rows for pasted CSV and files after the replacement succeeds`, { timeout: 45_000 }, async t => {
     const f = await mountDatasetClient(t, { acceptLanguage });
@@ -1030,7 +1094,7 @@ test("W2-18-DATASET-01/02: a file preview can be cancelled, keeps intervening wr
   await openImport();
   file(async () => { throw new Error("fixture file unreadable"); });
   await f.wait(() => reads === 2 && !problem.hidden, "failed read settles");
-  assert.match(problem.textContent, /fixture file unreadable/u);
+  assert.equal(problem.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.read-error"));
   assert.equal(descInput.value, "保留我的说明");
   assert.equal(importCalls.length, 0);
 

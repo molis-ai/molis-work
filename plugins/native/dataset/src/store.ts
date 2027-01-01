@@ -504,13 +504,13 @@ export class DatasetStore {
 
   /**
    * Runs a write that takes the place of what the table holds (an import, a rollback, a whole rewrite) and first keeps what was there as
-   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. A table with nothing in it keeps none.
+   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. Even a table without columns can lose its title and description on rollback.
    */
   replacing(id: string, run: () => DatasetRecord, when: "always" | "lost" = "always"): { dataset: DatasetRecord; replaced_version_id?: string } {
     return this.atomically(() => {
       const before = this.get(id), dataset = run();
       const gone = (were: readonly { id: string }[], now: readonly { id: string }[]) => { const kept = new Set(now.map(one => one.id)); return were.some(one => !kept.has(one.id)); };
-      const keep = when === "always" ? before.columns.length > 0 : gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
+      const keep = when === "always" || gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
       return { dataset, ...(keep ? { replaced_version_id: this.keepVersion(before, "").id } : {}) };
     });
   }

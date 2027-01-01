@@ -75,7 +75,11 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const scoped = (await call(writer, "create", { title: "本项目", project_id: "b" })).dataset;
   assert.ok((await call(reader, "list")).items.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).items, []);
   await call(writer, "delete", { id: scoped.id });
-  dataset = (await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' })).dataset;
+  const imported = await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' });
+  dataset = imported.dataset;
+  const beforeImport = (await call(reader, "versions", { id: dataset.id })).items[0];
+  assert.equal(beforeImport.id, imported.replaced_version_id);
+  assert.deepEqual([beforeImport.snapshot.title, beforeImport.snapshot.columns], ["外部数据表", []]);
   const csv = (await call(reader, "export", { id: dataset.id })).csv;
   assert.deepEqual(parseCsv(csv).rows.map(row => row.cells), dataset.rows.map((row: { cells: Record<string, string> }) => row.cells));
   const original = dataset;
@@ -89,7 +93,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const names = (table: { columns: Array<{ name: string }> }) => table.columns.map(column => column.name), changed = names(dataset), back = await call(writer, "rollback", { id: dataset.id, version_id: version.id });
   dataset = back.dataset;
   assert.deepEqual(dataset.columns, original.columns); assert.deepEqual(dataset.rows, original.rows);
-  assert.deepEqual((await call(reader, "versions", { id: dataset.id })).items.map((item: { id: string }) => item.id), [back.replaced_version_id, version.id], "what the rollback replaced is a version too");
+  assert.deepEqual((await call(reader, "versions", { id: dataset.id })).items.map((item: { id: string }) => item.id), [back.replaced_version_id, version.id, imported.replaced_version_id], "both the rollback and the initial import keep what they replaced");
   assert.deepEqual(names((await call(writer, "rollback", { id: dataset.id, version_id: back.replaced_version_id })).dataset), changed, "and can be put back");
   dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
   const db = openPartitionLibraryDatabase(home, a.project_id, DATASET_PLUGIN_ID);

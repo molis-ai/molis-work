@@ -20,6 +20,16 @@ function textCellValue(value: string, type: Column["type"]): HTMLTableCellElemen
 }
 const MAX_ROWS = 10, MAX_COLUMNS = 24;
 
+class PreviewError extends Error {}
+
+/** Display the text the SDK's fromSpreadsheetCell restores on import. Its Node entry is unavailable in the frame.
+ * C-05 spreadsheet escaping belongs to the downloaded file only. Never modify the CSV sent for import. */
+function previewCell(value: string): string {
+  if (!/^'[=+@\t\r-]/u.test(value)) return value;
+  const raw = value.slice(1);
+  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(raw) ? value : raw;
+}
+
 /** Keep the grid mounted: leaving the preview returns to the same cells, filter, and page. */
 export function installPanels(page: DatasetPage): void {
   const { el, s, scope } = page;
@@ -111,17 +121,17 @@ export function installPanels(page: DatasetPage): void {
   function showCsv(csv: string, file?: string): void {
     const record = s.selected;
     if (panel !== "csv" || !record || !csv) return;
-    if (new TextEncoder().encode(JSON.stringify({ csv })).length > DATASET_TABLE_BODY_BYTES) throw new Error(tooLarge());
-    const [headers, ...rows] = csvRecords(csv, (_, issue) => new Error(uiText.text(issue === "quote" ? "dataset.error.csv-invalid-quote"
+    if (new TextEncoder().encode(JSON.stringify({ csv })).length > DATASET_TABLE_BODY_BYTES) throw new PreviewError(tooLarge());
+    const [headers, ...rows] = csvRecords(csv, (_, issue) => new PreviewError(uiText.text(issue === "quote" ? "dataset.error.csv-invalid-quote"
       : issue === "unclosed" ? "dataset.error.csv-unclosed-quote" : "dataset.error.csv-extra-columns")));
-    if (!headers) throw new Error(uiText.text("dataset.error.csv-header-required"));
+    if (!headers) throw new PreviewError(uiText.text("dataset.error.csv-header-required"));
     const names = headers.map((name, i) => name.trim() || uiText.text("dataset.column.default-name", { n: i + 1 }));
     const columns = names.map((name, j) => ({ name, type: j < MAX_COLUMNS ? inferColumnType(rows.map(row => row[j] ?? "")) : "text" as const }));
-    draw(file || uiText.text("dataset.import.preview"), columns, rows.length, (i, j) => rows[i]?.[j] ?? "", { csv, read_version: record.version });
+    draw(file || uiText.text("dataset.import.preview"), columns, rows.length, (i, j) => previewCell(rows[i]?.[j] ?? ""), { csv, read_version: record.version });
   }
 
   function report(error: unknown): void {
-    problem.textContent = error instanceof Error ? error.message : uiText.text("dataset.import.encoding");
+    problem.textContent = error instanceof PreviewError ? error.message : uiText.text("dataset.import.read-error");
     problem.hidden = false;
   }
 
@@ -135,12 +145,12 @@ export function installPanels(page: DatasetPage): void {
     clearPreview();
     const pending = generation;
     try {
-      if (file.size > DATASET_TABLE_BODY_BYTES) throw new Error(tooLarge());
+      if (file.size > DATASET_TABLE_BODY_BYTES) throw new PreviewError(tooLarge());
       const bytes = await file.arrayBuffer();
       if (pending !== generation || !scope.alive) return;
       const csv = fileText(new Uint8Array(bytes));
-      if (csv === null) throw new Error(uiText.text("dataset.import.encoding"));
-      if (!csv) throw new Error(uiText.text("dataset.error.csv-header-required"));
+      if (csv === null) throw new PreviewError(uiText.text("dataset.import.encoding"));
+      if (!csv) throw new PreviewError(uiText.text("dataset.error.csv-header-required"));
       // Keep the file's original line endings in the body even though the textarea normalizes them.
       csvInput.value = csv;
       showCsv(csv, file.name);

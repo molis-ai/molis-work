@@ -93,6 +93,7 @@
         "other": "Imported {count} rows"
       }
     },
+    "dataset.import.read-error": "Couldn’t read this file. The table is unchanged. Check that you can open the file, then select it again.",
     "dataset.import.encoding": "Couldn’t detect this file’s text encoding, so the table wasn’t changed. Save it as UTF-8 and import again.",
     "dataset.import.failed": "Couldn’t confirm whether the CSV was imported. Check the table first; if the data wasn’t imported, review the CSV and try again.",
     "dataset.import.paste": "Paste CSV",

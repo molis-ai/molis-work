@@ -91,6 +91,21 @@ export function updateNumber(input: HTMLInputElement): void {
   if (display?.matches(".dataset-number")) display.textContent = input.value ? amount(input.value) : "";
 }
 
+/** Undo may bring text back to a column now shown as a date or number. A native input would silently erase it. */
+export function drawCell(td: HTMLTableCellElement, column: Column, value: string, number: number): CellInput {
+  td.dataset.kind = column.type;
+  const input = cellInput(column, value, number);
+  td.replaceChildren(input);
+  if (input instanceof HTMLInputElement && input.type === "number") {
+    const display = document.createElement("span");
+    display.className = "dataset-number";
+    display.setAttribute("aria-hidden", "true");
+    td.append(display);
+    updateNumber(input);
+  }
+  return input;
+}
+
 function bodyRow(columns: readonly Column[], row: Row, number: number, filtered: boolean): HTMLTableRowElement {
   const tr = document.createElement("tr");
   tr.dataset.datasetRow = "true";
@@ -99,16 +114,7 @@ function bodyRow(columns: readonly Column[], row: Row, number: number, filtered:
   columns.forEach((column) => {
     const td = document.createElement("td");
     tr.append(td);
-    td.dataset.kind = column.type;
-    const input = cellInput(column, row.cells?.[column.id] ?? "", number);
-    td.append(input);
-    if (input instanceof HTMLInputElement && input.type === "number") {
-      const display = document.createElement("span");
-      display.className = "dataset-number";
-      display.setAttribute("aria-hidden", "true");
-      td.append(display);
-      updateNumber(input);
-    }
+    drawCell(td, column, row.cells?.[column.id] ?? "", number);
   });
   tr.append(document.createElement("td"));
   return tr;

@@ -451,6 +451,28 @@ test("Dataset edits one field, inserts across a page boundary and previews histo
   await waitFor(`${status}.dataset.mwState === 'saved'`);
   assert.equal((await stored()).rows[0]!.cells[count], "8");
 
+  // Restoring the original text to a now numeric column must not let the browser save an empty string.
+  const firstCell = "[data-dataset-row] [data-cell]";
+  await click(firstCell);
+  await type("15");
+  const setKind = async (kind: "text" | "number") => {
+    await click("[data-dataset-column] [data-column-name]");
+    await waitFor("document.querySelector('[data-column-type]').closest('form').matches(':popover-open')");
+    await evaluate(`(() => { const select = document.querySelector('[data-column-type]'); select.value = '${kind}'; select.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await click(".dataset-column-editor [type=submit]");
+    await waitFor(`${status}.dataset.mwState === 'saved' && document.querySelector('[data-dataset-column]').dataset.kind === '${kind}'`);
+  };
+  await setKind("number");
+  assert.equal(await evaluate(`document.querySelector('${firstCell}').type`), "number");
+  await click(".dataset-revisions [data-sheet-undo]");
+  await waitFor(`${status}.dataset.mwState === 'saved' && document.querySelector('${firstCell}').value === 'Stand 1'`);
+  assert.equal((await stored()).rows[0]!.cells[item], "Stand 1");
+  await click(".dataset-revisions [data-sheet-redo]");
+  await waitFor(`${status}.dataset.mwState === 'saved' && document.querySelector('${firstCell}').type === 'number'`);
+  assert.equal((await stored()).rows[0]!.cells[item], "15");
+  await click(".dataset-revisions [data-sheet-undo]");
+  await setKind("text");
+
   await click("[data-dataset-column] [data-column-name]");
   await waitFor("document.activeElement.matches('[data-column-draft]')");
   await type("Material");

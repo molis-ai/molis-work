@@ -1,6 +1,6 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { required, uiText } from "./page.js";
-import { applyColumn, removeColumn, updateNumber } from "./table.js";
+import { applyColumn, drawCell, removeColumn, updateNumber } from "./table.js";
 import type { Column, DatasetPage } from "./types.js";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
@@ -58,13 +58,20 @@ function installEdits({ el, s, scope }: DatasetPage): void {
   function move(back: boolean): void {
     const from = back ? undo : redo, to = back ? redo : undo, change = from.at(-1);
     if (!change || s.grouped || epoch !== s.editorSeq) return;
-    const field = workspace.querySelector<Field>(change.selector);
+    let field = workspace.querySelector<Field>(change.selector);
     if (!field || field.value !== (back ? change.after : change.before)) return;
+    const value = back ? change.before : change.after;
+    const td = field.closest<HTMLTableCellElement>("td[data-kind]");
+    if (td) {
+      const column = s.selected?.columns.find(item => item.id === field?.dataset.columnId);
+      const row = td.closest<HTMLTableRowElement>("[data-dataset-row]");
+      if (!row || !column || !s.selected) return;
+      field = drawCell(td, column, value, s.selected.at.start + row.sectionRowIndex + 1);
+    } else field.value = value;
     from.pop();
     to.push(change);
     restoring = true;
     try {
-      field.value = back ? change.before : change.after;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       field.focus();
       before = field.value;

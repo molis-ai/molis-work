@@ -82,7 +82,12 @@ function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
 function createVersionLoader(page: DatasetPage) {
   const { el, s, scope } = page;
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
-  const reset = () => { versionCount = 0; versionCursor = null; };
+  const reset = () => {
+    versionRead++;
+    versionCount = 0;
+    versionCursor = null;
+    el.versionsEl.replaceChildren();
+  };
   const load = async (id: string, signal?: AbortSignal, more = false) => {
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();

@@ -167,6 +167,8 @@ async function openPanel(page: DatasetPage, panel: "csv" | "history" | "assist")
   await page.save();
   if (!page.scope.alive || epoch !== page.s.editorSeq || !page.s.selected) return;
   page.showPanel(panel);
+  // An empty history has its own message. No content means the initial load did not finish.
+  if (panel === "history" && !page.el.versionsEl.firstElementChild) await page.loadVersions(page.s.selected.id);
 }
 
 function chooseImportFile(page: DatasetPage): void {

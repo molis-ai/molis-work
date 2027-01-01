@@ -1,6 +1,6 @@
 {
-  "revision": "6ce7e3037ed4f380b807b1293ed82e7245159dda",
-  "generatedAt": "2027-01-01T15:49:10Z",
+  "revision": "ebb0856e565945a9a3592390d9016184f566a8f0",
+  "generatedAt": "2027-01-01T16:16:05Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -6607,8 +6607,8 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -9213,7 +9213,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6ce7e3037ed4f380b807b1293ed82e7245159dda/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ebb0856e565945a9a3592390d9016184f566a8f0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10186,28 +10186,8 @@
       "title": "助理对话：面板有进有出，回答分清轻重，旁边不重复列资料"
     },
     {
-      "number": 4996,
-      "title": "合同测试共用类型检查，旧名核对只读一次源码"
-    },
-    {
-      "number": 4997,
-      "title": "删除已退役的浏览器测试脚本和无人调用的测试辅助代码"
-    },
-    {
-      "number": 4998,
-      "title": "把重复的 UTF-16 截断测试并入 SDK，保留三个独有输入"
-    },
-    {
-      "number": 5012,
-      "title": "精简重复的测试输入与建库步骤，保留失败和重试前后的断言"
-    },
-    {
       "number": 5014,
       "title": "115-7 ② · 一次改完几个文件，还在的错误当轮告诉 AI"
-    },
-    {
-      "number": 5015,
-      "title": "设置评测测试按文件启动浏览器，逐次隔离页面和 Home"
     },
     {
       "number": 5017,
@@ -10276,6 +10256,18 @@
     {
       "number": 5065,
       "title": "目标看板滚轮测试切换窄屏后等待绘制提交再发送滚轮事件"
+    },
+    {
+      "number": 5066,
+      "title": "打开已有表格时，点开历史再读快照"
+    },
+    {
+      "number": 5067,
+      "title": "确认项目建议后，显示实际完成的设置和还没连上的账号"
+    },
+    {
+      "number": 5068,
+      "title": "新建项目时，按这次填写的用途继续讨论和查看建议"
     }
   ]
 }

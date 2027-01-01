@@ -10,6 +10,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, pullLocalDueSource } from "./fixtures/feed-library.js";
@@ -24,6 +25,7 @@ async function withProject(prefix: string, run: (store: LocalProjectDatabase) =>
   const directory = mkdtempSync(join(tmpdir(), prefix));
   try {
     const databasePath = join(directory, "molis-work.sqlite");
+    ensureStorageSpace(directory); // Keep Feed in its own library even without the demo Host.
     await seed(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try { await run(store); } finally { store.close(); }
@@ -46,12 +48,11 @@ const entriesOf = (feed: FeedApp, itemId: string) => feed.listInboxEntries(DEMO_
   .filter(entry => entry.subject_id === itemId).map(entry => `${entry.reason}:${entry.status}`).sort();
 
 /** A budget item that is in the Inbox twice: once by the person and once by a capture rule the person later ran on it. */
-async function itemWithTwoActiveEntries(feed: FeedApp, externalId = "x1") {
-  const source = feed.snapshot(DEMO_PROJECT_ID).sources.find(row => row.source_id === "src-1") ?? workflowSource(feed, "src-1");
-  const { item } = feed.ingestItem({ source, externalId, title: `Quarterly budget ${externalId}`, summary: "s", occurredAt: new Date().toISOString(), attention: false });
+async function itemWithTwoActiveEntries(feed: FeedApp) {
+  const source = workflowSource(feed, "src-1");
+  const { item } = feed.ingestItem({ source, externalId: "x1", title: "Quarterly budget x1", summary: "s", occurredAt: new Date().toISOString(), attention: false });
   feed.addToInbox(DEMO_PROJECT_ID, item.item_id);
-  // The demo project already holds Feed's own sample rule, so this looks for the budget rule by name.
-  if (!feed.outRules.list(DEMO_PROJECT_ID).some(rule => rule.name === "budget")) feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
+  feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
   await feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]);
   assert.deepEqual(entriesOf(feed, item.item_id), ["manual:open", "source_rule:open"]);
   return item;

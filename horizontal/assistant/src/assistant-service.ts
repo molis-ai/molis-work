@@ -397,7 +397,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     const children = this.store.delegatedBy(this.actorId, original, "any");
     const release = this.store.permissionTransitions.holdWorkPermissions([workId, ...children.map(item => item.work_id)], true, archived ? "archive" : "restore");
     let work: StoredWork;
-    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller, transfer); }
+    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.continuations, this.starting, original, [original, ...children], archived, caller, transfer); }
     finally { release(); }
     const hasSession = work.session_id || work.executor.kind === "plugin" && work.executor.session_id;
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");
@@ -470,7 +470,7 @@ function wireAssistantCollaborators(
       } catch (error) { local.release(); throw error; }
     },
     setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
-    host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), due: ports.due ?? NO_DUE,
+    host: () => ports.host(), state: (host, work) => service.reads.stateBeside(host, work), due: ports.due ?? NO_DUE,
     send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
       service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
   const delegations: AssistantDelegations = new AssistantDelegations({ store, actorId, authority: work => ports.authority(work),

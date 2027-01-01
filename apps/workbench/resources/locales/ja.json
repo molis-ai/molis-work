@@ -1239,6 +1239,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-followups-remove.description": "この作業の実行予定を一つ取り消します。",
     "workbench.capability-library.system-assistant-rules--assistant-followups-restore.title": "取り消した実行予定を元に戻す",
     "workbench.capability-library.system-assistant-rules--assistant-followups-restore.description": "取り消した実行予定を元に戻します。1 回限りで予定時刻を過ぎたものは戻せません。",
+    "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.title": "待機を一つ取りやめる",
+    "workbench.capability-library.system-assistant-rules--assistant-waits-withdraw.description": "この会話が待っていることを一つ取りやめます。届いても続きは行いません。待っていた対象そのものには影響しません。",
     "workbench.capability-library.system-assistant-rules--assistant-methods-read.title": "ロールの資料を読む",
     "workbench.capability-library.system-assistant-rules--assistant-methods-read.description": "選んだロールの資料を読みます。新たな権限は付与しません。",
     "workbench.capability-library.system-assistant-rules--assistant-events.title": "アシスタントのイベントを表示",

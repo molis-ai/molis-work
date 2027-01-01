@@ -1,5 +1,4 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type MolisWorkWebView, sanitizePluginDirectory, stageDataAction, stageObjectAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
@@ -8,6 +7,7 @@ import { isPluginEventError, type PluginEventRecoveryInput, type PluginManifest 
 import type { TeamRevocationCode } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { UiFrameBlock, UiFrameReading, UiPageContribution, UiSerializedFrameAsset, UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginEventBus } from "@molis-ai/molis-work-plugin-runtime";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
 import { createWebSocketStream, WebSocket } from "ws";
@@ -78,7 +78,7 @@ function isRevocation(code: unknown): code is TeamRevocationCode {
 }
 
 export function roomNamespace(project: string, plugin: string, room: string) {
-  return createHash('sha256').update(JSON.stringify([project, plugin, room])).digest('hex');
+  return sha256Json([project, plugin, room]);
 }
 
 /** This registry belongs to one live tenant surface. Each stream also belongs to one page grant. */

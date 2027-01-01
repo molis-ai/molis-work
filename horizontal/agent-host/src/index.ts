@@ -28,7 +28,7 @@ export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.j
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchSends, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
 export { callerTells, helpersAtWork, roundDoneKey } from "./dispatch/news.js";
-export { cameAlone, cameOf, followUps, partSteps, theirOwn, workHanded, worksFor } from "./dispatch/parts.js";
+export { cameAlone, cameOf, followUps, partSteps, personsOwn, theirOwn, workHanded, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
 export { catalogueRoles, nameableRoles, namesRole, outsideRole, toolOfRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";

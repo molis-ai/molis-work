@@ -82,7 +82,12 @@ function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
 function createVersionLoader(page: DatasetPage) {
   const { el, s, scope } = page;
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
-  const reset = () => { versionCount = 0; versionCursor = null; };
+  const reset = () => {
+    versionRead++;
+    versionCount = 0;
+    versionCursor = null;
+    el.versionsEl.replaceChildren();
+  };
   const load = async (id: string, signal?: AbortSignal, more = false) => {
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();
@@ -267,10 +272,12 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     page.showNote("", false);
     s.editorSeq++;
+    page.showPanel("grid", true);
+    s.grouped = false;
+    s.totals = null;
     if (s.selected?.id !== record.id) {
       versions.reset();
-      s.totals = null;
-      s.grouped = false;
+      el.groupBy.replaceChildren();
     }
     el.filterInput.value = s.query = "";
     s.removedRows.clear();
@@ -294,6 +301,7 @@ export function installEditor(page: DatasetPage): void {
     s.saveError = null;
     s.saveRun = null;
     s.editorSeq += 1;
+    page.showPanel("grid", true);
     s.selected = s.read = null;
     saveWatcher.dispose();
     s.autosave = null;
@@ -306,6 +314,7 @@ export function installEditor(page: DatasetPage): void {
   };
 
   page.bringIn = (record, read = s.read ?? record, sent = read) => {
+    if (s.preview && record.version !== s.preview.read_version) page.showNote(uiText.text("dataset.preview.updated"));
     s.read = record;
     const before = page.readDraft(), next = afterSave(read, sent, before, record);
     // What came from elsewhere reaches the fields and the cells the person is not typing in.

@@ -169,7 +169,7 @@
     "todo.note.changed-elsewhere": "別の場所でこの ToDo が変更されました。入力内容は残っており、保存時にタイトルとメモの変更を統合します。",
     "todo.note.batch-archive": "{count} 件をアーカイブしました",
     "todo.note.batch-unchanged": "選択した ToDo に変更はありませんでした。",
-    "todo.note.batch-refresh-failed": "一括操作は完了しました。一覧を更新できませんでした。再読み込みしてください。",
+    "todo.note.changed-refresh-failed": "{result}（一部の表示を更新できませんでした）",
     "todo.note.batch-done": "{count} 件を完了にしました",
     "todo.note.batch-shift": "{count} 件の予定日または期限日を 1 日延期しました",
     "todo.note.batch-today": "{count} 件を今日に予定しました",

@@ -245,7 +245,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
       throw memoryErrors.forbidden("Work or authority changed during memory write", { key: "workbench.assistant.error.memory-stopped" });
     if (forming) {
       if (work.session_id && input.memory.conversation(input.actorId, work.session_id).incognito)
-        throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
+        throw memoryErrors.off("Incognito mode prevents adding long-term memories", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
       const prefs = prefsIn(input, here);
       if (!prefs.enabled) throw memoryErrors.off("Memory disabled in this scope", { key: "workbench.assistant.error.memory-off" });
       if (!formationAllowed(prefsIn(input, MEMORY_EVERYWHERE), prefs)) {

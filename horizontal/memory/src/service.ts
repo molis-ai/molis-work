@@ -42,6 +42,8 @@ export { type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBacken
 export { type MemoryLearned, type MemoryLearningResult, type MemoryProposal } from "./formation.js";
 export { SIGNAL_THRESHOLD } from "./writes.js";
 
+const INCOGNITO_REASON = "This was not added to long-term memory because of incognito mode.";
+
 /** Platform memory service facade over the cohesive domain modules. */
 export class MemoryService {
   private readonly preferences: MemoryPreferencesApi;
@@ -334,13 +336,13 @@ export class MemoryService {
   }
   /** Whether what an AI heard here may be kept: `said_at` says when, and once 无痕 was on nothing is kept without it. */
   keeps(caller: MemoryCaller): boolean { return this.conversations.keeps(caller); }
-  /** Nothing an AI hears in 无痕 is kept, however it is asked for. */
+  /** Incognito prevents adding long-term memories, including on request. */
   private assertKept(caller: MemoryCaller): void {
-    if (!this.conversations.keeps(caller)) throw memoryErrors.off("This conversation is incognito: nothing said in it is kept", { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
+    if (!this.conversations.keeps(caller)) throw memoryErrors.off(INCOGNITO_REASON, { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
   }
 
   async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
-    if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? "This conversation is incognito: nothing said in it is kept",
+    if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? INCOGNITO_REASON,
       applies_text: "", memory: null, candidate: null, change_id: null };
     const result = await this.writes.write(caller, request, options);
     this.patternWorded(caller, result.memory);

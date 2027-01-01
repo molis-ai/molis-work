@@ -4,7 +4,7 @@ import "./fixtures/studio-page-words.js";
 import { installTextForTest, listArg, t as frameWords } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
-import { headView, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
+import { headView, mendWords, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { t as said } from "../horizontal/plugin-studio/src/browser/page.js";
 import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
@@ -273,6 +273,11 @@ test("however a draft stands: a version is said to be made better only when it i
   assert.ok(screen({ ...on, session: session(round("completed")) } as never).includes(word("unfinished")));
 });
 
+test("having a version mended that was only tried on a copy is not said of one that could not go in, and the other way round", () => {
+  const kept = mendWords({ renewal: { state: "kept", reason: "r" }, found: null } as never), tried = mendWords({ renewal: null, found: "r" } as never);
+  assert.deepEqual([kept, tried], ["[plugin-builder.page.update.mend.said]", "[plugin-builder.page.update.found.said]"]);
+});
+
 /** What the page reads its words with, until this is over. */
 function reading<T>(words: object, run: () => T): T {
   const held = Object.getOwnPropertyDescriptor(globalThis, "t")!;
@@ -282,7 +287,7 @@ function reading<T>(words: object, run: () => T): T {
 test("names are read as they were written, on the screen and in what is said for the person", () => {
   const packs = chinesePagePacks("plugin-builder"), name = `R&D "Nov" <b>'s</b>`, shownAs = "R&amp;D &quot;Nov&quot; &lt;b&gt;&#039;s&lt;/b&gt;";
   withPagePacks("zh", packs, () => reading(frameWords, () => {
-    for (const text of [said("plugin-builder.page.pick.said", { way: name }), said("plugin-builder.page.look.mend.said", { names: listArg([name]) }), said("plugin-builder.page.update.mend.said", { reason: name }), said("plugin-builder.page.delete.note", { title: name })]) assert.ok(text.includes(name), text);
+    for (const text of [said("plugin-builder.page.pick.said", { way: name }), said("plugin-builder.page.look.mend.said", { names: listArg([name]) }), mendWords({ renewal: { state: "kept", reason: name }, found: null } as never), mendWords({ renewal: null, found: name } as never), said("plugin-builder.page.delete.note", { title: name })]) assert.ok(text.includes(name), text);
     const given = facts({ draft: { build_uuid: "b", plugin_uuid: "p", title: name, created_at: "2026-12-29T00:00:00Z", updated_at: "" }, builds: [build("1")], plan: plan([{ id: "o1" }]),
       installed: { trial: true, content: "c", current: false, version: null, renewal: { state: "kept", reason: name }, found: null, tables_waiting: 0, tables_replacing: [name], tables_untaken: [name] },
       qa: { version: "1", look: name, drawn: [], requirements: [requirement({ result: "failed", statement: name, verification: { instance: "i", steps: [{ kind: "invoke", ok: false, completed: false, action: name }] } })] },

@@ -212,6 +212,8 @@ function newerWords(facts: StudioFacts, { stopped }: PanelState): string {
   return found ? t("plugin-builder.page.update.found", { reason: found }) : t(done(facts) ? "plugin-builder.page.update.waits" : leavesBehind(facts.qa) ? "plugin-builder.page.update.misfits" : facts.qa.previous ? "plugin-builder.page.update.previous"
     : stopped === null ? "plugin-builder.page.update.unfinished" : "plugin-builder.page.update.newer");
 }
+/** What the press for having that mended says for the person: a version that was only tried on a copy may have nothing wrong with it. */
+export const mendWords = ({ renewal, found }: NonNullable<StudioFacts["installed"]>): string => renewal?.state === "kept" ? t("plugin-builder.page.update.mend.said", { reason: renewal.reason }) : t("plugin-builder.page.update.found.said", { reason: found ?? "" });
 const goOn = (busy: string | null): string => press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" });
 /** Another version is there than the one in use: how it is with it, and the press that puts it in. */
 function waitingView(facts: StudioFacts, state: PanelState): string {

@@ -3759,6 +3759,7 @@
     "workbench.plugin-studio.error.rehearsal-import-forgotten": "If you update, the tables you provided are imported again and their figures count twice.",
     "workbench.plugin-studio.error.rehearsal-no-room": "There is not enough space to try it on a copy first. {mb} MB more is needed.",
     "workbench.plugin-studio.error.rehearsal-not-tried": "It could not be tried on a copy first, so nothing was switched.",
+    "workbench.plugin-studio.error.rehearsal-start-untold": "The new version couldn’t start on a copy. The copy may only be missing something it needs, or the new version may be unable to read the existing data.",
     "workbench.plugin-studio.error.rehearsal-untold": "Some of it could not be checked. Take a look before you switch.",
     "workbench.plugin-studio.error.sandbox-not-sent": "This is a trial run, so nothing was actually sent.",
     "workbench.plugin-studio.error.sandbox-reset": "The sandbox was reset. Reopen the preview or run the test again.",

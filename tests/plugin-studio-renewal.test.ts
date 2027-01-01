@@ -15,7 +15,7 @@ import { writeExpenses } from "./fixtures/studio-expenses.js";
 // person agreed to, the swap and the way back are the installation service's (tests/security-invariants-plugin-trial.test.ts).
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
-async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; alike?: boolean; reason?: string }; outcome?: StudioRenewal | null; keeps?: object; names?: object } = {}) {
+async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; alike?: boolean; reason?: string; code?: string }; outcome?: StudioRenewal | null; keeps?: object; names?: object } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-renewal-"))), partition = () => join(home, "projects", "personal"), done: string[] = [];
   t.after(() => rmSync(home, { recursive: true, force: true }));
   let beforeAnswer: (() => Promise<void>) | undefined;
@@ -33,7 +33,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     sandbox: () => ({ async preview({ build, build_uuid, plugin_uuid }: SandboxDraftRef) {
       const report = JSON.parse(await readFile(join(build, "build-result.json"), "utf8"));
       return { build_uuid, plugin_uuid, ok: report.ok, version: report.version, has_client: report.outputs.includes("client.mjs"), actions: [], views: [], problems: [] };
-    }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, alike = ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!alike) queueMicrotask(settled); return { ok, alike, problems: alike ? [] : [{ code: "read-failed", text: reason }], spaces: [] }; } }),
+    }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, alike = ok, reason = "", code = "read-failed" } = given.rehearsal ?? { ok: true }; if (!alike) queueMicrotask(settled); return { ok, alike, problems: alike ? [] : [{ code, text: reason }], spaces: alike ? [] : [{ place: 1, findings: [{ code }] }] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   const provider = pluginStudioActionProvider(home, partition, ports);
@@ -159,6 +159,16 @@ test("a version that shows anything otherwise on the copy waits for the person's
   assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: { state: "kept", reason: "The new version shows some things differently." } });
 });
 
+test("a version that did not start on the copy, for whatever reason, does not take a trial's place by itself", async t => {
+  const h = await studio(t, { rehearsal: { ok: true, alike: false, reason: "It did not start on a copy.", code: "start-untold" } });
+  h.record("passed");
+  h.finish();
+  await h.over();
+  await later();
+  assert.deepEqual(h.done, ["rehearsed"]);
+  assert.partialDeepStrictEqual(await h.installed(), { current: false, found: null, renewal: { state: "kept", reason: "It did not start on a copy." } });
+});
+
 test("whoever makes a version hears that it cannot take the other one's place as they test it, once for each version", async t => {
   const given = { trial: true, rehearsal: { ok: false, reason: "expenses.list no longer reads" } }, h = await studio(t, given), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
   assert.partialDeepStrictEqual((await tested()).replaces, { ok: false, problems: [{ text: "expenses.list no longer reads" }] });
@@ -188,6 +198,22 @@ test("what was found as the latest build was tried in the place of one that is k
   given.rehearsal = { ok: true, alike: true, reason: "" };
   await h.call("sandbox.test", { build_uuid: h.build_uuid });
   assert.equal(await found(), null);
+});
+
+test("nothing is said to be wrong with a build where that only could not be told, nor beside what is said of its renewal", async t => {
+  const given: NonNullable<Parameters<typeof studio>[1]> = { trial: false }, h = await studio(t, given);
+  const tested = async (code: string) => { given.rehearsal = { ok: code !== "rows-left", alike: false, reason: code, code }; await h.change(); await h.call("sandbox.test", { build_uuid: h.build_uuid }); return (await h.installed()).found; };
+  for (const code of ["read-not-compared", "import-untold", "files-left-out"]) assert.equal(await tested(code), null, code);
+  for (const code of ["rows-left", "figures-changed", "start-untold"]) assert.equal(await tested(code), code);
+  // It asked for more as the work ended, and they kept the one they have before they answered that.
+  const asks: typeof given = { outcome: { state: "asks_more" } }, more = await studio(t, asks);
+  more.record("passed");
+  more.finish();
+  await more.over();
+  await later();
+  Object.assign(asks, { trial: false, rehearsal: { ok: true, alike: false, reason: "Figures differ." } });
+  await more.call("sandbox.test", { build_uuid: more.build_uuid });
+  assert.deepEqual([more.done, (await more.installed()).renewal, (await more.installed()).found], [["rehearsed", "renewed", "rehearsed"], { state: "asks_more" }, null]);
 });
 
 test("one that asks for more waits for the person's sheet; another build leaves that behind", async t => {

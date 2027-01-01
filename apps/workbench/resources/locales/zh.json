@@ -3453,6 +3453,7 @@
     "workbench.plugin-studio.error.rehearsal-import-forgotten": "更新后，你上传的数据表会再导入一遍，数字会重复计算。",
     "workbench.plugin-studio.error.rehearsal-no-room": "电脑空间不够，没法先在副本上试。还差 {mb} MB。",
     "workbench.plugin-studio.error.rehearsal-not-tried": "这次没能先在副本上试一遍，所以没有换。",
+    "workbench.plugin-studio.error.rehearsal-start-untold": "新版本在副本上没能启动。可能只是副本里缺少它要用的东西，也可能是它读不了已有数据。",
     "workbench.plugin-studio.error.rehearsal-untold": "有些地方平台核对不了，请看过再决定要不要换。",
     "workbench.plugin-studio.error.sandbox-not-sent": "当前处于试运行环境，内容未实际对外发送。",
     "workbench.plugin-studio.error.sandbox-reset": "沙箱已重置。请重新打开预览或再次试运行。",

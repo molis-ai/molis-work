@@ -13,7 +13,7 @@ import { DECLARED_SERVICES, hostServiceEffect } from "../plugin-callers.js";
 import { openReads } from "../plugin-holdings.js";
 import { requestKeys } from "../plugin-requests.js";
 import { leavesRoom } from "../room-reach.js";
-import { copyAgain, type PluginCopy } from "./sandbox-copy.js";
+import { bareCopy, copyAgain, type PluginCopy } from "./sandbox-copy.js";
 import { raced, type SandboxPlugin, SandboxSpace } from "./sandbox-space.js";
 
 // A version tried in the installed one's place on a copy of what that one keeps in one space (S-studio-sandbox-contained). Both are asked the
@@ -380,7 +380,7 @@ function neverAsked(manifest: PluginManifest): string[] {
     && !(action.input_schema as { readonly required?: readonly unknown[] } | undefined)?.required?.length).map(({ capability_id }) => capability_id);
 }
 /** Its own code may read this computer's files or use its network, and a copy lets it do neither. Nothing says when it wanted to. */
-const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
+export const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
 
 /** A version running on a copy. */
 class OnCopy {
@@ -391,6 +391,8 @@ class OnCopy {
    * it answered without, is then the copy's doing.
    */
   readonly short = new Set<string>();
+  /** What it looked for as it last started and did not find. */
+  lacked: readonly string[] = [];
   /** It looked as it started, and may go by that in all it says. */
   #startedShort = false;
   constructor(private readonly copy: PluginCopy, private readonly options: RehearsalOptions) {
@@ -399,8 +401,9 @@ class OnCopy {
 
   async start(definition: PluginDefinition, meanwhile?: () => void): Promise<void> {
     this.options.signal?.throwIfAborted();
-    this.#plugin = await raced(this.#plugin ? this.#space.replace(this.#plugin, definition, meanwhile) : this.#space.start(definition), this.options.signal);
-    this.#startedShort = this.#space.lacked().some(name => !NAMED_WHERE_USED.has(name));
+    try { this.#plugin = await raced(this.#plugin ? this.#space.replace(this.#plugin, definition, meanwhile) : this.#space.start(definition), this.options.signal); }
+    finally { this.lacked = this.#space.lacked(); }
+    this.#startedShort = this.lacked.some(name => !NAMED_WHERE_USED.has(name));
   }
 
   close(): Promise<void> { return this.#space.close(); }
@@ -492,12 +495,31 @@ function readable(file: string): boolean {
   try { return !existsSync(file) || readSqliteStore(file, db => (db.prepare("PRAGMA quick_check(1)").get() as { quick_check?: unknown } | undefined)?.quick_check === "ok"); } catch { return false; }
 }
 
-/** Whether a version starts on what is in `home`, a copy of one space. */
-export async function startsOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal: AbortSignal }): Promise<boolean> {
+/** How a version started on a copy, and what it looked for meanwhile that no copy has. */
+export interface StartOnCopy { readonly starts: boolean; readonly lacked: readonly string[] }
+/** Starts a version on what is in `home`, a copy of one space. */
+export async function startOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal?: AbortSignal | undefined }): Promise<StartOnCopy> {
   const space = new SandboxSpace({ data: home, buildUuid: definition.manifest.plugin_uuid, copyOf: { partition_id, install_id }, changed: () => undefined });
-  try { await raced(space.start(definition), signal); return true; }
-  catch { signal.throwIfAborted(); return false; }
-  finally { await space.close(); }
+  try {
+    const starts = await raced(space.start(definition), signal).then(() => true, () => { signal?.throwIfAborted(); return false; });
+    return { starts, lacked: space.lacked() };
+  } finally { await space.close(); }
+}
+/**
+ * Whether that it did not start may be the copy's doing: it looked for something the person's own space has. What it takes up at every start,
+ * as it did where it `started`, and names where it uses it is no reason.
+ */
+export const wantedMore = ({ lacked }: StartOnCopy, started: StartOnCopy): boolean => lacked.some(name => !NAMED_WHERE_USED.has(name) || !started.lacked.includes(name));
+
+/** Whether the copy may be why the next version did not start on it, having looked for what it `lacked`: it may then start in the person's own space all the same. */
+async function copyMayBeWhy(copy: PluginCopy, lacked: readonly string[], { next, install_id, folder, discard, signal }: RehearsalOptions): Promise<boolean> {
+  if (copy.files_left_out || reachesComputer(next.manifest)) return true;
+  if (!lacked.length) return false;
+  const bare = bareCopy(copy, next.manifest.plugin_uuid, folder());
+  try {
+    const started = await startOn(bare, next, { partition_id: copy.space.partition_id, install_id, signal });
+    return !started.starts || wantedMore({ starts: false, lacked }, started);
+  } finally { discard(bare); }
 }
 
 /** Tries the next version in the installed one's place on copies of one space's, and that one back in its own. `copy` is left as it is. */
@@ -517,7 +539,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       signal?.throwIfAborted();
       const kind = actionErrorKind(error);
       // Where the installed one does not start either, that this one does not is no fault of its own that could be told. Held back there, neither was ever to start on it until now.
-      return ended(before || copy.space.held_back ? [{ code: "start-failed", kind }, ...(kepts ? rowsLeft(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
+      return ended((before || copy.space.held_back) && !await copyMayBeWhy(copy, here.lacked, options) ? [{ code: "start-failed", kind }, ...(kepts ? rowsLeft(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
     }
     const started_ms = Math.round(performance.now() - began), now = await here.answers();
     if (before) {

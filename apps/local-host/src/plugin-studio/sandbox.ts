@@ -15,7 +15,7 @@ import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { installIdentity, isPluginRaised, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isDifference, isNote, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSpace, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, isNote, mayNotStart, type SandboxDraftRef, stopsReplacement, STUDIO_BUILD_MAP, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalView, type StudioSandboxCall, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSpace, type StudioSpacePreview } from "@molis-ai/molis-work-plugin-studio";
 import { readSnapshotFile, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { copiesExtensionHost, endCopiesExtensionHost, type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
@@ -31,7 +31,7 @@ import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusal
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { onSpacesChanged } from "../team-project-scope.js";
-import { rehearseOn, startsOn } from "./rehearsal.js";
+import { reachesComputer, rehearseOn, startOn, type StartOnCopy, wantedMore } from "./rehearsal.js";
 import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
@@ -61,7 +61,7 @@ export const isCopyInstance = (instanceId: string | null): boolean => instanceId
 /** How long a copy stands with no page of the person's on it. */
 const COPY_UNSEEN_MS = 30_000;
 /** How long the sheet that asks whether to keep a plugin waits to hear where it would not start. */
-const SHUT_OUT_MS = 15_000;
+const SHUT_OUT_MS = 5_000;
 /** Outside every call: a try goes on for whoever else waits for it, and nothing it starts is a part of the first one's call. */
 const outsideCalls = AsyncLocalStorage.snapshot();
 
@@ -344,6 +344,7 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
   if (code === "no-room") return { code, text: readWorkbenchText("workbench.plugin-studio.error.rehearsal-no-room", locale, textArgs({ mb: Math.ceil((finding.count ?? 0) / 1_000_000) })) };
   if (code === "not-tried") return problemOf(code, "workbench.plugin-studio.error.rehearsal-not-tried", locale);
   if (stopsReplacement(finding)) return problemOf(code, "workbench.plugin-studio.error.data-left-behind", locale);
+  if (code === "start-untold") return problemOf(code, "workbench.plugin-studio.error.rehearsal-start-untold", locale);
   if (code === "import-forgotten") return problemOf(code, "workbench.plugin-studio.error.rehearsal-import-forgotten", locale);
   return isDifference(finding) ? problemOf(code, "workbench.plugin-studio.error.rehearsal-differs", locale) : problemOf(code, "workbench.plugin-studio.error.rehearsal-untold", locale);
 }
@@ -351,8 +352,8 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
   const foundIn = (held: boolean) => spaces.flatMap(({ held_back, findings }) => held === !!held_back ? findings.filter(finding => !isNote(finding)) : []);
-  const first = (all: readonly StudioRehearsalFinding[]) => all.find(stopsReplacement) ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
-  const all = foundIn(false), now = first(all), once_kept = first(foundIn(true));
+  const first = (all: readonly StudioRehearsalFinding[], held: boolean) => all.find(stopsReplacement) ?? spaces.find(one => held === !!one.held_back && mayNotStart(one.findings))?.findings.find(({ code }) => code === "start-untold") ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
+  const all = foundIn(false), now = first(all, false), once_kept = first(foundIn(true), true);
   return {
     ok: !all.some(stopsReplacement), alike: !all.length,
     problems: [...(now ? [rehearsalProblem(now, locale)] : []), ...(once_kept ? [{ ...rehearsalProblem(once_kept, locale), held_back: true as const }] : [])],
@@ -426,6 +427,8 @@ class StudioSandbox implements StudioSandboxPort {
   /** The copies of spaces that are on their way out. */
   #leaving: Promise<void> = Promise.resolve();
   readonly #stopLooking: () => void;
+  /** What looks where a plugin would not start, each until it has let go of its copies. */
+  readonly #shutOuts = new Map<AbortController, Promise<void>>();
   #held = 0;
   readonly #stopping = new Set<Promise<void>>();
   readonly #queues = new Map<string, DraftQueue>();
@@ -761,27 +764,47 @@ class StudioSandbox implements StudioSandboxPort {
     return { ...failedSandboxPreview(draft, problems), beside: [], ...(short === undefined ? {} : { short }), ...(this.#space ? { space_name: this.#space.space.name, stands: true } : {}) };
   }
 
-  /** Each is found out on a copy. What could not be, for want of room or of time, is not said: nobody waits long for the sheet, and it can be kept either way. */
+  /**
+   * Each is found out on a copy. What could not be, for want of room, of time or of what no copy has, is not said: nobody waits long for the sheet,
+   * and it can be kept either way. What was found by then is the answer, and a plugin that does not stop is waited for behind it.
+   */
   async shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]> {
-    const release = installedCopy(this.#home, pluginUuid), install_id = installIdentity({ plugin_uuid: pluginUuid }), plugin = { plugin_uuid: pluginUuid, install_id }, names: string[] = [];
+    const release = installedCopy(this.#home, pluginUuid), plugin = { plugin_uuid: pluginUuid, install_id: installIdentity({ plugin_uuid: pluginUuid }) }, names: string[] = [];
     const spaces = !release || this.#closed ? [] : spacesKept(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
     if (!release || !spaces.length) return names;
-    const definition = codePackageDefinition(release, this.#onCopies), limit = AbortSignal.timeout(SHUT_OUT_MS), either = AbortSignal.any([signal, limit]), letGo = this.#holdCopies();
-    const starts = async (space: CopiedSpace): Promise<boolean> => {
+    const definition = codePackageDefinition(release, this.#onCopies);
+    if (reachesComputer(definition.manifest)) return names;
+    const control = new AbortController(), over = AbortSignal.any([signal, control.signal, AbortSignal.timeout(SHUT_OUT_MS)]);
+    const work = outsideCalls(() => this.#findShutOut(plugin, definition, spaces, names, over));
+    this.#shutOuts.set(control, work);
+    void work.catch(error => hostLog.warn("plugin-studio", "sandbox_copies_end_failed", error)).finally(() => this.#shutOuts.delete(control));
+    await raced(work, over).catch(() => signal.throwIfAborted());
+    return [...names];
+  }
+
+  /** Puts the names in `names` as it finds them, until `over`. */
+  async #findShutOut(plugin: { readonly plugin_uuid: string; readonly install_id: string }, definition: PluginDefinition, spaces: readonly CopiedSpace[], names: string[], over: AbortSignal): Promise<void> {
+    const letGo = this.#holdCopies();
+    const startIn = async (space: CopiedSpace) => {
       const into = realpathSync(mkdtempSync(join(this.#data(), "copy-")));
-      try { await copyPlugin(this.#home, plugin, space, into, either); return await startsOn(into, definition, { partition_id: space.partition_id, install_id, signal: either }); }
-      finally { rmSync(into, { recursive: true, force: true }); }
+      try {
+        const { files_left_out } = await copyPlugin(this.#home, plugin, space, into, over);
+        return { files_left_out, ...await startOn(into, definition, { partition_id: space.partition_id, install_id: plugin.install_id, signal: over }) };
+      } finally { rmSync(into, { recursive: true, force: true }); }
     };
-    let here: boolean | undefined;
+    let here: StartOnCopy | undefined;
     try {
       for (const space of spaces) {
-        if (limit.aborted || this.#closed) break;
-        // One that does not start on a copy of the space it runs in either wants something that no copy has.
-        try { if (!await starts(space) && (here ??= await starts({ partition_id: PERSONAL_SPACE_PROJECT_ID, name: "" }))) names.push(space.name); }
-        catch { signal.throwIfAborted(); }
+        if (over.aborted) break;
+        try {
+          const there = await startIn(space);
+          if (there.starts || there.files_left_out) continue;
+          // One that does not start on a copy of the space it runs in either wants something that no copy has.
+          here ??= await startIn({ partition_id: PERSONAL_SPACE_PROJECT_ID, name: "" });
+          if (here.starts && !wantedMore(there, here)) names.push(space.name);
+        } catch { /* There was no room for it, or no time. */ }
       }
     } finally { await letGo(); }
-    return names;
   }
 
   /** A copy goes once nobody looks at it; a page that is loaded again is back before then. */
@@ -942,8 +965,8 @@ class StudioSandbox implements StudioSandboxPort {
     this.#queues.clear();
     this.#told.clear();
     this.#stopLooking();
-    for (const { control } of this.#rehearsals.values()) control.abort(stopped());
-    await Promise.allSettled([this.#dropSpace(), ...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
+    for (const control of [...Array.from(this.#rehearsals.values(), one => one.control), ...this.#shutOuts.keys()]) control.abort(stopped());
+    await Promise.allSettled([this.#dropSpace(), ...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...this.#shutOuts.values(), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
     await this.#room.close();
     this.clearLeftovers();
   }

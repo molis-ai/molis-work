@@ -1,6 +1,6 @@
 {
-  "revision": "f9afe92f628d9ff6732d2a8d57f37bd441d5983f",
-  "generatedAt": "2027-01-01T18:38:21Z",
+  "revision": "28508fd2279a5aa8444613d06c280c126a27c962",
+  "generatedAt": "2027-01-01T18:50:49Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9211,7 +9211,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f9afe92f628d9ff6732d2a8d57f37bd441d5983f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/28508fd2279a5aa8444613d06c280c126a27c962/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10192,10 +10192,6 @@
       "title": "团队 AI 仅使用团队积分，撤权后阻止旧答案交付"
     },
     {
-      "number": 5053,
-      "title": "删除项目时保留其他项目还在用的文件夹，显示保留位置"
-    },
-    {
       "number": 5055,
       "title": "116-5 · 问题卡片里自己写的回答，和输入框里说的一样学进记忆"
     },
@@ -10212,16 +10208,8 @@
       "title": "回到已选项目的对话时，省去一次全项目列表读取"
     },
     {
-      "number": 5071,
-      "title": "从空项目发送原话，验证确认前只展示建议、确认后只开始一次"
-    },
-    {
       "number": 5072,
       "title": "搜索和清空待办只读列表，在待确认建议里收起无效搜索框"
-    },
-    {
-      "number": 5074,
-      "title": "让选中文字的中文说明读起来顺畅"
     },
     {
       "number": 5075,
@@ -10254,6 +10242,10 @@
     {
       "number": 5084,
       "title": "测试：共用假页面、触屏切换和一次启动，删掉门禁已守着的源码扫描（第 5～8 批）"
+    },
+    {
+      "number": 5085,
+      "title": "重复把讨论放进同一事项时，保留原关联"
     }
   ]
 }

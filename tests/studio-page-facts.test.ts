@@ -213,7 +213,7 @@ test("what cannot be used now says whether the tool starts without it", t => {
 
 const acts = (html: string) => [...html.matchAll(/data-act="([^"]+)"/gu)].map(([, act]) => act);
 /** Everything a draft can stand at, one of each kind with every one of the others. What is wrong with each is written beside it, and not worked out as the page does. */
-function everyStand(): { readonly name: string; readonly given: StudioFacts; readonly cut: boolean; readonly asks: boolean; readonly under: boolean; readonly short: boolean; readonly behind: boolean }[] {
+function everyStand(): { readonly name: string; readonly given: StudioFacts; readonly cut: boolean; readonly asks: boolean; readonly under: boolean; readonly short: boolean; readonly lost: boolean; readonly behind: boolean }[] {
   const question = { pending_id: "1", prompt: "Which day?", view: {} }, members = (more: object = {}) => ({ session: session(round("completed")), waits: { ...waiting(), ...more } });
   const turns: [string, object, { cut?: true; asks?: true; under?: true }][] = [
     ["said nothing", {}, {}], ["at work", { session: session(round("running")) }, { under: true }], ["asks", { session: session(round("awaiting-input", { awaiting_input: [question] })) }, { under: true, asks: true }],
@@ -224,14 +224,15 @@ function everyStand(): { readonly name: string; readonly given: StudioFacts; rea
   ];
   const ways = [{ id: "o1" }, { id: "o2" }], plans: [string, object][] = [["no plan", { plan: null, chosen: {}, choose_again: false }], ["to pick", plan(ways)], ["picked", plan(ways, { option: "o1" })]];
   const checks: [string, (string | null)[], boolean][] = [["nothing asked", [], true], ["unseen", [null], true], ["passed", ["passed"], false], ["failed", ["failed", "passed"], true], ["theirs to see", ["unverifiable", "passed"], false]];
-  const builds: [string, object, boolean][] = [["built", {}, false], ["drawn", { drawn: ["client.css:1 color"] }, true], ["does not fit", { moved: [{ code: "x", text: "x", table: "costs" }] }, true], ["fits nowhere", { moved: [{ code: "x", text: "x" }] }, true], ["last does not build", { previous: true }, true]];
+  const LOST = "leaves something behind", builds: [string, object, boolean][] = [["built", {}, false], ["drawn", { drawn: ["client.css:1 color"] }, true], [LOST, { moved: [{ code: "plugin.declaration.moved_table_dropped", text: "The schema no longer declares costs" }] }, true],
+    ["finds them another way", { moved: [{ code: "plugin.declaration.index_changed", text: "The index by_day on costs is declared differently" }, { code: "plugin.declaration.moved_reference_left", text: "notes.cost refers to costs" }] }, true], ["last does not build", { previous: true }, true]];
   const copy = { content: "c", renewal: null, tables_waiting: 0, tables_replacing: [], tables_untaken: [] };
   const places: [string, object | null, boolean][] = [["not in", null, false], ["tried", { ...copy, trial: true, current: true, version: "1" }, false], ["tried, an earlier one", { ...copy, trial: true, current: false, version: null }, true],
     ["kept", { ...copy, trial: false, current: true, version: "1" }, false], ["kept, an earlier one", { ...copy, trial: false, current: false, version: null }, true]];
   return turns.flatMap(([turn, at, { cut = false, asks = false, under = false }]) => plans.flatMap(([planned, its]) => checks.flatMap(([check, results, open]) => [
-    ...builds.flatMap(([made, more, wrong]) => places.map(([place, installed, behind]) => ({ name: [turn, planned, check, made, place].join(", "), cut, asks, under, short: open || wrong, behind,
+    ...builds.flatMap(([made, more, wrong]) => places.map(([place, installed, behind]) => ({ name: [turn, planned, check, made, place].join(", "), cut, asks, under, short: open || wrong, lost: made === LOST, behind,
       given: facts({ ...at, plan: its, installed, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: results.map((result, i) => requirement({ requirement_id: `r${i}`, result })), ...more } }) }))),
-    ...(results.every(result => result === null) ? [{ name: [turn, planned, check, "no build"].join(", "), cut, asks, under, short: true, behind: false, given: facts({ ...at, plan: its, qa: { version: null, look: null, drawn: [], requirements: results.map(result => requirement({ result })) } }) }] : []),
+    ...(results.every(result => result === null) ? [{ name: [turn, planned, check, "no build"].join(", "), cut, asks, under, short: true, lost: false, behind: false, given: facts({ ...at, plan: its, qa: { version: null, look: null, drawn: [], requirements: results.map(result => requirement({ result })) } }) }] : []),
   ])));
 }
 const screen = (given: StudioFacts) => {
@@ -243,11 +244,13 @@ test("however a draft stands: a version is said to be made better only when it i
   t.after(installTextForTest({ locale: "en", packs: [] }));
   const word = (key: string) => `[plugin-builder.page.update.${key}]`, newer = ["waits", "unfinished", "newer", "previous", "misfits"].map(word), wrong: string[] = [];
   const stands = everyStand();
-  for (const { name, given, cut, asks, under, short, behind } of stands) {
+  for (const { name, given, cut, asks, under, short, lost, behind } of stands) {
     const html = screen(given), says = newer.filter(one => html.includes(one)), presses = acts(html), fail = (what: string) => wrong.push(`${what}: ${name}`), done = !cut && !under && !short;
     if (says.length !== (behind && (!under || asks) ? 1 : 0)) fail(`says ${says.length} things of the version that is not in use`);
     if (says.includes(word("waits")) && !done) fail("calls it better though it is not done");
     if (behind && done && !says.includes(word("waits"))) fail("does not say that it is done");
+    if (says.length && says.includes(word("misfits")) !== lost) fail("says what would not be seen where nothing is lost, or does not where it is");
+    if (/costs|by_day/u.test(html)) fail("names what only the plugin's code does");
     if (says.length && html.includes(done ? word("try-first") : word("swap"))) fail("names the press for the other");
     if (cut && !html.includes("[plugin-builder.page.stopped.")) fail("does not say why it is not going on");
     const goesOn = cut || stageOf(given) === "halted" || behind && !done && !under;
@@ -255,9 +258,11 @@ test("however a draft stands: a version is said to be made better only when it i
     if (presses.filter(act => act === "go-on").length > 1) fail("offers to go on twice");
   }
   assert.deepEqual(wrong, []);
-  // What the plugin keeps and this version would not show is named where the two do not fit, and its code never is.
-  const misfit = stands.find(({ name }) => name === "over, picked, passed, does not fit, tried, an earlier one")!;
-  assert.ok(screen(misfit.given).includes(word("misfits")));
+  // The round that is followed is over before the record says so: for that moment nothing is known of how far the version is, and then it is.
+  const on = { ...stands.find(({ name }) => name === "at work, picked, unseen, built, tried, an earlier one")!.given }, ended = round("completed") as never;
+  const moment = headView(on, { ...shown, stage: stageOf(on, ended), working: working(on, ended), stopped: stoppedWhy(on, ended), live: ended });
+  assert.deepEqual(newer.filter(one => moment.includes(one)), []);
+  assert.ok(screen({ ...on, session: session(round("completed")) } as never).includes(word("unfinished")));
 });
 
 /** What the page reads its words with, until this is over. */

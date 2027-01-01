@@ -54,7 +54,7 @@ export interface StudioQaState {
   /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
   readonly drawn: readonly string[];
   /** What this version gets wrong with the tables the installed one keeps the person's data in, where there is any (`moved.ts`). The work is not done while there is. */
-  readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string; /** The table it is about. */ readonly table?: string }[];
+  readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string }[];
   readonly requirements: readonly StudioRequirementState[];
 }
 

@@ -6,7 +6,7 @@ import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
-import { against, asked, connected, doesSomething, done, foundWrong, latestRound, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
+import { against, asked, connected, doesSomething, done, foundWrong, latestRound, leavesBehind, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -206,15 +206,15 @@ function fixView({ qa, builds }: StudioFacts, { working, busy }: PanelState): st
 
 /** The last one that worked is not in use, and nothing was tried with it: how far it is, each thing said once on the screen. */
 function newerWords(facts: StudioFacts, { stopped }: PanelState): string {
-  const { moved, previous } = facts.qa, tables = [...new Set((moved ?? []).flatMap(({ table }) => table ?? []))];
-  return done(facts) ? t("plugin-builder.page.update.waits") : tables.length ? t("plugin-builder.page.update.misfits", { tables: listArg(tables) })
-    : t(previous ? "plugin-builder.page.update.previous" : stopped === null ? "plugin-builder.page.update.unfinished" : "plugin-builder.page.update.newer");
+  return t(done(facts) ? "plugin-builder.page.update.waits" : leavesBehind(facts.qa) ? "plugin-builder.page.update.misfits" : facts.qa.previous ? "plugin-builder.page.update.previous"
+    : stopped === null ? "plugin-builder.page.update.unfinished" : "plugin-builder.page.update.newer");
 }
 const goOn = (busy: string | null): string => press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" });
 /** Another version is there than the one in use: how it is with it, and the press that puts it in. */
 function waitingView(facts: StudioFacts, state: PanelState): string {
   const { installed } = facts, { busy } = state;
-  if (!installed || installed.current || state.working || busy === "sheet") return "";
+  // The round is over and what came of it is not read yet: how far it is, is not known for that moment.
+  if (!installed || installed.current || state.working || busy === "sheet" || state.live && agentRoundOver(state.live)) return "";
   const { renewal } = installed;
   if (renewal?.state === "renewing") return nowView(t("plugin-builder.page.update.renewing"));
   // What stopped it has its own line with the way to go on; where nothing says so, that way is here.
@@ -254,7 +254,7 @@ export const turnsView = (at: number, all: number): string => {
   return `${step(at - 1, "chevron-left", t("plugin-builder.page.turns.before"))}<span>${esc(t("plugin-builder.page.turns.of", { at: at + 1, all }))}</span>${step(at + 1, "chevron-right", t("plugin-builder.page.turns.after"))}`;
 };
 
-export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null }
+export interface PanelState { readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null }
 
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));

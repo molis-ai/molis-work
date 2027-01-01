@@ -169,7 +169,7 @@
     "plugin-builder.page.update.unfinished": "新しい版がありますが、まだ完成していません。",
     "plugin-builder.page.update.newer": "新しい版がありますが、まだ入れ替えていません。",
     "plugin-builder.page.update.previous": "前回使えたバージョンには、まだ入れ替えていません。",
-    "plugin-builder.page.update.misfits": "新しい版がありますが、{tables} にある既存の内容と合いません。入れ替えると、一部が表示されなくなる可能性があります。",
+    "plugin-builder.page.update.misfits": "新しい版がありますが、すでに入れた内容をうまく引き継げません。入れ替えると、一部が表示されなくなる可能性があります。",
     "plugin-builder.page.update.try-first": "入れ替えて試す",
     "plugin-builder.page.update.asks-more": "新しい版は追加の許可が必要です。確認してから入れ替えてください。",
     "plugin-builder.page.update.kept": "入れ替えできませんでした：{reason} いまの分はそのまま使えます。",

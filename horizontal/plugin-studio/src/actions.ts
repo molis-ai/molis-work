@@ -210,7 +210,7 @@ const settingsView = {
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } },
-  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" }, table: { type: "string" } } } }, requirements: { type: "array", items: {
+  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
@@ -610,7 +610,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   };
   const stateOf = (buildId: string, purpose: "work" | "use" = "work"): StudioQaState => {
     const { version, drawn, previous } = drafts.output(buildId, purpose), moved = movedIn(buildId, purpose);
-    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason, text_args: { from, table = from } }) => ({ code, text: reason, ...(table === undefined ? {} : { table }) })) } : {}) };
+    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason }) => ({ code, text: reason })) } : {}) };
     return previous ? { ...state, previous: true } : state;
   };
   /** The record as the person reads it: each action QA called by its own name in their language, another plugin's too. */
@@ -619,7 +619,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const description = called.length ? drafts.description(buildId) : null, port = ports.catalog?.();
     if (!description || !port) return state;
     const { titles } = port.made(description.manifest, description.read, call), theirs = called.flatMap(({ capability_id, plugin_uuid }) => plugin_uuid === undefined ? [] : [capability_id!]);
-    const others = theirs.length ? [...await port.actions(call), ...port.elsewhere(theirs, call)] : [];
+    let others: readonly StudioCapability[] = [];
+    // A name that cannot be looked up is not worth the whole record: that action goes without.
+    if (theirs.length) try { others = [...await port.actions(call), ...port.elsewhere(theirs, call)]; } catch { call.signal?.throwIfAborted(); }
     const titleOf = ({ capability_id, plugin_uuid }: Observation) => plugin_uuid === undefined ? titles[capability_id ?? ""] : others.find(one => one.provider_id === plugin_uuid && one.capability_id === capability_id)?.title;
     return { ...state, requirements: state.requirements.map(one => one.verification ? { ...one, verification: { ...one.verification, steps: one.verification.steps.map(step => {
       const action = titleOf(step);

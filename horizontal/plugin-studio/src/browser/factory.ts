@@ -163,7 +163,7 @@ function studioPage(host: StudioHost): void {
     parts.turns.hidden = turns.length < 2;
     parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live) };
+    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live), live };
     paintReading(parts.head, headView(facts, state));
     paintReading(parts.panel, panelView(facts, state));
     drawSketches(parts.head, facts.plan.plan);

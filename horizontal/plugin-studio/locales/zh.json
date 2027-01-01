@@ -169,7 +169,7 @@
     "plugin-builder.page.update.unfinished": "有一版新的，还没全做完。",
     "plugin-builder.page.update.newer": "有一版新的，还没换上。",
     "plugin-builder.page.update.previous": "上次可用的那版还没换上。",
-    "plugin-builder.page.update.misfits": "有一版新的，但接不上 {tables} 里已有的内容，换上以后可能有些看不到。",
+    "plugin-builder.page.update.misfits": "有一版新的，但接不上你已经放进去的内容，换上以后可能有些看不到。",
     "plugin-builder.page.update.try-first": "先换上试试",
     "plugin-builder.page.update.asks-more": "改好了，需要新的权限，你看过再换。",
     "plugin-builder.page.update.kept": "新的没换成：{reason} 现在这份照常能用。",

@@ -199,7 +199,7 @@
     "plugin-builder.page.update.unfinished": "There’s a newer version, but it isn’t finished yet.",
     "plugin-builder.page.update.newer": "There’s a newer version that isn’t in use yet.",
     "plugin-builder.page.update.previous": "The last working version isn’t in use yet.",
-    "plugin-builder.page.update.misfits": "There’s a newer version, but it doesn’t fit what’s already in {tables}. If you swap it in, some of that may not show.",
+    "plugin-builder.page.update.misfits": "There’s a newer version, but it doesn’t fit what you already put in. If you swap it in, some of that may not show.",
     "plugin-builder.page.update.try-first": "Swap it in to try",
     "plugin-builder.page.update.asks-more": "The new version needs new permissions. Have a look before you swap.",
     "plugin-builder.page.update.kept": "The new version didn’t go in: {reason} The current one keeps working.",

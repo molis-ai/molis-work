@@ -36,7 +36,8 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, alike = ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!alike) queueMicrotask(settled); return { ok, alike, problems: alike ? [] : [{ code: "read-failed", text: reason }], spaces: [] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
-  service.registerProvider(pluginStudioActionProvider(home, partition, ports));
+  const provider = pluginStudioActionProvider(home, partition, ports);
+  service.registerProvider(provider);
   const caller = (audience: "user" | "agent" | "mcp", locale: string): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : "agent:prologue", project_id: null, audience, principal: audience === "user" ? simulatedPrincipal("user") : audience === "mcp" ? simulatedPrincipal("mcp", "mcp:x") : { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale });
   const call = <T>(name: string, input: object, audience: "user" | "agent" | "mcp" = "user", locale = "en") => service.invoke(caller(audience, locale), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
@@ -44,6 +45,8 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
   const [one] = qa.save(build_uuid, [{ via: "saved", statement: "Adds a row", expected: "One row more" }]);
   return { build_uuid, done, call, qa,
+    /** What the action does by itself, without what the platform checks once it is over. */
+    bare: (name: string, input: object, signal: AbortSignal) => provider.handlers.find(({ capability_id }) => capability_id === `plugin_builder.${name}`)!.handle({ ...caller("user", "en"), signal } as never, input as never),
     reviewing: (test: Pick<PluginStudioPorts, "sandbox" | "browser">) => {
       Object.assign(ports, test);
       speaker = { build_uuid, session_id: "lead", words: null, member: { role_id: "qa", session_id: "isolated" } };
@@ -128,6 +131,18 @@ test("the person reads what QA ran by the names of its actions in their language
   h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
   assert.deepEqual(await names("user"), ["Add one", "Add a to-do", "List to-dos", undefined, undefined]);
   assert.ok((await names("agent"))!.every(name => name === undefined));
+});
+
+test("where the others' names cannot be looked up, the person reads the record all the same, and a call that was taken back is still taken back", async t => {
+  const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", taken = new AbortController();
+  let meanwhile = () => {};
+  const h = await studio(t, { names: { made: () => ({ titles: { "expenses.add": "Add one" } }), actions: async () => { meanwhile(); throw new Error("The directory is closing"); }, elsewhere: () => [] } }), input = { build_uuid: h.build_uuid };
+  const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
+  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
+  const [one] = (await h.call<StudioQaState>("requirements.get", input)).requirements;
+  assert.deepEqual([one!.result, one!.verification!.steps.map(({ action }) => action)], ["passed", ["Add one", undefined]]);
+  meanwhile = () => taken.abort();
+  await assert.rejects(async () => h.bare("requirements.get", input, taken.signal), { name: "AbortError" });
 });
 
 test("a version that shows anything otherwise on the copy waits for the person's own press", async t => {
@@ -274,7 +289,6 @@ test("a version that would leave the person's rows behind is built and answered 
   h.record("passed");
   assert.deepEqual([await codes(), studioQaVerdict(await state())], [["plugin.declaration.moved_step_missing", "plugin.declaration.moved_table_dropped"], "continue"]);
   assert.match((await state()).moved![0]!.text, /from costs to expenses_old/u);
-  assert.deepEqual((await state("user")).moved!.map(({ table }) => table), ["costs", "costs"], "the page names the table that does not fit");
   h.finish();
   await later();
   assert.deepEqual(h.done, [], "nothing goes in by itself");

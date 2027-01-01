@@ -175,7 +175,11 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
     HTMLElement: class {},
-    molisWorkRequest: async (path: string) => { reads.push(path); return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) }; },
+    molisWorkRequest: async (path: string) => {
+      reads.push(path);
+      if (path.startsWith("/sessions/sess-2/")) throw new Error("Read failed");
+      return { files: [{ path: "src/a.ts", added_lines: 4, removed_lines: 1 }], commands: [{ command: "npm test", end: 0 }], ...(path.endsWith("t-who") ? { elsewhere: true } : {}) };
+    },
   });
   runInContext(pageTextScript("zh", "coding"), recPage);
   const { drawRecords } = runInContext(codingModule("main/records"), recPage) as {
@@ -315,4 +319,13 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   assert.match(there, /执行方：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
   assert.match(await headed("sub-gone"), /执行方：子任务/, "one that cannot be found any more is called a sub-task");
+  // CUI-27. An identical step number belongs to a different session.
+  assert.match(workEl.innerHTML, /src\/a\.ts[^]*npm test/);
+  fakePage.s.current = "sess-2";
+  drawRecords(fakePage);
+  assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
+  await setImmediate();
+  assert.equal(reads.at(-1), "/sessions/sess-2/steps?step=t-who");
+  assert.match(workEl.innerHTML, /data-step-work-again/);
+  assert.doesNotMatch(workEl.innerHTML, /src\/a\.ts|npm test/);
 });

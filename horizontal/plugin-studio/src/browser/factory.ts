@@ -417,7 +417,7 @@ function studioPage(host: StudioHost): void {
       if (left_in && isOpen(one)) failed(undefined, t("plugin-builder.page.tables.left-in", { names: listArg(left_in) }));
     }),
     try: (_value, one) => install(one, "try", true),
-    mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
+    mend: (_value, one) => doing(one, "mend", async () => { const { renewal, found } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : found ?? "" }), [], crypto.randomUUID()); }),
     fix: (_value, one) => doing(one, "fix", async () => { await say(one.id, t("plugin-builder.page.look.mend.said", { names: listArg(foundWrong(one.facts!.qa).map(({ statement }) => statement)) }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),

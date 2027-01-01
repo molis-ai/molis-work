@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { SourceMap } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema, PERSONAL_SPACE_PROJECT_ID, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -24,13 +24,14 @@ import { type CodeDefinitionPorts, codePackageDefinition, installedLocalePacks }
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
 import { type InstalledRelease, isAvailableInstallState } from "../installed-release.js";
+import { readPartitionReachSync } from "../partition-plugin-scope.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
-import { rehearseOn } from "./rehearsal.js";
-import { copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
+import { rehearseOn, startsOn } from "./rehearsal.js";
+import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 
@@ -57,6 +58,8 @@ const COPY_INSTANCE = "copy-";
 export const isCopyInstance = (instanceId: string | null): boolean => instanceId?.startsWith(COPY_INSTANCE) === true;
 /** How long a copy stands with no page of the person's on it. */
 const COPY_UNSEEN_MS = 30_000;
+/** How long the sheet that asks whether to keep a plugin waits to hear where it would not start. */
+const SHUT_OUT_MS = 15_000;
 /** Outside every call: a try goes on for whoever else waits for it, and nothing it starts is a part of the first one's call. */
 const outsideCalls = AsyncLocalStorage.snapshot();
 
@@ -108,6 +111,8 @@ export interface StudioSandboxPreviewHandle {
   readRehearsal(buildUuid: string): StudioRehearsalView | null;
   /** Shows that build on a copy of one of the spaces, made for it: only the person's own page asks for it (`copy-http.ts`). */
   lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null>;
+  /** The projects, by name, that have a plugin on trial again once it is kept and hold something of it that it does not start on: for the sheet that asks the person whether to keep it. */
+  shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]>;
   /** The changes this sandbox announces, until `stop` or the sandbox's own end (`ended`). */
   followPreview(buildUuid: string, instanceId: string | null, key: string | null, changed: (frame: ShellEventFrame) => void): { readonly ended: AbortSignal; stop(): void } | null;
 }
@@ -565,6 +570,29 @@ class StudioSandbox implements StudioSandboxPort {
         return failedSandboxPreview(draft, [problemOf("start-failed", "workbench.plugin-studio.error.start-failed", draft.locale)]);
       }
     }), signal);
+  }
+
+  /** Each is found out on a copy. What could not be, for want of room or of time, is not said: nobody waits long for the sheet, and it can be kept either way. */
+  async shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]> {
+    const release = installedCopy(this.#home, pluginUuid), install_id = installIdentity({ plugin_uuid: pluginUuid }), plugin = { plugin_uuid: pluginUuid, install_id }, names: string[] = [];
+    const spaces = !release || this.#closed ? [] : spacesKept(this.#home, plugin).filter(({ held_back, partition_id }) => held_back && readPartitionReachSync(this.#home, partition_id)?.reachable.has(pluginUuid));
+    if (!release || !spaces.length) return names;
+    const definition = codePackageDefinition(release, this.#onCopies), limit = AbortSignal.timeout(SHUT_OUT_MS), either = AbortSignal.any([signal, limit]), letGo = this.#holdCopies();
+    const starts = async (space: CopiedSpace): Promise<boolean> => {
+      const into = realpathSync(mkdtempSync(join(this.#data(), "copy-")));
+      try { await copyPlugin(this.#home, plugin, space, into, either); return await startsOn(into, definition, { partition_id: space.partition_id, install_id, signal: either }); }
+      finally { rmSync(into, { recursive: true, force: true }); }
+    };
+    let here: boolean | undefined;
+    try {
+      for (const space of spaces) {
+        if (limit.aborted || this.#closed) break;
+        // One that does not start on a copy of the space it runs in either wants something that no copy has.
+        try { if (!await starts(space) && (here ??= await starts({ partition_id: PERSONAL_SPACE_PROJECT_ID, name: "" }))) names.push(space.name); }
+        catch { signal.throwIfAborted(); }
+      }
+    } finally { await letGo(); }
+    return names;
   }
 
   /** A copy goes once nobody looks at it; a page that is loaded again is back before then. */

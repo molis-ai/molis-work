@@ -492,6 +492,14 @@ function readable(file: string): boolean {
   try { return !existsSync(file) || readSqliteStore(file, db => (db.prepare("PRAGMA quick_check(1)").get() as { quick_check?: unknown } | undefined)?.quick_check === "ok"); } catch { return false; }
 }
 
+/** Whether a version starts on what is in `home`, a copy of one space. */
+export async function startsOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal: AbortSignal }): Promise<boolean> {
+  const space = new SandboxSpace({ data: home, buildUuid: definition.manifest.plugin_uuid, copyOf: { partition_id, install_id }, changed: () => undefined });
+  try { await raced(space.start(definition), signal); return true; }
+  catch { signal.throwIfAborted(); return false; }
+  finally { await space.close(); }
+}
+
 /** Tries the next version in the installed one's place on copies of one space's, and that one back in its own. `copy` is left as it is. */
 export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): Promise<RehearsedSpace> {
   const { installed, next, signal } = options, findings: RehearsedFinding[] = copy.files_left_out ? [{ code: "files-left-out" }] : [];

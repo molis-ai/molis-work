@@ -137,7 +137,7 @@ function checks(one: StudioRequirementState, builds: StudioFacts["builds"]): str
   const steps = one.verification.steps.map(step => {
     const status = t(step.ok ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
     switch (step.kind) {
-      case "invoke": return note(step.completed && step.checks ? t("plugin-builder.page.proof.compared", { action: actionName(step), matched: step.matched!, total: step.checks })
+      case "invoke": return step.refused !== undefined ? note(t("plugin-builder.page.proof.refused", { action: actionName(step), status })) : note(step.completed && step.checks ? t("plugin-builder.page.proof.compared", { action: actionName(step), matched: step.matched!, total: step.checks })
         : t("plugin-builder.page.proof.action", { action: actionName(step), status }))
         + (step.counts ?? []).map(({ expected, actual }) => note(t("plugin-builder.page.proof.count", { expected, actual }))).join("");
       case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
@@ -204,9 +204,10 @@ function fixView({ qa, builds }: StudioFacts, { working, busy }: PanelState): st
   return !wrong.length || working || busy === "sheet" ? "" : `<div ${key("fix")}><ul class="as-lines">${wrong.map(one => requirementLine(one, { qa, builds })).join("")}</ul>${buttons(press("fix", t("plugin-builder.page.update.mend"), { variant: "primary", size: "md", loading: busy === "fix" }))}</div>`;
 }
 
-/** The last one that worked is not in use, and nothing was tried with it: how far it is, each thing said once on the screen. */
+/** The last one that worked is not in use: what was found as it was tried in its place, or else how far it is, each thing said once on the screen. */
 function newerWords(facts: StudioFacts, { stopped }: PanelState): string {
-  return t(done(facts) ? "plugin-builder.page.update.waits" : leavesBehind(facts.qa) ? "plugin-builder.page.update.misfits" : facts.qa.previous ? "plugin-builder.page.update.previous"
+  const found = facts.installed?.found;
+  return found ? t("plugin-builder.page.update.found", { reason: found }) : t(done(facts) ? "plugin-builder.page.update.waits" : leavesBehind(facts.qa) ? "plugin-builder.page.update.misfits" : facts.qa.previous ? "plugin-builder.page.update.previous"
     : stopped === null ? "plugin-builder.page.update.unfinished" : "plugin-builder.page.update.newer");
 }
 const goOn = (busy: string | null): string => press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" });
@@ -218,9 +219,9 @@ function waitingView(facts: StudioFacts, state: PanelState): string {
   const { renewal } = installed;
   if (renewal?.state === "renewing") return nowView(t("plugin-builder.page.update.renewing"));
   // What stopped it has its own line with the way to go on; where nothing says so, that way is here.
-  const unfinished = !renewal && !done(facts), resumes = unfinished && state.stopped === null && !working(facts);
+  const unfinished = !renewal && !done(facts), wrong = renewal?.state === "kept" || !!installed.found, resumes = unfinished && state.stopped === null && !working(facts);
   const said = renewal?.state === "asks_more" ? t("plugin-builder.page.update.asks-more") : renewal?.state === "kept" ? t(renewal.lost ? "plugin-builder.page.update.lost" : "plugin-builder.page.update.kept", { reason: renewal.reason }) : newerWords(facts, state);
-  return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${renewal?.state === "kept" ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : resumes ? goOn(busy) : ""}${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : unfinished ? "plugin-builder.page.update.try-first" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
+  return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${wrong ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : resumes ? goOn(busy) : ""}${press("swap", t(wrong ? "plugin-builder.page.update.try-anyway" : unfinished ? "plugin-builder.page.update.try-first" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
 }
 
 /**

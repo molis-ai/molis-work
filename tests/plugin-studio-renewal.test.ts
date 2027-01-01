@@ -70,7 +70,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     theirsDone: async () => { for (const end = Date.now() + 10_000; drafts.elsewhere(build_uuid);) { assert.ok(Date.now() < end, "what the outside tool asked for is done"); await new Promise(resolve => setImmediate(resolve)); } },
     /** Writes a line that leaves the build as it was. */
     remark: async () => { const before = drafts.version(build_uuid); await appendFile(join(drafts.folders(build_uuid).draft, "src/index.ts"), "\n// Said for whoever reads it.\n"); assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true); assert.equal(drafts.version(build_uuid), before); },
-    installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
+    installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null; found: string | null } }>("drafts.get", { build_uuid })).installed };
 }
 /** Lets what was started after the answer come to where it would have acted. */
 const later = async () => { for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -130,9 +130,9 @@ test("the person reads what QA ran by the names of its actions in their language
   } }), { build_uuid, requirement_id } = h;
   const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
   const names = async (audience: "user" | "agent", locale = "en") => (await h.call<StudioQaState>("requirements.get", { build_uuid }, audience, locale)).requirements[0]!.verification?.steps.map(({ action }) => action);
-  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add")] }, { result: "passed", evidence: "" });
+  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add")] }, { result: "passed", evidence: "" });
   assert.deepEqual([await names("user", "zh"), await names("user"), asked], [["记一笔"], ["Add one"], []], "the others are looked up only where one of theirs was called");
-  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
+  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
   assert.deepEqual(await names("user"), ["Add one", "Add a to-do", "List to-dos", undefined, undefined]);
   assert.ok((await names("agent"))!.every(name => name === undefined));
 });
@@ -142,7 +142,7 @@ test("where the others' names cannot be looked up, the person reads the record a
   let meanwhile = () => {};
   const h = await studio(t, { names: { made: () => ({ titles: { "expenses.add": "Add one" } }), actions: async () => { meanwhile(); throw new Error("The directory is closing"); }, elsewhere: () => [] } }), input = { build_uuid: h.build_uuid };
   const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
-  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
+  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
   const [one] = (await h.call<StudioQaState>("requirements.get", input)).requirements;
   assert.deepEqual([one!.result, one!.verification!.steps.map(({ action }) => action)], ["passed", ["Add one", undefined]]);
   meanwhile = () => taken.abort();
@@ -171,6 +171,23 @@ test("whoever makes a version hears that it cannot take the other one's place as
   given.trial = false;
   await tested();
   assert.deepEqual(h.done, ["rehearsed", "rehearsed", "rehearsed"]);
+});
+
+test("what was found as the latest build was tried in the place of one that is kept for good is there to read before the person puts it in", async t => {
+  const given = { trial: false, rehearsal: { ok: true, alike: false, reason: "The imported table goes in once more." } }, h = await studio(t, given), found = async () => (await h.installed()).found;
+  assert.equal(await found(), null, "nobody tried it");
+  await h.call("sandbox.test", { build_uuid: h.build_uuid });
+  assert.deepEqual([await found(), await found(), h.done], ["The imported table goes in once more.", "The imported table goes in once more.", ["rehearsed"]], "reading it tries nothing");
+  // What the person tries is tried again as the work ends, and told then.
+  given.trial = true;
+  await h.call("sandbox.test", { build_uuid: h.build_uuid });
+  assert.equal(await found(), null);
+  given.trial = false;
+  await h.change();
+  assert.equal(await found(), null, "another build is another one");
+  given.rehearsal = { ok: true, alike: true, reason: "" };
+  await h.call("sandbox.test", { build_uuid: h.build_uuid });
+  assert.equal(await found(), null);
 });
 
 test("one that asks for more waits for the person's sheet; another build leaves that behind", async t => {

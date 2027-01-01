@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
+import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
 import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { person } from "./fixtures/home-sandbox.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { every, found, library, money, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
+import { every, found, library, money, type Money, moves, ONCE, rowsIn, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
 
@@ -97,6 +99,31 @@ test("what a version would meet in a project once the plugin is kept is told whi
   // What is wrong where it runs comes first, and that alone keeps it out.
   const worse = await h.next({ ...more, shown: "id, title, amount * 2 AS amount, note" });
   assert.deepEqual([worse.ok, worse.alike, worse.problems.map(({ held_back }) => held_back)], [true, false, [undefined, true]]);
+});
+
+test("before the person keeps what they try, its sheet names the projects whose earlier content it does not start on, and no other", { timeout: 300_000 }, async t => {
+  const h = await using(t), id = h.draft.plugin_uuid, [trip, camp, left] = [await h.f.project("River night", [id]), await h.f.project("Camp", [id]), await h.f.project("Left", [id])];
+  for (const [space, title] of [[trip, "Boat"], [camp, "Tent"], [left, "Boat"]] as const) await h.installed(id, "money.add", { id: "p1", title, amount: 9 }, space);
+  await h.f.host.actionClient(left.reference).invoke({ ...person(left.project_id), permissions: partitionPluginActions.set.action.permissions }, { capability_id: partitionPluginActions.set.capability_id }, { changes: [{ plugin_id: id, enabled: false }] });
+  const target = () => { const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!; return { install_id, installation_generation, manifest_digest }; };
+  const asks = async () => (await h.opened())<{ target: object; shut_out?: string[] }>({ operation: "trial", plugin_id: id });
+  const again = async (change: Money) => {
+    assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: id, keep_data: true, target: target() } })).status, 200);
+    const { code, manifest } = money(change);
+    await h.built("Money", code, manifest, {}, h.draft);
+    await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
+  };
+  const kept = () => [trip, camp].map(({ project_id }) => rowsIn(library(h.f.home, id, project_id)));
+  await again({ start: `if (db.get("SELECT 1 FROM entries WHERE title = 'Boat'")) throw new Error("No boats");` });
+  const before = kept(), sheet = await asks();
+  assert.deepEqual(sheet.shut_out, ["River night"], "not the one it starts on, nor the one that no longer has it");
+  assert.deepEqual(kept(), before, "what is there is only looked at on a copy");
+  // Told, and no more than that: it is theirs to keep all the same.
+  await (await h.opened())({ operation: "keep", plugin_id: id, target: sheet.target });
+  assert.equal(new PluginPackageStore(h.f.home).record(id)!.trial, undefined);
+  // One that wants what no copy has starts on none of them, and that says nothing of what is there.
+  await again({ permissions: ["agent:run"], start: `if (!services.agents) throw new Error("Nobody to ask");` });
+  assert.equal((await asks()).shut_out, undefined);
 });
 
 test("what a sound version does at a start of its own is not held against it", { timeout: 300_000 }, async t => {

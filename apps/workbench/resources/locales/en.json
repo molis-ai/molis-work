@@ -16582,6 +16582,7 @@
     "workbench.package-install-card.keep-like-others": "Works like any other plugin: manage, disable, or uninstall it in Settings › Plugins.",
     "workbench.package-install-card.keep-agreed": "Permissions you already approved stay in place. You won’t be asked again.",
     "workbench.package-install-card.keep-data": "All data created during the trial stays intact.",
+    "workbench.package-install-card.keep-shut-out": "This version can’t read what’s already in {projects}, so it won’t open there once you keep it.",
     "workbench.package-install-card.keep": "Keep permanently",
     "workbench.package-install-card.keep-later": "Continue trial",
     "workbench.package-install-card.not-kept": "Couldn’t keep permanently",

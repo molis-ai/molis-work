@@ -23,7 +23,6 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlAc
 import type { SkillInstallPreview } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
 import type { TrialPreview } from "./plugin-trial.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { homePluginPermissionSettingsDoor, pluginConsentSettingsDoor, pluginPermissionSettingsDoor } from "./board-permission.js";
@@ -233,7 +232,7 @@ export async function pagePackageInstall(
   context: WebRequestContext,
   reference: LocalHostProjectReference | undefined,
   body: Record<string, unknown>,
-): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string }) | { plugin_id: string; name: string; target: PluginUninstallTarget; shut_out?: readonly string[] }> {
+): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string }) | { plugin_id: string; name: string; target: PluginUninstallTarget }> {
   const { page, project } = trustedPluginPage(context, reference);
   const pageId = String(context.request.headers["x-molis-context-page"]);
   const keys = Object.keys(body ?? {});
@@ -347,9 +346,7 @@ export async function pagePackageInstall(
     const { plugins } = await (await sheetClient(context, project, page)).invoke(pluginInstallActions.installed, {});
     const tried = plugins.find((one) => one.plugin_id === body.plugin_id && one.trial && one.uninstall_target);
     if (!tried) throw new ActionError("actions.provider_changed", "The plugin is not on trial here", { text_key: "workbench.installed.error.changed" });
-    // Told before they keep it, and nothing that holds them up: where it cannot be found out, the sheet asks without it.
-    const home = context.serverOptions.homeDirectory, shut_out = await (home === undefined ? undefined : studioSandboxPreviewHandle(home))?.shutOut(tried.plugin_id, page.signal).catch(() => { page.signal.throwIfAborted(); return []; });
-    return { plugin_id: tried.plugin_id, name: tried.name, target: tried.uninstall_target, ...(shut_out?.length ? { shut_out } : {}) };
+    return { plugin_id: tried.plugin_id, name: tried.name, target: tried.uninstall_target };
   }
   if (
     body?.operation === "keep" &&

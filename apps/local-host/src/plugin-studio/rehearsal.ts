@@ -380,7 +380,7 @@ function neverAsked(manifest: PluginManifest): string[] {
     && !(action.input_schema as { readonly required?: readonly unknown[] } | undefined)?.required?.length).map(({ capability_id }) => capability_id);
 }
 /** Its own code may read this computer's files or use its network, and a copy lets it do neither. Nothing says when it wanted to. */
-export const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
+const reachesComputer = ({ local_access }: PluginManifest): boolean => !!(local_access?.files || local_access?.network);
 
 /** A version running on a copy. */
 class OnCopy {
@@ -496,9 +496,9 @@ function readable(file: string): boolean {
 }
 
 /** How a version started on a copy, and what it looked for meanwhile that no copy has. */
-export interface StartOnCopy { readonly starts: boolean; readonly lacked: readonly string[] }
+interface StartOnCopy { readonly starts: boolean; readonly lacked: readonly string[] }
 /** Starts a version on what is in `home`, a copy of one space. */
-export async function startOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal?: AbortSignal | undefined }): Promise<StartOnCopy> {
+async function startOn(home: string, definition: PluginDefinition, { partition_id, install_id, signal }: { readonly partition_id: string; readonly install_id: string; readonly signal?: AbortSignal | undefined }): Promise<StartOnCopy> {
   const space = new SandboxSpace({ data: home, buildUuid: definition.manifest.plugin_uuid, copyOf: { partition_id, install_id }, changed: () => undefined });
   try {
     const starts = await raced(space.start(definition), signal).then(() => true, () => { signal?.throwIfAborted(); return false; });
@@ -509,7 +509,7 @@ export async function startOn(home: string, definition: PluginDefinition, { part
  * Whether that it did not start may be the copy's doing: it looked for something the person's own space has. What it takes up at every start,
  * as it did where it `started`, and names where it uses it is no reason.
  */
-export const wantedMore = ({ lacked }: StartOnCopy, started: StartOnCopy): boolean => lacked.some(name => !NAMED_WHERE_USED.has(name) || !started.lacked.includes(name));
+const wantedMore = ({ lacked }: StartOnCopy, started: StartOnCopy): boolean => lacked.some(name => !NAMED_WHERE_USED.has(name) || !started.lacked.includes(name));
 
 /** Whether the copy may be why the next version did not start on it, having looked for what it `lacked`: it may then start in the person's own space all the same. */
 async function copyMayBeWhy(copy: PluginCopy, lacked: readonly string[], { next, install_id, folder, discard, signal }: RehearsalOptions): Promise<boolean> {

@@ -369,18 +369,6 @@ test("D-16 plugin settings hand the undo action to the host toast", context => {
   assert.equal(undo.mock.callCount(), 1);
 });
 
-test("the sheet that asks whether to keep a plugin names the projects it will not open in, in the same room with all of it, and is as it was where there are none", () => {
-  installHostUiText();
-  const asks = (shut_out?: string[]) => ({ stage: "keep" as const, sheet: null, step: 0, note: "", busy: false, answered: false, keep: PACKAGE_PLUGIN_ID, kept: { name: "Costs", ...(shut_out ? { shut_out } : {}) } });
-  for (const lang of ["zh", "en", "ja"] as const) {
-    const draw = (shut_out?: string[]) => runWithLocale(lang, () => packageInstallHtml(uiText.text, "Studio", asks(shut_out))), told = draw(["Osaka & <b>Kyoto</b>", "Camp"]);
-    assert.ok(told.includes("Osaka &amp; &lt;b&gt;Kyoto&lt;/b&gt;") && told.includes("Camp") && !told.includes("<b>Kyoto"), lang);
-    assert.equal(told.split('data-framed-control="keep"').length, 2, "theirs to keep all the same");
-    assert.equal(draw([]), draw());
-  }
-  for (const width of [360, 720]) assert.ok(packageInstallHeight(asks(["Camp"]), width) > packageInstallHeight(asks(), width));
-});
-
 test("BL-566 installation explanation comes from consumed artifact/process types and escapes their text", () => {
   const manifest = packageManifest("ed25519:sha256:aa");
   manifest.artifacts.consumes = [{ artifact_type_id: "example.report<img>", schema_version: 2 }];

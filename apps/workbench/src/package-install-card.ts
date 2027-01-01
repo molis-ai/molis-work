@@ -95,7 +95,7 @@ export interface PackageInstallView {
   /** The installed plugin has a place to open. */
   openable?: boolean;
   /** What the person is trying and may keep (`stage: "keep"`). */
-  kept?: { readonly name: string; /** The projects that have it again then, and what is in them from before is nothing it starts on. */ readonly shut_out?: readonly string[] };
+  kept?: { readonly name: string };
   /** The plugin on trial that is to be kept, by its UUID: nothing is installed then. */
   readonly keep?: string;
 }
@@ -213,7 +213,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
 function contentHeight(view: PackageInstallView, wide: boolean): number {
   const size = wide ? "wide" : "narrow", sheet = reviewSheet(view.sheet);
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
-  if (view.stage === "keep") return (wide ? 258 : 336) + (view.kept?.shut_out?.length ? (wide ? 42 : 56) : 0);
+  if (view.stage === "keep") return wide ? 258 : 336;
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
   if (view.stage === "done") return wide ? 322 : 364;
   if (view.stage === "failed") return wide ? 344 : 388;
@@ -280,10 +280,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     `${band}<div class="${PART}result" data-tone="${tone}"${tone === "bad" ? ' role="alert"' : ""} tabindex="-1" data-install-focus><span class="${PART}ring">${renderStateRing({ state: tone === "ok" ? "done" : "failed", size: 44 })}</span>`
     + `<h3>${escape(title)}</h3><p>${escape(text)}</p>${more}${note}<div class="${PART}acts" data-framed-area-foot>${acts}</div></div>`;
   if (view.stage === "keep") {
-    const told = (name: string, key: Parameters<Say>[0]) => `<p class="${PART}strip">${icon(name)}<span>${escape(t(key))}</span></p>`, { shut_out } = view.kept!;
+    const told = (name: string, key: Parameters<Say>[0]) => `<p class="${PART}strip">${icon(name)}<span>${escape(t(key))}</span></p>`;
     return `${band}<div class="${PART}main" data-framed-scroll data-keep><h3 class="${PART}ask" tabindex="-1" data-install-focus>${escape(t("workbench.package-install-card.keep-title", { name: view.kept!.name }))}</h3>`
       + told("package", "workbench.package-install-card.keep-like-others") + told("shield", "workbench.package-install-card.keep-agreed") + told("database", "workbench.package-install-card.keep-data")
-      + (shut_out?.length ? `<p class="${PART}strip" data-shut-out>${icon("circle-alert")}<span>${escape(uiText.text("workbench.package-install-card.keep-shut-out", { projects: listArg(shut_out.map(name => uiText.text("common.punctuation.quoted", { value: name }))) }))}</span></p>` : "")
       + `</div><footer class="${PART}foot" data-framed-area-foot><span class="${PART}sum is-note" role="status">${escape(view.note)}</span><span class="${PART}acts">${button("later", t("workbench.package-install-card.keep-later"), "ghost")}${button("keep", t("workbench.package-install-card.keep"), "primary")}</span></footer>`;
   }
   // Nothing became of keeping it: it is installed all the same, and still on trial.

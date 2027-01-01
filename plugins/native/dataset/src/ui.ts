@@ -35,6 +35,7 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
     > .plugin-stage-about { flex: 1 1 0; min-width: 0; justify-content: flex-end; container-type: normal; line-height: 1.5; }
     [data-placement-slot] { min-width: 0; max-width: 100%; padding: 4px 8px; font-size: 12px; overflow-wrap: anywhere; }
     :is([data-dataset-back], [data-panel-back], [data-open-history]).mw-btn--ghost { border-color: transparent; box-shadow: none; font-weight: var(--weight-control, 500); }
+    > .plugin-stage-back[data-dataset-back] { display: inline-flex; width: auto; height: auto; padding: 0 var(--control-pad-x); border: 1px solid transparent; border-radius: var(--radius-control, 8px); svg { width: 14px; height: 14px; transform: none; } }
     > .plugin-stage-about:has([data-mw-state="failed"]) { order: 2; flex: 1 0 100%; justify-content: flex-start; flex-wrap: wrap; }
     [data-dataset-editor-status] { flex: none; white-space: nowrap; }
     [data-dataset-editor-status][data-mw-state="failed"] { display: flex; align-items: center; max-width: 100%; gap: 6px; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; color: var(--red); }

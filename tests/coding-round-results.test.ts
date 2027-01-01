@@ -490,7 +490,7 @@ test("what is left is handed to the AI by one press, in the words the page has f
   const long = ended([wrote("w"), command("t", `node -e '${"x".repeat(200)}'`, 1)]), [name] = ending(long).left;
   assert.ok(name!.length < 100 && name!.includes("… 未通过")); assert.ok(fix(long)!.includes("x".repeat(200)));
   // Only the newest round that can be gone on from asks for it; where the round itself can be gone on with, that is the one press.
-  for (const context of [{ goesOn: false }, { passive: true, goesOn: false }]) assert.deepEqual(ending(run, context).act, []);
+  for (const context of [{ goesOn: false }, { passive: true as const, goesOn: false }]) assert.deepEqual(ending(run, context).act, []);
   assert.deepEqual(ending({ ...run, phase: "stopped", stop_category: "stopped" } as RunView).act, []);
 });
 

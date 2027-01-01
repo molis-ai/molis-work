@@ -59,7 +59,8 @@ export function stepWorkReader({ runtime, index, boards }: { readonly runtime: R
       }
     }
     const unpassed = new Set(roundChecks({ activity: trail }).failed.filter(one => !one.failed_before).map(one => one.activityIndex)), newest = [...commands.values()];
-    const said = node.reports.filter(report => !report.handover && !report.human && !report.app && report.note.trim()).at(-1)?.note.trim(), run = node.attempts.filter(attempt => attempt.session.id === session).at(-1)?.run?.id;
+    // Only a round's own report carries the round it was made in. What the Host writes to close a step for somebody is no word of theirs.
+    const said = node.reports.filter(report => report.madeIn && !report.handover && report.note.trim()).at(-1)?.note.trim(), run = node.attempts.filter(attempt => attempt.session.id === session).at(-1)?.run?.id;
     return { generation: node.generation, ...(ENDED.has(node.state) ? { ended: node.state as NonNullable<AgentBoardStepWork["ended"]> } : {}), ...(run ? { run_id: run } : {}), ...(said ? { said } : {}),
       commands: newest.map(({ at, output, ...one }, index) => ({ ...one, ...(output && newest.length - index <= AGENT_CHECK_LIMITS.outputs ? { output } : {}), ...(unpassed.has(at) ? { unpassed: true as const } : {}) })),
       ...(unreadable ? { unreadable } : {}), ...(elsewhere ? { elsewhere: true as const } : {}), files: [...files].map(([path, { before, after, helper }]) => {

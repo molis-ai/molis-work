@@ -195,14 +195,19 @@ test("a confirmed plan's steps are changed the same way, and the plan keeps coun
 test("a command that failed and was run again only to be stopped still says what it came to, as its round does", async () => {
   const owner = { project_id: "p", plugin_id: "coding", install_id: "i", actor_id: "user" };
   const patch = new TextEncoder().encode(JSON.stringify({ kind: "workspace-patch", path: "a.ts", baseExists: false, nextText: "1\n" }));
-  const work = async (...ends: (number | "stopped" | "running")[]) => (await stepWorkReader({
+  let reports: object[] = [];
+  const read = (...ends: (number | "stopped" | "running")[]) => stepWorkReader({
     runtime: { effects: { get: () => ({ proposal: { reviewRef: { id: "patch" } } }) }, resources: { inspect: (ref: unknown) => ({ ref, byteLength: patch.byteLength }), readChunk: async () => ({ offset: 0, bytes: patch, done: true }) },
       background: { get: (id: string) => { const end = ends[Number(id)]!; return { summary: "pnpm test", ...(typeof end === "number" ? { state: "exited", exitCode: end } : { state: end }) }; } } },
     index: { read: async () => ({ owner }) },
-    boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports: [], attempts: [{ session: { id: "s" }, receipts: [{ kind: "file" }, ...ends.map((_, id) => ({ kind: "command", commandId: String(id) }))] }] }] }) },
-  } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix")).commands;
+    boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports, attempts: [{ session: { id: "s" }, receipts: [{ kind: "file" }, ...ends.map((_, id) => ({ kind: "command", commandId: String(id) }))] }] }] }) },
+  } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix"), work = async (...ends: Parameters<typeof read>) => (await read(...ends)).commands;
   const test = { command: "pnpm test" };
   assert.deepEqual([await work(1, "stopped"), await work(1, 0), await work("stopped"), await work(1, "running")], [[{ ...test, end: 1, unpassed: true }], [{ ...test, end: 0 }], [{ ...test, end: "cancelled" }], [test]]);
+  // What the Host writes to close a step for somebody is not what they said of it.
+  const own = { note: "改好了。", madeIn: { run: "r" } }, hosts = { note: "This turn ended: completed", session: { id: "c" } };
+  const said = async (...all: object[]) => { reports = all; return (await read()).said; };
+  assert.deepEqual([await said(own, hosts), await said(hosts), await said()], ["改好了。", undefined, undefined]);
 });
 
 test("opening a step shows the files it changed with their lines and the commands it ran with how each ended", { timeout: 60_000 }, async t => {

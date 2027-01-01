@@ -8568,6 +8568,7 @@
         "other": "Skipped {n} files that may contain passwords. Select any you need separately."
       }
     },
+    "workbench.arrange.materials.partial": "{name} ({n} selected)",
     "workbench.arrange.materials.one-by-one": "Select individually",
     "workbench.arrange.materials.more": {
       "plural_arg": "n",

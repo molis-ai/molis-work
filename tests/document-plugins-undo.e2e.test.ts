@@ -88,6 +88,7 @@ test("a removed slide, a removed question, a removed column or row, a merged Cog
     await undo("Deleted “When?”");
     await eventually(questions, all, "the same question, its options included, is back at its place");
     await waitFor("document.querySelectorAll('[data-form-question]').length === 3");
+    await click('[data-question-id="what"] [data-question-edit]');
     await click('[data-question-id="what"] [data-question-remove]');
     await eventually(questions, [all[0]!, all[2]!], "stored");
     await click("[data-form-back]");

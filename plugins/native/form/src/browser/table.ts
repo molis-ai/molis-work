@@ -15,10 +15,25 @@ export function createTableLink(page: FormPage) {
   const automatic = page.one<HTMLInputElement>("[data-form-table-automatic]")!, line = page.one("[data-form-table-state]")!, fill = page.one<HTMLButtonElement>("[data-form-table-fill]")!;
   let status: FormTableStatus | null = null, shownFor = "", asked = 0, sending = 0;
   const station = () => status?.stations.find(item => newValue(item) === choice.value);
+  const button = page.one<HTMLButtonElement>("[data-form-table-toggle]")!;
+  const summary = page.one("[data-form-table-summary]")!;
+  const show = (open: boolean) => {
+    box.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+  };
+  button.addEventListener("click", () => show(box.hidden));
 
   const paint = (answers: number) => {
     const { link = null, tables = [], stations = [], waiting = 0 } = status ?? {};
-    box.hidden = !link && !stations.length && !tables.length;
+    summary.hidden = !link;
+    page.one("[data-form-table-label]")!.textContent = link ? uiText.text("form.table.settings") : uiText.text("form.table.title");
+    if (link) {
+      page.one("[data-form-linked-table]")!.textContent = link.title;
+      page.one("[data-form-appending]")!.hidden = !link.automatic || link.state !== "ready";
+    }
+    button.hidden = !link && !stations.length && !tables.length;
+    if (button.hidden) show(false);
+    else if (link && (link.state !== "ready" || waiting) && !shownFor) show(true);
     const several = new Set(tables.map(table => table.provider_id)).size > 1;
     const options = tables.map(table => new Option(several ? uiText.text("form.table.elsewhere", { title: table.title, plugin: table.provider_title }) : table.title, tableValue(table)));
     if (link && link.state !== "ready") options.unshift(new Option(uiText.text("form.table.gone-option", { title: link.title }), tableValue(link)));
@@ -35,8 +50,10 @@ export function createTableLink(page: FormPage) {
     automatic.checked = Boolean(link?.automatic);
     fill.hidden = making || link?.state !== "ready" || !waiting;
     fill.textContent = uiText.text("form.table.fill", { count: waiting });
-    line.textContent = making ? answers ? "" : uiText.text("form.table.none-yet") : !link ? "" : link.state !== "ready" ? uiText.text(link.state === "stopped" ? "form.table.stopped" : "form.table.missing")
+    const progress = !link ? "" : link.state !== "ready" ? uiText.text(link.state === "stopped" ? "form.table.stopped" : "form.table.missing")
       : waiting ? uiText.text("form.table.waiting", { count: waiting }) : answers ? uiText.text("form.table.complete") : "";
+    page.one("[data-form-table-progress]")!.textContent = progress;
+    line.textContent = making ? answers ? "" : uiText.text("form.table.none-yet") : progress;
   };
   let answers = 0;
 
@@ -89,7 +106,8 @@ export function createTableLink(page: FormPage) {
       status = null;
       shownFor = "";
       answers = 0;
-      box.hidden = true;
+      summary.hidden = button.hidden = true;
+      show(false);
       automatic.checked = false;
       choice.replaceChildren();
       line.textContent = "";

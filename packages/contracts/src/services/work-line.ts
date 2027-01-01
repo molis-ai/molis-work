@@ -30,18 +30,18 @@ export const stoppedForPerson = (state: StateRingState | undefined): boolean => 
 /** Whether a task has: its owner says that it waits, it asks, or it was cut off and somebody has to look. One that ended badly says so itself where it waits. */
 export const taskStopped = ({ waiting, state }: Pick<BackgroundTaskRow, "waiting" | "state">): boolean => waiting || state !== "failed" && stoppedForPerson(state);
 
-type Told = Pick<BackgroundTaskRow, "subject" | "waiting" | "state" | "carried_in"> & { readonly commands: readonly unknown[] };
+type Told = Pick<BackgroundTaskRow, "subject" | "waiting" | "state" | "carried_in"> & { readonly commands: readonly { readonly role?: string }[] };
 
 /**
  * What a plugin does for whoever handed it over is told once: by the row that says it is `carried_in` an object of that plugin's. While that row stands, the
  * object's own row and what it has under way are left out, but for what the row does not say: something it is not known to ask yet, and a command of the
- * object's own that can be stopped. Every reader of a whole table runs this; a part read of one source is put into the table as it came first.
+ * object's own that can be stopped. What ends all of it with its last tab (`end`) is no command of its own. Every reader of a whole table runs this; a part read of one source is put into the table as it came first.
  */
 export function toldOnce<Task extends Told, Event extends Pick<WorkLineEvent, "subject" | "wing" | "line_state" | "needs_attention">>({ tasks, events }: { readonly tasks: readonly Task[]; readonly events: readonly Event[] }): { tasks: Task[]; events: Event[] } {
   const by = new Map(tasks.flatMap(task => task.carried_in && actionSubjectKey(task.carried_in) !== actionSubjectKey(task.subject) ? [[actionSubjectKey(task.carried_in), task] as const] : []));
   if (!by.size) return { tasks: [...tasks], events: [...events] };
   const said = (subject: ActionSubject, asks: boolean, own: boolean) => { const teller = by.get(actionSubjectKey(subject)); return teller !== undefined && (asks ? taskStopped(teller) : !own); };
-  const kept = tasks.filter(task => !said(task.subject, taskStopped(task), task.commands.length > 0)), apart = new Set(kept.map(task => actionSubjectKey(task.subject)));
+  const kept = tasks.filter(task => !said(task.subject, taskStopped(task), task.commands.some(({ role }) => role !== "end"))), apart = new Set(kept.map(task => actionSubjectKey(task.subject)));
   return { tasks: kept, events: events.filter(event => event.wing === "done" || apart.has(actionSubjectKey(event.subject))
     || !said(event.subject, event.needs_attention || event.line_state !== undefined && WORK_LINE_ASKING.has(event.line_state), false)) };
 }

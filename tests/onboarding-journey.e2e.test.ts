@@ -305,6 +305,12 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await nextRange();
   assert.equal(await evaluate(table), "false");
   assert.deepEqual(page.round(await page.id()).sources.find(s => s.kind === "documents")!.excluded?.sort(), ["documents.md", "名单.csv"]);
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await evaluate("performance.clearResourceTimings()");
+  await click("[data-open-folder]"); await waitFor(on("materials"));
+  assert.equal(await evaluate("performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('/selection')).length"), 1);
+  const opened = page.round(await page.id());
+  assert.deepEqual([opened.previewed, opened.sources.find(s => s.kind === "custom")?.selected], [true, true]);
 });
 
 test("118-2 what the person brings is told apart by kind, a password-like file is asked about, and it all survives a reload", { timeout: 180_000 }, async t => {
@@ -672,7 +678,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await go(`${NEW}&name=${encodeURIComponent(LONG_NAME)}`); await waitFor(on("ask"));
   assert.deepEqual(await evaluate(skipLabels), ["跳过，创建空项目", "跳过，创建空项目"]);
   await page.view(390);
-  assert.deepEqual(await evaluate(skipLabels), ["建空项目", "跳过，创建空项目"]);
+  assert.deepEqual(await evaluate(skipLabels), ["创建空项目", "跳过，创建空项目"]);
   await navigate(() => click("#cx-skip"));
   const [made] = (await page.projects()).filter(project => project.name === LONG_NAME);
   assert.equal(await evaluate("location.pathname"), `/projects/${made!.id}/`, "named as it was asked for in the project list");

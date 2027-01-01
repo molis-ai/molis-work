@@ -81,7 +81,7 @@ struct WindowTarget: Equatable {
         let launchTime = try wire.double("launch_time"), frame = try wire.rect("frame")
         guard pid > 0, launchTime > 0, let windowId = wire.optionalInt("window_id"), windowId > 0,
               !frame.isInfinite, !frame.isNull, frame.width > 0, frame.height > 0 else {
-            throw HelperError("window.changed", "无法核对原应用窗口")
+            throw HelperError("window.changed", "Cannot verify the original application window")
         }
         let titleHash = try wire.string("title_hash"), focus = try wire["focus"].map { _ in try wire.string("focus") }
         let documentHash = try wire["document_hash"].map { _ in try wire.string("document_hash") }
@@ -97,7 +97,7 @@ struct WindowTarget: Equatable {
     }
 
     func check(focus required: Bool = true, selfPids: Set<Int> = Input.selfPids(), read: ((pid_t) -> WindowTarget?)? = nil) throws {
-        guard let live = read?(pid) ?? Observe.windowTarget(pid, selfPids: selfPids) else { throw HelperError("window.changed", "原应用窗口已变化，请重新观察") }
+        guard let live = read?(pid) ?? Observe.windowTarget(pid, selfPids: selfPids) else { throw HelperError("window.changed", "Original application window changed; observe again") }
         try check(live, focus: required)
     }
 
@@ -105,7 +105,7 @@ struct WindowTarget: Equatable {
         guard !live.forbidden, live.bundleId == bundleId, live.pid == pid, live.launchTime == launchTime,
               live.windowId == windowId, live.frame == frame, live.titleHash == titleHash, live.documentHash == documentHash,
               !required || live.focus == focus else {
-            throw HelperError("window.changed", "原应用、窗口、文档或输入焦点已变化，请重新观察")
+            throw HelperError("window.changed", "Original application, window, document, or input focus changed; observe again")
         }
     }
 
@@ -192,7 +192,7 @@ enum Observe {
             return try appState(app.processIdentifier, params: params)
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
-            throw HelperError("app.not_installed", "这台电脑上没有装这个应用（\(bundleId)）")
+            throw HelperError("app.not_installed", "Application is not installed on this Mac (\(bundleId))")
         }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
@@ -204,7 +204,7 @@ enum Observe {
 
     /// Who the app is now and which window is in front: what the driver's identity and scope are made of.
     static func appState(_ pid: pid_t, params: [String: Any]? = nil) throws -> [String: Any] {
-        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { throw HelperError("app.gone", "应用已经退出") }
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { throw HelperError("app.gone", "Application has exited") }
         let element = AX.app(pid)
         var state = appInfo(app)
         state["front_pid"] = Int(AX.frontmostPid() ?? 0)
@@ -278,12 +278,12 @@ enum Observe {
     /// Keep the exact AX objects used for the proof. A read must not fetch whichever window or field became current next.
     static func readOriginal<T>(_ target: WindowTarget, selfPids: Set<Int> = Input.selfPids(), _ read: (AXUIElement, AXUIElement, AXUIElement?) throws -> T) throws -> T {
         guard let running = NSRunningApplication(processIdentifier: target.pid), !running.isTerminated else {
-            throw HelperError("window.changed", "原应用已退出，请重新观察")
+            throw HelperError("window.changed", "Original application exited; observe again")
         }
         let app = AX.app(target.pid), windows = onScreenWindows().filter { ($0["pid"] as? Int) == Int(target.pid) }
         let window = AX.window(of: app), field = AX.element(app, kAXFocusedUIElementAttribute)
         guard let window, let live = windowTarget(app: running, focused: window, field: field, windows: windows, selfPids: selfPids) else {
-            throw HelperError("window.changed", "无法核对原应用窗口")
+            throw HelperError("window.changed", "Cannot verify the original application window")
         }
         try target.check(live)
         let result = try read(app, window, field)
@@ -297,14 +297,14 @@ enum Observe {
 
     /// The focused window's accessibility tree, in reading order, bounded. Password values never leave the helper.
     static func tree(_ target: WindowTarget, maxNodes: Int, selfPids: Set<Int> = Input.selfPids()) throws -> [String: Any] {
-        guard AXIsProcessTrusted() else { throw HelperError("permission.accessibility", "没有辅助功能权限") }
+        guard AXIsProcessTrusted() else { throw HelperError("permission.accessibility", "Accessibility permission is not granted") }
         return try readOriginal(target, selfPids: selfPids) { app, window, _ in try tree(app: app, window: window, maxNodes: maxNodes) }
     }
 
     private static func tree(app: AXUIElement, window: AXUIElement, maxNodes: Int) throws -> [String: Any] {
         // Electron and Chromium build their tree only when an assistive client asks for it.
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        guard let windowFrame = AX.frame(window) else { throw HelperError("window.changed", "原应用窗口已不可读") }
+        guard let windowFrame = AX.frame(window) else { throw HelperError("window.changed", "Original application window is no longer readable") }
         var nodes: [[String: Any]] = []
         var secureRects: [[Double]] = []
         var stack: [(AXUIElement, Int)] = [(window, 0)]
@@ -377,7 +377,7 @@ enum Observe {
 
     /// Password-like fields anywhere in the target window (or all app windows), failing closed if unreadable or truncated.
     static func secureRects(pid: pid_t, windowId targetWindowId: Int? = nil) throws -> [CGRect] {
-        guard AXIsProcessTrusted() else { throw HelperError("permission.accessibility", "没有辅助功能权限") }
+        guard AXIsProcessTrusted() else { throw HelperError("permission.accessibility", "Accessibility permission is not granted") }
         let app = AX.app(pid)
         // Electron and Chromium expose their AX subtree only once an assistive client requests it.
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
@@ -397,19 +397,19 @@ enum Observe {
             visited += 1
             if AX.secure(element) {
                 guard let frame = AX.frame(element) else {
-                    throw HelperError("capture.password", "截图会带出没有涂黑的密码框")
+                    throw HelperError("capture.password", "Screenshot would expose an unmasked password field")
                 }
                 out.append(frame)
                 continue
             }
             let children = AX.elements(element, kAXChildrenAttribute)
             if children.count > 400 {
-                throw HelperError("capture.password", "窗口元素过多，无法确认不含密码框")
+                throw HelperError("capture.password", "Too many window elements to confirm no password field is present")
             }
             stack.append(contentsOf: children)
         }
         if !stack.isEmpty {
-            throw HelperError("capture.password", "窗口元素过多，无法确认不含密码框")
+            throw HelperError("capture.password", "Too many window elements to confirm no password field is present")
         }
         return out
     }
@@ -417,24 +417,24 @@ enum Observe {
     /// Only the target app's windows, cropped to `rect` (global points); other apps' windows are not in the image even
     /// where they overlap it. A password field in that crop never leaves this process: the capture is refused.
     static func screenshot(pid: pid_t, rect: CGRect, scale: Double, expected: WindowTarget? = nil) throws -> [String: Any] {
-        guard CGPreflightScreenCaptureAccess() else { throw HelperError("permission.screen_recording", "没有屏幕录制权限") }
-        guard rect.width >= 1, rect.height >= 1, scale > 0, scale <= 2 else { throw HelperError("helper.bad_params", "截图范围不对") }
+        guard CGPreflightScreenCaptureAccess() else { throw HelperError("permission.screen_recording", "Screen Recording permission is not granted") }
+        guard rect.width >= 1, rect.height >= 1, scale > 0, scale <= 2 else { throw HelperError("helper.bad_params", "Invalid screenshot rect or scale") }
         if try secureRects(pid: pid, windowId: expected?.windowId).contains(where: { $0.intersects(rect) }) {
-            throw HelperError("capture.password", "截图会带出没有涂黑的密码框")
+            throw HelperError("capture.password", "Screenshot would expose an unmasked password field")
         }
         let content: SCShareableContent = try waitFor { try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
-        guard let target = content.applications.first(where: { $0.processID == pid }) else { throw HelperError("app.gone", "应用已经退出或没有窗口在屏幕上") }
+        guard let target = content.applications.first(where: { $0.processID == pid }) else { throw HelperError("app.gone", "Application exited or has no on-screen windows") }
         let center = CGPoint(x: rect.midX, y: rect.midY)
         guard let display = content.displays.first(where: { $0.frame.contains(center) }) ?? content.displays.first else {
-            throw HelperError("display.none", "找不到显示器")
+            throw HelperError("display.none", "No display found")
         }
         let local = rect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
             .intersection(CGRect(origin: .zero, size: display.frame.size))
-        guard !local.isNull, local.width >= 1, local.height >= 1 else { throw HelperError("window.offscreen", "窗口不在屏幕上") }
+        guard !local.isNull, local.width >= 1, local.height >= 1 else { throw HelperError("window.offscreen", "Window is offscreen") }
         let filter: SCContentFilter
         if let expected {
             guard let window = content.windows.first(where: { $0.owningApplication?.processID == pid && Int($0.windowID) == expected.windowId }) else {
-                throw HelperError("window.changed", "原窗口不再可截图")
+                throw HelperError("window.changed", "Original window is no longer capturable")
             }
             filter = SCContentFilter(display: display, including: [window])
         } else {
@@ -452,7 +452,7 @@ enum Observe {
         }
         let captured = local.offsetBy(dx: display.frame.minX, dy: display.frame.minY)
         let masks = try secureRects(pid: pid, windowId: expected?.windowId).filter { $0.intersects(captured) }
-        if !masks.isEmpty { throw HelperError("capture.password", "截图会带出没有涂黑的密码框") }
+        if !masks.isEmpty { throw HelperError("capture.password", "Screenshot would expose an unmasked password field") }
         let width = image.width, height = image.height
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
@@ -560,7 +560,7 @@ enum Observe {
 
     static func focusedField(_ target: WindowTarget, selfPids: Set<Int> = Input.selfPids()) throws -> [String: Any] {
         try readOriginal(target, selfPids: selfPids) { _, _, field in
-            guard let focused = field, target.focus != nil else { throw HelperError("field.none", "无法读取原应用的焦点，请重新选择输入位置") }
+            guard let focused = field, target.focus != nil else { throw HelperError("field.none", "Cannot read focus in the original application") }
             var settable: DarwinBoolean = false
             AXUIElementIsAttributeSettable(focused, kAXSelectedTextAttribute as CFString, &settable)
             let name = AX.string(focused, kAXTitleAttribute) ?? AX.string(focused, kAXDescriptionAttribute) ?? AX.string(focused, kAXPlaceholderValueAttribute) ?? ""
@@ -578,7 +578,7 @@ enum Observe {
     static func document(_ target: WindowTarget, selfPids: Set<Int> = Input.selfPids()) throws -> [String: Any] {
         try readOriginal(target, selfPids: selfPids) { _, window, _ in
             guard let path = documentPath(window), digest(path) == target.documentHash else {
-                throw HelperError("window.changed", "原窗口的文件无法核对，请重新观察")
+                throw HelperError("window.changed", "Cannot verify the original window's document; observe again")
             }
             return ["path": path]
         }
@@ -586,11 +586,11 @@ enum Observe {
 
     /// The app's menu bar, or the items under one path of it. Menus are read without being opened.
     static func menus(pid: pid_t, path: [String]) throws -> [String: Any] {
-        guard let bar = AX.element(AX.app(pid), kAXMenuBarAttribute) else { throw HelperError("menu.none", "这个应用没有菜单栏") }
+        guard let bar = AX.element(AX.app(pid), kAXMenuBarAttribute) else { throw HelperError("menu.none", "Application has no menu bar") }
         var items = AX.elements(bar, kAXChildrenAttribute)
         for (depth, title) in path.enumerated() {
             guard let item = items.first(where: { menuTitle($0) == title }) else {
-                throw HelperError("menu.missing", "第 \(depth + 1) 级没有「\(title)」；有：\(items.map(menuTitle).filter { !$0.isEmpty }.joined(separator: "、"))")
+                throw HelperError("menu.missing", "Menu item \"\(title)\" not found at level \(depth + 1); available: \(items.map(menuTitle).filter { !$0.isEmpty }.joined(separator: ", "))")
             }
             items = AX.elements(item, kAXChildrenAttribute).flatMap { AX.elements($0, kAXChildrenAttribute) }
         }
@@ -612,7 +612,7 @@ enum Observe {
                     try Input.shared.commit {
                         start { app, error in
                             if let app { continuation.resume(returning: app) }
-                            else { continuation.resume(throwing: error ?? HelperError("app.failed", "系统没有打开目标应用")) }
+                            else { continuation.resume(throwing: error ?? HelperError("app.failed", "System did not open the target application")) }
                         }
                     }
                 } catch { continuation.resume(throwing: error) }
@@ -625,14 +625,14 @@ enum Observe {
     static func prepareFileDelivery(pid: pid_t, path: String) throws -> () throws -> [String: Any] {
         var directory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), !directory.boolValue else {
-            throw HelperError("file.missing", "没有这个文件")
+            throw HelperError("file.missing", "File does not exist")
         }
         guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
-            throw HelperError("app.gone", "应用已经退出")
+            throw HelperError("app.gone", "Application has exited")
         }
         let target = NSAppleEventDescriptor(processIdentifier: pid)
         guard target.aeDesc != nil else {
-            throw HelperError("file.delivery_unavailable", "系统不允许将文件直接交给原应用进程，请在应用中自行打开", partial: false)
+            throw HelperError("file.delivery_unavailable", "System refused direct file delivery to the target application", partial: false)
         }
         let documents = NSAppleEventDescriptor.list()
         documents.insert(NSAppleEventDescriptor(fileURL: URL(fileURLWithPath: path)), at: 1)
@@ -645,18 +645,18 @@ enum Observe {
                 let reply = try event.sendEvent(options: options, timeout: 5)
                 if let status = reply.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber)), status.int32Value != 0 {
                     if status.int32Value == Int32(errAEEventNotPermitted) || status.int32Value == Int32(errAEEventWouldRequireUserConsent) {
-                        throw HelperError("file.delivery_unavailable", "系统不允许将文件直接交给原应用进程，请在应用中自行打开", partial: false)
+                        throw HelperError("file.delivery_unavailable", "System refused direct file delivery to the target application", partial: false)
                     }
-                    throw HelperError("file.delivery_failed", "原应用未确认接收文件")
+                    throw HelperError("file.delivery_failed", "Target application did not confirm receiving the file")
                 }
                 return ["accepted": true]
             } catch let error as HelperError {
                 throw error
             } catch let error as NSError where error.domain == NSOSStatusErrorDomain
                 && (error.code == Int(errAEEventNotPermitted) || error.code == Int(errAEEventWouldRequireUserConsent) || error.code == Int(procNotFound)) {
-                throw HelperError("file.delivery_unavailable", "系统不允许将文件直接交给原应用进程，请在应用中自行打开", partial: false)
+                throw HelperError("file.delivery_unavailable", "System refused direct file delivery to the target application", partial: false)
             } catch {
-                throw HelperError("file.delivery_failed", "无法确认原应用已接收文件")
+                throw HelperError("file.delivery_failed", "Could not confirm that the target application received the file")
             }
         }
     }

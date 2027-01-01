@@ -211,7 +211,7 @@ const TAB_WORKSPACE_TAIL = `  html[data-native-desktop="true"] body.immersive-wo
     body.immersive-workbench .tab-workspace-panes > .tab-pane.is-focused { grid-column: 1 / -1 !important; grid-row: 1 / -1 !important; margin: 0 !important; }
   }
 
-  .workspace-layout-menu { position:fixed; inset:auto; margin:0; width:260px; max-height:calc(100vh - 60px); overflow:auto; padding:8px; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:10px; box-shadow:var(--control-shadow); }
+  .workspace-layout-menu { position:fixed; inset:auto; margin:0; width:260px; max-width:calc(100vw - 20px); max-height:calc(100vh - 60px); overflow:auto; padding:8px; color:var(--ink); background:var(--paper); border:1px solid var(--line); border-radius:10px; box-shadow:var(--control-shadow); }
   .workspace-tab-menu > strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .workspace-tab-menu:popover-open { animation: craft-drop var(--dur-move) var(--ease-quint); }
   @media(prefers-reduced-motion:reduce) { .workspace-tab-menu:popover-open { animation: none; } }

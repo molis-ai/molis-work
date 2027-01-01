@@ -1,4 +1,6 @@
 import { bench, until } from "./fixtures/assistant-bench.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import "./fixtures/own-home.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -81,6 +83,30 @@ test("an Assistant conversation put away is ended the way every conversation is:
   await b.service.archive(id, true);
   assert.deepEqual(await states(), ["skipped", "skipped"]);
   assert.deepEqual(await b.adapter.sessionLifecycle!.end(session), { cancelled: [] }, "`agent.conversation.end` finds nothing left to do");
+});
+
+test("closing a Coding session's last tab stops its round through the row's own command, and the session goes on when it is used again", { timeout: 60_000 }, async t => {
+  const asked = Promise.withResolvers<void>(), never = Promise.withResolvers<Response>();
+  let rounds = 0;
+  const f = await codingProductHost(t, () => { rounds += 1; asked.resolve(); return rounds === 1 ? never.promise : cogniaModelResponse("接着做完了。"); }, { memoryExtractAside: true });
+  t.after(() => never.resolve(cogniaModelResponse("")));
+  const project = f.project.project_id, at = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
+  const { session } = (await f.call<{ session: { session_id: string } }>(project, at, {})).body, id = session.session_id;
+  const say = (task: string) => f.call<{ run: { ref: AgentRunRef } }>(project, `${at}/${id}/runs`, { task, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+  const first = (await say("改一处字号")).body.run.ref;
+  await asked.promise;
+  const row = async () => (await f.call<BackgroundTasksReadResult>(project, "/api/mainline/tasks", {})).body.tasks.find(task => task.subject.id === id);
+  await until(async () => (await row())?.state === "running", "the round to be on the list");
+  const task = (await row())!, end = task.commands.find(command => command.role === "end")!;
+  const ended = await f.call(project, "/api/mainline/tasks/command", { source: task.source, subject: task.subject, command: end });
+  assert.equal(ended.status, 200, JSON.stringify(ended.body));
+  assert.notEqual((await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").read(first)).phase, "running");
+  await until(async () => !(await row())?.commands.some(command => command.role === "end"), "the list to say so");
+  const again = await f.call<{ code?: string }>(project, "/api/mainline/tasks/command", { source: task.source, subject: task.subject, command: end });
+  assert.equal(again.body.code, "mainline.task_changed", "what has ended offers no ending");
+  const next = await say("接着做");
+  assert.equal(next.status, 200, JSON.stringify(next.body));
+  assert.equal((await f.ended(next.body.run.ref)).phase, "completed");
 });
 
 test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences cancellation at its actual commit", async t => {

@@ -118,8 +118,10 @@ export const BACKGROUND_TASKS_OUTPUT_TYPE = "molis.background-tasks.collection.v
 /** A sentence in the provider's own words, whole: the page shows it as written. */
 export interface BackgroundTaskPhrase { text: string }
 
-/** What the person may do to a task: an action through the gateway with the input the provider wrote, so it is authorized and leaves its diagnostic line like any call. */
-export interface BackgroundTaskCommand { role: "stop" | "pause" | "resume"; action: ActionReference; input: Record<string, unknown>; summary: string }
+/** What the person may do to a task: an action through the gateway with the input the provider wrote, so it is authorized and leaves its diagnostic line like any call.
+ * `end`: everything under way in the object it opens in stops, and what is not done of it is taken back. The workbench runs it, once the person agreed, when they close
+ * the last tab of that object; a provider that gives none has its tab closed without a word and goes on. */
+export interface BackgroundTaskCommand { role: "stop" | "pause" | "resume" | "end"; action: ActionReference; input: Record<string, unknown>; summary: string }
 
 /**
  * One way to answer what a task asks: the provider's own action through the gateway, with the input the provider wrote. `revise`
@@ -217,7 +219,7 @@ export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
   waiting: { type: "boolean" }, started_at: bgInstant, updated_at: bgInstant,
   executor: { type: "object", properties: { kind: { enum: ["assistant", "character", "plugin", "platform"] }, label: nonemptyText }, required: ["kind", "label"] },
   serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, scope: { enum: ["project", "personal"] },
-  commands: { type: "array", items: command(["stop", "pause", "resume"]) }, decisions: { type: "array", items: BACKGROUND_TASK_DECISION_SCHEMA },
+  commands: { type: "array", items: command(["stop", "pause", "resume", "end"]) }, decisions: { type: "array", items: BACKGROUND_TASK_DECISION_SCHEMA },
   held_reviews: { type: "object", properties: { session_id: { ...bgId, maxLength: 500 }, ids: { type: "array", minItems: 1, items: bgId } },
     required: ["session_id", "ids"] },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] }, reports_to: { enum: ["assistant"] },

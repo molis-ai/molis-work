@@ -14,9 +14,9 @@
     "dropbox.guide.oauth-link": "Dropbox OAuth ガイドを見る",
     "dropbox.guide.token-note": "Dropbox App Console でアプリを作成し、アクセストークンを取得して貼り付けてください。",
     "dropbox.setup.open-dropbox-app-console": "Dropbox App Console を開く",
-    "dropbox.permission.network.reason": "Dropbox ファイルを検索、ダウンロードし、許可を得てアップロードや名前の変更を行います",
+    "dropbox.permission.network.reason": "Dropbox ファイルを検索・ダウンロードし、承認後にアップロードや名前の変更を行います",
     "dropbox.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "dropbox.permission.secret.reason": "安全に保存された Dropbox の接続資格情報を使用します",
+    "dropbox.permission.secret.reason": "安全に保存された Dropbox の接続認証情報を使用します",
     "dropbox.file.search": "Dropbox ファイルを検索",
     "dropbox.file.search.description": "名前や内容で検索します。上限の 10,000 件にはフォルダーも含まれますが、表示されるのはファイルだけです。",
     "dropbox.file.read": "Dropbox ファイルを読み取る",
@@ -25,6 +25,6 @@
     "dropbox.file.upload.description": "ファイル名を含む新しいパスを指定して、選択したファイルを Dropbox にアップロードします。",
     "dropbox.does.things": "ファイル",
     "dropbox.does.writes": "アップロードと名前変更",
-    "dropbox.does.watches": "新規・更新ファイル"
+    "dropbox.does.watches": "新規・変更されたファイル"
   }
 }

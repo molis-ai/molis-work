@@ -1,6 +1,7 @@
 import { reply } from "./fixtures/fixture-replies.js";
 import { toldNow } from "./fixtures/told-now.js";
-import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeStandingAction } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { allStand } from "./fixtures/knowledge-standing.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -305,7 +306,7 @@ test("a plugin list or an object that could not be read for a round has not ende
   f.ports.spacePlugins = () => { if (failing) throw new Error("The list cannot be read"); return { in_use: [{ plugin_id: NOTES_PLUGIN_ID, name: "Notes", summary: "Short notes" }], can_be_added: [] }; };
   // The note stands: the knowledge service, asked as the round starts, says so. Only its owner cannot be read.
   f.ports.scopeActions = async (...asked) => { const actions = await scopeActions!(...asked); return { ...actions, invoke: async (reference, input) => {
-    if (reference.capability_id === knowledgeActions.outline.capability_id) return {};
+    if (reference.capability_id === knowledgeStandingAction.capability_id) return allStand(input);
     if (failing && (input as { subject_id?: string }).subject_id === "bg") throw new Error("The note cannot be read");
     return actions.invoke(reference, input); } }; };
   try {

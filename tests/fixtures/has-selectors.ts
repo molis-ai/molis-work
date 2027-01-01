@@ -74,8 +74,7 @@ function named(compound: string): boolean {
   return branches || /[.#[]/.test(core);
 }
 /**
- * The second shape (the same one `tests/has-anchors.e2e.test.ts` reads from the live page, `expensiveHasSelectors` in
- * `tests/fixtures/style-invalidation.ts`): what follows the last `:has()` ends in a bare tag (`.row:has(input:checked) strong`) or
+ * What follows the last `:has()` ends in a bare tag (`.row:has(input:checked) strong`) or
  * a broad part (`.a:has(.b) > :not(.c)`, `> *`). One such rule anywhere makes every `:has()` anchor on the page re-check its
  * whole subtree, and every bare tag in the page get checked, for each node put in it (VUX-36, slices 53 and 54).
  */

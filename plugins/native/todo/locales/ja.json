@@ -189,7 +189,7 @@
     "todo.note.remind-again": "「{title}」を {time} に再通知します",
     "todo.note.remind-off": "「{title}」のリマインダーをオフにしました",
     "todo.note.reopened": "「{title}」を再開しました",
-    "todo.note.restored": "「終了済み」に戻しました",
+    "todo.note.restored": "アーカイブを解除しました",
     "todo.note.status-now": "「{title}」の状態を「{status}」に変更しました",
     "todo.note.undone": "取り消しました",
     "todo.note.view": "表示",

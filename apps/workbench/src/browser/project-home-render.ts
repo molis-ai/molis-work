@@ -433,6 +433,9 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
  */
 function startSection(view: HomePageView, empty: boolean): string {
   if (view.starting) return "";
+  if (typeof document !== "undefined" && document.body?.dataset.projectReadOnly === "true") {
+    return `<section class="home-start" data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}</section>`;
+  }
   const words = (title: string, why: string) => `<b>${e(home(title))}</b><span>${e(home(why))}</span>`;
   const bring = `<a class="home-start__row" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}${words("workbench.home.start.bring", "workbench.home.start.bring-why")}</a>`;
   const more = view.arrangeHref

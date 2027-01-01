@@ -257,16 +257,15 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const index = await deps.index.read(sessionId).catch(() => undefined);
     if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("Session belongs to a different project", { key: "common.error.invalid" });
     // Its work under way (or waiting): the files it names, against the other work under way in its directory.
-    const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state !== "idle");
-    if (!mine) return { notified: [], paths: [] };
-    const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
+    const { mine, overlaps } = await boards.project.related(project, sessionId);
+    if (!mine || mine.state === "idle") return { notified: [], paths: [] };
     // Never expose overlapping paths or inject steers into sessions of another plugin, installation or person.
     const ownOverlaps = [];
-    for (const overlap of seen.overlaps) {
+    for (const overlap of overlaps) {
       const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
       if (other && sameSessionOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
-    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))];
+    const targets = ownOverlaps.map(overlap => overlap.conversation.session_id);
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.

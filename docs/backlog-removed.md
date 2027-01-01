@@ -6,6 +6,7 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-b122-4-acceptance | 已签认并删除 | 2026-12-31，[#4784](https://github.com/molis-ai/molis-work/pull/4784)（第 `122-4` 批）：本人签认通过并移除待验收条目，记录见 [batches/122.md](../specs/post-anticorruption-roadmap/reference/batches/122.md)。 |
 | BL-coding-wake-claim-reread | 已实现并删除 | 2026-12-31，正文已记明 2026-12-23 随 `115-2A` 删去补读循环，改由 `createContinuationStarts` 的 `takeUp` 承接（见 `tests/agent-continuation-start.test.ts`）。 |
 | BL-pane-startup-restore-overwrites-request | 已随架构重构淘汰 | 2026-12-31，第 91B-0 批已废除 `?workbenchPane=` 独立克隆文档与旧 `pane-clones.ts` 恢复路径，原时间线风险不再存在。 |
 | BL-525 | 已实现并删除 | 2026-12-31，`apps/local-host/src/connector-directory.ts` 宿主硬编码目录卡已随第 44B 批官方集成声明式连接器驱动化收口并删除。 |

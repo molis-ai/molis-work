@@ -33,7 +33,10 @@ function reader(home: string, entry_id: ExternalToolId, commands?: SessionsPorts
   return {
     find: () => adapter.discoverPage(context, null, SIGNAL, 0),
     said: async (id: string) => (await adapter.readHistory!(context, id, { reader: "person" }, SIGNAL)).entries.map(({ role, text, step }) => (step ? `${role} ${step.name} ${step.status}: ${text}` : `${role}: ${text}`)),
-    news: (id: string, from: { cursor: string } | { since: string } = SINCE) => adapter.readNews!(context, id, from, SIGNAL),
+    news: (id: string, from: { cursor: string | null } | { since: string } = SINCE) => {
+      if ("cursor" in from) { assert.ok(from.cursor !== null, "expected non-null cursor"); return adapter.readNews!(context, id, { cursor: from.cursor }, SIGNAL); }
+      return adapter.readNews!(context, id, from, SIGNAL);
+    },
   };
 }
 

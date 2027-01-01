@@ -731,6 +731,8 @@
     "git.pr.elsewhere": "This remote is hosted on {host}. Creating pull requests is currently supported on GitHub only.",
     "git.pr.opened": "Created PR: {url}",
     "git.error.pr-elsewhere": "This branch isn’t pushed to GitHub, so a pull request can’t be created from it.",
+    "git.signing.manual-copy": "Copy the public key below manually.",
+    "git.signing.copy-failed": "Copy failed",
     "git.signing.open": "Signing & PR comments…",
     "git.signing.title": "Signing & PR comments",
     "git.signing.scope": "This project only",

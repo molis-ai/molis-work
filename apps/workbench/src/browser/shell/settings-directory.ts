@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   KIT_SETTINGS_SECTION,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
@@ -486,7 +487,7 @@ function bindSettingsNavigationEvents(s: SettingsNavState) {
       event.key !== "," ||
       event.defaultPrevented ||
       event.repeat ||
-      event.isComposing ||
+      composing(event) ||
       event.shiftKey ||
       event.altKey
     )

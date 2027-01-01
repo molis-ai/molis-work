@@ -69,14 +69,16 @@ async function leaveNote(page: JellyPage, goTo?: string): Promise<void> {
     if (goTo) {
       state.selected = state.anchor = goTo;
       if (state.mode === "list") state.mode = "month";
+    } else if (origin) {
+      state.selected = origin.day;
     }
   };
   if (origin || goTo) {
     await page.show(back);
     if (!origin || goTo || state.tab !== "calendar") return;
-    for (const [key, offset] of Object.entries(origin)) {
+    for (const key of ["body", "main", "rail"] as const) {
       const node = view.querySelector<HTMLElement>(`.jelly-${key}`);
-      if (node) node.scrollTop = offset;
+      if (node) node.scrollTop = origin[key];
     }
     view.querySelector<HTMLElement>(".jelly-sec [data-jelly-act=expand]")?.focus({ preventScroll: true });
   } else {
@@ -96,7 +98,7 @@ async function expandDay(page: JellyPage): Promise<void> {
   await page.saveNote(editor);
   if (state.tab !== "calendar" || editor !== state.dayNote || editor.conflict || editor.day !== day || day !== state.selected) return;
   const scroll = (key: string) => view.querySelector(`.jelly-${key}`)?.scrollTop ?? 0;
-  state.fromDay = { body: scroll("body"), main: scroll("main"), rail: scroll("rail") };
+  state.fromDay = { day, body: scroll("body"), main: scroll("main"), rail: scroll("rail") };
   state.tab = "notes";
   state.note = { ...blankNote(day), note: editor.note, body: editor.body, open: true };
   state.noteRead = false;
@@ -203,7 +205,11 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
   if (target === at("dialog[data-jelly-panel]")) return run(() => closePanel());
   if (target === at("dialog[data-jelly-categories]")) return closeCategories();
   const tab = at("[data-jelly-tab]");
-  if (tab) return run(() => show(() => { state.tab = tab.dataset.jellyTab as JellyState["tab"]; }));
+  if (tab) return run(() => show(() => {
+    const next = tab.dataset.jellyTab as JellyState["tab"];
+    if (next === "calendar") delete state.fromDay;
+    state.tab = next;
+  }));
   const mode = at("[data-jelly-mode]");
   if (mode) return run(() => show(() => {
     if (mode.dataset.jellyMode !== state.mode) state.anchor = state.selected;

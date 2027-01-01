@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
@@ -464,7 +465,7 @@ type ShortcutsWorkspace = Workspace;
 function bindTabStripAndCoverShortcuts(workspace: ShortcutsWorkspace) {
   const { panesEl, titlebarStrip, places, strip, MAC } = workspace;
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (event.defaultPrevented || event.repeat || composing(event) || event.shiftKey || event.altKey) return;
     if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
     const close = event.key.toLowerCase() === "w",
       n = /^Digit[1-9]$/.test(event.code) ? Number(event.code.slice(5)) : 0;
@@ -587,7 +588,7 @@ export function bindPlaceShortcuts(workspace: ShortcutsWorkspace) {
   });
   document.addEventListener("keydown", (event) => {
     if (
-      event.isComposing ||
+      composing(event) ||
       event.key !== "Enter" ||
       !event.shiftKey ||
       event.altKey ||
@@ -626,6 +627,7 @@ export function bindPlaceShortcuts(workspace: ShortcutsWorkspace) {
     if (button.dataset.workspaceHistory === "forward") places.goHistory(1);
   });
   document.addEventListener("keydown", (event) => {
+    if (composing(event)) return;
     const delta = places.historyStep(event);
     if (
       !delta ||

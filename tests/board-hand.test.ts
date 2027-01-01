@@ -241,6 +241,9 @@ test("words being written are kept when their step begins or the connection is c
   keepHand(place, hand, begun, { round: "r" });
   assert.deepEqual([hand.at, hand.words, hand.said?.problem], ["+", "写给客户看的", true]);
   assert.match(renderBoardFoot(hand, begun), /data-step-new=""[^>]*><textarea[^>]*>写给客户看的<\/textarea>[^]*此步骤已开始、完成或被移除，无法编辑/);
+  area.value = "";
+  keepHand(place, hand, undefined, { round: "r" });
+  assert.deepEqual([hand.at, hand.words], ["+", ""], "clearing the new step survives reconnecting");
   // Nothing written, nothing to keep; and while the person's own change is on its way, its answer says what happened.
   const idle: BoardHand = { at: "write" }, sending: BoardHand = { at: "write", busy: true };
   keepHand({ querySelector: () => ({ value: "write", defaultValue: "write" }) } as never, idle, begun, { round: "r" });

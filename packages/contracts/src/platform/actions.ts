@@ -230,6 +230,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    */
   readonly asks_person?: true;
   /**
+   * Host only: on a call a plugin delegated for an Agent (`delegated_by` + `delegated_audience === "agent"`), true only when that
+   * originating Agent round had `asks_person: true` and was not set off by itself (`!wasSetOffByItself`). Never set from input, and
+   * never carried across further nested calls (`ONE_CALL`, S-irreversible-callers).
+   */
+  readonly delegated_asks_person?: true;
+  /**
    * Host only: what this call answers is put before a model, though it is made with the person's own access or by a plugin (the Host gathering
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
    */
@@ -806,6 +812,9 @@ export type ActionAvailability = { readonly available: true } | {
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
+/** An undo that changes something here and nothing else: it sends nothing out, deletes nothing for good and runs no program. */
+export const undoesHere = (view: { readonly action: { readonly effect?: unknown } }): boolean =>
+  view.action.effect === "read" || view.action.effect === "local_write";
 /** What only the person, or an AI in a conversation of theirs, does without having been let: sending out, and deleting even where it can be got back. */
 export const takesAway = (action: Pick<ActionMetadata, "effect" | "deletes">): boolean => isIrreversible(action.effect) || action.deletes === true;
 /**

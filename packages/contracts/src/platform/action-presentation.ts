@@ -457,6 +457,8 @@ export interface ActionSubjectContext {
    * declares. Left out when it keeps no such relation; placement lists these as kept elsewhere.
    */
   attached_to?: ActionSubject[];
+  /** What it is attached to could not all be read, so `attached_to` may miss some. */
+  attached_unread?: true;
   /** Where the person opens it: the workbench surface and item. Absent when the object has no page of its own. */
   open?: { surface: string; id: string };
   /**
@@ -477,7 +479,7 @@ const id = { type: "string", minLength: 1 } as const;
 export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, ...PAGE_REQUEST_PROPERTIES }, required: ["subject_id"] } as const;
 const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string" }, content: { type: "string" },
   truncated: { type: "boolean" }, next_cursor: NEXT_CURSOR_SCHEMA };
-const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA }, omitted: OMITTED_SCHEMA };
+const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA }, attached_unread: { const: true }, omitted: OMITTED_SCHEMA };
 const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"] };
 const belongsTo = { type: ["string", "null"], maxLength: 120 };
 export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo }, required: Object.keys(required) };

@@ -5,8 +5,13 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentReviewLaterAnswer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { ReviewDecisionStore } from "../horizontal/agent-host/dist/review-decisions.js";
+import { LaterSteps } from "../horizontal/agent-host/dist/adapters/prologue-later-steps.js";
+import { PrologueApprovalBridge, type ProloguePending, type ProloguePendingPort } from "../horizontal/agent-host/dist/adapters/prologue-approvals.js";
 import { assistantGateway, until, write } from "./fixtures/assistant-gateway.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // Decision 143 ③: the same thing done to several is one card, answered once. The runtime makes changes one after another, so the card of the first
 // lists the later steps of that reply, and what the person said to each is given to it when its turn comes.
@@ -22,8 +27,8 @@ async function asked(t: TestContext, calls: ReturnType<typeof note>[]) {
   const { work } = await f.service.send({ text: "记几条笔记", request_id: randomUUID() }, { project_ref: f.project });
   const read = () => f.service.read(work.work_id);
   const card = (but?: string) => until(async () => (await read()).reviews.find(({ review_id }) => review_id !== but), "a card");
-  const answer = (review: AssistantPendingReview, decision: "approve" | "reject", later?: AgentReviewLaterAnswer[], remember?: "permanent") =>
-    f.service.outcomes.decide(work.work_id, { review_id: review.review_id, version: review.version, decision, ...(remember ? { remember } : {}), ...(later ? { later } : {}) });
+  const answer = (review: AssistantPendingReview, decision: "approve" | "reject", later?: AgentReviewLaterAnswer[], remember?: "permanent", boundary?: Parameters<typeof f.service.outcomes.decide>[2]) =>
+    f.service.outcomes.decide(work.work_id, { review_id: review.review_id, version: review.version, decision, ...(remember ? { remember } : {}), ...(later ? { later } : {}) }, boundary);
   const over = async () => { await until(async () => (await read()).work.state === "completed", "the end of the round"); return read(); };
   const saved = () => (f.notes.prepare("SELECT body FROM notes").all() as { body: string }[]).map(({ body }) => body);
   return { f, work, read, card, answer, over, saved };
@@ -86,4 +91,73 @@ test("S-answered-together C-09 「不允许」 said after the card was answered 
   await said;
   assert.deepEqual(w.saved(), ["一"]);
   assert.deepEqual(done.reviews, [], "and nobody is asked about it");
+});
+
+test("S-answered-together P1-4: ongoing DecisionBoundary failing between step 1 and step 2 blocks step 2 auto-commit", async t => {
+  const w = await asked(t, [note({ text: "一" }), note({ text: "二" })]);
+  const first = await w.card();
+  let boundaryValid = true;
+  w.f.seen.push = () => { boundaryValid = false; return 1; };
+  await w.answer(first, "approve", each(first, "approve"), undefined, {
+    assertCurrent: () => { if (!boundaryValid) throw new Error("session ended"); },
+  });
+  const second = await w.card(first.review_id);
+  assert.deepEqual(w.saved(), ["一"], "step 2 must not auto-commit once the boundary fails");
+  await w.answer(second, "reject");
+  const done = await w.over();
+  assert.deepEqual(w.saved(), ["一"]);
+  assert.equal(done.rounds.at(-1)!.phase, "completed");
+});
+
+test("S-answered-together P1-4: failed or unapproved first step rolls back kept later answers and LaterSteps.drop clears on round end", async () => {
+  const later = new LaterSteps();
+  later.observe("run-1", { type: "tool-call", call: { id: "step-1", name: "change-capability", input: {} } } as never);
+  later.observe("run-1", { type: "tool-call", call: { id: "step-2", name: "change-capability", input: {} } } as never);
+  later.keep("run-1", [{ step_id: "step-2", version: "v2", decision: "approve" }], "web-user");
+  later.drop("run-1");
+  assert.equal(later.take("run-1", "step-2"), undefined, "drop(runId) clears kept answers on round end/dispose");
+
+  for (const mode of ["unapproved", "throws"] as const) {
+    const steps = new LaterSteps();
+    steps.observe("run-x", { type: "tool-call", call: { id: "step-1", name: "change-capability", input: {} } } as never);
+    steps.observe("run-x", { type: "tool-call", call: { id: "step-2", name: "change-capability", input: {} } } as never);
+    const saved = new Map<string, unknown>();
+    const decisions = new ReviewDecisionStore({
+      read: async id => saved.get(id),
+      create: async (id, value, control) => { await control.beforeEffect(); control.assertCurrent(); saved.set(id, value); },
+      withControl: async (control, work) => { await control.beforeEffect(); control.assertCurrent(); const out = await work(); control.assertCurrent(); return out; },
+    });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions });
+    const pending: ProloguePending = {
+      ref: { kind: "pending", id: `p-${mode}`, revision: 1 }, kind: "effect-approval", state: "open", why: "test",
+      origin: { session: "sess-x", run: "run-x" }, preparedAtMs: Date.now(),
+    };
+    const doc = (summary: string) => ({ kind: "tool-operation" as const, tool: "notes.write", summary, summary_text: [{ literal: summary }], fields: [] });
+    const port: ProloguePendingPort = {
+      read: async () => pending,
+      document: async () => doc("Write note"),
+      reference: async () => ({ id: `prologue:${pending.ref.id}`, version: "v1", owner: { kind: "agent-review", plugin_id: "p", install_id: "i", project_id: "proj" } }),
+      approvalAuthority: async () => ({ assertCurrent: () => {}, beforeEffect: async () => {} }),
+      canAnswer: () => true,
+      keepAnswers: (p, answers, actor, boundary) => { if (p.origin?.run) steps.keep(p.origin.run, answers, actor, boundary); },
+      dropAnswers: (p, answers) => { if (p.origin?.run) steps.drop(p.origin.run, answers?.map(a => a.step_id)); },
+      answer: async (_ref, _ans, assertBeforeAnswer) => {
+        assertBeforeAnswer();
+        if (mode === "throws") throw new Error("answer failed");
+        return { authorized: false };
+      },
+    };
+    const bridge = new PrologueApprovalBridge({ queue, pendings: port });
+    const req = bridge.mirror({
+      pending, owner: { project_id: "proj", plugin_id: "p" }, run: { session_id: "sess-x", run_id: "run-x" },
+      kind: "tool-operation", document: doc("Write note"),
+      reference: { id: `prologue:${pending.ref.id}`, version: "v1", owner: { kind: "agent-review", plugin_id: "p", install_id: "i", project_id: "proj" } },
+      approval: { assertCurrent: () => {}, beforeEffect: async () => {} },
+      later: [{ step_id: "step-2", version: "v2", document: doc("Write note 2") }],
+    });
+    await queue.respond({ review_id: req.review_id, version: "v1", decision: "approve", actor_id: "web-user", later: [{ step_id: "step-2", version: "v2", decision: "approve" }] });
+    assert.equal(steps.take("run-x", "step-2"), undefined, `step 2 must be rolled back when first step ${mode}`);
+    await bridge.close();
+    queue.close();
+  }
 });

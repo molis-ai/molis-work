@@ -53,9 +53,9 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   const starts = () => [...page()?.querySelectorAll<HTMLElement>('[data-home-group="start"] .home-start__row') ?? []];
   // Where the box fits changes with the window. What the first message is for does not.
   const emptyProject = () => {
-    const home = page();
+    const home = page(), { desktopSurface, projectReadOnly } = document.body.dataset;
     return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && home.querySelector("[data-empty-project]")
-      && document.body.dataset.desktopSurface === "home" && !session.curId && !session.curEvent);
+      && desktopSurface === "home" && projectReadOnly !== "true" && !session.curId && !session.curEvent);
   };
   /** At rest the line says nothing: the page's own help stands where it always does. */
   const rest = () => { why.replaceChildren(); };
@@ -164,7 +164,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     if (changes.some(({ attributeName, target }) => attributeName !== "hidden" || target === panel ||
       (target instanceof HTMLElement && (target.dataset.workSurface === "home" || target.contains(page()))))) ask();
   });
-  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
+  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title", "data-project-read-only"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
   watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive", "hidden"] });
   document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });

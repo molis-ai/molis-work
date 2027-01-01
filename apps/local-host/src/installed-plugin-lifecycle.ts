@@ -58,7 +58,7 @@ export interface InstalledLifecycleContext {
 }
 
 type EnableControl = NonNullable<Parameters<InstalledPluginPlatform['supervisor']['enable']>[1]>;
-type Grants = InstalledPackageControl & { consent?: unknown; keepData?: unknown; enable?: EnableControl; onEnabled?: () => Promise<void> };
+type Grants = InstalledPackageControl & { consent?: unknown; keepData?: unknown; enable?: EnableControl; onEnabled?: () => Promise<void>; beforeEffect?: () => Promise<void> };
 
 /** Refresh before publishing the settled installation and completing the dependent owner's write. */
 export async function finishInstalledPackage(control: InstalledPackageControl | undefined, assertCurrent: () => void, publish: () => void): Promise<void> {
@@ -131,6 +131,7 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
   try {
     if (enable) await enable.beforeEffect();
     assertRunning?.();
+    await grants.onEnabled?.();
   } catch (error) {
     // An enable refused at its last checks takes back at once what it started and published here (user decision 2026-11-28): the actions it
     // offered to the catalog and to Agents go, and the installation is off in this partition again, exactly as before the enable. Only this
@@ -280,18 +281,21 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     if (action === 'upgrade') return upgradePackage(release, record, grants);
     grants.assertCurrent?.();
     if (action === 'disable') {
+      await grants.beforeEffect?.();
+      grants.assertCurrent?.();
       platform.supervisor.revoke(pluginId);
       // The Runtime records the switch-off of a crashed or never-started installation as disabled; it refuses a quarantined one, which stays quarantined and is off all the same.
       await platform.runtime.stop(record.install_id).catch((error: unknown) => {
         if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
       });
+      await grants.beforeEffect?.();
+      grants.assertCurrent?.();
       c.registerPrompts(c.releaseFor(pluginId) ?? release, 'disabled'); return;
     }
     if (action === 'enable') {
       const releaseHold = c.project_id ? existingPartitionPluginHost(c.home)?.holdInstall(pluginId, c.project_id) : undefined;
       try {
         await enableInstalled(c, release, record, grants);
-        await grants.onEnabled?.();
       } finally { releaseHold?.(); }
       return;
     }
@@ -337,7 +341,7 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
  * (`plugin.install_replaced`). An uninstall whose clean-up did not finish is retried with its first data choice (`keepData` undefined, or the
  * same); a finished one answers as it is. Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
  */
-export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
+export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void; beforeEffect?: () => Promise<void> }): Promise<PluginRetainedItem[]> {
   if (given.closed()) throw new ActionError('actions.host_closed', 'Installed plugin registry closed', { text_key: 'common.error.unavailable' });
   const found = given.recordFor(pluginId, true);
   // Its own instance is opened for the take-off as for any other action, from the trusted row; a package that cannot be read runs on the partition's platform.
@@ -351,11 +355,16 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   if (target && !sameInstalledRelease(target, record)) {
     throw pluginErrors.install_replaced('Uninstall target replaced', { key: 'workbench.installed.error.uninstall-changed' });
   }
+  await input.beforeEffect?.();
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);
   input.assertCurrent?.();
-  c.platform.supervisor.revoke(pluginId);
   const keepData = record.state === 'uninstalled' ? input.keepData : input.keepData === true;
-  return await removeEverywhere(c, pluginId, () => removeInstallation(c, pluginId, record, keepData, target, input.assertCurrent));
+  return await removeEverywhere(c, pluginId, async () => {
+    await input.beforeEffect?.();
+    input.assertCurrent?.();
+    c.platform.supervisor.revoke(pluginId);
+    return await removeInstallation(c, pluginId, record, keepData, target, input.assertCurrent);
+  });
 }
 
 /**

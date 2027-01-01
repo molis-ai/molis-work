@@ -7,7 +7,7 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitErrors, gitRefusal, gitSays, vcsUnavailable } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
-import { bestTaker, checkOf, fixBlock, type FixBlock } from "./changes.js";
+import { bestTaker, checkOf, fixBlock, fixInProgress, type FixBlock } from "./changes.js";
 import type { PullCheck, PullDetail, PullFix, PullFixes, PullMessage, PullThread } from "./schemas.js";
 import { unseen, type gitPulls } from "./pulls.js";
 import { apartFrom, COMMITS_BACK, folder, headCommit, optionalGit, reaches, remoteBranch, runGit, statusWithoutHelpers, type GitPlatform } from "./vcs.js";
@@ -144,7 +144,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     for (const { path, digest } of wrote) if (changed.includes(path) && (!committed || committed !== "apart" && !await commitOf(workspaceId, began.head, local.head, [path]) || await digestOf(workspaceId, path) === digest)) left.push(path);
     const commit = left.length || committed === "apart" ? null : committed, written = new Set(all.flatMap(one => one.wrote.map(file => file.path)));
     return { id, kind, target, head_sha, executor, state, doing, files, mixed: wrote.filter(file => file.mixed).map(file => file.path), open, left,
-      beside: state === "running" || state === "waiting" || !left.length ? [] : changed.filter(path => !began.changed.includes(path) && !written.has(path)),
+      beside: fixInProgress(work) || !left.length ? [] : changed.filter(path => !began.changed.includes(path) && !written.has(path)),
       commit: commit && { id: commit.id, pushed: local.upstream !== null && (out || await holds(workspaceId, local.upstream, commit.id)) } };
   };
 
@@ -188,7 +188,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     /** Whether something is being fixed from this pull request now. */
     async busy(repository: string, number: number): Promise<boolean> {
       // One whose doer is turned off here now cannot be asked, and does nothing.
-      for (const row of stores().read(store => store.all(repository, number))) if (["running", "waiting"].includes((await workOf(row).catch(() => null))?.work.state ?? "gone")) return true;
+      for (const row of stores().read(store => store.all(repository, number))) if (fixInProgress((await workOf(row).catch(() => null))?.work)) return true;
       return false;
     },
     async list(workspaceId: string, number: number): Promise<Omit<PullFixes, "notes">> {
@@ -212,7 +212,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
       allowed(now);
       if (!pull.mine || pull.state !== "open") throw refuse("git.fix.error.gone");
       const id = sha256Json([repository, number, asked.kind, asked.target]).slice(0, 40), works = await Promise.all(stores().read(store => store.all(repository, number)).map(workOf)), last = works.find(one => one.row.id === id);
-      if (last && (last.work.state === "running" || last.work.state === "waiting")) return told(last, works, workspaceId, now);
+      if (last && fixInProgress(last.work)) return told(last, works, workspaceId, now);
       const { task, title, text } = await materialOf(workspaceId, pull, asked);
       const written = works.flatMap(one => one.wrote).filter(file => !file.mixed), request_id = randomUUID();
       /**

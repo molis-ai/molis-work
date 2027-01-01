@@ -572,6 +572,8 @@
     "git.pr.elsewhere": "远程仓库位于 {host}，目前仅支持在 GitHub 上创建 PR。",
     "git.pr.opened": "已创建 PR：{url}",
     "git.error.pr-elsewhere": "此分支推送到的远程仓库不在 GitHub 上，无法创建 PR。",
+    "git.signing.manual-copy": "请从下方手动复制公钥。",
+    "git.signing.copy-failed": "复制失败",
     "git.signing.open": "签名与 PR 评论…",
     "git.signing.title": "签名与 PR 评论",
     "git.signing.scope": "仅对当前项目生效",

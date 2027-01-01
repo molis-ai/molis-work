@@ -1,5 +1,5 @@
 import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
-import { isActionId as isId } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EFFECT_CLASSES, isActionId as isId, undoesHere, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonText, isNonBlankText as isText, isRecord } from "./json-value.js";
 import { isOutputPath } from "./action-declarations.js";
 import { readerKinds } from "./source-declarations.js";
@@ -181,6 +181,9 @@ function undoProblems(source: Declared, group: DeclaredGroup): string[] {
   else if (target === source) problems.push(`Action ${source.key}: the undo command cannot be the action itself`);
   else {
     if (target.operation !== "command" || target.action.scope !== source.action.scope) problems.push(`Action ${source.key}: undo command ${ref} is not a command of the same scope`);
+    if (typeof target.action.effect === "string" && EFFECT_CLASSES.includes(target.action.effect as EffectClass) && !undoesHere(target)) {
+      problems.push(`Action ${source.key}: undo command ${ref} must only make a local change`);
+    }
     problems.push(...undoInputProblems(source, target, fields.map(({ field }) => field)));
   }
   for (const { path } of fields) {

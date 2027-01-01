@@ -31,6 +31,7 @@
     "coding.checks.passed": "「{name}」通过",
     "coding.checks.failed": "「{name}」没过",
     "coding.checks.failed-short": "没过",
+    "coding.checks.language-server": "代码错误检查",
     "coding.checks.let-by": "「{name}」出错了，没有拦",
     "coding.checks.not-run": "「{name}」没跑成",
     "coding.checks.all-passed": "检查都过了",

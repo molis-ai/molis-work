@@ -10,12 +10,13 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import {
-  CheckCauseError, abortReason, checkProposedWrite, fileUri, startLanguageServer,
-  type LanguageServerSpec, type LspClient, type ServerCapabilities,
+  CheckCauseError, abortReason, checkLandedFiles, checkProposedWrite, fileUri, startLanguageServer,
+  type ErrorsBefore, type LanguageServerSpec, type LspClient, type ServerCapabilities,
 } from "./lsp-client.js";
 import {
   EXACT_VERSION, PACKAGE_NAME, codeIntelligenceReadiness, ensureTool, installStartNotice,
@@ -47,11 +48,19 @@ export interface SymbolCall {
   readonly afterDispatch?: (collect: () => Promise<string>) => void;
 }
 
+/** What the server finds in one file as it is on disk, without the errors it had before this round first changed it. */
+export interface LandedFile { readonly path: string; readonly diagnostics: AgentWriteChecks["diagnostics"] }
+
 export interface CodeIntelligence {
   /** The `coding.symbol-index` executor; the official coding pack's `coding.find-symbol` calls it. */
   symbolIndex(call: SymbolCall): Promise<string>;
   /** Format and check a proposed write before it is reviewed (A4-2); `path` is inside this round's directory, the file may be new. */
   checkWrite(input: { readonly path: string; readonly before: string | undefined; readonly after: string }): ReturnType<typeof checkProposedWrite>;
+  /**
+   * The files this round has written, looked at together once they are on disk: while they were being written, one could not know of the others
+   * (115-7). Those whose errors before the round are not known are left out. Undefined: another write began meanwhile, so this says nothing any more.
+   */
+  checkLanded(): Promise<readonly LandedFile[] | undefined>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
   readiness(): ReturnType<typeof codeIntelligenceReadiness>;
   close(): Promise<void>;
@@ -420,13 +429,17 @@ export function createCodeIntelligence(input: {
     texts.delete(file);
     openWith.delete(file);
   };
-  const withDocument = async <T>(file: string, operation: () => Promise<T>): Promise<T> => {
-    const previous = fileOperations.get(file);
-    const current = Promise.resolve(previous).catch(() => undefined).then(operation);
-    fileOperations.set(file, current);
+  const withDocuments = async <T>(files: readonly string[], operation: () => Promise<T>): Promise<T> => {
+    const current = Promise.allSettled(files.map(file => fileOperations.get(file))).then(operation);
+    for (const file of files) fileOperations.set(file, current);
     try { return await current; }
-    finally { if (fileOperations.get(file) === current) fileOperations.delete(file); }
+    finally { for (const file of files) if (fileOperations.get(file) === current) fileOperations.delete(file); }
   };
+  const withDocument = <T>(file: string, operation: () => Promise<T>) => withDocuments([file], operation);
+
+  /** Each file this round has written, as the call named it, with the errors it had before the first of those writes. */
+  const written = new Map<string, { readonly path: string; readonly had: ErrorsBefore }>();
+  let landing: AbortController | undefined;
 
   const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
@@ -480,8 +493,34 @@ export function createCodeIntelligence(input: {
     readiness: () => codeIntelligenceReadiness({ servers: input.servers, rootPath: input.rootPath, findProgram: input.findProgram,
       ...(input.tools === undefined ? {} : { tools: { root: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) } }) }),
     checkWrite: async ({ path: requested, before, after }) => {
+      // The next write waits for no look at the ones before it: they are looked at again together with it.
+      landing?.abort();
       const absolute = await insideRootForWrite(input.rootPath, requested, input.protectedPath);
-      return withDocument(absolute, () => checkProposedWrite({ clientFor, closeDocument }, { absolute, before, after }));
+      const { had, ...checked } = await withDocument(absolute, () => checkProposedWrite({ clientFor, closeDocument }, { absolute, before, after }));
+      if (!written.has(absolute)) written.set(absolute, { path: requested, had });
+      return checked;
+    },
+    async checkLanded() {
+      landing?.abort();
+      const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
+      // The newest: a server is not handed more than a round may hold open.
+      const known = [...written].flatMap(([absolute, { path: requested, had }]) => had ? [{ absolute, requested, had }] : []).slice(-MAX_OPEN_DOCUMENTS);
+      try {
+        return await withDocuments(known.map(one => one.absolute), async () => {
+          const files = (await Promise.all(known.map(async one => {
+            // Asked again: a command may have put a link in its place, or taken it away.
+            const there = await insideRootForWrite(input.rootPath, one.requested, input.protectedPath).catch(() => undefined);
+            const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
+            return text === undefined || text.length > MAX_TEXT_CHARS ? [] : [{ ...one, text }];
+          }))).flat();
+          signal.throwIfAborted();
+          const found = await checkLandedFiles({ clientFor: file => clientFor(file, signal), closeDocument }, files, signal);
+          return files.map((one, at) => ({ path: one.requested, diagnostics: found[at]! }));
+        });
+      } catch (error) {
+        if (signal.aborted) return undefined;
+        throw error;
+      } finally { if (landing === mine) landing = undefined; }
     },
     async close() {
       closed = true;
@@ -493,6 +532,7 @@ export function createCodeIntelligence(input: {
       spawning.clear();
       texts.clear();
       openWith.clear();
+      written.clear();
     },
   };
 }

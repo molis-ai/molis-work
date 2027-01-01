@@ -2,6 +2,7 @@
 // A language server for the check before review (A4-2): it keeps each open document's text, publishes one error (code E1) per
 // line containing BAD, and formats by removing trailing spaces — the whole document, or only the lines of a range. Before it
 // answers the handshake it asks the client for its configuration and waits for the answer, as real servers do.
+// A line `NEEDS x` is an error (E2) while no open document has a line `HAS x`: one file can be right only once another is there.
 // FAKE_LSP_PULL=1 also offers pull diagnostics; FAKE_LSP_NO_FORMAT=1 offers no formatting; FAKE_LSP_FORMAT_ERROR=1 fails it.
 
 let buffer = Buffer.alloc(0);
@@ -14,7 +15,9 @@ const send = (message) => {
   process.stdout.write(body);
 };
 const errors = (text) => text.split("\n").flatMap((line, index) => line.includes("BAD")
-  ? [{ range: { start: { line: index, character: 0 }, end: { line: index, character: line.length } }, severity: 1, code: "E1", message: "bad line\nmore detail" }] : []);
+  ? [{ range: { start: { line: index, character: 0 }, end: { line: index, character: line.length } }, severity: 1, code: "E1", message: "bad line\nmore detail" }]
+  : line.startsWith("NEEDS ") && ![...docs.values()].some(held => held.text.split("\n").includes(line.replace("NEEDS", "HAS")))
+  ? [{ range: { start: { line: index, character: 0 }, end: { line: index, character: line.length } }, severity: 1, code: "E2", message: `${line.slice(6)} is nowhere` }] : []);
 const publish = ({ uri, version }, text, previous) => {
   const sendReport = (report, result) => send({ method: "textDocument/publishDiagnostics", params: {
     uri, ...(process.env.FAKE_LSP_UNVERSIONED ? {} : { version: report }), diagnostics: result,
@@ -49,6 +52,7 @@ const answer = (message) => {
     const text = method.endsWith("didOpen") ? document.text : params.contentChanges.at(-1).text;
     docs.set(document.uri, { text, version: document.version });
     publish(document, text, previous?.version);
+    for (const [uri, held] of docs) if (uri !== document.uri && held.text.includes("NEEDS ")) publish({ uri, version: held.version }, held.text);
     return;
   }
   if (method === "textDocument/didClose") { docs.delete(params.textDocument.uri); return; }

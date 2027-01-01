@@ -11,6 +11,7 @@ import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { WorkspaceDocumentSymbol } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -326,16 +327,9 @@ const TS_REQUEST = "typescript.tsserverRequest";
 /** gofmt and rustfmt are the language's own form, so the whole file is theirs; elsewhere only what the change touched is formatted. */
 const WHOLE_FILE = new Set(["go", "rust"]);
 
-/** The proposed text, formatted when the server can, with the facts for the review card. */
-export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly absolute: string; readonly before: string | undefined; readonly after: string }): Promise<{ readonly text: string; readonly checks: AgentWriteChecks }> {
-  const extension = path.extname(input.absolute) || path.basename(input.absolute);
-  let server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>>;
-  try { server = await deps.clientFor(input.absolute); } catch (error) {
-    const { cause, reason } = unchecked(error, { cause: "no-server", reason: `no language server answers for ${extension}` });
-    return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "unavailable", cause, reason } } };
-  }
-  const { client, languageId, name, capabilities } = server;
-  const uri = fileUri(input.absolute);
+/** One file as a server is shown it, and the errors it finds in exactly the text it was shown last. */
+function shownDocument({ client, languageId, capabilities }: Pick<Awaited<ReturnType<WriteCheckDeps["clientFor"]>>, "client" | "languageId" | "capabilities">, absolute: string) {
+  const uri = fileUri(absolute);
   let revision = 0;
   let newest: { errors: readonly DiagnosticLike[]; at: number } | undefined;
   let updated: (() => void) | undefined;
@@ -345,65 +339,108 @@ export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly
     newest = { errors: report.diagnostics.filter(isError), at: performance.now() };
     updated?.();
   });
-  const show = (text: string) => {
-    newest = undefined;
-    revision = revision ? client.changeDocument({ path: input.absolute, text }) : client.openDocument({ path: input.absolute, text, languageId });
+  return {
+    uri,
+    show(text: string) {
+      newest = undefined;
+      revision = revision ? client.changeDocument({ path: absolute, text }) : client.openDocument({ path: absolute, text, languageId });
+    },
+    async errors(): Promise<readonly DiagnosticLike[]> {
+      if (!client.alive) throw new Error("the language server stopped");
+      if (capabilities.diagnosticProvider) {
+        const report = await client.request<{ kind?: string; items?: readonly DiagnosticLike[] } | null>("textDocument/diagnostic", { textDocument: { uri } }, WAIT_MS);
+        if (report?.kind !== "full" || !Array.isArray(report.items)) throw new CheckCauseError("silent", "the language server gave no diagnostics for this version");
+        return report.items.filter(isError);
+      }
+      if (/^(typescript|javascript)(react)?$/u.test(languageId) && capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST)) {
+        return pullTypeScriptErrors(client, uri);
+      }
+      return new Promise((resolve, reject) => {
+        let settle: NodeJS.Timeout | undefined;
+        const finish = () => {
+          updated = undefined;
+          clearTimeout(settle);
+          clearTimeout(limit);
+          if (!client.alive) reject(new Error("the language server stopped"));
+          else if (newest) resolve(newest.errors);
+          else reject(new CheckCauseError("silent", "the language server gave no diagnostics for this version"));
+        };
+        updated = () => {
+          if (!newest) return;
+          clearTimeout(settle);
+          settle = setTimeout(finish, Math.max(0, SETTLE_MS - (performance.now() - newest.at)));
+        };
+        const limit = setTimeout(finish, WAIT_MS);
+        updated();
+      });
+    },
+    close() {
+      stop();
+      if (revision) try { client.closeDocument({ path: absolute }); } catch { /* the server is gone */ }
+    },
   };
-  const errorsFor = async (): Promise<readonly DiagnosticLike[]> => {
-    if (!client.alive) throw new Error("the language server stopped");
-    if (capabilities.diagnosticProvider) {
-      const report = await client.request<{ kind?: string; items?: readonly DiagnosticLike[] } | null>("textDocument/diagnostic", { textDocument: { uri } }, WAIT_MS);
-      if (report?.kind !== "full" || !Array.isArray(report.items)) throw new CheckCauseError("silent", "the language server gave no diagnostics for this version");
-      return report.items.filter(isError);
-    }
-    if (/^(typescript|javascript)(react)?$/u.test(languageId) && capabilities.executeCommandProvider?.commands?.includes(TS_REQUEST)) {
-      return pullTypeScriptErrors(client, uri);
-    }
-    return new Promise((resolve, reject) => {
-      let settle: NodeJS.Timeout | undefined;
-      const finish = () => {
-        updated = undefined;
-        clearTimeout(settle);
-        clearTimeout(limit);
-        if (!client.alive) reject(new Error("the language server stopped"));
-        else if (newest) resolve(newest.errors);
-        else reject(new CheckCauseError("silent", "the language server gave no diagnostics for this version"));
-      };
-      updated = () => {
-        if (!newest) return;
-        clearTimeout(settle);
-        settle = setTimeout(finish, Math.max(0, SETTLE_MS - (performance.now() - newest.at)));
-      };
-      const limit = setTimeout(finish, WAIT_MS);
-      updated();
-    });
-  };
+}
+
+/** The errors a file had before this round first changed it. Undefined: they are not known, so nothing later can be called new. */
+export type ErrorsBefore = readonly DiagnosticLike[] | undefined;
+
+/** The proposed text, formatted when the server can, with the facts for the review card. `had`: the errors of the file as it is. */
+export async function checkProposedWrite(deps: WriteCheckDeps, input: { readonly absolute: string; readonly before: string | undefined; readonly after: string }): Promise<{ readonly text: string; readonly checks: AgentWriteChecks; readonly had?: ErrorsBefore }> {
+  const extension = path.extname(input.absolute) || path.basename(input.absolute);
+  let server: Awaited<ReturnType<WriteCheckDeps["clientFor"]>>;
+  try { server = await deps.clientFor(input.absolute); } catch (error) {
+    const { cause, reason } = unchecked(error, { cause: "no-server", reason: `no language server answers for ${extension}` });
+    return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "unavailable", cause, reason } } };
+  }
+  const { client, languageId, name, capabilities } = server;
+  const document = shownDocument(server, input.absolute);
+  // What the server already finds wrong in the file as it is, so only what the change brings is reported.
+  let baseline: readonly DiagnosticLike[] | Unchecked | undefined;
+  const had = () => baseline && !("cause" in baseline) ? { had: baseline } : {};
   try {
     deps.closeDocument(input.absolute);
-    // What the server already finds wrong in the file as it is, so only what the change brings is reported.
-    let baseline: readonly DiagnosticLike[] | Unchecked = [];
     if (input.before !== undefined) {
-      show(input.before);
-      baseline = await errorsFor().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics for the file as it is" }));
-    }
-    show(input.after);
-    const formatted = await format(client, uri, languageId, input, capabilities, name);
-    if (formatted.text !== input.after) show(formatted.text);
+      document.show(input.before);
+      baseline = await document.errors().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics for the file as it is" }));
+    } else baseline = [];
+    document.show(input.after);
+    const formatted = await format(client, document.uri, languageId, input, capabilities, name);
+    if (formatted.text !== input.after) document.show(formatted.text);
     // A server silent about the file as it is cannot say what the change brings: no second wait for an answer that cannot count.
     if ("cause" in baseline) {
       return { text: formatted.text, checks: { diagnostics: { state: "unchecked", ...baseline }, formatting: formatted.fact } };
     }
-    const after = await errorsFor().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }));
+    const after = await document.errors().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }));
     const diagnostics: AgentWriteChecks["diagnostics"] = "cause" in after
       ? { state: "unchecked", ...after }
       : newErrors(baseline, after, name);
-    return { text: formatted.text, checks: { diagnostics, formatting: formatted.fact } };
+    return { text: formatted.text, checks: { diagnostics, formatting: formatted.fact }, ...had() };
   } catch (error) {
     const { cause, reason } = unchecked(error, { cause: "failed", reason: "the language server stopped" });
-    return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "failed", source: name, reason } } };
+    return { text: input.after, checks: { diagnostics: { state: "unchecked", cause, reason }, formatting: { state: "failed", source: name, reason } }, ...had() };
   } finally {
-    stop();
-    if (revision) try { client.closeDocument({ path: input.absolute }); } catch { /* the server is gone */ }
+    document.close();
+  }
+}
+
+/**
+ * Files as they are on disk now, each with the errors it did not have before. All of them are shown to the server before it is asked about any: it
+ * goes by what it is shown, and may not have noticed yet what was just written to the others.
+ */
+export async function checkLandedFiles(deps: WriteCheckDeps, files: readonly { readonly absolute: string; readonly text: string; readonly had: readonly DiagnosticLike[] }[], signal: AbortSignal): Promise<readonly AgentWriteChecks["diagnostics"][]> {
+  const ready = await Promise.all(files.map(async (file): Promise<{ readonly name: string; readonly document: ReturnType<typeof shownDocument> } | Unchecked> => {
+    try { const server = await deps.clientFor(file.absolute); return { name: server.name, document: shownDocument(server, file.absolute) }; }
+    catch (error) { return unchecked(error, { cause: "failed", reason: "the language server stopped" }); }
+  }));
+  try {
+    for (const [at, one] of ready.entries()) if ("document" in one) { deps.closeDocument(files[at]!.absolute); one.document.show(files[at]!.text); }
+    return await untilAborted(Promise.all(ready.map(async (one, at): Promise<AgentWriteChecks["diagnostics"]> => {
+      if (!("document" in one)) return { state: "unchecked", ...one };
+      const now = await one.document.errors().catch((error: unknown) => unchecked(error, { cause: "silent", reason: "the language server gave no diagnostics in time" }));
+      return "cause" in now ? { state: "unchecked", ...now } : newErrors(files[at]!.had, now, one.name);
+    })), signal);
+  } finally {
+    for (const one of ready) if ("document" in one) one.document.close();
   }
 }
 

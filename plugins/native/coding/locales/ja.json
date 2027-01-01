@@ -31,6 +31,7 @@
     "coding.checks.passed": "「{name}」合格",
     "coding.checks.failed": "「{name}」不合格",
     "coding.checks.failed-short": "不合格",
+    "coding.checks.language-server": "コードエラーのチェック",
     "coding.checks.let-by": "「{name}」はエラーのため、止めていません",
     "coding.checks.not-run": "「{name}」は実行できず",
     "coding.checks.all-passed": "すべてのチェックに合格",

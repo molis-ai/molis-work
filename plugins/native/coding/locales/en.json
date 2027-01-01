@@ -31,6 +31,7 @@
     "coding.checks.passed": "“{name}” passed",
     "coding.checks.failed": "“{name}” failed",
     "coding.checks.failed-short": "Failed",
+    "coding.checks.language-server": "Code error check",
     "coding.checks.let-by": "“{name}” broke, so nothing was stopped",
     "coding.checks.not-run": "“{name}” did not run",
     "coding.checks.all-passed": "All checks passed",

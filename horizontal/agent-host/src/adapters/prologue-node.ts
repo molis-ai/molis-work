@@ -639,12 +639,13 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     async tellUnsettled(session_id, run_id) {
       const active = state.activeRuns.get(run_id), able = active?.ables ?? [];
       if (!active?.live() || !active.selectPrompt || !able.length) return false;
+      const told = await roundChecks.looked(run_id).catch(() => false);
       // A look that cannot be made leaves the round to end as it would have: what it did is worth more than the reminder.
       const found = await unsettledNow({ rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
         checksOf: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.checks }, { session_id, run_id }).catch(() => []);
       // One that runs no commands can still put right what a check of the person's found.
       const items = able.includes("commands") ? found : found.filter(({ what }) => what === "check");
-      return items.length > 0 && active.steer(hostNote(UNSETTLED, { source: "before-stopping", items }), UNSETTLED, { reminder: { kind: "unsettled", items } }).then(() => true, () => false);
+      return items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", items }), UNSETTLED, { reminder: { kind: "unsettled", items } }).then(() => true, () => false) || told;
     },
     async writtenBefore(session_id, run, since) {
       const written: string[] = [];

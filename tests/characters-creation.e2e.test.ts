@@ -439,6 +439,19 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     await page.click(follow);
     await page.wait(`document.querySelector('${way}').value === ${JSON.stringify(original.instructions)}`);
     assert.equal(projectText(), original.instructions);
+
+    // Losing a member is not a request to start using the person's default.
+    const ref = { kind: "project" as const, member_id: member.current.member_id };
+    service.roles.setDefault(project.project_id, { layer: "project", selection: ref });
+    service.roles.setMemberState(project.project_id, ref.member_id, "removed");
+    await page.command("Page.reload");
+    const pick = `document.querySelector('[data-roles-default=project]')`;
+    await page.wait(`${pick}?.selectedOptions[0]?.disabled`);
+    assert.ok(await page.evaluate(`${pick}.selectedOptions[0].text === t.text("workbench.roles.assistant-instead")`));
+    assert.deepEqual(service.roles.defaults(project.project_id).project, ref);
+    await page.evaluate(`(() => { const select = ${pick}; select.value = "inherit"; select.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await waitFor('[data-roles-default=project] option[value=inherit][selected]');
+    assert.equal(service.roles.effective(project.project_id).source, "personal");
   } finally { await browser.close(); }
 });
 

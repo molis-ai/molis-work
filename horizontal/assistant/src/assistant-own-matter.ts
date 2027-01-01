@@ -1,11 +1,11 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineReadResult, type ObjectOpenResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineHoldRequest, type MainlineReadResult, type ObjectOpenResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { PersonActions } from "./assistant-executor.js";
 import { ASSISTANT_RULES_PROVIDER } from "./assistant-line-actions.js";
 import { workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { ASSISTANT_WORK_KIND, ASSISTANT_WORK_LINE_ACTIONS, putAlone, standingOf } from "./assistant-work-line.js";
+import { ASSISTANT_WORK_KIND, ASSISTANT_WORK_LINE_ACTIONS, putAlone } from "./assistant-work-line.js";
 import { undoOf } from "./change-undos.js";
 
 /**
@@ -22,7 +22,7 @@ export interface OwnMatter {
 }
 
 interface OwnMatterPorts {
-  store: Pick<AssistantStore, "get" | "saveUndo">;
+  store: Pick<AssistantStore, "get" | "saveUndo" | "undos">;
   actorId: string;
   now(): Date;
   /** The person's own actions in the work's project. */
@@ -80,10 +80,13 @@ export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
     async put({ item_id, name }) {
       const client = await ports.person();
       await putAlone(workId, async () => {
-        const work = store.get(actorId, workId), { items, completed, already } = await standingOf(work, client);
-        // The person or the round itself put it somewhere meanwhile, or the item is gone or finished: that stands.
-        if (already !== undefined || completed.includes(item_id) || !items.some(item => item.item_id === item_id) || !free()) return;
-        await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject: { kind: ASSISTANT_WORK_KIND, id: workId }, target: { kind: WORK_ITEM_KIND, id: item_id } });
+        // Only the first message is named. Any join in this work supersedes its suggestion, even during or after undo.
+        const work = free();
+        if (!work || store.undos(actorId, workId).some(({ action }) => action.provider_id === JOIN.provider.provider_id && action.capability_id === JOIN.capability_id)) return;
+        const result = await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), {
+          subject: { kind: ASSISTANT_WORK_KIND, id: workId }, target: { kind: WORK_ITEM_KIND, id: item_id }, when: "unplaced_and_open",
+        } satisfies MainlineHoldRequest) as { undo?: unknown[] };
+        if (!result.undo?.length) return;
         const undo = undoOf({ ...JOIN, availability: { available: true } } as unknown as ActionView,
           { work_id: workId, item_id, name, created: false }, ports.now(), { what: name });
         if (undo) store.saveUndo(work, { ...undo, put_in: { item_id, name } });

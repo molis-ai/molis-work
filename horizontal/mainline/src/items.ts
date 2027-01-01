@@ -12,7 +12,7 @@ import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui"
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
-  type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
+  type MainlineHoldRequest, type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineChange, type MainlineHold, type MainlineItemPlace, type MainlineResult, type MainlineRevertRequest, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { untilCancelled } from "./sources.js";
 import { INTENTS_SCHEMA } from "./intents.js";
@@ -407,13 +407,20 @@ export class MainlineStore {
     return (this.db.prepare("SELECT item_id, added_at FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? ORDER BY added_at, item_id")
       .all(this.actorId, this.projectId, subject.kind, subject.id) as unknown as MainlineHold[]).map(row => ({ ...row }));
   }
-  private holdsChange({ kind, id }: ActionSubject, write: () => MainlineHold[] | void): MainlineChange | undefined {
+  private holdsChange({ kind, id }: ActionSubject, write: (before: readonly MainlineHold[]) => MainlineHold[] | void): MainlineChange | undefined {
     return homeTransaction(this.db, () => {
-      const subject = { kind, id }, before = this.holdsOf(subject), also = write() ?? [], after = this.holdsOf(subject);
+      const subject = { kind, id }, before = this.holdsOf(subject), also = write(before) ?? [], after = this.holdsOf(subject);
       return isDeepStrictEqual(before, after) && !also.length ? undefined : { of: "holds" as const, subject, before: [...before, ...also], after };
     });
   }
-  hold(itemId: string, subject: ActionSubject): MainlineChange | undefined { return this.holdsChange(subject, () => { if (this.put(itemId, subject)) this.moved(); }); }
+  hold(itemId: string, subject: ActionSubject, ifOpen?: WorkItem): MainlineChange | undefined {
+    return this.holdsChange(subject, before => {
+      // Read both sides in the transaction. The status just obtained only applies to that same source.
+      if (ifOpen && (before.length || !loadArrangement(this.scope).arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))
+        || !isDeepStrictEqual(this.item(itemId)?.source, ifOpen.source))) return;
+      if (this.put(itemId, subject)) this.moved();
+    });
+  }
   /** Within a write that is under way. */
   put(itemId: string, subject: ActionSubject): boolean { return insertHoldRow(this, this.scope, itemId, subject); }
   /** The same: false when it was not in there any more. */
@@ -905,10 +912,18 @@ function itemTarget(target: ActionSubject): string {
 
 export const holdsList = (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput) =>
   withMainlineStore(ports, caller, store => targetsOf(store, input.subject));
-export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
+export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: MainlineHoldRequest): Promise<HeldResult> {
   const itemId = itemTarget(input.target), subject = (await readable(caller, client, input.subject)).subject;
+  let ifOpen: WorkItem | undefined;
+  if (input.when === "unplaced_and_open") {
+    const item = withMainlineStore(ports, caller, store => store.item(itemId));
+    if (!item || (item.source && (await calledDone(caller, client, ports, [item])).done.has(itemId))) {
+      return withMainlineStore(ports, caller, store => targetsOf(store, subject));
+    }
+    ifOpen = item;
+  }
   await caller.beforeEffect();
-  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject)));
+  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject, ifOpen)));
 }
 export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
   const itemId = itemTarget(input.target);

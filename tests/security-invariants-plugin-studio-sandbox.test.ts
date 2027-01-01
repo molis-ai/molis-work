@@ -456,7 +456,7 @@ test("S-studio-sandbox-contained: session.continue resuming an autonomous turn n
 });
 
 test("S-studio-sandbox-contained: bad input counts as refused only by the plugin's own code or by what its action declares, and never by the platform", { timeout: 60_000 }, async t => {
-  const h = await checksBooks(t, [{ statement: "What is wrong is refused", expected: "It is not taken", via: "action" }]);
+  const h = await checksBooks(t, [{ statement: "What is wrong is refused", expected: "It is not taken", via: "refused" }, { statement: "A book can be added", expected: "It is taken", via: "action", capability_id: "books.add" }]);
   await h.put("Middlemarch");
   for (const [refused, input, result, fields] of [
     ["books.taken", { title: "Middlemarch" }, "passed"],
@@ -479,11 +479,19 @@ test("S-studio-sandbox-contained: bad input counts as refused only by the plugin
   assert.deepEqual(await h.titles(), ["Middlemarch", "Persuasion"]);
   const missing = { kind: "invoke", capability_id: "books.gone", refused: "action-missing" };
   assert.equal((await h.record([0, [missing]]))[0]!.result, "failed", "an action that is not there refuses nothing");
+  // What was to be taken and was refused has failed, and QA cannot call that what it expected.
+  const good = { title: "Emma", year: -5 };
+  assert.equal((await h.record([1, [adds(good, { checks: [{ path: ["ok"], equals: true }] })]]))[0]!.result, "failed");
+  for (const more of [[], [counts(2)]]) {
+    const [turned] = await h.record([1, [adds(good, { refused: "books.year_invalid" }), ...more]]);
+    assert.deepEqual([turned!.result, turned!.recorded], ["failed", false]);
+  }
 });
 
-test("S-studio-sandbox-contained: a write proves itself by what was not there before it, and a refused one by what is still the same", { timeout: 60_000 }, async t => {
+test("S-studio-sandbox-contained: a write proves itself by what was not there before it, and a refused one by what is still the same", { timeout: 120_000 }, async t => {
   const lost = { title: "Emma", how: "says-so-and-keeps-nothing" };
-  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved" }, { statement: "Add keeps the book", expected: "It is there after reopening", via: "page_saved", capability_id: "books.add" }],
+  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved" }, { statement: "Add keeps the book", expected: "It is there after reopening", via: "page_saved", capability_id: "books.add" },
+    { statement: "A book that is there already is refused", expected: "Nothing more is kept", via: "refused" }, { statement: "A careless book stays", expected: "It is there after reopening", via: "saved", capability_id: "books.careless" }, { statement: "A careless book is refused", expected: "Nothing is kept", via: "refused", capability_id: "books.careless" }],
     { calls: { capability_id: "books.add", input: lost } });
   const [stays] = await h.record([0, [adds({ title: "Middlemarch" }), reopen, finds([["books"], [{ title: "Middlemarch" }]])]]);
   assert.equal(stays!.result, "passed", stays!.problem);
@@ -496,11 +504,18 @@ test("S-studio-sandbox-contained: a write proves itself by what was not there be
   }
   // One that is not there yet tells the lost write.
   for (const [at, write] of [[0, adds(lost)], [1, press]] as const) assert.equal((await h.record([at, [write, reopen, counts(2)]]))[0]!.result, "failed");
-  // Where all is to be refused, the same as before is the very thing to find.
+  // A plugin that refuses all it is given keeps nothing, whatever QA then says it expected.
   const again = adds({ title: "Middlemarch" }, { refused: "books.taken" });
-  assert.equal((await h.record([0, [again, adds({ title: "Emma", price: -5 }, { refused: "actions.input_invalid" }), reopen, counts(1)]]))[0]!.result, "passed");
-  assert.equal((await h.record([0, [again, reopen, counts(5)]]))[0]!.recorded, false, "what is not so beforehand is not for a refusal to bring about");
+  const [refusing] = await h.record([0, [again, reopen, counts(1)]]);
+  assert.deepEqual([refusing!.result, refusing!.recorded], ["failed", false], "nothing but a write shows that something is kept");
+  // Nor does another action's write stand for the one that the requirement names.
+  assert.equal((await h.record([3, [adds({ title: "Emma" }), reopen, counts(2)]]))[0]!.recorded, false);
+  assert.deepEqual(await h.titles(), ["Middlemarch"]);
+  // Where it is to be refused, the same as before is the very thing to find.
+  assert.equal((await h.record([2, [again, adds({ title: "Emma", price: -5 }, { refused: "actions.input_invalid" }), reopen, counts(1)]]))[0]!.result, "passed");
+  assert.equal((await h.record([2, [again, reopen, counts(5)]]))[0]!.recorded, false, "what is not so beforehand is not for a refusal to bring about");
+  assert.equal((await h.record([4, [again]]))[0]!.recorded, false, "another action refuses");
   const careless = { kind: "invoke", capability_id: "books.careless", input: { title: "Cranford" }, refused: "books.taken" };
-  assert.equal((await h.record([0, [careless, reopen, counts(1)]]))[0]!.result, "failed", "refused, and kept all the same");
+  assert.equal((await h.record([4, [careless, reopen, counts(1)]]))[0]!.result, "failed", "refused, and kept all the same");
   assert.deepEqual(await h.titles(), ["Cranford", "Middlemarch"]);
 });

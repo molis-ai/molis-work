@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { importIdOf, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { importIdOf, type StudioImport, type StudioTableSheet, StudioImports, StudioQa, type StudioQaProblem, type StudioQaState, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { pluginRoomInstallOf, pluginStudioAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { workbook } from "./fixtures/office-files.js";
@@ -535,14 +535,18 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   assert.deepEqual(await mine(), had, "what the person uses was not touched");
 });
 
-test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 120_000 }, async t => {
+test("114-2 QA checks the destination after a retry, even when the draft reports success without writing", { timeout: 240_000 }, async t => {
   const [add, list] = signInManifest.actions, strict = `import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";\n${SIGN_IN.replace("async handle(_caller: any, input: any) {", `async handle(_caller: any, input: any) {
     if (input.name === "nobody") throw new ActionError("signin.unknown", "No such person", { kind: "invalid", text_key: "common.error.invalid" });`)}`;
   const h = await studioHome(t), signIn = await h.built("Sign in", strict, { ...signInManifest, actions: [{ ...add, action: { ...add!.action, input_schema: { type: "object", properties: { name: { type: "string", minLength: 1 } } } } }, list] });
   await h.install((await h.drafts.package(signIn.build_uuid)).bundle);
-  const draftCode = (write: boolean) => `export default { start({ services }: any) {
+  const draftCode = (write: boolean) => `import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+  export default { start({ services }: any) {
     const ask = (capability_id: string, input = {}) => services.actions.dependencies.invoke({ capability_id }, input);
-    return { actions: [{ capability_id: "weekly.follow", async handle() {
+    return { actions: [{ capability_id: "weekly.follow", async handle(_caller: any, { who, hands_on }: any) {
+      if (who) await ask("signin.add", { name: who }).catch((error: unknown) => {
+        throw hands_on ? error : new ActionError("weekly.unknown", "No such person", { kind: "invalid", text_key: "common.error.invalid" });
+      });
       const { people } = await ask("signin.list");
       const missing = ["A", "B", "C", "D"].filter(name => !people.includes(name));
       const { items } = await ask("todo.items.list", { view: "all" });
@@ -555,30 +559,39 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
   } };`;
   const manifest = {
     permissions: [{ permission: "actions:invoke", reason: "Check attendance and add a reminder" }],
-    requires: ["signin.list", "todo.items.list", "todo.items.create"].map(capability_id => ({ capability_id, optional: true, reason: "Check for absences" })),
+    requires: ["signin.add", "signin.list", "todo.items.list", "todo.items.create"].map(capability_id => ({ capability_id, optional: true, reason: "Check for absences" })),
     actions: [declaredAction("weekly.follow", { permissions: ["actions:invoke"], scheduling: "concurrent" })],
   };
   const draft = await h.built("Weekly", draftCode(true), manifest), { build_uuid } = draft;
-  const [need] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }]);
+  const [need, unknown] = new StudioQa(h.f.home).save(build_uuid, [{ statement: "Follow up with absentees once", expected: "Only D has a reminder", via: "action", capability_id: "weekly.follow" }, { statement: "Nobody unknown is followed up", expected: "It is refused", via: "refused" }]);
   h.speaksFor(build_uuid, true);
-  const check = async (before: object[] = []) => {
+  const check = async () => {
     const { version, beside } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid }, true);
     const todo = beside?.find(peer => peer.ok && peer.actions.includes("todo.items.list"));
     assert.ok(todo);
     const follow = { kind: "invoke", capability_id: "weekly.follow", checks: [{ path: ["missing"], equals: ["D"] }] };
     const state = await h.studio<StudioQaState>("qa.record", { build_uuid, version, findings: [{
       requirement_id: need!.requirement_id, result: "passed", evidence: "Read the follow-up list after retrying",
-      run: [...before, ...["A", "B", "C"].map(name => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name } })),
+      run: [...["A", "B", "C"].map(name => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name } })),
         follow, follow, { kind: "invoke", plugin_uuid: todo.plugin_uuid, capability_id: "todo.items.list", input: { view: "all" },
           checks: [{ path: ["items", "length"], equals: 1 }, { path: ["items", "0", "title"], equals: "Follow up with D" }] }],
     }] }, true);
     return state.requirements[0]!;
   };
+  const good = await check();
+  assert.equal(good.result, "passed", JSON.stringify(good.verification));
+  const refusing = async (...run: object[]) => {
+    const { requirements, problems } = await h.studio<StudioQaState & { problems?: StudioQaProblem[] }>("qa.record", { build_uuid, version: h.drafts.version(build_uuid), findings: [{ requirement_id: unknown!.requirement_id, result: "passed", evidence: "Tried", run }] }, true);
+    return { ...requirements[1]!, recorded: problems?.[0]?.recorded };
+  };
+  const follow = (input: object, refused: string) => ({ kind: "invoke", capability_id: "weekly.follow", input, refused });
   // A plugin beside it that is named refuses in its own name as the draft does.
   const refuses = (name: string, refused: string) => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name }, refused });
-  const good = await check([refuses("nobody", "signin.unknown"), refuses("", "actions.input_invalid")]);
-  assert.equal(good.result, "passed", JSON.stringify(good.verification));
-  assert.deepEqual(good.verification?.steps[1]?.fields, [{ path: "/name", rule: "minLength" }]);
+  const own = await refusing(follow({ who: "nobody" }, "weekly.unknown"), refuses("nobody", "signin.unknown"), refuses("", "actions.input_invalid"));
+  assert.equal(own.result, "passed", JSON.stringify(own));
+  assert.deepEqual(own.verification?.steps[2]?.fields, [{ path: "/name", rule: "minLength" }]);
+  assert.equal((await refusing(refuses("nobody", "signin.unknown"))).recorded, false, "the draft itself was not tried");
+  assert.equal((await refusing(follow({ who: "nobody", hands_on: true }, "signin.unknown"))).result, "failed", "what it only hands on is no refusal of its own");
   await h.built("Weekly", draftCode(false), manifest, {}, draft);
   const dropped = await check();
   assert.equal(dropped.result, "failed");

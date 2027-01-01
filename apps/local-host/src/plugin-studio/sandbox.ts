@@ -196,7 +196,7 @@ function byDeclaration(error: unknown): Pick<StudioSandboxProblem, "refused_by" 
   return fields.length ? { refused_by: "declaration", fields: fields.map((field, at) => at === 0 && named && field.rule === "required" ? { ...field, path: named } : field) } : {};
 }
 /** A refusal in a plugin's own name: its code raised it, under a code of its own (`<domain>.<reason>`) and none of the platform's. */
-const ownRefusal = (error: unknown): boolean => error instanceof ActionError && isPluginRaised(error) && /^(?!actions\.|plugin\.)[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/u.test(error.code) && platformErrorKind(error.code) === undefined;
+const ownRefusal = (error: unknown): error is ActionError => error instanceof ActionError && isPluginRaised(error) && /^(?!actions\.|plugin\.)[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)+$/u.test(error.code) && platformErrorKind(error.code) === undefined;
 
 const resetProblem = (locale: string | null) => problemOf("reset", "workbench.plugin-studio.error.sandbox-reset", locale);
 
@@ -356,7 +356,7 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
     if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
     return { ok: true, output, invalidated: stale.slice(before), ...keptOf() };
   } catch (error) {
-    return { ...refused(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", error, owner, ownRefusal(error) ? { refused_by: "plugin" } : {}), invalidated: stale.slice(before) };
+    return { ...refused(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", error, owner, ownRefusal(error) && !(owner && space.refusedBeside(error.code)) ? { refused_by: "plugin" } : {}), invalidated: stale.slice(before) };
   } finally { running.page = undefined; }
 }
 

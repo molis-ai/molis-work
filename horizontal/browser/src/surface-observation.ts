@@ -35,14 +35,23 @@ const MEASURE = readFileSync(new URL("./surface-measure.js", import.meta.url), "
  * them there (`shows`), or how they and its controls stand in a theme (`measure`). Only this fixed program runs, in a world of its own; the words
  * are an argument, never code.
  */
-export async function askFramed(session: BrowserPageSession, ask: "says" | "shows" | "measure", words: string, theme?: "light" | "dark"): Promise<unknown> {
+export const askFramed = async (session: BrowserPageSession, ask: "says" | "shows" | "measure", words: string, theme?: "light" | "dark"): Promise<unknown> =>
+  (await runFramed(session, [ask, words, theme], true)).value;
+
+/** Keeps how far the framed document, and all in it, is scrolled. What it answers puts that back once the page has its old width again; a page that is gone has nothing to put back. */
+export async function holdFramed(session: BrowserPageSession): Promise<() => Promise<void>> {
+  const { objectId } = await runFramed(session, ["hold"], false);
+  return async () => { await session.send("Runtime.callFunctionOn", { objectId, functionDeclaration: "function() { return this(); }", awaitPromise: true }).catch(() => undefined); };
+}
+
+async function runFramed(session: BrowserPageSession, given: readonly unknown[], returnByValue: boolean): Promise<{ value?: unknown; objectId?: unknown }> {
   const { frameTree } = await session.send("Page.getFrameTree") as { frameTree?: FrameTreeNode }, frame = frameTree?.childFrames?.length === 1 ? contentFrame(frameTree, true) : undefined;
   if (!frame) throw browserErrors.load_failed("The framed document is gone", { key: "common.error.unavailable" });
-  const answer = await session.send("Runtime.callFunctionOn", { executionContextId: await isolatedContext(session, frame, "molis-surface-measure"), functionDeclaration: MEASURE,
-    arguments: [{ value: ask }, { value: words }, { value: theme }], returnByValue: true, awaitPromise: true });
+  const { exceptionDetails, result } = await session.send("Runtime.callFunctionOn", { executionContextId: await isolatedContext(session, frame, "molis-surface-measure"), functionDeclaration: MEASURE,
+    arguments: given.map(value => ({ value })), returnByValue, awaitPromise: true });
   session.assertCurrent();
-  if (answer.exceptionDetails || !answer.result || typeof answer.result !== "object" || !("value" in answer.result)) throw browserErrors.load_failed("The page could not be measured", { key: "common.error.unavailable" });
-  return answer.result.value;
+  if (exceptionDetails || !result || typeof result !== "object" || !((returnByValue ? "value" : "objectId") in result)) throw browserErrors.load_failed("The page could not be measured", { key: "common.error.unavailable" });
+  return result;
 }
 
 async function isolatedContext(session: Pick<BrowserPageSession, "send" | "assertCurrent">, frameId: string, worldName: string): Promise<number> {

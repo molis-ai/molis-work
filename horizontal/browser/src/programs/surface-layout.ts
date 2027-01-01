@@ -130,6 +130,17 @@ function settle(): void {
   }
 }
 
+const drawn = (): Promise<void> => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+/** Keeps how far everything here is scrolled. What it answers puts it back, once the page is laid out as it was. */
+export function hold(): () => Promise<void> {
+  const scrolled = [...document.querySelectorAll("*")].filter(at => at.scrollLeft || at.scrollTop).map(at => ({ at, left: at.scrollLeft, top: at.scrollTop }));
+  return async () => {
+    await drawn();
+    for (const { at, left, top } of scrolled) at.scrollTo({ left, top, behavior: "instant" });
+  };
+}
+
 /** Whether the page says it anywhere, in sight or not. */
 export const says = (label: string): boolean => saying(label, document.body).length > 0;
 /** Whether a person can read it there, scrolling to it if need be. */
@@ -141,7 +152,7 @@ export async function measure(label: string, theme: Theme): Promise<{ width: num
   try {
     root.dataset.theme = root.dataset.resolvedTheme = theme;
     await document.fonts.ready;
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await drawn();
     settle();
     const issues = new Set<string>(), scope = inUse();
     let found = false, controls = 0;

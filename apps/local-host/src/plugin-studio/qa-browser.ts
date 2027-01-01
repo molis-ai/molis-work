@@ -13,7 +13,7 @@ import { type StudioQaBrowserPort, type StudioQaChange, type StudioQaStep, type 
 import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
 import { isWebLocale, WEB_LOCALES } from "../web-locale.js";
-import { measureLayout, pageSays } from "./qa-layout.js";
+import { comes, measureLayout, pageSays } from "./qa-layout.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
 /**
@@ -24,6 +24,8 @@ import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
 /** How long a page has to draw itself: a sandboxed plugin's first load compiles nothing, but starts its worker. */
 const DRAWS_WITHIN_MS = 30_000;
+/** How long words stay away before they have gone: a page that empties and is drawn anew with them has let nothing go. */
+const GONE_FOR_MS = 500;
 
 /**
  * Outside every call. The first look starts the listener and the browser, and whatever Node starts in a call belongs to it from then on: each
@@ -167,13 +169,8 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     // Use the token from the last observation. Another look would retire it before the press.
     if ((await pageSays(shown.page, "says", words, current) || await beside()) !== goes) return "already";
     await this.act(sandbox, address, step, call);
-    const until = Date.now() + DRAWS_WITHIN_MS;
-    do {
-      current();
-      if (goes ? !await pageSays(shown.page, "says", words, current) : await pageSays(shown.page, "shows", words, current) || await beside()) return "met";
-      await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
-    } while (Date.now() < until);
-    return "unmet";
+    const so = async () => goes ? !await pageSays(shown.page, "says", words, current) : await pageSays(shown.page, "shows", words, current) || await beside();
+    return await comes(so, current, DRAWS_WITHIN_MS, goes ? GONE_FOR_MS : 0) ? "met" : "unmet";
   }
 
   async measure(sandbox: StudioSandboxRef, address: string, shows: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }) {
@@ -331,7 +328,8 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
   async #drawn(page: ReturnType<BrowserHost["page"]>, assertCurrent: () => void): Promise<void> {
     for (const until = Date.now() + DRAWS_WITHIN_MS; ;) {
       assertCurrent();
-      const { ready, error } = await outside(page);
+      // The browser answers a navigation while the page before it still stands, and that one may say that it is ready.
+      const { ready, error } = page.snapshot().loading ? { ready: false, error: "" } : await outside(page);
       assertCurrent();
       if (ready) return;
       if (error || Date.now() > until) throw unavailable(error ? `The page failed while it opened: ${error}` : "The page did not finish opening");

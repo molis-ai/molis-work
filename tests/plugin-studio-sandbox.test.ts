@@ -19,6 +19,7 @@ import {
   handlePluginStudioSandboxPreviewHttp, PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioQaState, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { comes } from "../apps/local-host/dist/plugin-studio/qa-layout.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { adds, checksBooks, counts, reopen } from "./fixtures/studio-books.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
@@ -653,12 +654,12 @@ test("114-2 QA a plugin that does not start a second time has failed, and QA is 
 });
 
 test("114-2 QA a finding that is written wrong is answered with what is wrong and not recorded, and the others of the call are", { timeout: 60_000 }, async t => {
-  const routes = ["action", "saved", "table", "page", "page_saved", "layout", "person", "action"] as const;
+  const routes = ["action", "saved", "table", "page", "page_saved", "layout", "person", "refused", "action"] as const;
   const h = await checksBooks(t, routes.map((via, at) => ({ statement: `Need ${at}`, expected: "So it is", via })), { answers: "already" });
   const click = { kind: "click", node: "node_add", shows: "Book saved" };
   const wrong: readonly (readonly [number, object[]])[] = [
-    [0, [adds({ title: "Emma" })]], [1, [adds({ title: "Emma" }), counts(1)]], [2, [{ kind: "tables" }, reopen, counts(1)]], [3, [{ ...click, hides: "Gone" }]], [4, [click, reopen, counts(1)]], [5, [{ kind: "layout" }]], [6, [counts(0)]]];
-  const answers = await h.record(...wrong, [7, [counts(0)]]);
+    [0, [adds({ title: "Emma" })]], [1, [adds({ title: "Emma" }), counts(1)]], [2, [{ kind: "tables" }, reopen, counts(1)]], [3, [{ ...click, hides: "Gone" }]], [4, [click, reopen, counts(1)]], [5, [{ kind: "layout" }]], [6, [counts(0)]], [7, [adds({ title: "" }, { refused: "actions.input_invalid" }), counts(0)]]];
+  const answers = await h.record(...wrong, [8, [counts(0)]]);
   for (const { result, recorded } of answers.slice(0, -1)) assert.deepEqual([result, recorded], [null, false]);
   assert.equal(new Set(answers.slice(0, -1).map(({ problem }) => problem)).size, wrong.length, "each is told its own");
   assert.equal(answers.at(-1)!.result, "passed");
@@ -667,13 +668,20 @@ test("114-2 QA a finding that is written wrong is answered with what is wrong an
   assert.deepEqual((await h.record([3, [click]])).map(({ result, recorded }) => [result, recorded]), [[null, false]]);
 });
 
+test("114-2 QA words have gone once they stay away, not where the page is drawn anew with them", async () => {
+  const answers = (...given: boolean[]) => async () => given.length > 1 ? given.shift()! : given[0]!, current = () => undefined;
+  assert.equal(await comes(answers(true, false), current, 400, 120), false, "it was so for a moment");
+  assert.equal(await comes(answers(false, true, false, true), current, 5_000, 120), true);
+  assert.equal(await comes(answers(true, false), current, 400), true, "what comes counts at once");
+});
+
 test("114-2 QA the examples QA is given work as they are written", { timeout: 60_000 }, async t => {
   const prompt = readFileSync(new URL("../horizontal/plugin-studio/prompts/plugin-studio-qa.md", import.meta.url), "utf8");
   const examples = [...prompt.matchAll(/`(\{"kind".*?\})`/gu)].map(([, example]) => JSON.parse(example!) as { kind: string; refused?: string; checks?: unknown });
   const of = (kind: string, more: (example: typeof examples[number]) => boolean = () => true) => examples.find(example => example.kind === kind && more(example))!;
-  const h = await checksBooks(t, [{ statement: "Lists", expected: "One book", via: "action" }, { statement: "Press", expected: "It says so", via: "page" }, { statement: "Keeps", expected: "One more", via: "saved" }]);
+  const h = await checksBooks(t, [{ statement: "Lists", expected: "One book", via: "action" }, { statement: "Press", expected: "It says so", via: "page" }, { statement: "Keeps", expected: "One more", via: "saved" }, { statement: "Refuses", expected: "It is not taken", via: "refused" }]);
   await h.put("Middlemarch");
-  for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record([0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
+  for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record([example.refused ? 3 : 0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
   assert.ok(of("invoke", ({ refused }) => refused !== undefined) && of("invoke", ({ checks }) => checks !== undefined) && of("tables") && of("layout"));
   assert.equal((await h.record([2, [adds({ title: "Emma" }), of("reopen"), counts(2)]]))[0]!.result, "passed");
   for (const example of examples.filter(({ kind }) => kind === "click")) assert.equal((await h.record([1, [example]]))[0]!.result, "passed");

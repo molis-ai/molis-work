@@ -425,7 +425,7 @@ export class AssistantRoundMaterials {
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);
     const claimed = object.version === undefined ? null : String(object.version);
     return JSON.stringify({ title: context.title, kind: object.kind, id: object.id, revision: context.revision,
-      page_revision: claimed && claimed !== context.revision ? claimed : undefined, attached,
+      page_revision: claimed && claimed !== context.revision ? claimed : undefined, attached, attached_unread: context.attached_unread,
       related: others.map(({ title, relation, state }) => ({ title, relation, state })),
       truncated: context.truncated, content: context.content });
   }

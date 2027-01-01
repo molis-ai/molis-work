@@ -248,8 +248,12 @@ test("the opening lays out cleanly at every width, in light and dark", { timeout
   }
 });
 
-async function untick({ click, waitFor }: JourneyPage, kind: "table" | "document") {
-  const selector = `[data-group="kind:${kind}"]`;
+async function openSources({ click, waitFor }: JourneyPage) {
+  await click("#ob-sources-button"); await waitFor("document.querySelector('#ob-sources').matches(':popover-open')");
+}
+
+async function untick({ click, waitFor }: JourneyPage, group: string) {
+  const selector = `[data-group="${group}"]`;
   await click(selector + "[aria-pressed=true]");
   await waitFor(`${on("materials")} && !!document.querySelector('${selector}[aria-pressed=false]')`);
 }
@@ -286,8 +290,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await go(NEW); await waitFor(on("ask"));
   const choose = async (kind: string, dialog = "accept") => {
     await evaluate(`window.dialog = ${JSON.stringify(dialog)}`);
-    await click("#ob-sources-button");
-    await waitFor("document.querySelector('#ob-sources').matches(':popover-open')");
+    await openSources(page);
     await click(`#ob-sources [data-bring="${kind}"]`);
     await waitFor(`${on("ask")} && document.activeElement.id === 'ob-wish' && !document.querySelector('#ob-sources').matches(':popover-open')`);
   };
@@ -306,7 +309,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
     await waitFor(`${on("materials")} && ${label} !== ${JSON.stringify(before)}`);
   };
   const table = `document.querySelector('[data-group="kind:table"]')?.getAttribute('aria-pressed') ?? null`;
-  await untick(page, "table");
+  await untick(page, "kind:table");
   await nextRange();
   assert.deepEqual(await evaluate("window.scans.at(-1)"), ["documents", 90]);
   assert.equal(await evaluate(table), "false");
@@ -334,7 +337,7 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   assert.deepEqual(saved.map(source => [source.kind, source.days]).sort(), [["desktop", 0], ["documents", 0], ["downloads", 0]]);
   await nextRange();
   assert.equal(await evaluate(table), null, "the table is outside the seven-day range");
-  await untick(page, "document");
+  await untick(page, "kind:document");
   assert.equal(await evaluate("document.querySelector('[data-action=read]').disabled"), true, "no file is selected");
   await nextRange();
   assert.equal(await evaluate(table), "false");
@@ -352,8 +355,14 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await go(NEW); await waitFor(on("ask"));
   await setFiles("#ob-pick-files", ["笔记.md", "报名.csv"].map(name => join(dir, name)));
   await waitFor("document.querySelectorAll('.ob-chip').length === 1");
+  const pasted = "上期放映地点为旧礼堂";
+  await openSources(page); await click('#ob-sources [data-bring="browser"]');
+  await waitFor("document.activeElement.id === 'ob-page-text'");
+  await write("#ob-page-text", pasted); await click("[data-action=page-done]");
+  await waitFor("document.querySelectorAll('.ob-chip').length === 2");
   await click("[data-action=begin]"); await waitFor(on("materials"));
-  await untick(page, "table");
+  await untick(page, "source:browser");
+  await untick(page, "kind:table");
   await click("[data-action=back]"); await waitFor(on("ask"));
   await setFiles("#ob-pick-files", [join(dir, ".env")]);
   await waitFor(`${on("ask")} && ${text(".ob-chip")} === ${JSON.stringify(zh("workbench.arrange.materials.partial", { name: zh("workbench.arrange.files-n", { n: 3 }), n: 2 }))}`);
@@ -387,6 +396,9 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await click("[data-decision=strip]");
   await waitFor(on("asking"), 20_000);
   const { sources } = page.round(await page.id()), digest = (body: string) => createHash("sha256").update(body).digest("hex");
+  const web = sources.find(source => source.kind === "browser");
+  assert.deepEqual([web?.selected, web?.text, web?.references?.length ?? 0], [false, pasted, 0]);
+  assert.ok(!page.model.bodies.some(body => body.includes(pasted)));
   assert.deepEqual(new Map(sources.find(source => source.kind === "directory")!.references!.map(ref => [ref.path, ref.original.sha256])), new Map(["甲", "乙"].map(part => [`资料/${part}/笔记.md`, digest(note + part)])));
   assert.deepEqual(sources.find(source => source.kind === "files")!.references!.map(ref => [ref.path, ref.secret_mode ?? null]).sort(), [[".env", "strip"], ["笔记.md", null]], "the unticked table is not read");
   assert.deepEqual(sources.find(source => source.kind === "chat")!.references!.map(ref => [ref.path, ref.original.sha256]), [["场地.txt", digest("活动在小剧场")]]);
@@ -777,7 +789,7 @@ test("connecting mail in the first run comes back to the first run", { timeout: 
   await go("/projects/personal/");
   await evaluate("localStorage.setItem('molis-work:onboarding-intro', 'done')");
   await go("/onboarding"); await waitFor(on("ask"));
-  await click("#ob-sources-button"); await waitFor("document.querySelector('#ob-sources').matches(':popover-open')");
+  await openSources(page);
   await navigate(() => click("[data-bring=mail]"));
   await waitFor(`${on("ask")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
   assert.deepEqual(await evaluate("[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length]"), ["first_run", 8]);

@@ -65,28 +65,23 @@ function restoreWorkspaceLayout(
   historyKey: string,
   offeredPlugin: (plugin: string) => boolean,
   requested: { plugin: string; itemId: string } | null = null,
-  resetLayout = false,
 ) {
   const { ops, panes, places, plugins, placeOf, setDirectory } = workspace;
   try {
-    workspace.openingSource = Boolean(
-      workspace.currentWorkItemId && workspace.readItemLayouts()[workspace.currentWorkItemId]?.openingSource,
-    );
-    const stored =
-      windowLayout?.state ??
-      (workspace.currentWorkItemId
-        ? (workspace.readItemLayouts()[workspace.currentWorkItemId]?.state ?? null)
-        : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
-    const saved = resetLayout ? null : panes.readSaved(stored);
+    const id = workspace.currentWorkItemId;
+    const item = id ? workspace.readItemLayouts()[id] : null;
+    workspace.openingSource = Boolean(item?.openingSource);
+    const stored = windowLayout?.state ?? (id ? item?.state : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
+    const saved = panes.readSaved(stored);
     if (saved) {
       workspace.state = ops.normalizeLayout(saved);
-    } else if (stored || resetLayout) {
+    } else if (stored) {
       workspace.state = ops.create();
       workspace.tabHistory.clear();
       sessionStorage.removeItem(historyKey);
     }
     // A project just made from a saved setup stands as that one did, once; from then on it is the person's own layout (118-4).
-    const opening = saved || workspace.currentWorkItemId ? null : takeOpening(workspace.host.getProjectId());
+    const opening = saved || id ? null : takeOpening(workspace.host.getProjectId());
     const stands = opening && workspaceFrom(opening, offeredPlugin, (plugin) => ops.pluginTitle(plugin));
     if (stands) {
       workspace.state = ops.normalizeLayout({ ...ops.create(), ...stands });
@@ -566,8 +561,8 @@ function buildTabWorkspaceApi(
     setItemView: plugins.setItemView,
     closeItem: plugins.closeItem,
     setExclusive: places.setExclusive,
-    restore: (requested: { plugin: string; itemId: string } | null = null, resetLayout = false) =>
-      restoreWorkspaceLayout(workspace, paneParams, windowLayout, historyKey, offeredPlugin, requested, resetLayout),
+    restore: (requested: { plugin: string; itemId: string } | null = null) =>
+      restoreWorkspaceLayout(workspace, paneParams, windowLayout, historyKey, offeredPlugin, requested),
     landAtProjectRoot: panes.landAtProjectRoot,
     matchFileHandlers: fileHandlers.matchFileHandlers,
     openFileWithHandler: fileHandlers.openFileWithHandler,

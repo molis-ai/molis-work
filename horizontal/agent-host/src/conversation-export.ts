@@ -3,7 +3,8 @@ import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml, format as say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentConversationExport, AgentConversationExportFormat } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { agentRoundMessages, agentRoundOver, type AgentActivityKind, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentToolActivity, capabilityStepName } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundMessages, agentRoundOver, type AgentActivityKind, type AgentRunView, type AgentSavedHistoryRun, type AgentRuntimeAdapter, type AgentSessionView, type AgentToolActivity, capabilityStepName } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { savedAgentHistoryView } from "./adapters/prologue-recovery.js";
 import { conversationRounds } from "./material-instructions.js";
 
 /**
@@ -47,10 +48,10 @@ function stepOf(step: AgentToolActivity, hide: (text: string) => string, home: s
 }
 
 /** The rounds that ended, each as it was read: what was said, and between it what was done. */
-function roundsOf(rounds: readonly AgentRunView[], hide: (text: string) => string): Round[] {
+function roundsOf(rounds: readonly (AgentRunView | AgentSavedHistoryRun)[], hide: (text: string) => string): Round[] {
   const home = homedir(), messages = agentRoundMessages(rounds);
   return rounds.map(round => {
-    const said = messages.filter(({ run, kind, text }) => run.run_id === round.ref.run_id && (kind === "user" || kind === "assistant") && text.trim())
+    const said = messages.filter(({ run, kind, text }) => run.session_id === round.ref.session_id && run.run_id === round.ref.run_id && (kind === "user" || kind === "assistant") && text.trim())
       .map(({ kind, text, sequence }) => ({ at: sequence ?? 0, part: { said: kind === "user" ? "person" as const : "agent" as const, text: hide(text) } }));
     const done = round.activity.flatMap(step => { const line = stepOf(step, hide, home); return line ? [{ at: step.sequence ?? 0, part: { steps: [line] } }] : []; });
     const parts: Part[] = [];
@@ -112,13 +113,19 @@ function html({ title, rounds, carried, foot }: Written): string {
  * or took over from had before. What was said is whole and as written but for keys; a command's output, the model's thinking and what it was
  * told by the platform are not in it. A round that is still on is left out.
  */
-export async function exportConversation(adapter: AgentRuntimeAdapter, session: AgentSessionView, to: AgentConversationExportFormat, named: string | undefined,
-  readable: (run: AgentRunView) => Promise<AgentRunView>): Promise<AgentConversationExport> {
-  const own = new Set(session.runs.map(run => run.run_id)), { hide, count } = hider();
-  const ended = (await conversationRounds(adapter, session)).filter(agentRoundOver), views: AgentRunView[] = [];
-  for (const run of ended) views.push(await readable(run));
-  const title = hide((named ?? session.title).trim()) || t.text("workbench.conversation-export.untitled"), rounds = roundsOf(views, hide);
-  const carried = session.forked_from ? ended.filter(run => !own.has(run.ref.run_id)).length : 0, hidden = count();
+export async function exportConversation(local: { adapter: AgentRuntimeAdapter; view: AgentSessionView } | undefined, archives: readonly string[],
+  to: AgentConversationExportFormat, named: string | undefined, readable: (run: AgentRunView) => Promise<AgentRunView>): Promise<AgentConversationExport> {
+  const { hide, count } = hider(), session = local?.view;
+  // Read every archive through the same passive reader as the timeline. A damaged one fails the whole export.
+  const copies = archives.flatMap(json => savedAgentHistoryView(json).runs);
+  const views: AgentRunView[] = [];
+  if (local) for (const run of await conversationRounds(local.adapter, local.view)) {
+    if (agentRoundOver(run)) views.push(await readable(run));
+  }
+  const own = new Set(session?.runs.map(run => run.run_id));
+  const carried = session?.forked_from ? views.filter(run => !own.has(run.ref.run_id)).length : 0;
+  const title = hide((named ?? session?.title ?? "").trim()) || t.text("workbench.conversation-export.untitled");
+  const rounds = roundsOf([...views.slice(0, carried), ...copies, ...views.slice(carried)], hide), hidden = count();
   const written = { title, rounds, carried, foot: hidden ? t.text("workbench.conversation-export.foot-hidden", { n: hidden }) : t.text("workbench.conversation-export.foot") };
   return to === "html" ? { filename: `${title}.html`, media_type: "text/html", text: html(written), rounds: rounds.length, hidden }
     : { filename: `${title}.md`, media_type: "text/markdown", text: markdown(written), rounds: rounds.length, hidden };

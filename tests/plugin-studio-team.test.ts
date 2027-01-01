@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
-import { finishSteps } from "./fixtures/board-report.js";
+import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
 
 // Batch 114-1: the creation assistant hands parts to the members a task needs, QA's records decide when the team may stop, and a draft
@@ -92,6 +92,54 @@ test("114-3 a lead that would stop before QA looked is told what is still wanted
   const said = saidIn(other.calls.at(-1)!.body);
   assert.match(said, wants);
   assert.match(said, /wait is blocked/u);
+});
+
+test("114-3 what a member asks the lead is settled by the lead in its own words, also after it reported its step blocked; the person is not asked, and no answer passes for theirs", { timeout: 90_000 }, async t => {
+  const asked = Promise.withResolvers<void>();
+  t.after(() => asked.resolve());
+  /** Answers what the turn was told of, by the ids it was given. */
+  const answers = (...facts: string[]): StudioTurn => body => {
+    const [, work_id] = /work_id\\*":\s*\\*"([^"\\]+)/u.exec(saidIn(body))!, [, pending_id] = /pending_id\\*":\s*\\*"([^"\\]+)/u.exec(saidIn(body))!;
+    return { name: "follow-up-delegated-work", input: { work_id, pending_id, facts } };
+  };
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), body => ({ name: "board-read", input: { board: boardReport(saidIn(body), "", "", "").input.board } }),
+      body => boardReport(saidIn(body), "server", "blocked", "The person has to choose a rule"), () => "Which rule?",
+      answers("Round to the cent", "and one too many"), answers("Round to the cent"), finish, finish, finish],
+    backend: [async () => { await asked.promise; return { name: "ask-user", input: { purpose: "information", why: "How are the shares rounded?" } }; }, () => "Written."],
+  });
+  const { build_uuid } = await world.draft("Shares");
+  await world.send(build_uuid, "Make it");
+  const first = await world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at ? latest_run.ref.run_id : undefined; }, 30_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), /server is blocked/u);
+  asked.resolve();
+  const backend = () => world.calls.filter(({ who }) => who === "backend");
+  await world.until(() => backend().length === 2, 30_000);
+  assert.match(saidIn(backend()[1]!.body), /Round to the cent/u);
+  assert.match(world.calls.filter(({ who }) => who === "lead").map(({ body }) => saidIn(body)).join("\n"), /No answer accepted: it does not fit what was asked/u, "one entry for each thing asked");
+  const { runs } = await world.session(build_uuid), [part] = await world.parts(build_uuid), { latest_run } = await world.adapter.readSession({ runtime_id: "prologue", session_id: part!.part_id });
+  assert.notEqual(runs.at(-1)!.run_id, first, "the blocked step did not keep it from going on");
+  const { activity } = await world.adapter.read(latest_run!.ref);
+  assert.deepEqual(activity.flatMap(({ answers: given, answered_by_parent }) => given ? [[given.flatMap(({ values }) => values), answered_by_parent]] : []), [[["Round to the cent"], true]]);
+  assert.deepEqual(world.failures, []);
+});
+
+test("S-agent-handout what a member asks the person the lead cannot settle, whatever it says and however it learnt of the question", { timeout: 90_000 }, async t => {
+  const known = Promise.withResolvers<{ work_id: string; pending_id: string }>();
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), async () => ({ name: "follow-up-delegated-work", input: { ...await known.promise, facts: ["Write it"] } }), finish, finish],
+    backend: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), () => "Written."],
+  });
+  t.after(() => known.resolve({ work_id: "", pending_id: "" }));
+  const { build_uuid } = await world.draft("Theirs to say");
+  await world.send(build_uuid, "Make it");
+  type Waits = { waits: { asks?: { subagent_id: string; question: { pending_id: string; prompt: string } }[] } | null };
+  const asks = async () => (await world.call<Waits>("session.get", { build_uuid })).waits?.asks ?? [];
+  const [theirs] = await world.until(async () => { const now = await asks(); return now.length ? now : undefined; }, 30_000);
+  known.resolve({ work_id: theirs!.subagent_id, pending_id: theirs!.question.pending_id });
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at, 30_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), /handout_changed|no longer/u);
+  assert.deepEqual([(await asks()).map(({ question }) => question.pending_id), world.calls.filter(({ who }) => who === "backend").length], [[theirs!.question.pending_id], 1]);
 });
 
 test("114-3 a draft that was built without a requirement list is not done either", { timeout: 60_000 }, async t => {

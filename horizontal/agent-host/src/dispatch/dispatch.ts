@@ -372,6 +372,7 @@ export class Dispatches {
         const nodes = await boards.read(board);
         return Promise.all([...chosen().map(({ part, handout }) => view(part, handout, nodes)), ...inTools().map(({ part_id }) => viewOutside({ board, session_id }, part_id, nodes))]);
       },
+      ...(scene.decides ? { decides: true } : {}),
       inform: async (id, pending, facts, signal) => {
         const from = now(), assertParent = await scene.holdParent(from, signal);
         if (scene.helpers && !scene.conversation(id)) return scene.helpers.inform(from, id, pending, facts, assertParent);

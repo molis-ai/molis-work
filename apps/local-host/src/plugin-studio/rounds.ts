@@ -395,7 +395,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     // A runtime that keeps no task graph has nothing to hand out on: the creation assistant works alone there.
     if (!agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration?.boards) return bound;
     const assertActive = () => { this.#assertActive(bound); };
-    const dispatches = bound.dispatches = new PluginDispatches(agentHost, { owner, slots: hands.slots(), limits: () => hands.limits(), failures: failing, assertActive, assertMayStart: assertActive,
+    const dispatches = bound.dispatches = new PluginDispatches(agentHost, { owner, slots: hands.slots(), limits: () => hands.limits(), decides: true, failures: failing, assertActive, assertMayStart: assertActive,
       authorize: async part => this.#authority(bound, part ? this.#asMember(bound, part) : {}),
       chosenFor: part => { const role = memberOf(part); return role && preferencesOf(draft, role.role_id); },
       onward: (_round, start) => start(),

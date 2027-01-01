@@ -50,12 +50,12 @@ const FACT_FIELDS = { work_id: { type: "string" }, pending_id: { type: "string" 
 /** Tool registrations for the Host-governed companion tools (delegation, delivery report, and personal memory). */
 export function companionToolDefinitions(
   timeoutMs: number,
-  { itemized, permit: elsewhere, looks, chose, pass_on }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks" | "chose" | "pass_on"> = {},
+  { itemized, permit: elsewhere, looks, chose, pass_on, decides }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks" | "chose" | "pass_on" | "decides"> = {},
   helpers = false,
 ): RoundTool[] {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
-    registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : pass_on && name === DELEGATION_TOOLS.follow ? GATEWAY_GUIDES[name].passesOn : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
+    registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : name === DELEGATION_TOOLS.follow && (pass_on || decides) ? GATEWAY_GUIDES[name][pass_on ? "passesOn" : "decides"] : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
       ...(effectKind === "read" ? repeatableRead(false) : { effectKind }) },
   });
   return [
@@ -311,9 +311,9 @@ export function memoryLookupTool(memory: NonNullable<AgentActionClient["memory"]
 }
 
 async function supplyInformation(args: Record<string, unknown>, { signal, dispatchWrite }: ActionToolExecution,
-  inform: ((work: string, pending: string, facts: readonly string[], signal: AbortSignal) => Promise<{ basis: string[] }>) | undefined, feedback: GatewayFeedback) {
+  inform: ((work: string, pending: string, facts: readonly string[], signal: AbortSignal) => Promise<{ basis: string[] }>) | undefined, feedback: GatewayFeedback, decides?: boolean) {
   const work = requireText(feedback, args.work_id, "work_id"), pending = requireText(feedback, args.pending_id, "pending_id");
-  if (!inform || args.text !== undefined || !Array.isArray(args.facts) || !args.facts.length) throw toolFeedback(new ActionError("actions.input_invalid", feedback("delegateFacts"), { text_key: "common.error.invalid" }));
+  if (!inform || args.text !== undefined || !Array.isArray(args.facts) || !args.facts.length) throw toolFeedback(new ActionError("actions.input_invalid", feedback(decides ? "delegateAnswer" : "delegateFacts"), { text_key: "common.error.invalid" }));
   const facts = args.facts.map(fact => requireText(feedback, fact, "facts"));
   return JSON.stringify({ supplied: await dispatchWrite(DELEGATION_TOOLS.follow, () => inform(work, pending, facts, signal)) });
 }
@@ -359,7 +359,7 @@ export function delegationExecutors(given: Gateway["client"]["delegate"], guarde
       return JSON.stringify({ works: works.map(receipt) });
     }),
     [DELEGATION_TOOLS.follow]: tool(async (delegate, args, execution) => {
-      if (args.pending_id !== undefined || args.facts !== undefined) return supplyInformation(args, execution, delegate.inform?.bind(delegate), feedback);
+      if (args.pending_id !== undefined || args.facts !== undefined) return supplyInformation(args, execution, delegate.inform?.bind(delegate), feedback, delegate.decides);
       const { signal, dispatchWrite, callId } = execution;
       if (args.text === undefined && delegate.pass_on) {
         const told = await dispatchWrite(DELEGATION_TOOLS.follow, () => delegate.pass_on!(requireText(feedback, args.work_id, "work_id"), signal, callId));

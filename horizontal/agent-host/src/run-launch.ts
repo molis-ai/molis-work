@@ -411,7 +411,7 @@ export async function launchAgentRun(
     const { session_id } = session.session, { conversation: rules } = authority.manifest;
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(item => [item.child_run.run_id, item]));
     const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes("dispatch-subagent")
-      ? await childInformation(ctx.host, authority, session, [...back.values()]) : undefined;
+      ? await childInformation(ctx.host, authority, session, [...back.values()], handing?.delegate?.decides) : undefined;
     questionsRef.current = questions;
     // Each question wakes the conversation once, so a round it goes on with by itself has heard all of them. One the person starts has heard what it is told: in a mode that uses no helpers, the question is still to come.
     const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : []).filter(id => authority.startedBy !== "person" || questions?.works.some(({ information }) => information.pending_id === id))];

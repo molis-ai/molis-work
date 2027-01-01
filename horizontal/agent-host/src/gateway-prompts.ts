@@ -151,6 +151,9 @@ export const GATEWAY_GUIDES = {
     /** Where what the person says can go to one that is at work (`AgentDelegation.pass_on`). */
     passesOn: internalPrompt("system:agent-host", "tool.follow.passes-on",
       "Go on with a sub-task you handed out. While it is at work or waits for its turn and the person has just said something about it, send work_id alone: what they said goes to it at once, as they wrote it. Nothing of yours goes with it: what you want changed yourself waits until it has ended. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    /** Where what a part asks may be settled here (`AgentDelegation.decides`). */
+    decides: internalPrompt("system:agent-host", "tool.follow.decides",
+      "Go on with a sub-task you handed out. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information it stands still until you answer: give work_id, pending_id and facts, one entry for each field. Where the original instruction or what you assigned says it, quote that. Otherwise settle it yourself and give your answer in plain words. Match a choice label exactly or, if allow_other is true, answer in your own words. Ask the person first, with ask-user, only when the answer changes what they get or how they use it."),
     text: internalPrompt("system:agent-host", "tool.follow.text", "The correction or next step, once the sub-task has ended. A role goes on in its conversation, a helper by the id its dispatch returned."),
   },
   [DELEGATION_TOOLS.stop]: {
@@ -434,6 +437,8 @@ const DELEGATION_REFUSALS = {
     "No completed report is available for that request and run. Check the reference from the delegated work before reading again."),
   delegateFacts: internalPrompt("system:agent-host", "tool.feedback.delegate-facts",
     "No answer accepted. Each fact must appear verbatim in the original instruction or assigned material. Closed choices require an exact label. With allow_other, supply the original fact as free text. If no fact fits, leave the question on its card for the person."),
+  delegateAnswer: internalPrompt("system:agent-host", "tool.feedback.delegate-answer",
+    "No answer accepted: it does not fit what was asked. Give facts one entry for each field, in their order, and none empty. A choice takes one of its labels exactly, or your own words where allow_other is true. A number takes digits alone. Read what it asks now with check-delegated-work."),
   delegateRequirements: internalPrompt("system:agent-host", "tool.feedback.delegate-requirements",
     "No subtask started. This work cannot record individual requirements. Omit requirements and include them in the acceptance criteria instead."),
   deliveryUnavailable: internalPrompt("system:agent-host", "tool.feedback.delivery-unavailable",

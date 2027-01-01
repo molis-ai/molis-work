@@ -28,7 +28,7 @@ type Runner = (work: () => Promise<unknown> | void, focus?: string) => Promise<v
 type Changer = (work: () => Promise<unknown> | void) => Promise<void>;
 
 function createSourceActions(host: ActionHost, change: Changer) {
-  const { selection, page, flow, directories, uploads, saves } = host;
+  const { selection, page, flow, directories, uploads } = host;
   const source = (kind: string) => selection.source(kind)!;
 
   async function removeSource(kind: SourceKind) {
@@ -69,7 +69,7 @@ function createSourceActions(host: ActionHost, change: Changer) {
       return;
     }
     one.selected = true;
-    if (asProject || !one.metadata?.files.length) { page.opened = asProject; await saves.save(); await flow.toMaterials(); }
+    if (asProject || !one.metadata?.files.length) { page.opened = asProject; await flow.toMaterials(); }
   }
   async function take(kind: "directory" | "files" | "chat", files: UploadFile[], asProject: boolean) {
     try { await uploads.acceptUpload(kind, files); }
@@ -78,7 +78,7 @@ function createSourceActions(host: ActionHost, change: Changer) {
       page.folder = { state: "empty", kind, name: files[0]?.path.split("/")[0] ?? "" }; page.at = "materials";
       return;
     }
-    if (asProject) { page.opened = true; await saves.save(); await flow.toMaterials(); }
+    if (asProject) { page.opened = true; await flow.toMaterials(); }
   }
   return { source, removeSource, bringing, take };
 }
@@ -300,7 +300,7 @@ export function bindActions(host: ActionHost) {
     if (field.dataset.upload) {
       const files = Array.from(field.files ?? [], pickedFile), kind = field.dataset.upload as "directory" | "files" | "chat", asProject = opening || page.at !== "ask";
       opening = false;
-      if (files.length) void run(async () => { await flow.reopen(); await sourceOps.take(kind, files, asProject); await saves.save(); }, "ob-wish");
+      if (files.length) void run(() => change(() => sourceOps.take(kind, files, asProject)), "ob-wish");
     }
     else if (field.dataset.file) { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }
   });
@@ -310,7 +310,7 @@ export function bindActions(host: ActionHost) {
   }, true);
 
   bindOnboardingKeys(host);
-  bindDrop(host, (kind, files) => run(async () => { await flow.reopen(); await sourceOps.take(kind, files, false); await saves.save(); }, "ob-wish"));
+  bindDrop(host, (kind, files) => run(() => change(() => sourceOps.take(kind, files, false)), "ob-wish"));
 }
 
 type DropItem = { entry: FileSystemEntry | null; file: File | null };

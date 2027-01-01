@@ -35,15 +35,13 @@ import { editLayout, HOME_WIDTHS, rowOverridesOf, widthOf, type BlockChange, typ
 import { changedWidths, inserted, resized, without, type Placed } from "./home/rows.js";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, layoutWord, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
 import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, withAnswerWords } from "./project-position.js";
-import { subscribeShellEvents } from "./shell-event-stream.js";
+import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
 });
 
 const SESSIONS_SURFACE: typeof EXTERNAL_SESSION_SURFACE = "sessions", SESSIONS_READ: typeof EXTERNAL_SESSION_LIST_MAX = 100;
-/** The Host looks at the sessions once a minute. */
-const SESSIONS_EVERY_MS = 60_000;
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
@@ -759,7 +757,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     going = now; if (visible()) redraw();
   };
 
-  /** Sessions of other tools with something new in them. Auth/scope refusal clears what was shown; a transient failure keeps it until the next check. */
+  /** Sessions of other tools with something new in them. Auth/scope refusal clears what was shown; a transient failure keeps it until they are read again. */
   async function readSessions(): Promise<void> {
     if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
     sessionsRead?.abort();
@@ -772,8 +770,9 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       sessions = next; redraw();
     } catch (error) {
       if (signal.aborted || seq !== sessionsSeq) return;
-      if (!unsafeError(error) || sessions === undefined) return;
-      sessions = undefined; if (visible()) redraw();
+      if (unsafeError(error) && sessions !== undefined) { sessions = undefined; if (visible()) redraw(); }
+      // Nothing says it again: what was not read is asked for once more a little later.
+      sessionsMissed = true; clearTimeout(sessionsAgain); sessionsAgain = window.setTimeout(sessionsSeen, 60_000);
     } finally {
       if (sessionsRead === request) sessionsRead = null;
     }
@@ -806,8 +805,14 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   }
   const life = new AbortController();
   cleanups.push(() => life.abort());
-  const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
-  life.signal.addEventListener("abort", () => { window.clearInterval(sessionsTimer); sessionsRead?.abort(); sessionsRead = null; });
+  // The Host looks at the sessions and says when anything this page shows of them changed. Nobody sees a page in the background: it reads them once it is looked at again.
+  let sessionsMissed = false, sessionsAgain = 0;
+  const sessionsChanged = () => { sessionsMissed = document.hidden || !visible(); if (!sessionsMissed) void readSessions(); };
+  const sessionsStream = subscribeShellEvents(platformChangeReader("sessions", sessionsChanged, undefined, host.projectKey));
+  const sessionsSeen = () => { if (sessionsMissed) sessionsChanged(); };
+  document.addEventListener("visibilitychange", sessionsSeen, { signal: life.signal });
+  document.addEventListener("molis-work:place-changed", sessionsSeen, { signal: life.signal });
+  life.signal.addEventListener("abort", () => { clearTimeout(sessionsAgain); sessionsStream.close(); sessionsRead?.abort(); sessionsRead = null; });
   const clearSessionsAndReload = () => {
     sessionsRead?.abort(); sessionsRead = null; sessionsSeq++;
     if (sessions !== undefined) { sessions = undefined; if (visible()) redraw(); }
@@ -819,7 +824,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       const channel = new window.BroadcastChannel("molis-work:sessions-changed");
       channel.addEventListener("message", event => { if (event.data === "scope") clearSessionsAndReload(); }, { signal: life.signal });
       life.signal.addEventListener("abort", () => channel.close(), { once: true });
-    } catch { /* Rechecked on the next poll or refresh. */ }
+    } catch { /* Rechecked with the next change or refresh. */ }
   }
   let lastTrustedAt = 0;
   if (typeof navigator === "undefined" || !navigator.userActivation) {

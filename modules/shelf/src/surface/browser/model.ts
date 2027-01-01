@@ -1,5 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { TextRef, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { editableFile, isConcealedClipboard } from "../../action-schema.js";
 import { unfit } from "../../readable.js";
@@ -289,8 +290,8 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
   if (choose) choose.hidden = !material || !agentMissing(page);
   const hint = page.bench.querySelector<HTMLElement>("[data-shelf-bar-hint]");
   if (!hint) return;
-  // A search or a row shortcut can report a result while the file toolbar is folded.
-  if (page.stageWorkspace?.hidden && !page.selected && !page.selClip && page.stickyHint) {
+  // A search, a row's button or a key can report a result while the file toolbar is folded, several files picked or none.
+  if (page.stageWorkspace?.hidden && page.stickyHint) {
     page.directory.querySelector(".shelf-side-scroll")?.before(hint);
   } else if (hint.parentElement === page.directory) {
     page.stage.querySelector(".shelf-bar-wrap")?.prepend(hint);
@@ -325,6 +326,13 @@ function barActions(page: ShelfPage, kind: BarKind): string[] {
 export function syncShelfLayout(page: ShelfPage): void {
   page.directory.classList.toggle("is-detail", page.bench.classList.contains("is-reading") ||
     page.editing || page.compare || stageBusy(page) || (!page.selected && !page.selClip && page.bench.dataset.expanded === "true"));
+}
+
+/** Says in the hint line why something asked for did not happen. What is open, and what is being written in it, stays. */
+export function showHintFailure(page: ShelfPage, error: unknown): void {
+  if (!page.lifetime.alive || isAbort(error)) return;
+  page.stickyHint = { error };
+  renderBar(page, page.lastBarKind);
 }
 
 export function renderBar(page: ShelfPage, kind: BarKind): void {

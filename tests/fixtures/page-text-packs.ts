@@ -53,15 +53,7 @@ export function withPagePacks<T>(locale: string, packs: readonly UiProjectedLoca
 let browserText: string | undefined;
 function browserTextScript(): string {
   browserText ??= buildSync({ stdin: { contents: `
-    import { createTextReader, textArgs, installTextForTest, t, say, format, listArg, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-    globalThis.fixtureTextReader = options => {
-      const reader = createTextReader(options);
-      return (key, args) => {
-        const prefix = key.split(".")[0];
-        const owner = prefix === "common" ? "workbench" : options.packs.find(pack => pack.prefix === prefix)?.owner ?? "workbench";
-        return reader.text({ owner, key, ...(args ? { args: textArgs(args) } : {}) });
-      };
-    };
+    import { installTextForTest, t, say, format, listArg, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
     globalThis.fixturePageText = options => {
       globalThis.restoreFixtureWords?.();
       globalThis.restoreFixtureWords = installTextForTest(options);
@@ -86,8 +78,4 @@ export function installPageClientText(locale: string, packs: readonly UiProjecte
       else Reflect.deleteProperty(globalThis, key);
     }
   };
-}
-
-export function pageTextReaderScriptForPacks(locale: string, packs: readonly UiProjectedLocalePack[]): string {
-  return browserTextScript() + "\nglobalThis.isolatedEditorText = fixtureTextReader(" + JSON.stringify({ locale, packs }).replaceAll("<", "\\u003c") + ");";
 }

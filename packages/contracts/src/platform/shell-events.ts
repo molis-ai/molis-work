@@ -8,9 +8,10 @@ export { isInvalidateTopic } from "./refresh.js";
 /**
  * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
  * waiting for ended, connected or not), live Assistant work / subtask updates, discussion / cloud-IM updates, evaluation,
- * overview, and observation/usage settings updates.
+ * overview, and observation/usage settings updates. Of the sessions of other tools in a project: `sessions` is that anything a page
+ * shows of them changed, `sessions-checked` that they were all looked at once more, whether or not anything did.
  */
-export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation" | "overview" | "observation";
+export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation" | "overview" | "observation" | "sessions" | "sessions-checked";
 
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =

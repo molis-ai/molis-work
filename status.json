@@ -1,6 +1,6 @@
 {
-  "revision": "add6f162fd3baad4dc76e2bf2a7adb225e358e4f",
-  "generatedAt": "2027-01-01T22:50:13Z",
+  "revision": "f5b924ba1b113e437bd8ed5d50fb123269450ebc",
+  "generatedAt": "2027-01-01T23:13:05Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9233,7 +9233,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/add6f162fd3baad4dc76e2bf2a7adb225e358e4f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f5b924ba1b113e437bd8ed5d50fb123269450ebc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10224,12 +10224,12 @@
       "title": "问卷 · 切换试填时让更多和丢弃按钮留在原位"
     },
     {
-      "number": 5110,
-      "title": "在项目选择页看清后台任务数量，按需加载任务样式"
-    },
-    {
       "number": 5111,
       "title": "测试 · 8 份浏览器测试复用项目启动，在侧栏验证搜索框和按钮"
+    },
+    {
+      "number": 5113,
+      "title": "测试 · 导入中核对来源锁定，完成后切换来源并重试剩余文件"
     }
   ]
 }

@@ -75,9 +75,11 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await waitFor(`!${shown("[data-notifications]")}`);
     toggled.add("[data-bar-notices]");
   };
-  const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 10], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 10],
+  // Opening a plugin makes one change notice, which the page keeps for owners that mount later: two arrays a round here, in a list that
+  // stops at 256 notices (browser/shell-event-stream.ts).
+  const cases: Array<[string, (warmup?: boolean) => Promise<void>, number, number?]> = [["split and close", split, 10], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10, 20], ["open and close the side panel", side, 10],
     ["open and close the Assistant, its list, side and bell", assistant, 10]];
-  for (const [name, run, times] of cases) {
+  for (const [name, run, times, hints = 0] of cases) {
     // Twice first: the first runs build what is kept for good (compiled code, the panes' first frames).
     await run(true); await run(true);
     const before = await measure();
@@ -90,7 +92,7 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     assert.ok(after.listeners <= before.listeners + 1, `${name} ×${times}: listeners ${before.listeners} → ${after.listeners}`);
     // Before the fix, each split and close kept an array (and its object and strings) for good: 12 more after ten rounds.
     // Plain objects are not checked: caches the engine keeps for a while move their count by a hundred either way.
-    assert.ok(after.arrays - before.arrays < 8, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
+    assert.ok(after.arrays - before.arrays < 8 + hints, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
   }
   // Notices can be opened from the personal menu even when none are waiting.
   assert.ok(toggled.has("[data-bar-notices]") && toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);

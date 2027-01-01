@@ -7,6 +7,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type HostCompleteText, hostTextGeneration, textModelRequired } from "@molis-ai/molis-work-service-models";
+import { type CopyHome, copyHomes } from "../copy-homes.js";
 import type { PluginPlatformHome } from "../home-side.js";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { pluginRoomInstallOf } from "../plugin-install-composition.js";
@@ -16,6 +17,9 @@ import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import type { RoomHost } from "../room-host.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import type { CopiedSpace } from "./sandbox-copy.js";
+import { quietly } from "./sandbox-space.js";
 
 /** An installed plugin as a draft's sandbox takes it along: which one, and the exact contents it is installed with. */
 export interface InstalledPackageRef { readonly manifest: PluginManifest; readonly package_digest: string }
@@ -27,13 +31,23 @@ export interface RoomPlugin {
   call(capability_id: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
+/**
+ * What makes a room that of a copy (`space-copy.ts`): its one project goes by the id of the space of the person's that is copied, and the plugins in
+ * it find what they keep there. Nothing of it is told outside, and it is closed with the copy.
+ */
+export interface RoomCopy extends CopyHome {
+  readonly space: Pick<CopiedSpace, "partition_id">;
+  /** Puts the copy into the room's empty Home, before anything runs on it. */
+  fill(home: string): Promise<void>;
+}
+
 /** Outside every call: the room serves the sandboxes after the one whose call made it, and nothing it starts is a part of that call. */
 const outsideCalls = AsyncLocalStorage.snapshot();
 
 /** How long the room stands empty before it is taken down: a build that is tested again and again finds it standing. */
 const EMPTY_MS = 5 * 60_000;
 
-interface Opened { readonly host: RoomHost; readonly home: string; readonly withCatalog: LocalWebCatalogRunner }
+interface Opened { readonly host: RoomHost; readonly home: string; readonly withCatalog: LocalWebCatalogRunner; readonly released?: () => void }
 
 /**
  * Where the plugins a draft works with run while it is tried (S-studio-sandbox-contained): a Host like the person's own, in a Home that is
@@ -49,7 +63,10 @@ export class SandboxRoom {
   #closed = false;
 
   /** `folder`: the sandbox's own temporary folder, which only this user can enter. */
-  constructor(private readonly person: PluginPlatformHome, private readonly folder: () => string) {}
+  constructor(private readonly person: PluginPlatformHome, private readonly folder: () => string, private readonly copy?: RoomCopy) {}
+
+  /** What is done on a copy is told nobody, and takes the room for the Home it is in, in whosever call it is done. */
+  #in<T>(home: string, work: () => T): T { return this.copy ? quietly(() => runWithMolisWorkHome(home, work)) : work(); }
 
   /** A new project with these plugins in it. One that cannot be there says why; the others are. */
   async project(packages: readonly InstalledPackageRef[], signal?: AbortSignal): Promise<{ readonly plugins: readonly RoomPlugin[]; close(): void }> {
@@ -66,29 +83,31 @@ export class SandboxRoom {
       this.#empty.unref();
     };
     try {
-      const opened = await (this.#opened ??= outsideCalls(() => this.#open()).catch(error => { this.#opened = undefined; throw error; }));
+      const opened = await (this.#opened ??= outsideCalls(() => this.copy ? quietly(() => this.#open()) : this.#open()).catch(error => { this.#opened = undefined; throw error; }));
       signal?.throwIfAborted();
       const { host, withCatalog, home } = opened;
-      const reference = await withCatalog({ homeDirectory: home }, async catalog => {
-        const { project_id } = await catalog.createProject({ display_name: "Sandbox", actor_id: LOCAL_PERSON_ACTOR_ID });
-        return molisWorkHostProjectReference({ projectId: project_id, databasePath: catalog.getProject(project_id).database_path });
-      });
-      leave = () => { void this.#forget(opened, reference); };
-      // A package is put only into a project that is open, and nothing else of the room's opens this one before the first of them is there.
-      await host.withProject(reference, () => undefined);
-      signal?.throwIfAborted();
-      const plugins: RoomPlugin[] = [];
-      for (const { manifest, package_digest } of packages) {
-        const call: RoomPlugin["call"] = async (capability_id, input, asked) =>
-          host.actionClient(reference).invoke(await host.localPersonContext(reference, asked), { capability_id, provider_id: manifest.plugin_uuid }, input);
-        try {
-          await this.#add(opened, reference, manifest, package_digest);
-          await this.#answers(opened, reference, manifest);
-          plugins.push({ manifest, call });
-        } catch (error) { plugins.push({ manifest, call, problem: error }); }
+      return await this.#in(home, async () => {
+        const reference = await withCatalog({ homeDirectory: home }, async catalog => {
+          const project_id = this.copy?.space.partition_id ?? (await catalog.createProject({ display_name: "Sandbox", actor_id: LOCAL_PERSON_ACTOR_ID })).project_id;
+          return molisWorkHostProjectReference({ projectId: project_id, databasePath: catalog.getProject(project_id).database_path });
+        });
+        if (!this.copy) leave = () => { void this.#forget(opened, reference); };
+        // A package is put only into a project that is open, and nothing else of the room's opens this one before the first of them is there.
+        await host.withProject(reference, () => undefined);
         signal?.throwIfAborted();
-      }
-      return { plugins, close };
+        const plugins: RoomPlugin[] = [];
+        for (const { manifest, package_digest } of packages) {
+          const call: RoomPlugin["call"] = (capability_id, input, asked) => this.#in(home, async () =>
+            host.actionClient(reference).invoke(await host.localPersonContext(reference, asked), { capability_id, provider_id: manifest.plugin_uuid }, input));
+          try {
+            await this.#add(opened, reference, manifest, package_digest);
+            await this.#answers(opened, reference, manifest);
+            plugins.push({ manifest, call });
+          } catch (error) { plugins.push({ manifest, call, problem: error }); }
+          signal?.throwIfAborted();
+        }
+        return { plugins, close };
+      });
     } catch (error) { close(); throw error; }
   }
 
@@ -103,20 +122,24 @@ export class SandboxRoom {
     // The Host makes the Studio, which makes this: the Host's own class is asked for when a room is opened, not as the modules load.
     const { RoomHost } = await import("../room-host.js");
     installHostUiText();
-    const home = realpathSync(mkdtempSync(join(this.folder(), "room-"))), { person } = this, given = person.completeText();
+    const home = realpathSync(mkdtempSync(join(this.folder(), "room-"))), { person, copy } = this, given = person.completeText();
     // What they ask a model goes to the person's own, as the draft's does: all they hold is what the draft was given.
-    const completeText: HostCompleteText | null = given === undefined ? async (prompt, options) => {
+    const asks: HostCompleteText | null = given === undefined ? async (prompt, options) => {
       const generate = hostTextGeneration({ homeDirectory: person.directory });
       if (!generate) throw textModelRequired();
       return (await generate(prompt, options)).value;
     } : given;
-    const host = new RoomHost({ homeDirectory: home, completeText }, new Set(), action =>
-      new ActionError("plugin_builder.sandbox_not_sent", `Nothing leaves the sandbox: ${action.capability_id}`, { kind: "unavailable", text_key: "workbench.plugin-studio.error.sandbox-not-sent" }));
+    const completeText: HostCompleteText | null = copy && asks ? async (prompt, options) => { copy.mayAskModel(); return asks(prompt, options); } : asks;
+    const released = copy && copyHomes.bind(home, copy), gone = () => { released?.(); rmSync(home, { recursive: true, force: true }); };
+    // All there is to be of theirs is there before anything can run on it.
+    try { await copy?.fill(home); } catch (error) { gone(); throw error; }
+    const host = this.#in(home, () => new RoomHost({ homeDirectory: home, completeText }, new Set(), action =>
+      new ActionError("plugin_builder.sandbox_not_sent", `Nothing leaves the sandbox: ${action.capability_id}`, { kind: "unavailable", text_key: "workbench.plugin-studio.error.sandbox-not-sent" })));
     try {
-      return { host, home, withCatalog: host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog) };
+      return { host, home, ...(released ? { released } : {}), withCatalog: host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog) };
     } catch (error) {
       await host.close().catch(() => undefined);
-      rmSync(home, { recursive: true, force: true });
+      gone();
       throw error;
     }
   }
@@ -151,7 +174,8 @@ export class SandboxRoom {
     const opened = await this.#opened?.catch(() => undefined);
     if (!opened || this.#using && !this.#closed) return;
     this.#opened = undefined;
-    await opened.host.close().catch(error => hostLog.warn("plugin-studio", "sandbox_room_close_failed", error));
+    await this.#in(opened.home, () => opened.host.close().catch(error => hostLog.warn("plugin-studio", "sandbox_room_close_failed", error)));
+    opened.released?.();
     rmSync(opened.home, { recursive: true, force: true });
   }
 }

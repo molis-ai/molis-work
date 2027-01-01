@@ -36,8 +36,9 @@ import { currentLocale, htmlLang, webLanguage } from "../web-locale.js";
  * - `POST /api/plugin-studio/sandbox-preview/<build_uuid>/{invoke,stage}?i=<instance>&k=<hmac>`:
  *   Already behind `authorizeLocalWebRequest` (C-01 loopback Origin + session + idempotency key) + HMAC + live `instance_id`;
  *   routes action calls and `stage_data` reads EXCLUSIVELY into the sandbox instance, never into the real `ActionService` (C-10, C-11).
- * - A sandbox on a copy of the person's own data (`lookAtCopy`) is shown by the same routes where `copies` says so: on the person's own
- *   listener, never on the one QA's browser looks at.
+ * - A sandbox on a copy of the person's own data (`lookAtCopy`, `trySpace`) is shown by the same routes where `copies` says so: on the person's own
+ *   listener, never on the one QA's browser looks at. `pressed` in a call's body is the word of this host page, which sees the person press in its
+ *   frame; what the frame itself sends never sets it.
  * - Resetting the sandbox or deleting the draft immediately invalidates `instance_id`, turning every route into 404 (C-09).
  */
 
@@ -217,7 +218,7 @@ export async function handlePluginStudioSandboxPreviewHttp(
       } else {
         if (body.capability_id === undefined) throw new ActionError("actions.input_invalid", "Preview call requires a capability ID", { text_key: "common.error.invalid" });
         const page = url.searchParams.get("p");
-        result = await handle.invokePreview(...signed, locale, { ...checkedReference(body as unknown as ActionReference), input: body.input ?? {}, ...(page ? { page } : {}) }, abort.signal);
+        result = await handle.invokePreview(...signed, locale, { ...checkedReference(body as unknown as ActionReference), input: body.input ?? {}, ...(page ? { page } : {}), ...(body.pressed === true ? { pressed: true } : {}) }, abort.signal);
       }
       if (!result) return missingPreview(response);
       sendLocalWebJson(response, 200, result);

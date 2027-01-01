@@ -107,6 +107,22 @@ export interface StudioSandboxPreview {
   readonly views: readonly string[];
 }
 
+/** One of the person's spaces that a draft can be tried on a copy of, and whether each of the plugins the draft declares it works with is used there. */
+export interface StudioSpace { readonly space: string; readonly name: string; readonly uses: readonly { readonly name: string; readonly used: boolean }[] }
+
+/** The draft on a copy of one of the person's spaces. It is for their own page alone: its address is in it, and what runs on the copy. */
+export interface StudioSpacePreview extends StudioSandboxPreview {
+  readonly space_name?: string;
+  /** Beside the draft: with what it keeps there (`brought`), with nothing since that space does not use it (`empty`), or not running (`stopped`). */
+  readonly beside: readonly { readonly name: string; readonly state: "brought" | "empty" | "stopped"; readonly problem?: StudioSandboxProblem }[];
+  /** The plugin kept nothing there yet and began with the tables the person handed over. */
+  readonly placed?: readonly StudioSandboxPlaced[];
+  /** There is not enough room on the disk, by so many bytes. Nothing was begun. */
+  readonly short?: number;
+  /** This build could not take its place on the copy, which stands as it was. */
+  readonly stands?: true;
+}
+
 /** A sheet of the person's that was put into the sandbox when it started, or why it could not be. */
 export interface StudioSandboxPlaced { readonly sheet: string; readonly given: number; readonly kept?: number; readonly problem?: string }
 
@@ -142,6 +158,12 @@ export interface StudioSandboxPort {
   reopen(sandbox: StudioSandboxRef, signal?: AbortSignal): Promise<boolean>;
   /** What it kept so far instead of sending it. */
   kept(sandbox: StudioSandboxRef, locale: string | null): readonly StudioSandboxKept[];
+  /** The spaces the person may try the draft on a copy of, the one they were in last first. */
+  spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]>;
+  /** The draft's build on a copy of one of them: the copy that stands, unless it is another one's or is to be made `again`. One stands at a time. */
+  trySpace(draft: SandboxDraftRef, space: string, again: boolean, signal?: AbortSignal): Promise<StudioSpacePreview>;
+  /** The draft's copy of a space goes. */
+  leaveSpace(buildUuid: string): Promise<void>;
   /** Every sandbox of a draft that is deleted. */
   clear(buildUuid: string): Promise<void>;
 }
@@ -200,6 +222,12 @@ const warning = {
 const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, stack: { type: "string" }, detail: { type: "string" } }, required: ["code", "text"] } as const;
 const kept = { type: "array", items: { type: "object", properties: { kind: { enum: ["send", "notice", "due"] }, plugin_uuid: { type: "string" }, capability_id: { type: "string" }, input: {}, title: { type: "string" }, body: { type: "string" }, entry_key: { type: "string" }, due_at: { type: "string" } }, required: ["kind", "plugin_uuid"] } } as const;
 const imported = { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" } }, required: ["sheet", "given", "kept"] } as const;
+const preview = {
+  ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" }, version: { type: "string" },
+  instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
+  actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
+} as const;
+const placedSheets = { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" } }, required: ["sheet", "given"] } } as const;
 const qaPageOutput = { type: "object", properties: { page: { type: "string" }, kept, problem: { type: "string" } }, required: ["page"] } as const;
 const settingsView = {
   type: "object",
@@ -385,7 +413,7 @@ export const pluginStudioActions = {
       beside: { type: "array", items: { type: "object", properties: { plugin_uuid: { type: "string" }, name: { type: "string" }, ok: { type: "boolean" }, actions: { type: "array", items: { type: "string" } }, problem }, required: ["plugin_uuid", "name", "ok", "actions"] } },
       absent: { type: "array", items: { type: "string" } },
       replaces: { type: "object", properties: { ok: { type: "boolean" }, alike: { type: "boolean" }, problems: { type: "array", items: problem }, spaces: { type: "array", items: { type: "object", properties: { place: { type: "integer" }, started_ms: { type: "integer" }, findings: { type: "array", items: rehearsalFinding } }, required: ["place", "findings"] } } }, required: ["ok", "alike", "problems", "spaces"] },
-      placed: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" } }, required: ["sheet", "given"] } },
+      placed: placedSheets,
     }, required: ["ok", "problems", "actions", "views"] }),
   tablesPlace: define<StudioSandboxPlaced & { also?: readonly StudioImported[]; left_out?: readonly { readonly sheet: string; readonly reason: string }[]; bring_back?: readonly string[] }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
     "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. `bring_back` names actions the latest build dropped while the installed plugin still holds rows that went in under them: the person cannot swap the table before that is taken out, so put the two back beside the new ones, unless a `progress` of the build answers for those rows. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet. `problem`: it did not go in and nothing of it is remembered, with the reason: mend that and put it in again.",
@@ -399,11 +427,18 @@ export const pluginStudioActions = {
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" }, kept }, required: ["ok", "invalidated"] }),
   sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.preview", "local_write", "Preview a sandbox interface",
     "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
-    buildUuid, { type: "object", properties: {
-      ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" }, version: { type: "string" },
-      instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
-      actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
-    }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
+    buildUuid, { type: "object", properties: preview, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
+  spacesList: define<{ spaces: readonly StudioSpace[] }>(PERSON_ONLY, STUDIO_READ)("plugin_builder.spaces.list", "query", "See where a draft can be tried",
+    "List the person's spaces that a draft can be tried on a copy of, the one they were in last first, each with whether the plugins the draft declares it works with are used there.",
+    buildUuid, { type: "object", properties: { spaces: { type: "array", items: { type: "object", required: ["space", "name", "uses"], properties: { space: { type: "string" }, name: { type: "string" },
+      uses: { type: "array", items: { type: "object", required: ["name", "used"], properties: { name: { type: "string" }, used: { type: "boolean" } } } } } } } }, required: ["spaces"] }),
+  spacesTry: define<StudioSpacePreview>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.spaces.try", "local_write", "Try a draft on a copy of a space",
+    "Run the draft's latest working build on a copy of what its plugin, and those it declares it works with, keep in one of the person's spaces. The space itself is not changed and nothing done on the copy is carried back. Called again for the same space, a newer build takes its place on the same copy, with what was tried on it. again makes the copy anew. One copy stands at a time. Only the person's own page may ask for it.",
+    { type: "object", properties: { build_uuid: idString, space: idString, again: { type: "boolean" } }, required: ["build_uuid", "space"] },
+    { type: "object", properties: { ...preview, space_name: { type: "string" }, beside: { type: "array", items: { type: "object", required: ["name", "state"], properties: { name: { type: "string" }, state: { enum: ["brought", "empty", "stopped"] }, problem } } },
+      placed: placedSheets, short: { type: "integer" }, stands: { const: true } }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views", "beside"] }),
+  spacesLeave: define<{ ok: true }>(PERSON_ONLY, STUDIO_RUN)("plugin_builder.spaces.leave", "local_write", "Stop trying a draft on a copy",
+    "Remove the copy of a space that this draft is tried on, with all that was done on it.", buildUuid, okOutput),
   sandboxReset: define<{ ok: true }>(EVERY_CALLER, STUDIO_RUN)("plugin_builder.sandbox.reset", "local_write", "Reset the sandbox",
     "Stop this draft's sandbox and clear its database and files. The next start begins empty.", buildUuid, okOutput),
 } as const;
@@ -691,6 +726,17 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       assertCurrent();
       settle(tried.alike ? await port.renew(next, { locale, assertCurrent }) : { state: "kept", reason: tried.problems[0]?.text ?? "" });
     } catch { settle(null); }
+  };
+  /**
+   * What is in the person's spaces, and where a copy of one is shown, is for them at their own page (S-studio-sandbox-contained): not for whoever
+   * acts for them, another plugin's page or a program that calls in their name. Asked before the draft is, so that nobody else learns anything.
+   */
+  const atTheirPage = (caller: ActionExecutionContext): void => {
+    if (!isDirectPerson(caller) || caller.principal.kind !== "human" || caller.principal.entry === "cli") throw studioErrors.copy_person_only("Only the person tries a draft on a copy of their data, at their own page", { key: "common.error.forbidden" });
+  };
+  const inUse = (caller: ActionExecutionContext, buildId: string): SandboxDraftRef => {
+    const { build_uuid, plugin_uuid } = drafts.get(buildId);
+    return { build_uuid, plugin_uuid, build: drafts.output(build_uuid, "use").build, locale: caller.locale ?? null, ...tablesOf(build_uuid) };
   };
   const renews = (buildId: string, caller: ActionExecutionContext, back?: true): void => { void renewTrial(buildId, caller.locale ?? null, back).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
   /** Only work the person alone asked for brings its version by itself (S-plugin-trial). What somebody else asked something of ends here, and what is asked next is new work. */
@@ -1126,6 +1172,23 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sandboxPreview, async (caller, input) => {
       caller.signal?.throwIfAborted();
       return sandbox().preview(sandboxed(caller, input.build_uuid), caller.signal);
+    }),
+    defineAction(pluginStudioActions.spacesList, async (caller, input) => {
+      atTheirPage(caller);
+      return { spaces: await sandbox().spaces(inUse(caller, input.build_uuid)) };
+    }),
+    defineAction(pluginStudioActions.spacesTry, async (caller, input) => {
+      atTheirPage(caller);
+      const own = inUse(caller, input.build_uuid);
+      await caller.beforeEffect();
+      return sandbox().trySpace(own, input.space, input.again === true, caller.signal);
+    }),
+    defineAction(pluginStudioActions.spacesLeave, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid } = drafts.get(input.build_uuid);
+      await caller.beforeEffect();
+      await sandbox().leaveSpace(build_uuid);
+      return { ok: true as const };
     }),
     defineAction(pluginStudioActions.sandboxReset, async (caller, input) => {
       caller.signal?.throwIfAborted();

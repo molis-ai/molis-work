@@ -13,9 +13,9 @@ import { person } from "./home-sandbox.js";
 import { simulatedPrincipal } from "./principals.js";
 
 /** A person's Home with the Host running on it, in which drafts are built and put in as the person does. */
-export async function studioHome(t: TestContext) {
+export async function studioHome(t: TestContext, homeDirectory?: string) {
   const asked: string[] = [], maker = connectionsProbe("sandboxmaker");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [maker.definition] }, completeText: async prompt => { asked.push(prompt); return "Two people came."; } });
+  const f = await serveHomeRuntime(t, { ...(homeDirectory ? { homeDirectory } : {}), pluginFixtures: { project: [maker.definition] }, completeText: async prompt => { asked.push(prompt); return "Two people came."; } });
   const personal = await f.personal(), drafts = new StudioDrafts(f.home, () => ownerFilesRoot(f.home, PERSONAL_SPACE_PROJECT_ID));
   const studio = <T>(capability: string, input: Record<string, unknown>, team = false) => f.host.homeActionClient().invoke(
     { ...person(null), ...(team ? { audience: "agent" as const, principal: simulatedPrincipal("agent"), user_action: undefined } : {}), permissions: [...PLUGIN_STUDIO_PERMISSIONS] }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${capability}` }, input) as Promise<T>;

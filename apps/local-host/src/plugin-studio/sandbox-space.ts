@@ -8,7 +8,7 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { releaseHomeTables, runWithLocale, runWithRegisteredText, withBareLog } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { noticeWords } from "@molis-ai/molis-work-service-notifications";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
@@ -66,6 +66,9 @@ const PERSON: PermissionCaller = { principal: { kind: "human", entry: "workbench
 
 export const cancelled = () => new ActionError("actions.cancelled", "Sandbox call cancelled", { kind: "cancelled", text_key: "common.error.cancelled" });
 
+/** What is done on a copy of the person's data is told nobody: neither a word that is missing nor, in the Host's log, what went wrong. */
+export const quietly = <T>(work: () => T): T => withoutTextProblems(() => withBareLog(work));
+
 /** The caller's own wait on `work`: cancelling ends it at once, whatever `work` is still waiting on (the queue, a start that hangs). */
 export function raced<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return work;
@@ -105,7 +108,8 @@ export interface SandboxSpaceOptions {
   changed(pluginUuid: string, target: InvalidateTarget): void;
   /**
    * `data` is a copy of what the plugin keeps in this space of the person's (`sandbox-copy.ts`): it runs there as that space's, since what it
-   * keeps names the space and the installation. Such a sandbox has no `home`, and so no model.
+   * keeps names the space and the installation. Such a sandbox has no `home`, and so no model, but where the person tries the draft on a copy of
+   * one of their spaces: there the model answers what they press for (`CopyHome`).
    */
   readonly copyOf?: { readonly partition_id: string; readonly install_id: string };
 }
@@ -176,17 +180,19 @@ export class SandboxSpace {
     return this.start(definition);
   }
 
-  /** The actions of a plugin that runs in the room: the draft finds them here as it would find them installed, and each call is handed on. */
-  offer({ manifest, call }: RoomPlugin): void {
+  /** The actions of a plugin that runs in the room: the draft finds them here as it would find them installed, and each call is handed on, until the answer is called. */
+  offer({ manifest, call }: RoomPlugin): () => void {
     const { plugin_uuid } = manifest;
     this.#beside.push(manifest);
-    this.#releases.push(this.#actions.registerProvider({
+    const withdraw = this.#actions.registerProvider({
       provider: { provider_id: plugin_uuid, plugin_id: plugin_uuid, title: manifest.name, text_prefix: pluginTextOwner(manifest).prefix, kind: "plugin", project_id: this.#partition },
       // What it needs of others is there or not in the room, which answers for it on the call.
       definitions: (manifest.actions ?? []).map(definition => ({ ...definition, action: { ...definition.action, required_actions: undefined, required_roles: undefined } })),
       handlers: (manifest.actions ?? []).map(({ capability_id, action }) => action.effect === "external_send" ? { capability_id, handle: this.#keepSend(plugin_uuid, capability_id) }
         : { capability_id, handle: async (caller, input) => { await caller.beforeEffect(); return call(capability_id, input, caller.signal); } }),
-    }));
+    });
+    this.#releases.push(withdraw);
+    return () => { withdraw(); this.#beside.splice(this.#beside.indexOf(manifest), 1); };
   }
 
   /** One action, run as whoever tests the draft: `manifest` is that of the plugin whose action it is. */
@@ -271,7 +277,7 @@ export class SandboxSpace {
 
   #in<T>(locale: string | null, run: () => T): T {
     const said = () => isWebLocale(locale) ? runWithLocale(locale, run) : run();
-    return this.options.copyOf ? withoutTextProblems(said) : said();
+    return this.options.copyOf ? quietly(said) : said();
   }
 
   #member(definition: PluginDefinition): Member {

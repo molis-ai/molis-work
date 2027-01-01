@@ -1,5 +1,5 @@
 import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { completedNote, iconSvg, undoOf, type ItemPayload, type TodoPage } from "./page.js";
+import { completedNote, iconSvg, showAfterChange, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -101,15 +101,15 @@ export function installComplete(page: TodoPage): void {
       // A done todo leaves every view but 已完成 and a search; one opened again leaves 已完成.
       const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed" || row.closest("[data-todo-closed]") !== null);
       if (leaves) await stepOut(id, row);
+      else {
+        // A search keeps the row. Its next click must use the confirmed status even if reloading fails.
+        const index = state.items.findIndex(entry => entry.id === id && entry.revision === item.revision);
+        if (index >= 0) state.items[index] = { ...state.items[index]!, status: payload.item.status };
+      }
       if (!page.host.scope.alive) return;
-      await page.load();
-      if (!page.host.scope.alive) return;
-      if (state.selected?.id === id) await page.openDetail(id, true);
-      if (!page.host.scope.alive) return;
-      // Ticked one after another, a later one can be refused while this list is still being read: that is what has to stay in view.
-      if (refused !== refusedBefore) return;
-      const title = payload.item.title;
-      page.showNote(finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title }), { undo: undoOf(payload) });
+      const result = finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title: payload.item.title });
+      // A refused tick on another row must remain visible if this read finishes later.
+      await showAfterChange(page, result, undoOf(payload), [id], () => refused === refusedBefore);
     } finally {
       inFlight.delete(id);
       done.removeAttribute("aria-busy");

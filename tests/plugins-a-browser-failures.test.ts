@@ -623,7 +623,11 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
 });
 
 test("dataset: listFailed uses molisWorkRequest.show with retry and both listFailed and showFailure ignore AbortError", async () => {
-  const { doc, context, showCalls } = createBaseVm("en", "dataset");
+  const { doc, context, showCalls } = createBaseVm("en", "dataset", {
+    // The sheet is mounted but hidden while the list loads. No grid measurements or mutations in this test.
+    MutationObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  });
   const listError = Object.assign(new Error("Tables temporarily unavailable"), {
     code: "actions.unavailable", status: 503, callId: "ds-call-11112222", recovery: "retry",
   });

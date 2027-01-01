@@ -231,16 +231,31 @@ test("a command of a sub-task's that did not succeed is told to the round that h
   assert.deepEqual(told(await over(await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "true", argv: [] } }] }))), []);
 });
 
+/** Stops the sub-task once `held` is there, by the person's hand or the Host's. */
+async function stopOnce(round: Awaited<ReturnType<typeof handedOut>>, held: string, by_person: boolean) {
+  for (const until = Date.now() + 20_000; !existsSync(join(round.project, held)); await new Promise(resolve => setTimeout(resolve, 20))) {
+    assert.ok(Date.now() < until, held);
+    for (const review of round.queue.list("b", "pending")) await round.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }).catch(() => undefined);
+  }
+  const { subagent_id, child_run } = (await round.helper())!;
+  await round.adapter.subagents!.command!(round.ref, subagent_id, { kind: "stop", child_run: child_run!, request_id: "stop" }, { actor_id: "user", ...(by_person ? { by_person } : {}), execution: {} } as never);
+  return over(round);
+}
+
 test("what a sub-task left that the person stopped is not the round's to put right; what one left that the Host stopped is", LIMIT, async t => {
   for (const by_person of [true, false]) {
     // Its first change goes in and is not passed by the person's check; its second is held until it is stopped.
-    const round = await handedOut(t, { step: [note("a.txt"), note("b.txt")], checks: [
+    const view = await stopOnce(await handedOut(t, { step: [note("a.txt"), note("b.txt")], checks: [
       { display_name: "Types", when: "after-changes", command: "exit 1" },
-      { display_name: "Guard", when: "before-step", steps: "edit", command: "[ -f a.txt ] || exit 0; echo held > held.log; until [ -f .go ]; do sleep 0.05; done" }] });
-    for (const until = Date.now() + 20_000; !existsSync(join(round.project, "held.log")); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < until, "its second change is held");
-    const { subagent_id, child_run } = (await round.helper())!;
-    await round.adapter.subagents!.command!(round.ref, subagent_id, { kind: "stop", child_run: child_run!, request_id: "stop" }, { actor_id: "user", ...(by_person ? { by_person } : {}), execution: {} } as never);
-    const view = await over(round);
+      { display_name: "Guard", when: "before-step", steps: "edit", command: "[ -f a.txt ] || exit 0; echo held > held.log; until [ -f .go ]; do sleep 0.05; done" }] }), "held.log", by_person);
     assert.deepEqual(told(view).map(items => items.map(item => [item.what, "name" in item ? item.name : ""])), by_person ? [] : [[["check", "Types"]]], by_person ? "the person" : "the Host");
   }
+});
+
+test("a sub-task the person stopped while it tested the round's change does not have the round test it in its place", LIMIT, async t => {
+  const tests = { name: "run-command", input: { executable: "bash", argv: ["-c", "echo on > testing.log; sleep 30"] } };
+  assert.deepEqual(told(await stopOnce(await handedOut(t, { first: note("p.txt"), step: tests }), "testing.log", true)), []);
+  // What did not succeed of the round's own doing is still its own.
+  const failed = { display_name: "Types", when: "after-changes" as const, command: "exit 1" };
+  assert.deepEqual(told(await stopOnce(await handedOut(t, { first: note("p.txt"), step: tests, checks: [failed] }), "testing.log", true)).map(items => items.map(item => item.what)), [["check"]]);
 });

@@ -1,6 +1,6 @@
 {
   "revision": "fa4761021b16d297f58b4013bd2415bcc7b7c730",
-  "generatedAt": "2027-01-01T06:40:18Z",
+  "generatedAt": "2027-01-01T06:41:56Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -6987,8 +6987,8 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

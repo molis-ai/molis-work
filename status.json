@@ -1,6 +1,6 @@
 {
-  "revision": "f981f07dd2b6fd0a911c05d741a1214524a243b9",
-  "generatedAt": "2027-01-01T14:11:21Z",
+  "revision": "c12c04e232bca00aef60680ece06309b510bea41",
+  "generatedAt": "2027-01-01T14:20:31Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9210,7 +9210,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f981f07dd2b6fd0a911c05d741a1214524a243b9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c12c04e232bca00aef60680ece06309b510bea41/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10247,10 +10247,6 @@
       "title": "从聊天资料列表打开同名文档时，读回当时附上的那一版"
     },
     {
-      "number": 5037,
-      "title": "fix(runtime,computer,workflows,briefing): 12-30 日评 PR-2 运行时、工作流与简报收口修复波"
-    },
-    {
       "number": 5038,
       "title": "Pi 会话读到最后一步后，回到项目列表不再显示新消息"
     },
@@ -10293,6 +10289,10 @@
     {
       "number": 5053,
       "title": "删除项目时保留其他项目还在用的文件夹，显示保留位置"
+    },
+    {
+      "number": 5055,
+      "title": "116-5 · 问题卡片里自己写的回答，和输入框里说的一样学进记忆"
     }
   ]
 }

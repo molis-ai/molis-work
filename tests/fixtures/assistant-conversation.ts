@@ -34,10 +34,10 @@ export async function until<T>(what: string, read: () => T | Promise<T>, stands:
 }
 
 /**
- * `helper`: what a helper sent off with HELPER_TASK in its instruction answers; its calls are not the conversation's. `judge`: what the one short judgment of
+ * `helper`: what a helper or a part sent off with HELPER_TASK in its instruction answers or calls; its calls are not the conversation's. `judge`: what the one short judgment of
  * what came while it waits answers, given all that was sent for it. `plugins`: what is in the project.
  */
-export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string>, { judge, plugins = [] }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[] } = {}) {
+export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [] }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[] } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
   t.after(() => rm(home, { recursive: true, force: true }));
   const seen: string[] = [];
@@ -45,7 +45,7 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
     const said = JSON.stringify(body.messages);
     if (judge && said.includes("waits_for") && (body.tools as unknown[]).length < 4) return cogniaScriptedResponse({ name: (body.tools as { name: string }[])[0]!.name, input: judge(said) });
-    if (helper && said.includes("HELPER_TASK") && !said.includes("Read report.txt")) return cogniaModelResponse(await helper());
+    if (helper && said.includes("HELPER_TASK") && !said.includes("Read report.txt")) { const reply = await helper(); return typeof reply === "string" ? cogniaModelResponse(reply) : cogniaScriptedResponse(reply); }
     const next = script.shift() ?? "Done.";
     seen.push(said);
     const reply = typeof next === "function" ? await next(said) : next;

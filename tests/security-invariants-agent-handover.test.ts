@@ -525,11 +525,13 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
   const agents = ensureSystemAgentService(f.host, f.home);
   await agents.ready;
   const adapter = agents.agentHost.adapter("prologue"), rounds = async (session_id: string) => { const { runs } = await adapter.readSession({ runtime_id: "prologue", session_id }); return Promise.all(runs.map(run => adapter.read(run))); };
-  let there = "", callBack: () => Promise<unknown>;
+  let there = "", callBack: () => Promise<unknown>, whose = FOR;
   if (giver === "the Assistant") {
     const call = async <T>(path: string, body?: unknown) => { const { status, body: answer } = await f.call<T>(project_id, path, body); assert.equal(status, 200, JSON.stringify(answer)); return answer; };
     const { work: { work_id } } = await call<AssistantSendResult>("/api/assistant/send", { text: "把登录页按钮改成蓝色", request_id: randomUUID(), scope: project_id });
     const read = () => call<AssistantWorkView>(`/api/assistant/works/${work_id}`), settled = (count: number) => until(async () => { const { rounds, work } = await read(); return rounds.length === count && work.state === "completed"; });
+    // The conversation that handed it out is among them: what it waits for itself does not hear of what the part does (120-4).
+    whose = [...FOR, { plugin_uuid: "system.assistant-waits", work: work_id }];
     // As a plugin's step hands it over (`services.agents.start`).
     assistantStoreFor(f.home)().update("web-user", work_id, null, { handed_for: FOR } as never, false);
     begun.resolve();
@@ -549,7 +551,7 @@ for (const giver of ["the Assistant", "another plugin"] as const) test(`S-agent-
     await start("把按钮改成蓝色");
     callBack = () => start("再深一点");
   }
-  const over = (count: number) => until(async () => { const all = await rounds(there); return all.length === count && all.at(-1)!.ended_at; }), seen = () => { const all = at.get(there) ?? []; at.delete(there); return [all.length > 0, all.filter(one => JSON.stringify(one) !== JSON.stringify(FOR))]; };
+  const over = (count: number) => until(async () => { const all = await rounds(there); return all.length === count && all.at(-1)!.ended_at; }), seen = () => { const all = at.get(there) ?? []; at.delete(there); return [all.length > 0, all.filter(one => JSON.stringify(one) !== JSON.stringify(whose))]; };
   done.resolve("按钮改成蓝色了。");
   await over(1);
   assert.deepEqual(seen(), [true, []], "its first round");

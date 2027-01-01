@@ -33,7 +33,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
   const instructions: string[] = []; let began = START;
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], may: ["a", "b"], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], may: ["a", "b"], goes_on: undefined as { said?: true } | undefined, reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -53,7 +53,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const records = createChangeWaitRecords(db as never, () => undefined), make = () => {
     let platform: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void };
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
-      store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
+      store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString(), ...(s.goes_on ? { goes_on_from: { rounds: ["r"], ...s.goes_on } } : {}) }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, attach: one => { platform = one; return () => undefined; } },
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, given: async () => s.may,
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
@@ -305,6 +305,8 @@ test("S-continuation-start 120-4 a turn that went on from something hands on no 
   assert.deepEqual([...r.waits.givenTo([first, second])], ["b"]);
   r.write("one", "甲"); await r.pass(3);
   // The round that goes on from the first has taken its wait up; more may be done by now.
-  r.s.open.delete(first); r.s.waiting.delete(first); r.s.under_way = true; r.s.may = ["a", "b", "c", "d"];
+  r.s.open.delete(first); r.s.waiting.delete(first); r.s.under_way = true; r.s.may = ["a", "b", "c", "d"]; r.s.goes_on = {};
   assert.deepEqual([...r.waits.givenTo([await r.watch({ waits_for: "丙", kind: "note" })])], ["a", "b"]);
+  r.s.under_way = true; r.s.goes_on = { said: true };
+  assert.deepEqual([...r.waits.givenTo([await r.watch({ waits_for: "丁", kind: "note" })])], ["a", "b", "c", "d"], "one the person began has what it has");
 });

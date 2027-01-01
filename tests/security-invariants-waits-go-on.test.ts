@@ -8,7 +8,7 @@ import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local
 import { LOCAL_PERSON_ACTOR_ID, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { type Call, conversation, type Reply, until } from "./fixtures/assistant-conversation.js";
+import { type Call, conversation, lists, type Reply, takesUp, until } from "./fixtures/assistant-conversation.js";
 
 const TODO = builtinPluginUuid("todo"), RULES = "system.assistant.rules", MAINLINE = "system.mainline";
 const watch = (id: string): Call => ({ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: RULES, input: { waits_for: "投影仪确认好", kind: "todo_item", id, states: ["done"] } } });
@@ -99,6 +99,31 @@ test("S-continuation-start 120-4 the turn that goes on may do what the one that 
   await c.stands(3, "completed");
   const { entries } = await c.call<{ entries: { title: string }[] }>(TODO, "todo.search.entries", { cursor: null, limit: 50 });
   assert.deepEqual(entries.map(({ title }) => title).sort(), ["本人让做的", "确认投影仪"]);
+});
+
+test("S-partition-wake-scope 120-4 what the conversation changes itself, or has a part do, does not have it go on, and the same done by the person does", { timeout: 240_000 }, async t => {
+  const judged: string[] = [], helps: (string | Call)[] = [makes("问小王要总价"), "记好了。"];
+  const c = await conversation(t, [{ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: RULES, input: { waits_for: "小王的报价", kind: "todo_item" } } }, waits, "等着。",
+    makes("问小王要报价"),
+    // The step the wait hangs on is not this turn's: it lists one of its own for the part.
+    said => lists(said, "total"), takesUp("total"), { name: "delegate-work", input: { title: "总价", brief: "HELPER_TASK: 记一条待办，问小王要总价。", acceptance: "记好" } }, "记下了，总价那条交出去了。", "都记好了。", "报价到了。"],
+    async () => helps.shift() ?? "记好了。", { plugins: [TODO], judge: said => { judged.push(said); return { w1: /(t\d+)/u.exec(said.slice(said.indexOf("小王的报价：三万") - 400))?.[1] ?? "none" }; } }), { f, project } = c;
+  const timer = () => runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 180_000));
+  await c.say("Read report.txt yourself. 小王的报价到了告诉我。");
+  await c.stands(1, "waiting");
+  await c.say("先记一条待办：问小王要报价。再找人记一条：问小王要总价。");
+  await until("the part to be back", async () => (await c.read()).rounds.at(-1)!.turns.at(-1)?.text === "都记好了。", async () => (await c.read()).rounds.map(({ phase }) => phase));
+  const { db } = runningPartitionPlatformServices(f.home)!.due as unknown as { db: { prepare(sql: string): { all(...values: string[]): Record<string, unknown>[] } } };
+  const made = () => db.prepare("SELECT DISTINCT c.subject_id FROM due_changes AS c JOIN due_change_works AS w USING (seq) WHERE c.subject_kind = 'todo_item' AND c.what = 'made' AND w.plugin_uuid = 'system.assistant-waits' AND w.work = ?").all(c.id()).length;
+  assert.equal(made(), 2, "the platform keeps of both which conversation they come from");
+  await timer();
+  await new Promise(resolve => setTimeout(resolve, 1_500));
+  assert.deepEqual([judged, f.host.assistantStore!().changeWaits.of(c.id())[0]!.pending], [[], []], "neither is anything that came");
+  await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id: "todo.items.create", provider_id: TODO }, { title: "小王的报价：三万" });
+  await timer();
+  await until("it to go on", async () => (await c.read()).rounds.at(-1)!.turns.at(-1)?.text === "报价到了。");
+  assert.equal(judged.length, 1);
+  assert.ok(!/问小王要/u.test(judged[0]!));
 });
 
 test("R-46 120-4 what a conversation waits for is in the list of what runs by itself, and stopping it there has nothing go on; no model can", { timeout: 180_000 }, async t => {

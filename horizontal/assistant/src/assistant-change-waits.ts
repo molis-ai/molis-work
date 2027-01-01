@@ -388,8 +388,9 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           if (revision !== undefined) since = found.revision === revision ? undefined : { revision };
         }
       }
-      // A round that goes on from something itself has what the one before it had, and hands on no more.
-      const { open } = await ports.standing(work), taken = records.of(work.work_id).filter(({ change_id, answer }) => answer && !open.has(change_id)).map(one => new Set(one.given));
+      // A round that goes on by itself from something has what the one before it had, and hands on no more.
+      const origin = store.rounds(work.work_id, 1).at(-1)?.goes_on_from, { open } = await ports.standing(work);
+      const taken = origin && !origin.said ? records.of(work.work_id).filter(({ change_id, answer }) => answer && !open.has(change_id)).map(one => new Set(one.given)) : [];
       const given = (await ports.given(work)).filter(key => taken.every(one => one.has(key)));
       await beforeEffect();
       const to: DueSubscription["to"] = owner ? { plugin_uuid: owner.plugin_uuid, kind: owner.kind, ...(id === undefined ? {} : { id }) } : "project";

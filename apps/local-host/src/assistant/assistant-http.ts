@@ -1,6 +1,8 @@
 import { loginTerminals } from "../terminal-launch.js";
 import { workAccounts } from "../agent-definitions/skill-catalog.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
+import { computerSurfacesFor } from "../computer/computer-http.js";
+import { browserSurfacesFor } from "../browser/browser-http.js";
 import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, CHANGE_WAITS_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantAnswerCaller, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
@@ -205,6 +207,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const servicePorts: AssistantServicePorts = {
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
+    surfaces: () => { const browser = browserSurfacesFor(ports.localHost); return [...(browser && !browser.off?.() ? ["browser" as const] : []), ...(computerSurfacesFor(ports.localHost)?.desktop() ? ["desktop" as const] : [])]; },
     changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
     judge: work => { const generate = hostTextGeneration({ homeDirectory: ports.homeDirectory }); return generate && hostJudgment(ports.homeDirectory, () => generate, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })); },
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),

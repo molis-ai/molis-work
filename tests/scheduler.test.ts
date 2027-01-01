@@ -602,12 +602,22 @@ test("S-partition-wake-scope 120-4 a subscription that names a piece of its owne
   registry.subscribe(owner, "own", { to: { plugin_uuid: "forms", kind: "form" }, not_of: "talk", ...times });
   registry.changed("p1", of("mine"), [ours("talk")]);
   registry.changed("p1", of("handed out"), [ours("talk"), { plugin_uuid: "tasks", work: "part" }]);
-  registry.changed("p1", of("led"), [ours("talk", true)]);
+  // Handed on by another of the owner's own: both had it done.
+  registry.changed("p1", of("by a part's conversation"), [ours("larger talk"), ours("talk")]);
   assert.deepEqual(due(), [], "nothing falls due for it");
+  // What somebody else did by themselves because of that is their own.
+  registry.changed("p1", of("led"), [ours("talk", true), { plugin_uuid: "flows", work: "run" }]);
   // The same object changed by somebody else after that is heard, and so is another piece of the owner's work.
-  registry.changed("p1", of("mine")); registry.changed("p1", of("another"), [ours("other talk")]); registry.changed("p1", of("led"), [{ plugin_uuid: "tasks", work: "talk" }]);
+  registry.changed("p1", of("mine")); registry.changed("p1", of("another"), [ours("other talk")]); registry.changed("p1", of("tasks"), [{ plugin_uuid: "tasks", work: "talk" }]);
   later(2 * minutes);
-  assert.deepEqual(said(hand("own"))?.map(([id]) => id), ["mine", "another", "led"]);
+  assert.deepEqual(said(hand("own"))?.map(([id]) => id), ["led", "mine", "another", "tasks"]);
+  // What was told last of an object is known whoever did it.
+  registry.changed("p1", of("mine"), [ours("talk")], { state: "open" });
+  assert.deepEqual([registry.lastOf("p1", of("mine"))?.state, registry.lastOf("p1", of("nobody's"))], ["open", undefined]);
+  // To a plugin that waits, a change the person had the Assistant make is the person's: nothing of anybody's set it off.
+  registry.watch({ install_id: "flows", plugin_id: "flows", partition_id: "p1" }, "w", { subject: of("watched"), ...times });
+  registry.changed("p1", of("watched"), [ours("talk")]); later(2 * minutes);
+  assert.deepEqual(registry.asItStands({ install_id: "flows", plugin_id: "flows", partition_id: "p1", entry_key: "w" } as never).change?.behind, []);
   // Said again it is the same subscription; for another piece it is another.
   registry.changed("p1", of("another"));
   registry.subscribe(owner, "own", { to: { plugin_uuid: "forms", kind: "form" }, not_of: "talk", ...times }); later(2 * minutes);

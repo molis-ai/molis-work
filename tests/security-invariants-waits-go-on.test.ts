@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentRoundOver } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Call, conversation, lists, type Reply, takesUp, until } from "./fixtures/assistant-conversation.js";
@@ -17,7 +18,7 @@ const makes = (title: string): Call => ({ name: "change-reversible", input: { ca
 const lastAnswer = (said: string) => JSON.stringify((JSON.parse(said) as unknown[]).at(-1));
 
 /** A conversation that waits for one to-do to be done: that is told without a model. */
-async function waiting(t: Parameters<typeof conversation>[0], script: (id: () => string) => Reply[], before?: (c: Awaited<ReturnType<typeof conversation>>) => Promise<void>, helper?: () => Promise<string>) {
+async function waiting(t: Parameters<typeof conversation>[0], script: (id: () => string) => Reply[], before?: (c: Awaited<ReturnType<typeof conversation>>) => Promise<void>, helper?: () => Promise<string | Call>) {
   let id = "";
   const c = await conversation(t, script(() => id), helper, { plugins: [TODO], judge: () => assert.fail("its owner's word for it needs no model") }), { f, project } = c;
   const call = async <T>(provider_id: string, capability_id: string, input: object) => await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id, provider_id }, input) as T;
@@ -26,7 +27,7 @@ async function waiting(t: Parameters<typeof conversation>[0], script: (id: () =>
   const platform = () => runningPartitionPlatformServices(f.home)!, store = f.host.assistantStore!();
   await c.say("投影仪确认好就通知大家。");
   await c.stands(1, "waiting");
-  return { ...c, call, store, kept: () => store.changeWaits.of(c.id())[0], running: () => call<SelfRunningCollection>(RULES, "assistant.followups.running", {}).then(({ items }) => items.filter(one => one.id.startsWith("wait:"))),
+  return { ...c, call, store, item: () => id, kept: () => store.changeWaits.of(c.id())[0], running: () => call<SelfRunningCollection>(RULES, "assistant.followups.running", {}).then(({ items }) => items.filter(one => one.id.startsWith("wait:"))),
     done: () => call(TODO, "todo.items.status", { id, status: "done" }), fire: (minutes: number) => platform().timer.fire(new Date(Date.now() + minutes * 60_000)),
     hold: (until: string | null) => call(MAINLINE, automaticActions.hold.capability_id, { until }) };
 }
@@ -53,35 +54,70 @@ test("S-continuation-start 120-4 words of the person's that no turn has read com
   assert.deepEqual([done.rounds[2]!.turns.at(-1)!.text, await c.waits()], ["先不通知，只发给场务。", []]);
 });
 
+test("S-continuation-start 120-4 a note of the Host's that waits unread is no word of the person's, and a queue that could not be read is asked for again", { timeout: 180_000 }, async t => {
+  const c = await waiting(t, id => [() => watch(id()), waits, "等它勾掉。", "可以通知大家了。"]), adapter = c.agentHost.adapter("prologue"), read = adapter.readSession.bind(adapter);
+  let asked = 0;
+  t.mock.method(adapter, "readSession", async (...of: Parameters<typeof read>) => {
+    const session = await read(...of);
+    if (!c.kept()?.answer || session.latest_run && !agentRoundOver(session.latest_run)) return session;
+    return { ...session, queued_inputs: asked++ ? [...session.queued_inputs ?? [], { input_id: "note", text: "", source: "host" as never }] : undefined };
+  });
+  await c.done(); await c.fire(3);
+  await until("it to go on", async () => (await c.read()).rounds[1]?.phase === "completed", undefined, 90_000);
+  assert.ok(asked > 1);
+});
+
 test("S-continuation-start S-27 120-4 while the person holds back what runs by itself nothing is looked at and nothing goes on, and once it is over the conversation goes on once", { timeout: 180_000 }, async t => {
   const c = await waiting(t, id => [() => watch(id()), waits, "等它勾掉。", "可以通知大家了。"]), later = new Date(Date.now() + 3_600_000).toISOString();
   await c.hold(later);
   await c.done(); await c.fire(3);
-  await new Promise(resolve => setTimeout(resolve, 1_500));
+  await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual([c.kept()?.answer, (await c.read()).work.state], [undefined, "waiting"], "what came is not even looked at");
-  // What was told a moment before the pause has nothing go on either.
+  // What was told a moment before the pause is not here yet either, to whoever looks.
   c.store.changeWaits.change(c.kept()!.change_id, row => ({ ...row, answer: { outcome: "arrived", at: new Date().toISOString(), object: { subject: { plugin_uuid: TODO, kind: "todo_item", id: "x" }, what: "changed", at: new Date().toISOString() } } }));
-  await until("the wait to be over", async () => (await c.waits())[0]?.state !== "waiting");
-  await new Promise(resolve => setTimeout(resolve, 1_500));
-  assert.deepEqual([(await c.read()).rounds.length, (await c.read()).work.state, (await c.waits()).length], [1, "waiting", 1]);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual([(await c.read()).rounds.length, (await c.read()).work.state, (await c.waits()).map(({ state }) => state)], [1, "waiting", ["waiting"]]);
   await c.hold(null); await c.fire(3);
   const done = await c.stands(2, "completed");
   assert.equal(done.rounds[1]!.turns.at(-1)!.text, "可以通知大家了。");
   await c.fire(90);
-  await new Promise(resolve => setTimeout(resolve, 1_000));
+  await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await c.read()).rounds.length, 2);
 });
 
-test("S-continuation-start 120-4 what the conversation handed out comes back during that pause as before", { timeout: 180_000 }, async t => {
-  const busy = Promise.withResolvers<void>();
-  t.after(() => busy.resolve());
-  const c = await conversation(t, [{ name: "delegate-work", input: { subagent: { instruction: "HELPER_TASK: check March.", idempotencyKey: "march", background: true } } }, "The helper is on it.", "March is right."], async () => { await busy.promise; return "March adds up."; });
-  // The fixture tells the conversation from its helper by these words.
-  await c.say("Have a helper check March. Read report.txt yourself.");
-  await until("the reply", async () => (await c.read()).rounds[0]?.phase === "completed");
-  await c.f.host.actionClient(c.project.reference).invoke(await c.f.host.localPersonContext(c.project.reference), { capability_id: automaticActions.hold.capability_id, provider_id: MAINLINE }, { until: new Date(Date.now() + 3_600_000).toISOString() });
-  busy.resolve();
-  await c.stands(2, "completed");
+test("S-continuation-start 120-4 a pause that begins while the next turn is being prepared stops it, and what it waits for is listed and can be stopped until the pause is over", { timeout: 180_000 }, async t => {
+  const c = await waiting(t, id => [() => watch(id()), waits, "等它勾掉。"]), { due } = runningPartitionPlatformServices(c.f.home)!, budgets = c.store.preferences.budgets.bind(c.store.preferences);
+  // The last thing that is looked up before it begins.
+  const paused = t.mock.method(c.store.preferences, "budgets", (...asked: Parameters<typeof budgets>) => { due.hold(c.project.project_id, new Date(Date.now() + 3_600_000).toISOString()); return budgets(...asked); }, { times: 1 });
+  await c.done(); await c.fire(3);
+  await until("it to be about to begin", () => paused.mock.callCount() === 1);
+  await until("what is here to be kept for after the pause", () => due.readyAt({ install_id: "system.assistant-waits", plugin_id: "system.assistant-waits", partition_id: c.project.project_id }, `after-pause:${c.id()}`) !== null);
+  const view = await c.read(), [row] = await c.running();
+  assert.deepEqual([view.rounds.length, view.work.state, row?.title], [1, "waiting", "投影仪确认好"]);
+  await c.call(RULES, "assistant.waits.stop", row!.stop!.input as object);
+  assert.deepEqual([await c.running(), await c.waits()], [[], []]);
+  await c.hold(null); await c.fire(5);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal((await c.read()).rounds.length, 1);
+});
+
+test("S-continuation-start 120-4 what the conversation handed out comes back during that pause as before, and is not told of what is here and held back", { timeout: 240_000 }, async t => {
+  const back = Promise.withResolvers<void>(), told: string[] = [];
+  t.after(() => back.resolve());
+  const c = await waiting(t, id => [() => watch(id()), waits, "等它勾掉。",
+    said => lists(said, "march"), takesUp("march"), { name: "delegate-work", input: { subagent: { instruction: "HELPER_TASK: check March.", idempotencyKey: "march", background: true } } }, "在查了。",
+    said => { told.push(said); return "三月没问题。"; }, said => { told.push(said); return "可以通知大家了。"; }], undefined, async () => { await back.promise; return "March adds up."; });
+  await c.say("再找人核对三月。");
+  await until("the helper to be sent off", async () => (await c.read()).rounds[1]?.phase === "completed");
+  await c.hold(new Date(Date.now() + 3_600_000).toISOString());
+  c.store.changeWaits.change(c.kept()!.change_id, row => ({ ...row, answer: { outcome: "arrived", at: new Date().toISOString(), object: { subject: { plugin_uuid: TODO, kind: "todo_item", id: "x" }, what: "changed", at: new Date().toISOString() } } }));
+  back.resolve();
+  await until("the helper's result to be read", async () => (await c.read()).rounds[2]?.phase === "completed");
+  assert.ok(!told[0]!.includes("What came of what this conversation waited for"));
+  await c.hold(null); await c.fire(3);
+  // The runtime looks again within a minute.
+  await until("it to go on", async () => (await c.read()).rounds[3]?.phase === "completed", undefined, 90_000);
+  assert.match(told[1]!, /What came of what this conversation waited for/u);
 });
 
 test("S-continuation-start 120-4 the turn that goes on may do what the one that waited could and may still be done now, whichever is less", { timeout: 240_000 }, async t => {
@@ -101,6 +137,23 @@ test("S-continuation-start 120-4 the turn that goes on may do what the one that 
   assert.deepEqual(entries.map(({ title }) => title).sort(), ["本人让做的", "确认投影仪"]);
 });
 
+test("S-continuation-start 120-4 that holds for all that comes of it, a part it hands out and the turns after it, until the person speaks", { timeout: 300_000 }, async t => {
+  const told: string[] = [], hears = (next: Reply) => async (said: string) => { told.push(lastAnswer(said)); return typeof next === "function" ? await next(said) : next; }, helps: (string | Call)[] = [makes("子任务多给的"), "没记成。"];
+  const c = await waiting(t, id => [() => watch(id()), waits, "等它勾掉。",
+    said => lists(said, "part"), takesUp("part"), { name: "delegate-work", input: { title: "记一条", brief: "HELPER_TASK: 记一条待办。", acceptance: "记好" } }, "交出去了。",
+    makes("后一轮多给的"), hears("没记成。"), makes("本人让做的"), hears("记下了。")],
+    async ({ f }) => { f.host.assistantStore!().setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["todo.items.create", TODO]), false); }, async () => helps.shift() ?? "没记成。");
+  c.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["todo.items.create", TODO]), true);
+  await c.done(); await c.fire(3);
+  await until("the turn after the part", async () => (await c.read()).rounds[2]?.phase === "completed", async () => (await c.read()).rounds.map(({ turns }) => turns.map(({ text }) => text)));
+  const titles = async () => (await c.call<{ entries: { title: string }[] }>(TODO, "todo.search.entries", { cursor: null, limit: 50 })).entries.map(({ title }) => title).sort();
+  assert.deepEqual([helps, await titles()], [[], ["确认投影仪"]], "neither the part nor the turn it came back to had what was let since");
+  assert.match(told[0]!, /No capability with that exact identity is offered here/u);
+  await c.say("那你记一条待办：本人让做的。");
+  await until("the person's turn", async () => (await c.read()).rounds[3]?.phase === "completed");
+  assert.deepEqual(await titles(), ["本人让做的", "确认投影仪"]);
+});
+
 test("S-partition-wake-scope 120-4 what the conversation changes itself, or has a part do, does not have it go on, and the same done by the person does", { timeout: 240_000 }, async t => {
   const judged: string[] = [], helps: (string | Call)[] = [makes("问小王要总价"), "记好了。"];
   const c = await conversation(t, [{ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: RULES, input: { waits_for: "小王的报价", kind: "todo_item" } } }, waits, "等着。",
@@ -109,7 +162,7 @@ test("S-partition-wake-scope 120-4 what the conversation changes itself, or has 
     said => lists(said, "total"), takesUp("total"), { name: "delegate-work", input: { title: "总价", brief: "HELPER_TASK: 记一条待办，问小王要总价。", acceptance: "记好" } }, "记下了，总价那条交出去了。", "都记好了。", "报价到了。"],
     async () => helps.shift() ?? "记好了。", { plugins: [TODO], judge: said => { judged.push(said); return { w1: /(t\d+)/u.exec(said.slice(said.indexOf("小王的报价：三万") - 400))?.[1] ?? "none" }; } }), { f, project } = c;
   const timer = () => runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 180_000));
-  await c.say("Read report.txt yourself. 小王的报价到了告诉我。");
+  await c.say("小王的报价到了告诉我。");
   await c.stands(1, "waiting");
   await c.say("先记一条待办：问小王要报价。再找人记一条：问小王要总价。");
   await until("the part to be back", async () => (await c.read()).rounds.at(-1)!.turns.at(-1)?.text === "都记好了。", async () => (await c.read()).rounds.map(({ phase }) => phase));
@@ -117,7 +170,7 @@ test("S-partition-wake-scope 120-4 what the conversation changes itself, or has 
   const made = () => db.prepare("SELECT DISTINCT c.subject_id FROM due_changes AS c JOIN due_change_works AS w USING (seq) WHERE c.subject_kind = 'todo_item' AND c.what = 'made' AND w.plugin_uuid = 'system.assistant-waits' AND w.work = ?").all(c.id()).length;
   assert.equal(made(), 2, "the platform keeps of both which conversation they come from");
   await timer();
-  await new Promise(resolve => setTimeout(resolve, 1_500));
+  await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual([judged, f.host.assistantStore!().changeWaits.of(c.id())[0]!.pending], [[], []], "neither is anything that came");
   await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id: "todo.items.create", provider_id: TODO }, { title: "小王的报价：三万" });
   await timer();
@@ -128,13 +181,19 @@ test("S-partition-wake-scope 120-4 what the conversation changes itself, or has 
 
 test("R-46 120-4 what a conversation waits for is in the list of what runs by itself, and stopping it there has nothing go on; no model can", { timeout: 180_000 }, async t => {
   const c = await waiting(t, id => [() => watch(id()), waits, "等它勾掉。"]), [row] = await c.running();
-  assert.deepEqual([row?.title, row?.when, row?.next_at, row?.state, row?.open], ["投影仪确认好", { watches: "确认投影仪" }, null, "on", { kind: "item", surface: "assistant", id: c.id(), title: (await c.read()).work.title, label: row?.open?.label }]);
+  assert.deepEqual([row?.title, row?.when, row?.next_at, row?.state, row?.open], ["投影仪确认好", { awaits: "确认投影仪" }, null, "on", { kind: "item", surface: "assistant", id: c.id(), title: (await c.read()).work.title, label: row?.open?.label }]);
   const agent = { ...await c.f.host.localPersonContext(c.project.reference), audience: "agent" as const, principal: { kind: "assistant" as const } };
+  // To an AI that reads the list what the person keeps from AI has no name, also not in what the conversation called it.
+  const listed = async () => (await c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.followups.running", provider_id: RULES }, {}) as SelfRunningCollection).items.find(({ id }) => id === row!.id)!;
+  assert.equal((await listed()).title, "投影仪确认好");
+  await c.call("system.knowledge", "knowledge.card.exclude", { subject: { kind: "todo_item", id: c.item() }, excluded: true });
+  const hidden = await listed();
+  assert.ok(!/投影仪/u.test(hidden.title) && "awaits" in hidden.when && !/投影仪/u.test(hidden.when.awaits));
   await assert.rejects(c.f.host.actionClient(c.project.reference).invoke(agent, { capability_id: "assistant.waits.stop", provider_id: RULES }, row!.stop!.input), { code: "actions.forbidden" });
   assert.deepEqual(await c.call(MAINLINE, automaticActions.stop.capability_id, { source: { capability_id: "assistant.followups.running", provider_id: RULES }, id: row!.id }), { stopped: true });
   assert.deepEqual([await c.waits(), await c.running(), (await c.read()).work.state], [[], [], "completed"]);
   await assert.rejects(c.call(RULES, "assistant.waits.stop", row!.stop!.input as object), { code: "assistant.not_found" });
   await c.done(); await c.fire(3);
-  await new Promise(resolve => setTimeout(resolve, 1_000));
+  await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await c.read()).rounds.length, 1);
 });

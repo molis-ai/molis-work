@@ -73,6 +73,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   arrangement?: { id: string };
   /** Whose piece of work it is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
   handed_for?: ActionCallContext["pieces_of_work"];
+  /** What its rounds may do at most while it goes on by itself (`assistant-given.ts`): from the round it went on in from something that appeared or changed until the person speaks here. A part has it from whoever handed it out. */
+  limited_to?: readonly string[];
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
@@ -587,7 +589,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "goes_on" | "finished_at" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "look" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "goes_on" | "finished_at" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "look" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items" | "limited_to">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {

@@ -11,7 +11,6 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantErrors, reportedTask } from "./assistant-errors.js";
 import { workPartition } from "./assistant-service-shared.js";
-import { actionKey } from "./change-undos.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BindRoundReport } from "./assistant-inputs.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -336,24 +335,6 @@ export class AssistantReportRounds {
 
 /** Display origin only. The Host record, never a surface passed in by a page, identifies a report. */
 export const REPORT_SURFACE = "assistant-report";
-
-/**
- * The authority of a round that goes on by itself from something that appeared or changed: of the space's actions it has those that the round that waited could
- * call (`given`) and may still be called now, whichever is less (S-continuation-start). The folder, the role and the Skills go by the round it goes on from as ever.
- */
-export function givenAuthority(authority: AgentStartAuthority, given: ReadonlySet<string>): AgentStartAuthority {
-  const { actions } = authority;
-  if (!actions) return authority;
-  return { ...authority, actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
-    const all = await actions(...args), refOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id }), may = (action: ActionReference) => given.has(actionKey(action)), ofView = (view: ActionView) => may(refOf(view));
-    const held = (action: ActionReference) => { if (!may(action)) throw assistantErrors.action_revoked("The round that waited could not do this", { key: "common.error.forbidden" }); };
-    return { ...all, discover: async () => (await all.discover()).filter(ofView),
-      ...(all.discoverOne ? { discoverOne: async (action: ActionReference) => { const view = await all.discoverOne!(action); return view && ofView(view) ? view : undefined; } } : {}),
-      ...(all.check ? { check: async (action: ExactActionReference, input: unknown) => { held(action); await all.check!(action, input); } } : {}),
-      ...(all.prepareReview ? { prepareReview: async (...call: Parameters<NonNullable<AgentActionClient["prepareReview"]>>) => { held(refOf(call[0])); return await all.prepareReview!(...call); } } : {}),
-      invoke: async (action, ...rest) => { held(action); return await all.invoke(action, ...rest); } } satisfies AgentActionClient;
-  } };
-}
 
 /**
  * The authority of a round that only reports (a task no conversation started ended): it may read what its round may read, and

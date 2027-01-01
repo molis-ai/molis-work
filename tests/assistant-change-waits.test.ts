@@ -33,7 +33,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
   const instructions: string[] = []; let began = START;
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], may: ["a", "b"], goes_on: undefined as { said?: true } | undefined, reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], may: ["a", "b"], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -53,8 +53,8 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const records = createChangeWaitRecords(db as never, () => undefined), make = () => {
     let platform: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void };
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
-      store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString(), ...(s.goes_on ? { goes_on_from: { rounds: ["r"], ...s.goes_on } } : {}) }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
-      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, attach: one => { platform = one; return () => undefined; } },
+      store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
+      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject) => due.lastOf(partition, subject), attach: one => { platform = one; return () => undefined; } },
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, given: async () => s.may,
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
         invoke: async (_reference, input) => {
@@ -72,13 +72,15 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const timer = new DueTimer(due, { now, wake: entry => host.platform().due(entry), expired: entries => host.platform().missed(entries.filter(({ plugin_id }) => plugin_id === CHANGE_WAITS_DUE_OWNER)) });
   t.after(async () => { host.waits.close(); timer.close(); due.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const quiet = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setTimeout(resolve, 2)); };
-  const report = (one: Omit<ReportedChange, "subject">, id: string, kind = "note") => { due.report(PROJECT, [{ subject: { plugin_uuid: kind === "note" ? NOTES : TASKS, kind, id }, ...one }]); };
+  const report = (one: Omit<ReportedChange, "subject">, id: string, kind = "note", own = false) => { due.report(PROJECT, [{ subject: { plugin_uuid: kind === "note" ? NOTES : TASKS, kind, id }, ...one }], own ? [{ plugin_uuid: CHANGE_WAITS_DUE_OWNER, work: "w" }] : []); };
   return { s, asked, used, records, due, owner, now, quiet, instructions, begin: () => { began = clock; }, rename: (id: string, title: string) => { objects.get(id)!.title = title; },
     get waits() { return host.waits; },
     /** The round asks for it and lets its step wait, and is over. */
     watch: async (input: Parameters<typeof host.waits.watch>[1]) => { const { change_id } = await host.waits.watch(work, input, async () => undefined); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
     write: (id: string, text: string, what: Omit<ReportedChange, "subject"> = { made: !objects.has(id) }, kind = "note") => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); report(what, id, kind); },
-    remove: (id: string, kind = "note") => { objects.delete(id); report({ gone: true }, id, kind); },
+    remove: (id: string, kind = "note", own = false) => { objects.delete(id); report({ gone: true }, id, kind, own); },
+    /** The conversation does it itself. */
+    itself: (id: string, what: Omit<ReportedChange, "subject">, kind = "note") => { report(what, id, kind, true); },
     revision: (id: string) => objects.get(id)!.revision,
     pass: async (minutes: number) => { clock += minutes * MINUTE; await timer.fire(now()); await quiet(); },
     restart: async () => { host.waits.close(); host = make(); host.attach(); await quiet(); },
@@ -300,15 +302,28 @@ test("S-continuation-start 120-4 while what runs by itself is held back no model
   assert.deepEqual(r.s.again, ["w"], "asked about once more, and not again and again");
 });
 
-test("S-continuation-start 120-4 a turn that went on from something hands on no more than it was given, and one that goes on from two things may do what both could", async t => {
+test("S-continuation-start 120-4 a pause that ended while the computer slept is over all the same: what is here is asked about once more", async t => {
+  const r = await rig(t);
+  r.due.hold(PROJECT, new Date(r.now().getTime() + 60 * MINUTE).toISOString());
+  r.waits.afterPause({ work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as never);
+  await r.pass(24 * 60);
+  assert.deepEqual(r.s.again, ["w"]);
+});
+
+test("120-4 where the one object stands is told as it is by now, also where the conversation put it back or deleted it itself", async t => {
+  const r = await rig(t);
+  for (const id of ["job", "other"]) r.write(id, "印刷", { state: "open" }, "task");
+  const done = await r.watch({ waits_for: "印刷做完", kind: "task", id: "job", states: ["done"] }), gone = await r.watch({ waits_for: "做完", kind: "task", id: "other", states: ["done"] });
+  r.write("job", "印刷", { state: "done" }, "task"); await r.pass(1); r.itself("job", { state: "open" }, "task"); await r.pass(3);
+  assert.deepEqual([r.records.get(done)!.answer, r.records.get(done)!.pending], [undefined, []], "the person had it done, and had the conversation reopen it");
+  r.write("job", "印刷", { state: "done" }, "task"); await r.pass(3);
+  assert.equal(r.records.get(done)!.answer?.outcome, "arrived");
+  r.remove("other", "task", true); r.waits.soon("w"); await r.quiet();
+  assert.equal(r.records.get(gone)!.answer?.outcome, "gone", "its own wait hears nothing of it, and would stand for ever");
+});
+
+test("S-continuation-start 120-4 what goes on from two things may do what both rounds that waited could", async t => {
   const r = await rig(t), first = await r.watch({ waits_for: "甲", kind: "note" });
   r.s.may = ["b", "c"];
-  const second = await r.watch({ waits_for: "乙", kind: "note" });
-  assert.deepEqual([...r.waits.givenTo([first, second])], ["b"]);
-  r.write("one", "甲"); await r.pass(3);
-  // The round that goes on from the first has taken its wait up; more may be done by now.
-  r.s.open.delete(first); r.s.waiting.delete(first); r.s.under_way = true; r.s.may = ["a", "b", "c", "d"]; r.s.goes_on = {};
-  assert.deepEqual([...r.waits.givenTo([await r.watch({ waits_for: "丙", kind: "note" })])], ["a", "b"]);
-  r.s.under_way = true; r.s.goes_on = { said: true };
-  assert.deepEqual([...r.waits.givenTo([await r.watch({ waits_for: "丁", kind: "note" })])], ["a", "b", "c", "d"], "one the person began has what it has");
+  assert.deepEqual([...r.waits.givenTo([first, await r.watch({ waits_for: "乙", kind: "note" })])], ["b"]);
 });

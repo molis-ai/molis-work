@@ -57,7 +57,7 @@ export interface ChangeWait {
   readonly title?: string;
   /** The owner's words for where the one object stands that end the wait, without a model. */
   readonly states?: readonly string[];
-  /** What the round that waits could do, by `actionKey`: the one that goes on from it can do nothing else, whatever was let since. */
+  /** What the round that waits could do (`assistant-given.ts`): the one that goes on from it can do nothing else, whatever was let since. */
   readonly given: readonly string[];
   /** What changed and has not been looked at. */
   readonly pending: readonly Came[];
@@ -110,11 +110,13 @@ export interface ChangeWaitsPorts {
     subscribe(partitionId: string, entryKey: string, subscription: DueSubscription): void;
     register(partitionId: string, entry: PluginDueEntry): string;
     cancel(partitionId: string, entryKey: string): void;
+    /** What was told last of one object there, whoever did that. */
+    last(partitionId: string, subject: Subject): ObjectChange | undefined;
     attach(owner: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void }): () => void;
   };
   /** The project's own objects, as the person has them: which kinds tell of their changes. */
   kinds(work: StoredWork): Promise<readonly ActionView[]>;
-  /** What the Assistant may do there now (`actionKey`). */
+  /** What the round under way may do at most, by the names of `assistant-given.ts`. */
   given(work: StoredWork): Promise<readonly string[]>;
   /** The Assistant's own reads there, with what it may read now; none when it may read nothing. */
   reads(work: StoredWork): Promise<LookReads | undefined>;
@@ -256,10 +258,15 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   /** Looked at and not what it waits for, or `unsure` whether it is: kept for the person to look through. */
   const setAside = (wait: ChangeWait, things: readonly Thing[], unsure: boolean): void => looked(wait, things.map(({ change }) => change), things.map(({ change, context }) => ({ ...objectOf(change, context.title), ...(unsure ? { unsure: true as const } : {}) })));
 
+  /** What was told last of the one object it waits for, by whoever did that: its own wait does not hear of what the conversation did. */
+  const standsNow = (wait: ChangeWait, partition: string): ObjectChange | undefined => isOne(wait.to) ? due.last(partition, { plugin_uuid: wait.to.plugin_uuid, kind: wait.to.kind, id: wait.to.id }) : undefined;
+
   /** What can be told without a model: the one object is gone, or stands where it is waited for. Answers what is left to be judged. */
   function plain(wait: ChangeWait, partition: string): ChangeWait | undefined {
-    const last = isOne(wait.to) ? wait.pending.at(-1) : undefined;
-    if (!last) return wait;
+    const heard = isOne(wait.to) ? wait.pending.at(-1) : undefined;
+    if (!heard) return wait;
+    // Where it stands by now, also where this conversation put it there itself meanwhile.
+    const last = standsNow(wait, partition) ?? heard;
     if (last.what === "gone") { answered(wait, partition, "gone", objectOf(last, wait.title)); return undefined; }
     if (!wait.states?.length || last.state === undefined) return wait;
     if (wait.states.includes(last.state)) answered(wait, partition, "arrived", objectOf(last, wait.title));
@@ -278,7 +285,11 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
       if (!open.has(wait.change_id)) { if (!under_way) letGo(wait, partition); continue; }
-      if (!waiting.has(wait.change_id) || wait.answer || !wait.pending.length) continue;
+      if (!waiting.has(wait.change_id) || wait.answer) continue;
+      // One the conversation deleted itself never comes either.
+      const now_stands = wait.pending.length ? undefined : standsNow(wait, partition);
+      if (now_stands?.what === "gone" && now_stands.at >= wait.created_at) { answered(wait, partition, "gone", objectOf(now_stands, wait.title)); continue; }
+      if (!wait.pending.length) continue;
       // An entry of a work's own is held back until the pause is over, and falls due then.
       if (paused) { remind(wait, partition, at); continue; }
       if (!came) continue;
@@ -356,12 +367,12 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     gathering.set(workId, timer);
   }
 
+  const pauseOver = (entry_key: string): void => {
+    const work = workOf(entry_key.slice(AFTER_PAUSE.length));
+    if (work) ports.goOn(work);
+  };
   const onDue = async ({ entry_key, partition_id, change }: DueEntryRecord): Promise<void> => {
-    if (entry_key.startsWith(AFTER_PAUSE)) {
-      const work = workOf(entry_key.slice(AFTER_PAUSE.length));
-      if (work) ports.goOn(work);
-      return;
-    }
+    if (entry_key.startsWith(AFTER_PAUSE)) { pauseOver(entry_key); return; }
     const wait = records.get(entry_key.startsWith(AGAIN) ? entry_key.slice(AGAIN.length) : entry_key);
     if (!wait || wait.answer) { due.cancel(partition_id, entry_key); return; }
     // The register does not reach back to the version that was read: the object is looked at as it stands now.
@@ -392,10 +403,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           if (revision !== undefined) since = found.revision === revision ? undefined : { revision };
         }
       }
-      // A round that goes on by itself from something has what the one before it had, and hands on no more.
-      const origin = store.rounds(work.work_id, 1).at(-1)?.goes_on_from, { open } = await ports.standing(work);
-      const taken = origin && !origin.said ? records.of(work.work_id).filter(({ change_id, answer }) => answer && !open.has(change_id)).map(one => new Set(one.given)) : [];
-      const given = (await ports.given(work)).filter(key => taken.every(one => one.has(key)));
+      const given = await ports.given(work);
       await beforeEffect();
       const to: DueSubscription["to"] = owner ? { plugin_uuid: owner.plugin_uuid, kind: owner.kind, ...(id === undefined ? {} : { id }) } : "project";
       const change_id = randomUUID();
@@ -425,7 +433,11 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
 
     /** Takes up what was left when the Host stopped. */
     attach(): () => void {
-      const off = due.attach({ due: onDue, missed: entries => { for (const { entry_key } of entries) { const wait = records.get(entry_key.replace(AGAIN, "")); if (wait) soon(wait.work_id); } } });
+      // What was due while the computer slept is not late for anybody here: it is done now.
+      const off = due.attach({ due: onDue, missed: entries => { for (const { entry_key } of entries) {
+        const wait = records.get(entry_key.replace(AGAIN, ""));
+        if (entry_key.startsWith(AFTER_PAUSE)) pauseOver(entry_key); else if (wait) soon(wait.work_id);
+      } } });
       for (const wait of records.all()) {
         const work = workOf(wait.work_id);
         if (!work) { records.drop(wait); continue; }

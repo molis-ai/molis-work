@@ -66,7 +66,7 @@ export interface DueSubscription extends Pick<DueWatch, "quiet_ms" | "most_ms"> 
    * read. What changed since is handed over like any other change.
    */
   readonly since?: { readonly at: string } | { readonly revision: string };
-  /** A piece of this owner's own work (`PieceOfWork.work`): what it did, or what was done for it, is not heard, so that nothing waits for itself. */
+  /** A piece of this owner's own work (`PieceOfWork.work`): what it did, or what was done for it, is not heard, so that nothing waits for itself. What that only set off (`led`) is. */
   readonly not_of?: string;
 }
 /**

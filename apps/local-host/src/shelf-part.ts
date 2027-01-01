@@ -6,6 +6,7 @@ import {
   pluginActionProvider, pluginLocaleReader, pluginManifestDigest, PluginRouteRouter, resolveActionProviderId, StoppedServiceCalls,
   type PluginActiveInstance, type PluginHostLifecycle, type PluginServicePermits,
 } from "@molis-ai/molis-work-plugin-runtime";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
 import { pluginCatalogFor, pluginHomeFor } from "./home-side.js";
@@ -151,7 +152,7 @@ export class ShelfPart {
     const definition: PluginDefinition = createShelfPart(), manifest = definition.manifest;
     assertOwnerFilesEntries([{ definition }], home);
     await this.options.recordEnabledConsent?.(manifest);
-    const activation = createActivationContext(record, definition, resolveActionProviderId(record), home.startedAt, this.options.servicePermits);
+    const activation = createActivationContext(record, definition, resolveActionProviderId(record), home.startedAt, this.options.servicePermits, homeKey(homeDirectory));
     const context = activation.context;
     let active = true, stopped = false;
     const releases: Array<() => void> = [];

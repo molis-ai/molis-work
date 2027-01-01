@@ -163,7 +163,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   await frame.evaluate(`document.querySelector('${outline} button:first-child').focus()`);
   const first = await frame.evaluate<string>(words(outline));
   assert.match(first, /修一下切换会话丢草稿的问题/);
-  assert.doesNotMatch(first, /全部检查都通过了/);
+  assert.match(first, /草稿丢失修好了/, "what the conversation has of the round, the outline has");
   await frame.click(outline + " button:first-child", 1, "center", 30_000);
   await frame.waitFor(`document.activeElement===document.querySelector('${at}')`, 30_000);
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);

@@ -445,6 +445,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
     .assistant-record-path:not(:has(li:nth-child(3))) { display:none }
     .assistant-main:has(.assistant-task-record [data-subtask-action=open-session]) .mw-step-work__there { display:none }
     .assistant-step-work { margin-top:4px }
+    .assistant-step-work .mw-step-work { h2 { font-size:17px } > dl { gap:8px; margin-top:10px } }
     ${PANEL} .assistant-main > .assistant-placed { margin-top:4px; padding-inline:12px }
     .assistant-task-record .mw-subtask__context { margin-inline:12px; padding:2px 0 4px }
     .assistant-task-record .mw-subtask__thread { padding-inline:12px }

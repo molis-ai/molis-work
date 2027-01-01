@@ -116,8 +116,9 @@ test("a step called done with a command that failed says so first, and goes back
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   const record = "document.querySelector('[data-coding-record-work]')", said = `${record}.innerText.replace(/\\s+/g,' ').trim()`, judge = (act: string) => `[data-coding-record-work] [data-step-verdict=${act}]`;
   const shown = (selector: string) => frame.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 60_000);
-  await shown("[data-coding-tasks-line] button");
+  // With no room for the column beside it, the conversation says its tasks in a line of its own.
   await page.viewport(700, 900);
+  await shown("[data-coding-tasks-line] button");
   await frame.click("[data-coding-tasks-line] button", 1, "center", 30_000);
   await shown('[data-coding-record-tasks] [data-task="cap"]');
   await frame.click('[data-coding-record-tasks] [data-task="cap"]', 1, "center", 30_000);

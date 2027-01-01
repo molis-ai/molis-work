@@ -132,6 +132,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await round("Say when it is full.");
     await home.web.post(checks, { turn: (await list()).checks.find(row => row.display_name === "Release guard")!.check_id, on: true });
     await round("Ship it.");
+    // The shell's card stands over its place only where that place is on show.
+    await frame.waitFor("Boolean(document.querySelector('[data-coding-checks]'))", 60_000);
+    await frame.evaluate("document.querySelector('[data-coding-checks]').scrollIntoView({ block: 'nearest' })");
     await page.wait(`!!document.querySelector('${control("skip")}')?.checkVisibility()`, { timeoutMs: 60_000 });
     await shot("held");
     await new Promise(resolve => setTimeout(resolve, STEADY_MS + 200));

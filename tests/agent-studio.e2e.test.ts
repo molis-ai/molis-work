@@ -890,6 +890,67 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   assert.deepEqual(stillRunning, ["from installed plugin"], "installed plugin keeps running after draft deletion");
 });
 
+test("114-2 a draft is tried on a copy of a project: what is really there is in it, and what the person does to it is not in the project", { timeout: 180_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  await browser.setViewport(1440, 960);
+  const { projectId, homeDirectory, localHost, databasePath, sessionId } = browser;
+  assert.ok(projectId && localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft: { build_uuid, plugin_uuid } } = await actions.invoke(studio.create, { title: "Studio Notes" });
+  const folder = new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID)).folders(build_uuid).draft;
+  const { ui } = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
+  for (const [file, text] of [["manifest.json", JSON.stringify({ ...makeStudioNotesManifest(plugin_uuid), ui })], ["src/index.ts", STUDIO_NOTES_SOURCE], ["src/client.ts", STUDIO_NOTES_CLIENT]] as const) await writeFile(join(folder, file), text);
+  const build = await actions.invoke(studio.build, { build_uuid });
+  assert.ok(build.ok, JSON.stringify(build.errors));
+  // It is used in the project already, which is where there is something to try it on.
+  const project = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath })), { bundle } = await actions.invoke(studio.package, { build_uuid });
+  const installer = { ...person(projectId), permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "studio-copy:install", message_ref: "studio-copy:confirm" } };
+  const { preview_id } = await project.invoke(installer, { capability_id: pluginInstallActions.preview.capability_id }, { bundle }) as { preview_id: string };
+  await project.invoke(installer, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id, consent: true });
+  const base = person(projectId), caller = { ...base, permissions: [...(base.permissions ?? []), "notes:read", "notes:write"] };
+  const real = async (action: string, input: object = {}) => operate(project, caller, await operationsOf(project, caller, plugin_uuid), action, input);
+  await real("notes.add", { text: "Boats at nine" });
+
+  const streams: string[] = [];
+  t.after(browser.on("Network.requestWillBeSent", params => { const { url } = (params as { request: { url: string } }).request; if (url.includes("/events?i=copy-")) streams.push(url); }));
+  await browser.command("Network.enable", {}, sessionId);
+  const VIEW = "[data-plugin-embedded=sandbox] iframe", page = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), tool = await pluginFrameBrowser(t, browser, "studio-sandbox", VIEW, "[data-studio-sandbox-frame]");
+  const stands = (copy: boolean) => browser.waitFor(`(() => { const view = document.querySelector(${JSON.stringify(VIEW)}); return !!view?.checkVisibility() && view.getAttribute("src").includes("i=copy-") === ${copy} && view.contentDocument?.body?.dataset.studioSandboxReady === "mounted"; })()`, WAIT_MS);
+  const notes = () => tool.evaluate<string[]>("[...document.querySelectorAll('#sandbox-note-list li')].map(row => row.textContent)");
+  const pick = async (value: string) => {
+    await page.click("[data-act=data]");
+    await page.waitFor(`Boolean(document.querySelector('[data-act=use][data-value="${value}"]')?.checkVisibility())`, WAIT_MS);
+    assert.equal(await browser.evaluate(`!!document.querySelector(${JSON.stringify(VIEW)})?.checkVisibility()`), false, "the list has the tool's place to itself");
+    await page.click(`[data-act=use][data-value="${value}"]`);
+  };
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+  await page.waitFor(`Boolean(document.querySelector('[data-act=open][data-value="${build_uuid}"]'))`, WAIT_MS);
+  await page.click(`[data-act=open][data-value="${build_uuid}"]`);
+  await stands(false);
+  assert.deepEqual(await notes(), []);
+
+  await pick(projectId);
+  await stands(true);
+  await tool.waitFor("document.querySelector('#sandbox-note-list li')?.textContent === 'Boats at nine'", WAIT_MS);
+  // The draft's page never asks to hear of changes: what keeps its copy there is the page around it.
+  assert.ok(streams.length > 0, "somebody is known to look at the copy");
+  await tool.evaluate("document.getElementById('sandbox-add-note').click()");
+  await tool.waitFor("document.querySelectorAll('#sandbox-note-list li').length === 2", WAIT_MS);
+  assert.deepEqual(await real("notes.list"), ["Boats at nine"]);
+
+  // Another build goes in on it, with what was tried still there; and a page that is loaded again finds it.
+  await writeFile(join(folder, "src/client.ts"), STUDIO_NOTES_CLIENT.replace("Add sandbox note", "Add another note"));
+  assert.ok((await actions.invoke(studio.build, { build_uuid })).ok);
+  await browser.reloadPage();
+  await stands(true);
+  await tool.waitFor("document.getElementById('sandbox-add-note')?.textContent === 'Add another note' && document.querySelectorAll('#sandbox-note-list li').length === 2", WAIT_MS);
+
+  await pick("own");
+  await stands(false);
+  assert.deepEqual([await notes(), await real("notes.list")], [[], ["Boats at nine"]]);
+});
+
 test("Studio preview mounts only the default function exported by client.mjs", async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!browser) return;

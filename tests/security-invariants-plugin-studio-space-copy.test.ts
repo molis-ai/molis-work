@@ -138,7 +138,7 @@ test("S-studio-sandbox-contained: only the person at their own page makes a copy
     "another plugin": { audience: "plugin", principal: simulatedPrincipal("plugin") }, "another plugin in their name": { delegated_by: TODO }, "another plugin's page": { calling_plugin_uuid: TODO }, "a judgment": { judgment_use: "x" },
     "a program in their name": { principal: { kind: "human", entry: "cli" } },
   };
-  const calls = { "spaces.list": {}, "spaces.try": { space: h.trip.project_id }, "spaces.leave": {} };
+  const calls = { "spaces.list": {}, "spaces.try": { space: h.trip.project_id }, "spaces.leave": {}, "spaces.join": { space: h.trip.project_id } };
   const refusedTo = async () => {
     for (const [who, change] of Object.entries(others)) for (const [name, input] of Object.entries(calls)) {
       const asked = h.f.host.homeActionClient().invoke({ ...person(null), user_action: undefined, permissions: [...PLUGIN_STUDIO_PERMISSIONS], ...change } as never, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, { build_uuid, ...input });
@@ -573,7 +573,7 @@ test("S-studio-sandbox-contained: what runs on a copy is at work nowhere else, t
 
 test("S-studio-sandbox-contained: a draft that keeps nothing in the space yet begins with the tables they handed over, and one that does is left with what it keeps", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), fair = await h.f.project("Fair", []), { build_uuid, plugin_uuid } = h.draft;
-  const tables = { place: async (call: (capability_id: string, input: unknown) => Promise<unknown>) => { await call("weekly.note", { text: "From the table" }); return [{ sheet: "Weeks", given: 1, kept: 1 }]; }, oneMore: async () => null };
+  const tables = { place: async (call: (capability_id: string, input: unknown) => Promise<unknown>) => { await call("weekly.note", { text: "From the table" }); return [{ sheet: "Weeks", given: 1, kept: 1 }]; }, had: async () => [], oneMore: async () => [], stand: "" };
   const attempt = (space: string) => h.sandbox.trySpace({ build_uuid, plugin_uuid, build: h.drafts.output(build_uuid, "use").build, locale: "en", tables }, space, false);
   const empty = await attempt(fair.project_id), notes = async (shown: StudioSpacePreview) => (await h.page(shown).call("weekly.notes")).output;
   assert.deepEqual([empty.placed, await notes(empty)], [[{ sheet: "Weeks", given: 1, kept: 1 }], { notes: ["From the table"] }]);

@@ -606,8 +606,9 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** The spaces the person may pick, and in which of them each of the plugins the draft declares it works with is used. */
   async spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]> {
-    const parsed = parseDraftBuildManifest(draft), beside = parsed.ok ? this.#declared(parsed.manifest).map(({ manifest }) => manifest) : [];
-    return (await openSpaces(this.#home, draft.locale, beside)).map(({ partition_id, name, uses }) => ({ space: partition_id, name, uses: beside.map(manifest => ({ name: nameOf(this.#home, manifest, draft.locale), used: uses.has(manifest.plugin_uuid) })) }));
+    const parsed = parseDraftBuildManifest(draft), beside = parsed.ok ? this.#declared(parsed.manifest).map(({ manifest }) => manifest) : [], own = parsed.ok ? [parsed.manifest] : [];
+    return (await openSpaces(this.#home, draft.locale, [...own, ...beside])).map(({ partition_id, name, uses }) => ({ space: partition_id, name, uses: beside.map(manifest => ({ name: nameOf(this.#home, manifest, draft.locale), used: uses.has(manifest.plugin_uuid) })),
+      ...(uses.has(draft.plugin_uuid) ? { has: true as const } : {}), ...(this.#space?.buildUuid === draft.build_uuid && this.#space.space.partition_id === partition_id ? { stands: true as const } : {}) }));
   }
 
   /** What is installed of the plugins the draft's Manifest declares it calls. A plan is no declaration: what the team only thought of gets nothing of the person's. */

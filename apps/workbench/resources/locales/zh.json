@@ -3408,7 +3408,7 @@
     "workbench.permissions.error.rule-missing": "找不到有效的审批规则，请刷新后重新选择。",
     "workbench.permissions.error.rule-scope": "请选择这条审批规则的适用范围。",
     "workbench.permissions.error.rule-limit": "这个项目的审批规则已达上限，无法再保存新的规则。",
-    "workbench.plugin-studio.error.copy-failed": "没能拷出副本，原来的数据没有动。请再试一次。",
+    "workbench.plugin-studio.error.copy-failed": "没能复制出副本，原来的数据没有动。请再试一次。",
     "workbench.plugin-studio.error.data-left-behind": "新版本暂不兼容部分已有数据。",
     "workbench.plugin-studio.error.import-failed": "无法将此数据表导入插件。",
     "workbench.plugin-studio.error.import-removes": "无法导出上一版本的数据，因此未执行替换。请在对话中说明，让新版本先支持导出原有数据。",

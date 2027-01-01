@@ -262,6 +262,7 @@ export class MiniElement {
     if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
     this.parentNode = null;
   }
+  replaceWith(node: MiniElement) { this.parentNode?.insertBefore(node, this); this.remove(); }
   focus() {}
   select() {}
   scrollIntoView() {}

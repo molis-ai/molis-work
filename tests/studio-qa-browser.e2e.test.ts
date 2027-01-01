@@ -207,7 +207,7 @@ test("QA's measuring lets through what a person can read and reach, and finds wh
   const around = (html: string) => `<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style><iframe sandbox="allow-scripts" srcdoc="${escaped(html)}"></iframe>`;
   // Both the page and a list in it are scrolled, and in a narrow pane neither has anything to scroll.
   const SCROLLED = `<!doctype html><html><head><style>.long{height:3000px}#list{height:300px;overflow:auto}@media(max-width:400px){.long{height:0}}</style></head><body><div id="list"><div class="long"></div><p>Down here</p></div><div class="long"></div>
-    <script>const at = () => [list.scrollTop, document.documentElement.scrollTop]; list.scrollTop = 900; scrollTo(0, 700); onmessage = ({ source }) => source.postMessage(at(), "*");</script></body></html>`;
+    <script>onmessage = ({ source, data }) => { if (data) { list.scrollTop = 900; scrollTo(0, 700); } source.postMessage([list.scrollTop, document.documentElement.scrollTop], "*"); };</script></body></html>`;
   const server = createServer((request, response) => { void (async () => {
     const { pathname } = new URL(request.url!, "http://pages"), page = pages[Number(pathname.slice(1))]?.[1];
     if (await asset(request, response, pathname)) return;
@@ -216,7 +216,7 @@ test("QA's measuring lets through what a person can read and reach, and finds wh
     response.end(page && around(framed(page.html, origin)));
   })(); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  const origin = loopbackOrigin((server.address() as { port: number }).port), profile = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-layout-"))), browser = new BrowserHost({ homeDirectory: profile }), shown = browser.page("layout");
+  const origin = loopbackOrigin((server.address() as { port: number }).port), profile = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-layout-"))), browser = new BrowserHost({ homeDirectory: profile, onlyOrigins: () => [origin] }), shown = browser.page("layout");
   t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); rmSync(profile, { recursive: true, force: true }); });
   await shown.ensure();
   // The browser answers a navigation while the page before it still stands. The new one is complete once what it frames is, its style sheets included; the measuring itself waits for the fonts.
@@ -227,8 +227,8 @@ test("QA's measuring lets through what a person can read and reach, and finds wh
   };
   await t.test("a page that was scrolled is where it was afterwards", async () => {
     await open("scrolled");
-    const at = () => shown.evaluate('new Promise(done => { onmessage = ({ data }) => done(data); frames[0].postMessage("", "*"); })');
-    assert.deepEqual(await at(), [900, 700]);
+    const at = (scroll = "") => shown.evaluate(`new Promise(done => { onmessage = ({ data }) => done(data); frames[0].postMessage("${scroll}", "*"); })`);
+    assert.deepEqual(await at("scroll"), [900, 700]);
     await measureLayout(shown, "Down here", () => undefined);
     assert.deepEqual(await at(), [900, 700]);
   });

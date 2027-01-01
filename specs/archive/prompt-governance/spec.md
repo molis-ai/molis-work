@@ -216,9 +216,9 @@ flowchart TB
 
 #### 127-4a · 平台句子、报错出口与格式化
 
-- **平台句子里的插件名**：平台词典约 47 条句子写死了插件名。除「交给别处继续」以外，改成整句加 `{plugin}` 空位，名字按插件实际身份和当前语言读出；插件没装或已停用时说「当前没有能接手的插件」；说明和空状态里不点具体插件名，要举例就列当前项目实际装了的插件。顺带把入职「可以接收这些资料的插件」改用 `pluginNameWords`（现在 [`onboarding-takers.ts`](../../apps/local-host/src/onboarding-takers.ts) 用的是未翻译的 `manifest.name`）。
+- **平台句子里的插件名**：平台词典约 47 条句子写死了插件名。除「交给别处继续」以外，改成整句加 `{plugin}` 空位，名字按插件实际身份和当前语言读出；插件没装或已停用时说「当前没有能接手的插件」；说明和空状态里不点具体插件名，要举例就列当前项目实际装了的插件。顺带把入职「可以接收这些资料的插件」改用 `pluginNameWords`（现在 [`onboarding-takers.ts`](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/onboarding-takers.ts) 用的是未翻译的 `manifest.name`）。
 - **交给别处继续不在本项**：角色窗口「到 Coding 继续」写死了 Coding，点击时平台只广播、不指定接手方。这是平台能力，归 [117-2](../../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2)；本项不先改一遍。
-- **报错出口**：[`ui-error-words.ts`](../../apps/local-host/src/ui-error-words.ts) 按「词条编号（只认公共句或被调用插件自己的词条，不信错误体自称的归属）→ 按错误码找 `common.error.*` → 通用句」给人看的话；代码里的说明只进诊断。猜语言的正则留到 104-2 末删。MCP 与命令行出口清除本机路径属安全底线，保留。[本地协作页](../../../modules/local-collab/public)不再直接显示服务器的 `error.message`，预览数据里写死的成员名改成词条。
+- **报错出口**：[`ui-error-words.ts`](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/ui-error-words.ts) 按「词条编号（只认公共句或被调用插件自己的词条，不信错误体自称的归属）→ 按错误码找 `common.error.*` → 通用句」给人看的话；代码里的说明只进诊断。猜语言的正则留到 104-2 末删。MCP 与命令行出口清除本机路径属安全底线，保留。[本地协作页](../../../modules/local-collab/public)不再直接显示服务器的 `error.message`，预览数据里写死的成员名改成词条。
 - **句子、列表与语言**：半句拼接改整句（如 Todo「状态已改为」）；界面列表拼接（`.join("、")`、分隔词条）改用 `listArg` / `format.list`；技能连接器分类、资料来源、助理任务板里的「非中即英」分支按语言登记取词。场景小词包并回主包，工作台词包删 `format_version`。旧日程对话、旧记忆设置、旧审批界面和旧引导按[决定 84](../../post-anticorruption-roadmap/reference/decisions.md#decision-84)留给各自重写。
 - **规范与工具同批**：上面「八道关」里归 127-4a 的规范、Skill、评审 Skill、执行手册与 CLI 模板与本项第一个小 PR 一起合入。
 

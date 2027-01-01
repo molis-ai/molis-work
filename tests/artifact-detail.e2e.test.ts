@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 
 test("An artifact fragment fails once in place, retries and copies the exact version in a narrow pane", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null);
+  const b = await openGoalBrowser(t, "seeded", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, projectId } = b;
   const prefix = `/projects/${projectId}`;
@@ -32,7 +35,7 @@ test("An artifact fragment fails once in place, retries and copies the exact ver
 });
 
 test("An artifact's file is saved with the button waiting, a failure offers the same save again, and its picture opens larger", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null);
+  const b = await openGoalBrowser(t, "seeded", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, projectId } = b;
   const prefix = `/projects/${projectId}`;

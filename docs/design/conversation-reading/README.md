@@ -48,6 +48,8 @@ node docs/design/conversation-reading/build.mjs
 
 ## 现状：每样东西从哪来
 
+下表记录定样前的情况。当前实现与剩余验证见[联合验收记录](../../../specs/conversation-execution-ui/spec.md#conversation-134-6-record)和[试用清单](../../../specs/backlog/BL-conversation-reading.md)。本目录保留三种排法供对照。
+
 2026-12-23 在隔离环境里用脚本模型真跑：助理新建文档后拒绝建提醒，Coding 改文件、一项检查通过一项没跑成。
 
 | 页面上的东西 | 来自 | 现在的问题 |
@@ -61,7 +63,7 @@ node docs/design/conversation-reading/build.mjs
 | 「在新对话继续」 | [对话接续](../../../apps/workbench/src/browser/assistant/handoff.ts) | 一直挂在对话末尾、紧挨着文档，像是对文档的操作 |
 | 「本轮结束」和「办完了」 | 轮次状态和工作状态 | 同一屏两种说法，拒绝之后也写「办完了」 |
 
-## 实现前要补的
+## 定样时发现的问题
 
 - **产出没有记是哪一轮做的。** 134-3 已在记录里加上轮次。认不准的仍只放进「资料」，不靠时间或标题猜。
 - 新建待办的审批卡在中文界面里显示 `Title` 和 `Reminder time (with offset)`，来自待办插件的字段名，和本批分开修。

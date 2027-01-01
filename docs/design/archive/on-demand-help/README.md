@@ -1,5 +1,7 @@
 # 按需帮助定样（第 03 批交付项 2）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/on-demand-help)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：用户 2026-11-05 选定方案 A「就近卡片，长的转右栏」（决定记在[视觉体验需求](../../../../specs/visual-ui-experience/spec.md)「产品决定」）；B、C 留作对照。这是参考原型，不是产品界面；没有接 Home 或模型，服务商检查、费用和收件人都是示例。
 
 需求来源：[视觉体验 §copy-guidance](../../../../specs/visual-ui-experience/spec.md#copy-guidance)（VUX-55 帮助入口、打开收起与焦点，VUX-56 决定时刻直接可见的事实，VUX-57 从帮助接到准备再回来）、[Onboarding §3.15](../../../../specs/onboarding-coverage/spec.md#315-从页面帮助到渐进式引导)（ONB-47、ONB-48）。第 03 批界面要求列了六块先定样，帮助是其中一块；[第 40 批](../../../../specs/post-anticorruption-roadmap/reference/batches/40.md)写明复用这里的定样，给全部插件和设置补帮助入口。[文案清点](../../../../specs/visual-ui-experience/copy-help-inventory.md) F-06 记下 23 个插件首屏都没有帮助入口。
@@ -29,16 +31,6 @@
 - 动效只用 kit 的进场（贴着入口落下、从底栏升起、展开时上浮）和令牌时长；减少动态效果时没有动画。
 - 从帮助进入准备，中途离开时焦点回到当初打开帮助的那个入口（「帮助」或「了解此项」）。
 - 原型里「看例子」会整份覆盖已填的内容；第 40 批实现时只填空着的字段，或填完给「撤销」。
-
-## 怎么看
-
-```bash
-python3 -m http.server 4437 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 <http://127.0.0.1:4437/on-demand-help/>。顶上的原型条切方案、情况（新建任务没连模型／已有配置／第一次打开／帮助读不到／补配置中途关掉）、语言和外观；「重新打开这一页」模拟离开再回来；「标出组件板新增」给每一处新增加虚线框和名字。地址加 `?lang=en&theme=dark` 直接打开英文深色。
-
-推荐走一遍：方案 A → 点「了解此项」（卡片在表单右边）→「在右栏继续看」→ 帮助末尾「连接模型」→ 选 MiniMax、回车、回车 → 回到定时任务，「保存并启用」亮了；再切 B、C 各点一次两个入口；情况切「第一次打开」，点「跳过」后点「重新打开这一页」。
 
 ## 用到的组件板部件
 

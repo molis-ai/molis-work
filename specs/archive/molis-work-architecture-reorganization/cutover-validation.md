@@ -1,6 +1,6 @@
 # 最终切换验证记录
 
-范围与顺序沿用总 spec §24、cutover-work-plan.md。现有产品迁移、统一真实用户验收、问题清理和受影响链路复验已完成；初始要求逐项结论见 [最终架构审计](final-architecture-audit.md)。本报告区分人工操作、自动集成和未来未实现范围。
+范围与顺序沿用总 spec §24、cutover-work-plan.md。现有产品迁移、统一真实用户验收、问题清理和受影响链路复验已完成；初始要求逐项结论见 [最终架构审计](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/final-architecture-audit.md)。本报告区分人工操作、自动集成和未来未实现范围。
 
 ## 自动回归基线（2026-09-08）
 

@@ -15977,7 +15977,7 @@
     "workbench.contextual.screened.private": "受保护内容的正文不参与判断。推荐仍可参考类型、结构和操作位置等信息。",
     "workbench.contextual.screened.memory-off": "已关闭推荐功能的记忆读取权限。",
     "workbench.contextual.screened.memory-unavailable": "暂时无法读取记忆，本次判断未参考记忆中的偏好。",
-    "workbench.contextual.situation-in-surface": "{surface} 中的{where}",
+    "workbench.contextual.situation-in-surface": "{surface} 里{where}",
     "workbench.contextual.where.word": "选中的词",
     "workbench.contextual.where.range": "选中的文字",
     "workbench.contextual.where.block": "当前段落",

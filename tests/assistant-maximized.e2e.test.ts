@@ -211,6 +211,10 @@ test("references open in the real file reader and return to the same maximized c
   await click("[data-assistant-expand]");
   await click("[data-assistant-info-toggle]");
   const reference = "[data-assistant-block=references] button.assistant-item-title";
+  // What was read and made is named in the conversation already: beside it the list is one line and a count until it is opened.
+  await waitFor("shown('[data-assistant-block=references] summary') && one('[data-assistant-block=references] .assistant-block-badge').textContent === '1'");
+  assert.equal(await evaluate(`shown('${reference}')`), false, "the list beside the conversation starts as one line");
+  await click("[data-assistant-block=references] summary");
   await waitFor(`shown('${reference}')`);
   await shot(page, "references");
   await click(reference);
@@ -264,6 +268,8 @@ test("the smaller floating menu opens the project workspace and Escape unwinds o
   })()`);
   await replayBoard(page);
   const source = "[data-assistant-block=references] button.assistant-item-title";
+  await waitFor("shown('[data-assistant-block=references] summary')");
+  if (!await evaluate(`shown('${source}')`)) await click("[data-assistant-block=references] summary");
   await waitFor(`shown('${source}') && shown('[data-task=plan]') && one('[data-assistant-thread]').innerText.includes('这个排期合适吗')`);
   assert.ok(await evaluate("bounds('[data-task=plan]').bottom < bounds('[data-assistant-block=references]').top"));
   assert.equal(await evaluate("shown('[data-card-ask][data-tone=done]')"), false, "beside the conversation its own card says how it stands, never that the matter is finished (decision 120)");

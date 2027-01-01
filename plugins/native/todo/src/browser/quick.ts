@@ -1,4 +1,4 @@
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { showsText, type TodoQuickRead } from "../shared.js";
 import { arrive, iconSvg, isoDay, make, pad, undoOf, type ItemPayload, type TodoPage, type TodoRow } from "./page.js";
 
@@ -88,17 +88,24 @@ export function installQuick(page: TodoPage): void {
     page.setBusy(true);
     try {
       try { await page.flush(); } catch { return; }
-      const payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id });
+      let payload: ItemPayload;
+      try { payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id }); }
+      catch (error) { page.showFailure(error, uiText.text("todo.note.not-added")); return; }
       state.quickAttempt = null;
       if (submitted === edit) { el.quickInput.value = ""; state.dropped = new Set(); state.quickRead = null; page.renderQuick(); }
-      await page.load();
-      const shown = state.items.some(entry => entry.id === payload.item.id), title = payload.item.title, viewKey = viewKeyFor(page, payload.item);
+      const { title, id } = payload.item, undo = undoOf(payload), added = uiText.text("todo.note.added", { title });
+      try { await page.load(); }
+      catch (error) {
+        if (page.host.scope.alive && !isAbort(error)) page.showNote(uiText.text("todo.note.changed-refresh-failed", { result: added }), { undo, refresh: true });
+        return;
+      }
+      if (!page.host.scope.alive) return;
+      const shown = state.items.some(entry => entry.id === id), viewKey = viewKeyFor(page, payload.item);
       const viewName = page.$(`[data-todo-view="${viewKey}"]`).dataset.todoViewLabel ?? "";
-      page.showNote(shown ? uiText.text("todo.note.added", { title }) : uiText.text("todo.note.added-in-view", { title, view: viewName }),
-        { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKey, id: payload.item.id } }) });
-      page.settled(() => arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(payload.item.id)}"]`)));
-    } catch (error) { page.showFailure(error, uiText.text("todo.note.not-added")); }
-    finally { page.setBusy(false); el.quickInput.focus(); }
+      page.showNote(shown ? added : uiText.text("todo.note.added-in-view", { title, view: viewName }),
+        { undo, ...(shown ? {} : { view: { key: viewKey, id } }) });
+      page.settled(() => arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(id)}"]`)));
+    } finally { page.setBusy(false); el.quickInput.focus(); }
   };
   const signal = page.host?.scope?.signal, listenerOptions = signal ? { signal } : undefined;
   // The platform's panel drafts from what is written here; once it made something from it, the line is empty again.

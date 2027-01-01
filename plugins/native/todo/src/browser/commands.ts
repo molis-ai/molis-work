@@ -1,7 +1,7 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { TodoBatch } from "../contract.js";
 import { laterOptions } from "./list-rows.js";
-import { arrive, closeMenu, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
+import { arrive, closeMenu, showAfterChange, undoOf, type ApplyPayload, type CandidateDecision, type ItemPayload, type RevertPayload, type TodoPage } from "./page.js";
 import { applyLabel, choiceFor, keptDecisions } from "./review.js";
 
 const uiText = globalThis.t;
@@ -9,8 +9,7 @@ const uiText = globalThis.t;
 async function decide(page: TodoPage, batch: TodoBatch, decisions: CandidateDecision[], text: string): Promise<void> {
   const payload = await page.request<ApplyPayload>("POST", `/organize/${encodeURIComponent(batch.batch_id)}/apply`, { decisions });
   for (const decision of decisions) page.state.choices.delete(decision.candidate_id);
-  await page.load();
-  page.showNote(text, { undo: { batch_id: payload.change_batch_id } });
+  await showAfterChange(page, text, { batch_id: payload.change_batch_id });
 }
 
 async function stopPendingSave(state: TodoPage["state"]): Promise<void> {
@@ -130,9 +129,7 @@ const reminderControls: Command = async (page, button) => {
   const remindAt = data.todoReminderLater ? laterOptions().find(([key]) => key === data.todoReminderAt)?.[2].toISOString() ?? null : null;
   if (data.todoReminderLater) { closeMenu(button); if (!remindAt) { page.renderReminders(); return true; } }
   const payload = await page.post<ItemPayload>(item, "", { remind_at: remindAt });
-  await page.load();
-  if (state.selected?.id === item.id) await page.openDetail(item.id, true);
-  page.showNote(remindAt ? uiText.text("todo.note.remind-again", { time: page.timeLabel(remindAt), title: item.title }) : uiText.text("todo.note.remind-off", { title: item.title }), { undo: undoOf(payload) });
+  await showAfterChange(page, remindAt ? uiText.text("todo.note.remind-again", { time: page.timeLabel(remindAt), title: item.title }) : uiText.text("todo.note.remind-off", { title: item.title }), undoOf(payload), [item.id]);
   return true;
 };
 
@@ -146,15 +143,8 @@ async function batchControls(page: TodoPage, button: HTMLButtonElement) {
     const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
     for (const id of ids) picked.delete(id);
     page.paintPicks();
-    const undo = payload.batch_id ? { batch_id: payload.batch_id } : undefined;
-    try {
-      await page.load();
-      if (page.state.selected && ids.includes(page.state.selected.id)) await page.openDetail(page.state.selected.id, true);
-    } catch (error) {
-      if (!isAbort(error)) page.showNote(uiText.text("todo.note.batch-refresh-failed"), { undo, refresh: true });
-      return;
-    }
-    page.showNote(undo ? doneText(payload.changed_count) : uiText.text("todo.note.batch-unchanged"), { undo });
+    const undo = payload.batch_id ? { batch_id: payload.batch_id } : null;
+    await showAfterChange(page, undo ? doneText(payload.changed_count) : uiText.text("todo.note.batch-unchanged"), undo, ids);
   };
   const run = async () => {
     const action = button.dataset.todoBatchAction;
@@ -222,9 +212,7 @@ const editorControls: Command = async (page, button) => {
   if (button.matches("[data-todo-archive]")) {
     closeMenu(button);
     const payload = await page.post<ItemPayload>(current, "/archive", { archived: !current.archived_at });
-    await page.load();
-    await page.openDetail(payload.item.id);
-    page.showNote(payload.item.archived_at ? uiText.text("todo.note.archived") : uiText.text("todo.note.restored"), { undo: undoOf(payload) });
+    await showAfterChange(page, payload.item.archived_at ? uiText.text("todo.note.archived") : uiText.text("todo.note.restored"), undoOf(payload), [current.id]);
     return true;
   }
   if (button.matches("[data-todo-reload],[data-todo-reload-here]")) {

@@ -124,6 +124,22 @@ export const completedNote = ({ item, next }: ItemPayload): string => {
 };
 export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.change_id ? { change_id: payload.change_id } : null);
 
+/** A confirmed write keeps its receipt even if the list or the selected detail cannot be read back. */
+export async function showAfterChange(page: TodoPage, result: string, undo: UndoTarget | null, ids: readonly string[] = [], current = () => true) {
+  const { host, state } = page, { detailTicket } = state;
+  let refresh = false;
+  try {
+    await page.load();
+    if (host.scope.alive && state.detailTicket === detailTicket && state.selected && ids.includes(state.selected.id)) {
+      await page.openDetail(state.selected.id, true);
+    }
+  } catch (error) {
+    if (isAbort(error)) return;
+    refresh = true;
+  }
+  if (host.scope.alive && current()) page.showNote(refresh ? uiText.text("todo.note.changed-refresh-failed", { result }) : result, { undo, refresh });
+}
+
 /** Requests to Todo's routes. Every write that answers with todos tells `changed` about each of them. */
 function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => void): TodoRequest {
   const request = pluginRequest(host, { readRefusal: true, scope: host.scope, fallback: () => uiText.text("todo.error.request") });

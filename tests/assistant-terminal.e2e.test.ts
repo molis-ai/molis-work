@@ -94,7 +94,7 @@ test("117-10 · a split is the same terminal, and ending asks while something ru
 test("a split whose conversation cannot be read when the layout comes back stays, and a retry brings its terminal", { timeout: 120_000 }, async t => {
   await plainShell(t);
   const browser = await sendBrowser(t); if (!browser) return;
-  const id = await seedWork(browser, "你好");
+  const id = await seedWork(browser, "你好"), other = await seedWork(browser, "另一件事");
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const send = window.fetch;
     window.fetch = (url, init) => sessionStorage.getItem('workLost') && /\\/works\\/${id}(?:\\?|$)/.test(String(url?.url ?? url)) ? Promise.reject(new TypeError('Lost')) : send(url, init);
@@ -108,6 +108,8 @@ test("a split whose conversation cannot be read when the layout comes back stays
   await type(browser, "echo split-line"); await browser.waitFor(`${screen}.split('split-line').length > 2`);
   await browser.click(".assistant-board-tabs [data-terminal-split]");
   await browser.waitFor(`${visible(".assistant-terminal-split .xterm")} && ${screen}.includes('split-line')`);
+  // Another conversation is in front when the page comes back, so only the split itself reads this one.
+  await openWork(browser, other);
   await browser.evaluate("sessionStorage.setItem('workLost', '1')");
   await open();
   const retry = ".assistant-terminal-split [data-molis-failure-step=retry]";

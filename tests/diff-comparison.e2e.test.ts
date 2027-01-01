@@ -41,6 +41,7 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, DIFF_PLUGIN_ID);
     const next = prefix + "/?openPlugin=" + DIFF_PLUGIN_ID;
+    await page.command("Page.enable");
     await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       const send = window.fetch;
       window.fetch = (url, init) => window.diffLost && /\\/state(?:\\?|$)/.test(String(url?.url ?? url)) ? Promise.reject(new TypeError('Lost')) : send(url, init);

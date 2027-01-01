@@ -497,7 +497,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         if (signal?.aborted || stopped.signal.aborted) return;
         if (!work || !isOne(to) || ports.paused(work)) continue;
         // Where it could not be looked at just now it stands as it did: the next look tells.
-        const stands = await standsThere(work, to, wait.given).catch(() => undefined);
+        const stands = await standsThere(work, to, wait.given).catch(error => { if (!stopped.signal.aborted) failures.failed(wait.work_id, error); return undefined; });
         if (stands) tell(workPartition(work), stands);
       }
     },

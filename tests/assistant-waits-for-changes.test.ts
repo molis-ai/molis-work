@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantServiceFor, existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Call, conversation, listed, type Reply, until, withdraw } from "./fixtures/assistant-conversation.js";
 
@@ -109,4 +109,23 @@ test("120-4 a wait the person calls off takes its watch along, and no conversati
   assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /EFFECT_NOT_AUTHORIZED.*Nothing was run/u);
 
   assert.deepEqual(await c.waits(), []);
+});
+
+test("120-4 a file that is not there yet is waited for by its path: the platform looks at the folder while somebody waits, also once it was started again, and what the file says is judged", { timeout: 240_000 }, async t => {
+  const judged: string[] = [];
+  let refused = "", resumed = "";
+  const c = await world(t, [watch({ waits_for: "盖了章的报表", kind: "workspace_file", id: "../report.txt" }), said => { refused = said; return watch({ waits_for: "盖了章的报表", kind: "workspace_file", id: "out/report.txt" }); }, waits("盖了章的报表"), "等着。",
+    said => { resumed = said; return "报表到了。"; }], said => { judged.push(said); return { w1: keyOf(said, "已盖章") ?? "none" }; });
+  await c.say("报表导出来了就告诉我。");
+  await c.stands(1, "waiting");
+  assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /not_found|not found/iu, "a path that leads out of the folder names nothing");
+  const f = await c.restarts(), look = async () => { await assistantServiceFor({ localHost: f.host, homeDirectory: f.home } as never).service.changeWaits.lookAfter(); await runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 120_000)); };
+  await c.read();
+  await look();
+  assert.deepEqual([judged.length, (await c.waits()).length], [0, 1]);
+  await c.arrives("out/report.txt", "报表，已盖章");
+  await look();
+  await c.stands(2, "completed");
+  assert.equal(judged.length, 1);
+  assert.match(resumed, /workspace_file[\s\S]*out\/report\.txt/u);
 });

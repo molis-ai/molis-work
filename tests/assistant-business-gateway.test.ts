@@ -1650,6 +1650,8 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
   const jobs = jobActions(state);
   f.local.actionRegistry(f.project).registerProvider(jobs.provider);
   lookOften(f);
+  const reported: unknown[] = [];
+  f.ports.changeDue = { report: (project: string, change: object) => { reported.push([project, change]); } } as never;
   try {
     assert.equal(await f.service.notices.attachSchedule(), true);
     const sent = await f.service.send({ text: "开始一轮市场研究", request_id: "req-00000034" }, { project_ref: f.project });
@@ -1664,6 +1666,12 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     state.value = "completed";
     view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.jobs?.[0]?.state === "completed" ? v : undefined; }, "job ended");
     assert.equal(typeof view.jobs![0]!.ended_at, "string");
+    // Who waits for it hears of it from the platform's register, as of any other change.
+    const ended = { subject: { plugin_uuid: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "background_job", id: "job-1" }, state: "done", revision: "done" };
+    await until(() => reported.length > 0, "its end is reported");
+    assert.deepEqual(reported[0], [f.project.project_id, ended]);
+    assert.deepEqual(await f.service.jobs.stands(f.store.get("web-user", sent.work.work_id), "job-1"), { ...ended, title: "Research · Start research" });
+    assert.equal(await f.service.jobs.stands(f.store.get("web-user", sent.work.work_id), "job-1", "another"), undefined);
     await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台任务「.+」已完成/.test(noticeText(notice))), "the person is told");
     assert.match(noticeText(toldNow(f.store.notices).find(notice => notice.work_id === sent.work.work_id && /后台任务「.+」已完成/.test(noticeText(notice)))!), /后台任务「Research · Start research」已完成。/);
     await f.service.send({ work_id: sent.work.work_id, text: "研究怎么样了", request_id: "req-00000035" }, {});

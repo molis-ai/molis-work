@@ -16,8 +16,8 @@ async function markOf(root: string, path: readonly string[]): Promise<string | "
   const inside = relative(base, real);
   if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return undefined;
   // Not followed again: a path swapped for a link after it was resolved is not the file.
-  const { size, mtimeNs, ino, ...seen } = await lstat(real, { bigint: true });
-  return seen.isFile() ? `${size}:${mtimeNs}:${ino}` : undefined;
+  const seen = await lstat(real, { bigint: true });
+  return seen.isFile() ? `${seen.size}:${seen.mtimeNs}:${seen.ino}` : undefined;
 }
 
 const pathIn = (said: string): string[] | undefined => { try { return parseFilePath(said.split("/")); } catch { return undefined; } };

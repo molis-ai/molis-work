@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 
@@ -10,13 +10,12 @@ import { openGlobalSearch } from "./fixtures/workbench-bar.js";
  * interaction; a candidate is recorded as presented once, when it is on the screen, so a page added by 「显示更多」 records only what is
  * new; what is chosen, even the last of a full page, is one of those candidates; closing without a choice is one dismissal.
  */
-const chrome = sharedGoalChrome();
 const PAGES = builtinPluginUuid("pages");
 
 type Fact = { fact: string; stage?: string; work?: { work_ref: string }; subjects?: { kind: string; id: string; version?: string }[]; detail?: Record<string, unknown> };
 
 test("OCL-07 OCL-10: the palette records each candidate once per opening, across a page added below, and the chosen one is among them", sandboxTimeout, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  const b = await openProject(t, null, { projectPlugins: ["pages"] });
   if (!b) return;
   const api = `/projects/${b.projectId}/api/plugins/${PAGES}/pages`;
   for (let at = 1; at <= 26; at++) await b.web.post(api, { title: `Lantern route ${String(at).padStart(2, "0")}`, markdown: "Lantern route along the river." });

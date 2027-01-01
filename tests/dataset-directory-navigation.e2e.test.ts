@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import type { DatasetRecord } from "@molis-ai/molis-work-plugin-dataset/contract";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 test("the directory opens a table beyond the first page, saves before switching and ignores a late read", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"] });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"] });
   assert.ok(browser);
   const { web, projectId, navigate, command, sessionId, origin } = browser;
   const project = `/projects/${projectId}`;
@@ -37,13 +37,19 @@ test("the directory opens a table beyond the first page, saves before switching 
   const pending = ["报价,数量\n20,2", "预计付款时间", "第一轮核价"];
   const tools = ["[data-dataset-csv]", "[data-dataset-ai-prompt]", "[data-dataset-version-note]"];
   const drafts = `${JSON.stringify(tools)}.map(selector => document.querySelector(selector).value)`;
-  await frame.click("[data-dataset-paste-open]");
+  const back = () => frame.click(".dataset-head [data-panel-back]");
+  await frame.click(".dataset-starter [data-dataset-paste-open]");
   await frame.frameCommand("Input.insertText", { text: pending[0] });
-  await frame.click("details:has([data-dataset-ai-prompt]) > summary");
-  await frame.click(tools[1]!);
+  await back();
+  await frame.click("#dataset-sheet-more-button");
+  await frame.click("[data-open-assist]");
   await frame.frameCommand("Input.insertText", { text: pending[1] });
+  await back();
+  await frame.click("[data-open-history]");
   await frame.click(tools[2]!);
   await frame.frameCommand("Input.insertText", { text: pending[2] });
+  await back();
+  assert.deepEqual(await frame.evaluate(drafts), pending);
   await frame.click("[data-dataset-title]");
   await frame.evaluate("document.querySelector('[data-dataset-title]').select()");
   await frame.frameCommand("Input.insertText", { text: "Reviewed estimates" });
@@ -86,7 +92,7 @@ test("the directory opens a table beyond the first page, saves before switching 
 });
 
 test("closing settings keeps the table, and choosing another wins over a slow reload", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"] });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"] });
   assert.ok(browser);
   const project = "/projects/" + browser.projectId;
   const create = async (title: string) => (await browser.web.post<{ dataset: DatasetRecord }>(
@@ -143,7 +149,7 @@ test("closing settings keeps the table, and choosing another wins over a slow re
 });
 
 test("the shared directory finds tables beyond the preview and opens them with the sidebar closed", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser);
   const { projectId, origin, sessionId } = browser;
   const path = "/projects/" + projectId;

@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { deskAction, DESK_PROVIDER } from "./fixtures/workflows-home.js";
@@ -15,7 +14,7 @@ import { deskAction, DESK_PROVIDER } from "./fixtures/workflows-home.js";
 const text = { type: "string" } as const, EACH = "step-each1", row = (id: string) => `document.querySelector('[data-wf-item="${id}"]')`;
 
 test("on its page a step is done for each thing: the old ones are asked about, each has its line, what waits opens in turn with its own send, and the next run takes only what is left and new", { timeout: 170_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, async () => JSON.stringify({ title: "回信", text: "可以带孩子来" }), undefined, undefined, { projectPlugins: ["workflows", "pages", "form"] });
+  const browser = await openProject(t, async () => JSON.stringify({ title: "回信", text: "可以带孩子来" }), { projectPlugins: ["workflows", "pages", "form"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -25,7 +24,8 @@ test("on its page a step is done for each thing: the old ones are asked about, e
   const entries = { type: "array", title: "报名", items: object({ id: text, name: { ...text, title: "姓名" }, note: { ...text, title: "备注" } }) };
   const letter = deskAction("letter", [], { effect: "external_send" }), answers = withResultItems(createActionDefinition("fixture.desk.answers", "query", { title: "查报名", description: "Answers", scope: "project", audiences: ["user", "agent", "workflow"], permissions: [], subject_kinds: [],
     input_schema: object({}, []) as never, output_schema: object({ items: entries, other: { ...entries, title: "候补" } }) as never }), { list: "items", id: "id", title: "name" });
-  const host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost, reference = molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath });
+  const host = browser.localHost, reference = molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath });
+  assert.ok(host);
   t.after(host.actionRegistry(reference).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "报名表", kind: "system" }, definitions: [letter, answers],
     handlers: [bindActionHandler(letter as never, async () => ({ note: "发了" }) as never), bindActionHandler(answers as never, async () => ({ items: people, other: [] }) as never)] }));
   const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "理报名", steps: [

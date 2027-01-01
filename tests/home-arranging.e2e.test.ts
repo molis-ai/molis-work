@@ -5,7 +5,7 @@ import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/su
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import { saveImageService } from "./fixtures/image-services.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -15,7 +15,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 // change of the field it leaves and the focus it moves, which is where a page that draws itself again loses one of them.
 
 test("a press right after typing does what it says and keeps the words; the keyboard walks the page without being thrown to its top; a step back is offered as a step forward once taken", { timeout: 150_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"] }); if (!b) return;
+  const b = await openProject(t, null, { projectPlugins: ["todo", "dataset"] }); if (!b) return;
   const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`, reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
   await typedActionClient(b.localHost!.actionClient(reference)).invoke(await b.localHost!.localPersonContext(reference), todoActions.create, { title: "问露台能借到几点" });
   const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
@@ -122,7 +122,7 @@ test("a press right after typing does what it says and keeps the words; the keyb
 });
 
 test("a block is taken by its grip with nothing opened first: the others make way while it is in hand, nothing is saved until it is let go, and one step brings it back", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;
+  const b = await openProject(t, null, { projectPlugins: ["todo"] }); if (!b) return;
   const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`;
   const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
   const words = (id: string, width?: 3) => ({ id, kind: "text", body: `${id}\n\n${id}\n\n${id}`, ...(width ? { width } : {}) });
@@ -177,7 +177,7 @@ test("a plugin's pictures are shown on the home from its own routes, and a press
     response.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
   });
   t.after(() => reply.resolve());
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "images"] }); if (!b) return;
+  const b = await openProject(t, null, { projectPlugins: ["todo", "images"] }); if (!b) return;
   const project = b.projectId!, images = builtinPluginUuid("images"), jobs = `/projects/${project}/api/plugins/${images}/jobs`;
   await saveImageService(b.homeDirectory, { name: "生图", base_url: `${provider.origin}/v1`, key: "fixture-only-image-key" });
   await b.setViewport(1440, 900);

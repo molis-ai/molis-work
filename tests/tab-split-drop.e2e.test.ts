@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { moveTabToSide } from "./fixtures/workbench-bar.js";
 
-const chrome = sharedGoalChrome();
 const pages = builtinPluginUuid("pages"), todo = builtinPluginUuid("todo");
 const tab = (plugin: string) => `[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`;
 const row = (title: string) => `[data-directory-list] button[title="${title}"]`;
@@ -17,7 +16,7 @@ const pane = (id: string) => `[data-tab-pane="${id}"]`;
 type Box = { left: number; top: number; width: number; height: number; bottom: number; right: number };
 
 async function open(t: TestContext, withoutMoveBefore = false) {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo"] });
+  const b = await openProject(t, null, { projectPlugins: ["pages", "todo"] });
   if (!b) return;
   for (const title of ["Invitation", "Programme"]) {
     await b.web.post(`/projects/${b.projectId}/api/plugins/${pages}/pages`, { title, markdown: title + " for our next meeting." });

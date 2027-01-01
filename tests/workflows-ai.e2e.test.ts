@@ -4,7 +4,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { homePrompts, molisWorkHostProjectReference, rememberUiLocale, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
@@ -13,8 +12,7 @@ import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { seedBoard } from "./fixtures/goal-application.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -29,7 +27,7 @@ const words = (locale: string) => pageTextForPacks(locale, [shippedPagePack("wor
 test("a workflow started on its page writes with what an earlier step read, waits for the person's look, and goes on with their words, in each language", { timeout: 180_000 }, async t => {
   const result = { title: "", text: "## Review\n- 12%" };
   let model: Awaited<ReturnType<typeof recordingTextModel>>;
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"],
+  const browser = await openProject(t, undefined, { projectPlugins: ["workflows", "pages"],
     prepareHome: async home => { model = await recordingTextModel(t, home, () => cogniaScriptedResponse({ name: "submit_answer", input: result })); } });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser;
@@ -101,7 +99,7 @@ test("a workflow started on its page writes with what an earlier step read, wait
 });
 
 test("a workflow is put together by hand: search what can be done, say what AI should write, and a press of Start names what is still missing", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["workflows", "pages"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -202,17 +200,17 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   await command("Fetch.disable", {}, sessionId);
   await click("[data-wf=start]");
   await waitFor("document.querySelector('.wf-problem [data-wf=again]')", 20_000);
-  const retried = await web.get<{ items: { title: string }[] }>(`${path}/${workflow.workflow_id}/runs`);
-  assert.deepEqual(retried.items.map(run => run.title), ["重读一篇"]);
+  const runs = async () => (await web.get<{ items: { run_id: string; title: string; updated_at: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items;
+  const retried = await runs(), first = retried[0]!;
+  assert.deepEqual(retried.map(run => run.title), ["重读一篇"]);
   assert.equal(await evaluate("document.querySelector('.wf-problem span').textContent"), pageText("zh", "workflows")("common.error.not-found"));
-  const runs = async () => (await web.get<{ items: { run_id: string; updated_at: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items, [first] = await runs();
   await click("[data-wf=again]");
-  for (const end = Date.now() + 15_000; (await runs())[0]!.updated_at === first!.updated_at; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step is tried again");
-  assert.deepEqual((await runs()).map(run => run.run_id), [first!.run_id], "the same run, not a new one");
+  for (const end = Date.now() + 15_000; (await runs())[0]!.updated_at === first.updated_at; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step is tried again");
+  assert.deepEqual((await runs()).map(run => run.run_id), [first.run_id], "the same run, not a new one");
 });
 
 test("a judge step is split into paths by hand, a step is put on one, and a run shows the path it took and leaves the other alone", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["workflows", "pages"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId } = browser, base = `/projects/${projectId}/api/plugins`, path = `${base}/${WORKFLOWS_PLUGIN_ID}/workflows`;
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -296,7 +294,7 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
 });
 
 test("a run of before stays on the page while a step of it is taken back, and the one after it is left alone", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  const browser = await openProject(t, undefined, { projectPlugins: ["workflows", "pages"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
   const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "记一页", steps: [
@@ -319,10 +317,11 @@ test("a run of before stays on the page while a step of it is taken back, and th
 });
 
 test("a run of before that still waits for a send shows what would go out as soon as it is opened", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  const browser = await openProject(t, null, { projectPlugins: ["workflows", "pages"] });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
-  const letter = deskAction("letter", [], { effect: "external_send", title: "把本周的会议时间和地点发给所有参会同事" }), host = (browser as unknown as { localHost: MolisWorkLocalHost }).localHost;
+  const letter = deskAction("letter", [], { effect: "external_send", title: "把本周的会议时间和地点发给所有参会同事" }), host = browser.localHost;
+  assert.ok(host);
   t.after(host.actionRegistry(molisWorkHostProjectReference({ projectId: projectId!, databasePath: browser.databasePath })).registerProvider({ provider: { provider_id: DESK_PROVIDER, title: "台面", kind: "system" }, definitions: [letter],
     handlers: [bindActionHandler(letter as never, async () => ({ note: "发了" }) as never)] }));
   const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "发一封", steps: [deskStep(letter, "周六见")] });
@@ -364,7 +363,7 @@ test("a run of before that still waits for a send shows what would go out as soo
 
 test("the first time a step goes to another plugin the run asks on this page, over the list or an open workflow, on the platform's own card, and goes on once the person lets it", { timeout: 180_000 }, async t => {
   const CODING = builtinPluginUuid("coding");
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["workflows", "coding"],
+  const browser = await openProject(t, undefined, { projectPlugins: ["workflows", "coding"],
     prepareHome: async home => { await recordingTextModel(t, home, body => cogniaModelResponse((body.tools as unknown[] | undefined)?.length ? "March is right." : "Title")); } });
   if (!browser) return;
   const { origin, projectId, web, navigate, command, sessionId, homeDirectory } = browser, folder = join(homeDirectory!, "figures");

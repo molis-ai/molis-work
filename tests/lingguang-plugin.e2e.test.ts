@@ -4,13 +4,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { LINGGUANG_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-lingguang";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import type { LingguangSparkDetail } from "@molis-ai/molis-work-plugin-lingguang/contract";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openSideTool } from "./fixtures/workbench-bar.js";
 
 test("pasting notes with a link preserves the line break and reads nothing until a single address is confirmed", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"], requireChrome: true });
   assert.ok(browser);
   const { navigate, command, sessionId, projectId, origin } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
@@ -50,7 +51,7 @@ test("pasting notes with a link preserves the line break and reads nothing until
 });
 
 test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved text in the right panel", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang", "todo"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang", "todo"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { navigate, command, sessionId, projectId, origin } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
@@ -146,12 +147,12 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
 
 test("Lingguang attaches only the current idea after a brainstorm on another idea", { timeout: 90_000 }, async t => {
   const answer = "Private reply for the first idea";
-  const browser = await openGoalBrowser(t, "user", undefined, async () => answer, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
+  const browser = await openProject(t, async () => answer, { projectPlugins: ["lingguang"], requireChrome: true });
   assert.ok(browser);
   const { web, projectId, navigate, command, origin, sessionId } = browser;
   const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, id);
   const create = async (title: string, body: string) => {
-    const { spark } = await web.post<{ spark: { id: string } }>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title, body });
+    const { spark } = await web.post<LingguangSparkDetail>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title, body });
     return `[data-lingguang-id="${spark.id}"]`;
   };
   const first = await create("Window", "South-facing"), second = await create("Lamp", "At sunset");
@@ -184,17 +185,16 @@ test("Lingguang attaches only the current idea after a brainstorm on another ide
 });
 
 test("Lingguang edits one field at a time and keeps multiline instructions when attaching an idea", { timeout: 100_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"], requireChrome: true });
   assert.ok(browser);
   const { web, projectId, navigate, command, origin, sessionId } = browser;
   const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, id);
   const path = `/projects/${projectId}/api/plugins/${id}/sparks`;
   const url = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
-  type Idea = { id: string; title: string; body: string };
   for (const [locale, width] of [["zh", 1440], ["en", 1024], ["ja", 390]] as const) {
     const title = "Window light\r\n  窓辺の光", body = "星期四\r\n  15:30";
-    const { spark } = await web.post<{ spark: Idea }>(path, { title, body });
-    const read = async () => (await web.get<{ spark: Idea }>(path + "/" + spark.id)).spark;
+    const { spark } = await web.post<LingguangSparkDetail>(path, { title, body });
+    const read = async () => (await web.get<LingguangSparkDetail>(path + "/" + spark.id)).spark;
     await browser.setViewport(width, 900);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${url}` }, sessionId));
     await browser.surfaceReady(id);
@@ -250,13 +250,13 @@ test("Lingguang edits one field at a time and keeps multiline instructions when 
 });
 
 test("91B-3 Lingguang: several sparks are picked in the list, a failed save is retried in place, and text and brainstorm are two views of one spark with nothing over what is being written", { timeout: 100_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"] });
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"] });
   assert.ok(browser);
   const { navigate, command, sessionId, projectId, origin } = browser;
   const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
   const text = pageText("en", "lingguang");
   const open = () => navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`)}` }, sessionId));
-  const api = async (path: string, body?: unknown) => evaluate<any>(`(async () => (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}${path}`)}, { method: ${JSON.stringify(body ? "POST" : "GET")}, headers: molisWorkControlHeaders()${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })).json())()`);
+  const api = async (path: string, body?: unknown) => evaluate<LingguangSparkDetail>(`(async () => (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}${path}`)}, { method: ${JSON.stringify(body ? "POST" : "GET")}, headers: molisWorkControlHeaders()${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })).json())()`);
   const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).checkVisibility()`;
   const left = (selector: string) => evaluate<number>(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().left`);
   const row = (spark: { id: string }) => `[data-lingguang-id="${spark.id}"]`;
@@ -460,10 +460,10 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
 });
 
 test("Lingguang keeps both menus readable and clickable when the side bar wraps", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"], requireChrome: true });
   assert.ok(browser);
   const { web, projectId, command, sessionId, navigate, origin } = browser;
-  const { spark } = await web.post<{ spark: { id: string } }>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title: "Dawn", body: "Light on the sill" });
+  const { spark } = await web.post<LingguangSparkDetail>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title: "Dawn", body: "Light on the sill" });
   const side = await pluginFrameBrowser(t, browser, id, `[data-side-body="plugin:${id}/side"] iframe`);
   await browser.setViewport(1440, 900);
   const url = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);

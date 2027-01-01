@@ -10,6 +10,7 @@ import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-syst
 import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
 import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { assertNumberContrast, luminance } from "./fixtures/skin-contrast.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -26,7 +27,7 @@ const folio = "folio@1";
 const standard = "garden-pottery@1";
 
 test("the shared stylesheet applies each skin's own colors to the page, previews and a separately pinned terminal", async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?settings=appearance` }, b.sessionId));
   const skins = installedAppearanceChoices().skins.filter(skin => skin.ref.id !== BASELINE_SKIN.ref.id);
@@ -87,7 +88,7 @@ function storedAppearance(home: string): { selection_json: string; updated_at: s
 }
 
 test("the personal plugin enable prompt follows the workbench theme and skin while it stays open", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const scheme = (value: string) => b.command("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" }],
@@ -121,7 +122,7 @@ test("the personal plugin enable prompt follows the workbench theme and skin whi
 });
 
 test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a look to use at once, the toast undoes it, and the Issues frame follows without reloading", { timeout: 140_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const issue = await issueView(t, b, "batch-16-appearance");
   const requests: string[] = [];
@@ -229,7 +230,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
 });
 
 test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the Home, with nothing to retry", { timeout: 75_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1024, 900);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/settings/appearance" }, b.sessionId));
@@ -293,7 +294,7 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
 });
 
 test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in place", { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const workbench = `${b.origin}/projects/${b.projectId}/?settings=appearance`;
   const navigate = (url: string) => b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
@@ -388,7 +389,7 @@ test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in pla
 });
 
 test("FSS-28 an old document preparation cannot repaint a newer Home selection", { timeout: 75_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1024, 900);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/settings/appearance" }, b.sessionId));
@@ -445,7 +446,7 @@ test("FSS-28 an old document preparation cannot repaint a newer Home selection",
 });
 
 test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three widths in three languages and both themes", { timeout: 150_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   const capture = await issueView(t, b, "batch-16-appearance");
   for (const width of [1440, 1024, 390]) for (const language of ["zh", "en", "ja"]) for (const theme of ["light", "dark"]) {
@@ -483,7 +484,7 @@ test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three
 });
 
 test("FSS-20 FSS-35 after switching language the look in use is named in that language", { timeout: 75_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/locale?lang=zh&next=%2Fsettings%2Fappearance` }, b.sessionId));
@@ -523,7 +524,7 @@ test("FSS-20 FSS-35 after switching language the look in use is named in that la
 });
 
 test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", { timeout: 50_000 }, async t => {
-  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, { chrome });
+  const b = await openGoalBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
   assert.ok(b);
   const english = "a[data-ui-language=en]";
   await b.setViewport(1024, 900);
@@ -557,7 +558,7 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
 });
 
 test("the project chooser shows a readable background task count that matches the list it opens", async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["coding"] });
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["coding"] });
   if (!b) return;
   assert.ok(b.projectId);
   const library = codingLibrary(b.homeDirectory, b.projectId), at = new Date().toISOString();

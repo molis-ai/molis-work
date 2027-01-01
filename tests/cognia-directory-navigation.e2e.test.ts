@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { COGNIA_PLUGIN_ID, type Draft, type Material } from "@molis-ai/molis-work-plugin-cognia";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { captureIndex } from "./fixtures/reading-index.js";
 
-const chrome = sharedGoalChrome();
 const row = (item: Material) => `[data-cognia-id="${item.id}"]`;
 const entry = (item: Material) => `[data-directory-list] [data-directory-plugin="${COGNIA_PLUGIN_ID}"][data-directory-row="${item.id}"]`;
 const current = `JSON.parse(document.querySelector('[data-assistant-context]')?.dataset.assistantContext || '{}').object`;
@@ -18,9 +17,9 @@ const body = "[data-cognia-editor] textarea[name=body]";
 const reading = "document.querySelector('[data-cognia-reading]').innerText";
 const shown = (item: Material) => `${visible(back)} && ${current}?.id === "${item.id}" && ${current}?.version?.startsWith("${item.revision}:")`;
 
-async function libraryPage(t: TestContext, completion: Parameters<typeof openGoalBrowser>[3] = null) {
+async function libraryPage(t: TestContext, completion: Parameters<typeof openProject>[1] = null) {
   requiredHeadlessTestBrowser();
-  const browser = await openGoalBrowser(t, "user", undefined, completion, undefined, undefined, { chrome, projectPlugins: ["cognia"] });
+  const browser = await openProject(t, completion, { projectPlugins: ["cognia"] });
   assert.ok(browser);
   const project = `/projects/${browser.projectId}/`;
   const library = project + `api/plugins/${COGNIA_PLUGIN_ID}/library`;

@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
+const openGallery = (t: TestContext) => openBoardBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
 
 test("the role gallery shows the four source levels and the active choice at wide and narrow widths", { timeout: 60_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { evaluate, navigate, command, sessionId, waitFor, origin } = b;
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#source-ladder` }, sessionId));
@@ -29,7 +34,7 @@ test("the role gallery shows the four source levels and the active choice at wid
 });
 
 test("UXP-05: a folded split list can be reopened on a narrow stage without losing the wide layout", { timeout: 60_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
   await b.setViewport(1600, 960);
@@ -78,7 +83,7 @@ test("UXP-05: a folded split list can be reopened on a narrow stage without losi
 });
 
 test("the selection bar follows the keyboard in the catalog and clearing returns to the selected row", { timeout: 60_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
   await b.setViewport(1160, 840);
@@ -111,7 +116,7 @@ test("the selection bar follows the keyboard in the catalog and clearing returns
 });
 
 test("scrolling over a framed specimen reaches the bottom of the board without trapping the wheel", { timeout: 60_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
   await b.setViewport(1100, 580);
@@ -147,7 +152,7 @@ test("scrolling over a framed specimen reaches the bottom of the board without t
 });
 
 test("the gallery keeps references reachable and previews edits without changing the rest of the board", { timeout: 100_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
   const open = async (query: string) => {
@@ -240,7 +245,7 @@ test("the gallery keeps references reachable and previews edits without changing
 });
 
 test("the work-line gallery keeps examples in place and exposes the full conversation on a phone", { timeout: 80_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
   await b.setViewport(1020, 960);
@@ -341,7 +346,7 @@ test("the work-line gallery keeps examples in place and exposes the full convers
 });
 
 test("the collaboration gallery keeps decision and context text readable on its tinted backgrounds", { timeout: 60_000 }, async t => {
-  const b = await openBoardBrowser(t, "empty", undefined, null);
+  const b = await openGallery(t);
   if (!b) return;
   const { navigate, command, sessionId, origin, evaluate, waitFor, click } = b;
   await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=platform&lang=zh#collab` }, sessionId));

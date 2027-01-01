@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 test("the market cover fits its space, keeps hidden actions out of the grid and acknowledges an added plugin", { timeout: 240_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: [] });
+  const b = await openProject(t, null, { projectPlugins: [] });
   if (!b) return;
   const { command, sessionId, setViewport, navigate, origin, projectId, waitFor, click, evaluate } = b;
   const open = (path: string) => navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
@@ -152,7 +152,7 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
 });
 
 test("the judgment editor scrolls its fields with the previous and next actions still in view", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user");
+  const b = await openProject(t);
   if (!b) return;
   await b.setViewport(1024, 584);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/settings/judgment-rules?project=" + b.projectId }, b.sessionId));

@@ -4,13 +4,14 @@ import test, { type TestContext } from "node:test";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 
-const chrome = sharedGoalChrome(), PAGES = builtinPluginUuid("pages"), DATASET = builtinPluginUuid("dataset");
+const PAGES = builtinPluginUuid("pages"), DATASET = builtinPluginUuid("dataset");
 const PANEL = "[data-bar-panel=publish]", CIRCLE = "[data-bar-menu=publish]";
 
 async function workbench(t: TestContext) {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "dataset"] });
+  const b = await openProject(t, null, { projectPlugins: ["pages", "dataset"] });
   if (!b) return null;
   await b.setViewport(1440, 900);
   for (const plugin of [PAGES, DATASET]) await enablePersonalPlugin(b.web, plugin);

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import vm from "node:vm";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { MiniElement } from "./mini-element.js";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { MiniElement } from "./mini-element.js";
 import { pageClientScript } from "./page-client-script.js";

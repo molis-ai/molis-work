@@ -75,8 +75,8 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await waitFor(`!${shown("[data-notifications]")}`);
     toggled.add("[data-bar-notices]");
   };
-  const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 60], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 30],
-    ["open and close the Assistant, its list, side and bell", assistant, 30]];
+  const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 10], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 10],
+    ["open and close the Assistant, its list, side and bell", assistant, 10]];
   for (const [name, run, times] of cases) {
     // Twice first: the first runs build what is kept for good (compiled code, the panes' first frames).
     await run(true); await run(true);
@@ -84,13 +84,13 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     for (let i = 0; i < times; i++) await run();
     const after = await measure();
     t.diagnostic(`${name} ×${times}: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
-    // What is on screen when it is counted (a pane's frame, a tip) moves the node count by a hundred or so, whatever the count.
-    assert.ok(after.nodes <= before.nodes + 200, `${name} ×${times}: nodes ${before.nodes} → ${after.nodes}`);
-    assert.ok(after.listeners <= before.listeners + 10, `${name} ×${times}: listeners ${before.listeners} → ${after.listeners}`);
-    // With the counting's own handles let go (fixtures/dom-counters.ts) every repeat here measures flat; the margin is for
-    // slower machines. Before the fix, each split and close kept an array (and its object and strings) for good: 40 of them
-    // gave 48 more, so 60 give about 70. Plain objects are not checked: caches the engine keeps for a while move their count by a hundred either way.
-    assert.ok(after.arrays - before.arrays < 40, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
+    // On the CI runner the counts came back exactly the same after 10, 20 … 60 rounds (2027-01-01), so ten rounds and a narrow margin
+    // find a smaller leak than sixty rounds and a wide one: three nodes, one listener in ten rounds, or one array a round.
+    assert.ok(after.nodes <= before.nodes + 30, `${name} ×${times}: nodes ${before.nodes} → ${after.nodes}`);
+    assert.ok(after.listeners <= before.listeners + 1, `${name} ×${times}: listeners ${before.listeners} → ${after.listeners}`);
+    // Before the fix, each split and close kept an array (and its object and strings) for good: 12 more after ten rounds.
+    // Plain objects are not checked: caches the engine keeps for a while move their count by a hundred either way.
+    assert.ok(after.arrays - before.arrays < 8, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
   }
   // Notices can be opened from the personal menu even when none are waiting.
   assert.ok(toggled.has("[data-bar-notices]") && toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);

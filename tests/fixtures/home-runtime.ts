@@ -20,6 +20,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { closeInOrder, type CleanupStep } from "./ordered-cleanup.js";
 import { testPluginUuid } from "./plugin-uuids.js";
 import { setServiceSwitch } from "./runtime-grants.js";
 
@@ -60,24 +61,43 @@ async function within(name: string, operation: Promise<unknown>) {
   finally { clearTimeout(timer); }
 }
 
+type HomeRuntime = { home: string; host?: MolisWorkLocalHost; server?: ReturnType<typeof createSingleHomeTestWebServer> };
+const runtimesOf = new WeakMap<TestContext, HomeRuntime[]>();
+
+/**
+ * Everything one test serves closes in one hook, the latest first, and only then are the Homes removed. A test may open the same Home again
+ * after a stop: with a hook for each, the first one's would remove the Home under the Host still serving it, and since Node runs no later
+ * hook once one has failed, that Host would then never close and would keep the test file from ending.
+ */
+function closesWithTest(t: TestContext, runtime: HomeRuntime) {
+  const held = runtimesOf.get(t);
+  if (held) { held.push(runtime); return; }
+  const runtimes = [runtime];
+  runtimesOf.set(t, runtimes);
+  t.after(async () => {
+    runtimesOf.delete(t); // one served from here on, by a test that ran out of time, gets a hook of its own
+    const steps: CleanupStep[] = [];
+    const step = (name: string, release: () => unknown) => steps.push([name, () => within(name, Promise.resolve(release()))]);
+    for (const one of runtimes.toReversed()) {
+      step("HTTP server", () => {
+        const { server } = one;
+        if (!server?.listening) return;
+        const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        server.closeAllConnections(); return closed;
+      });
+      step("Local Host", () => one.host?.close());
+    }
+    for (const home of new Set(runtimes.map(one => one.home))) step("temporary Home", () => rm(home, { recursive: true, force: true }));
+    await closeInOrder("Home runtime fixture cleanup", steps);
+  });
+}
+
 /** An isolated Host behind the actual desktop HTTP composition, with the Catalog's directory list. No store writes or grant shortcuts. */
 export async function serveHomeRuntime(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}, webOptions: Pick<WebServerOptions, "chooseDirectory" | "webSessions" | "cloudImLease" | "voiceHelper"> = {}) {
-  const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "home-runtime-"));
-  let host: MolisWorkLocalHost | undefined, server: ReturnType<typeof createSingleHomeTestWebServer> | undefined;
-  t.after(async () => {
-    const failures: unknown[] = [];
-    const closeServer = () => {
-      if (!server?.listening) return;
-      const closed = new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
-      server.closeAllConnections(); return closed;
-    };
-    for (const [name, cleanup] of [["HTTP server", closeServer], ["Local Host", () => host?.close()], ["temporary Home", () => rm(home, { recursive: true, force: true })]] as const) {
-      try { await within(name, Promise.resolve(cleanup())); } catch (error) { failures.push(error); }
-    }
-    if (failures.length) throw new AggregateError(failures, "Home runtime fixture cleanup failed");
-  });
+  const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "home-runtime-")), runtime: HomeRuntime = { home };
+  closesWithTest(t, runtime);
   const workspaceFor = options.workspaceFor;
-  host = new MolisWorkLocalHost({
+  const host = runtime.host = new MolisWorkLocalHost({
     homeDirectory: home, completeText: null,
     // A supplied single-folder port remains the authority; explicit list options below still win, including an intentional undefined.
     workspacesFor: workspaceFor
@@ -87,8 +107,8 @@ export async function serveHomeRuntime(t: TestContext, options: NonNullable<Cons
   });
   const withCatalog: typeof withMolisWorkProjectCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const token = randomUUID();
-  server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken: token, ...webOptions });
-  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+  const server = runtime.server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken: token, ...webOptions });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`, web = new LocalHostHttpClient({ origin, controlToken: token });
   return { home, host, server, origin, token, web,

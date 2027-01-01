@@ -5,7 +5,7 @@ import test from "node:test";
 import type { StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { every, found, library, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
+import { every, found, library, type Money, moves, ONCE, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
 
@@ -36,10 +36,13 @@ test("the platform counts for itself which rows came along, step by step, whatev
   assert.deepEqual(await wrong({ start: moves(undefined, `await db.transaction((tx: any) => tx.run("DELETE FROM entries_2 WHERE id = 'r1'"));`) }), [{ ...left, count: 1, at: [1] }], "it is said to be there and is not");
   assert.deepEqual(await wrong({ start: "" }), [{ ...left, count: 5, at: [1, 2, 3, 4, 5] }], "a step that is only declared");
   assert.deepEqual(await wrong({ start: "", partition: { moved: [{ ...ONCE, from: "ENTRIES" }] } }), [{ ...left, table: "ENTRIES", count: 5, at: [1, 2, 3, 4, 5] }], "for SQLite that is the same table");
-  assert.partialDeepStrictEqual(await h.next({ ...v2, partition: { moved: [{ ...ONCE, to: "Entries_2" }] }, start: moves().replace('"to":"entries_2"', '"to":"Entries_2"') }), { ok: true, alike: true });
+  assert.partialDeepStrictEqual(await h.next({ ...v2, partition: { moved: [{ ...ONCE, from: "ENTRIES", to: "Entries_2" }] }, start: moves() }), { ok: true, alike: true });
   // By a declared step too, what comes twice is known: it copies what has a record already.
-  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, every) })), [{ code: "row-came-back", table: "entries_2" }]);
-  assert.partialDeepStrictEqual(found(await h.next({ ...v2, start: moves(undefined, `await db.transaction((tx: any) => tx.run("UPDATE entries SET amount = 0 WHERE id = 'r2'"));`) })), [{ code: "old-table-written", table: "entries", count: 2 }, { code: "no-way-back", capability_id: "money.list" }]);
+  const again = `await db.transaction((tx: any) => { for (const id of ${JSON.stringify(SPENT.map(([id]) => id))}) tx.run("INSERT OR IGNORE INTO entries_2 (id, title, amount) VALUES (?, 'Again', 1)", [id]); });`;
+  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, again) })), [{ code: "row-came-back", table: "entries_2" }]);
+  // Beside the copying it gets to nothing of the old table, so it cannot do that from there.
+  assert.deepEqual(found(await h.next({ ...v2, start: moves(undefined, every) })), [{ code: "start-failed", kind: "forbidden" }]);
+  assert.partialDeepStrictEqual(found(await h.next({ ...v2, start: moves().replace("=> { tx.run(", `=> { tx.run("UPDATE entries SET amount = 0 WHERE id = 'r2'"); tx.run(`) })), [{ code: "old-table-written", table: "entries", count: 2 }, { code: "no-way-back", capability_id: "money.list" }]);
   assert.deepEqual(found(await h.next({ ...v2, schema: V2.replace("currency TEXT", "currency TEXT, CHECK (id LIKE 'r%')"), start: moves() })), [{ code: "row-refused", table: "entries_2" }]);
 
   // The second version in use, and a row of the first that has not come along yet, as in a space nobody opened since. The third has to know both steps.
@@ -101,7 +104,7 @@ test("what taking an entry out cannot tell for sure is named and stops nothing",
   // It comes over two steps, the first once and the second again at every start: what is taken out of the last table is in the one before it.
   const twice = `${moves()} ${at(`tx.run("INSERT OR IGNORE INTO entries_3 (id, title, amount, note) SELECT id, title, amount, note FROM entries_2");`)}`;
   assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE] }, start: twice }), [true, false, [{ code: "entry-came-back", table: "entries_3" }]]);
-  assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE, TWICE] }, start: `${third.start} ${twice}` }), [false, false, [{ code: "row-came-back", table: "entries_3" }]]);
+  assert.deepEqual(await seen({ schema: THREE, table: "entries_3", partition: { moved: [ONCE, TWICE] }, start: `${third.start} ${twice}` }), [false, false, [{ code: "start-failed", kind: "forbidden" }]]);
   // One under the other in the same table, three deep, goes with all that is under it.
   assert.deepEqual(await seen({ schema: `${V1}; CREATE TABLE IF NOT EXISTS entries_2 (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT, up TEXT REFERENCES entries_2(id))`, table: "entries_2", partition: { moved: [ONCE] },
     start: `${moves()} ${at(`tx.run("UPDATE entries_2 SET up = 'r1' WHERE id = 'r2' AND up IS NULL"); tx.run("UPDATE entries_2 SET up = 'r2' WHERE id = 'r3' AND up IS NULL");`)}` }), [true, true, []]);

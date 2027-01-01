@@ -101,8 +101,6 @@ export interface SandboxSpaceOptions {
   readonly buildUuid: string;
   /** Whose model the sandboxed plugins ask; none leaves them without one, as on a computer where no model is set up. */
   readonly home?: PluginPlatformHome;
-  /** Each table of its own that a statement of a plugin here goes to, by its folded name, and the column where it reads one. */
-  touched?(table: string, column?: string): void;
   /** A plugin said what went stale. */
   changed(pluginUuid: string, target: InvalidateTarget): void;
   /**
@@ -342,7 +340,7 @@ export class SandboxSpace {
     }
     if (manifest.databases?.partition) {
       const database = openPartitionPluginDatabase(this.#scope(context), this.options.data, manifest,
-        permission => context.requireGrant(permission), context, undefined, undefined, undefined, this.options.touched);
+        permission => context.requireGrant(permission), context);
       services.database = database.client;
       member.releases.push(() => database.close());
     }

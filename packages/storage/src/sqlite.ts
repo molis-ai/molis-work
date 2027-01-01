@@ -174,17 +174,6 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
     return keys.filter(key => found.has(key));
   }
 
-  /** The keys of one operation that were recorded later than one record of another. */
-  recordedLaterThan(projectId: string, actorId: string, operation: string, than: { readonly operation: string; readonly key: string }): string[] {
-    return (this.db
-      .prepare(`
-        SELECT idempotency_key FROM idempotency_records
-        WHERE project_id = ? AND actor_id = ? AND operation = ? AND created_at > (
-          SELECT created_at FROM idempotency_records WHERE project_id = ? AND actor_id = ? AND operation = ? AND idempotency_key = ?)
-      `)
-      .all(projectId, actorId, operation, projectId, actorId, than.operation, than.key) as Row[]).map(row => text(row.idempotency_key));
-  }
-
   putIdempotency(input: {
     projectId: string;
     actorId: string;

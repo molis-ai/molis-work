@@ -31,7 +31,10 @@ function identifier(name: string): string {
  */
 export const movedOperation = ({ from, to }: Pick<RowMove, "from" | "to">): string => `moved:${from}:${to}`.toLowerCase();
 
-/** The key under which a step's first run is recorded, with the ids of the rows that did not get through then. */
+/** The one statement that asks an old table which rows there are to copy. The platform knows it by its text, and no other gets there outside a copying. */
+export const movedKeys = ({ from, key }: Pick<RowMove, "from" | "key">): string => `SELECT ${identifier(key)} AS id FROM ${identifier(from)} ORDER BY ${identifier(key)}`;
+
+/** The key under which a step's first run is recorded. */
 export const FIRST_RUN = "first";
 /** The name under which it is recorded that a step has run (`FIRST_RUN`), and that it went through whole. */
 export const movedRuns = (step: Pick<RowMove, "from" | "to">): string => movedOperation(step).replace("moved:", "moved-all:");
@@ -80,7 +83,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
   const operation = movedOperation(move);
 
   // Beside the rows, what was gone through whole: a start with the same old rows as then asks once and not for each. `first` is there after the first run.
-  const all = database.all(`SELECT ${key} AS id FROM ${from} ORDER BY ${key}`).map(row => row.id!);
+  const all = database.all(movedKeys(move)).map(row => row.id!);
   // A row without an id is left out by itself, however many there are.
   const named = all.filter(id => id !== null);
   if (new Set(named.map(String)).size < named.length) throw new TypeError(`Two rows of ${move.from} have the same ${move.key}: name a column that tells its rows apart`);
@@ -106,6 +109,8 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
     failed = [];
     for (const ids of batches(waiting)) {
       const batch = await database.transaction(transaction => {
+        // Asking this is what lets a transaction to the old tables: the platform keeps all else of the plugin's from them (S-plugin-earlier-version).
+        transaction.requests.doneOf(operation, ids.map(String));
         const among = sqlPlaceholders(ids.length), rows = new Map(transaction.all(`SELECT * FROM ${from} WHERE ${key} IN (${among})`, ids).map(row => [String(idIn(row, move.key)), row]));
         const there = new Set(first ? transaction.all(`SELECT ${toKey} AS id FROM ${to} WHERE ${toKey} IN (${among})`, ids).map(row => String(row.id)) : []);
         // A row stays among these until it is known to be recorded.
@@ -155,7 +160,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
     waiting = failed.map(row => row.id);
   }
   await database.transaction(transaction => {
-    for (const named of failed.length === 0 ? [FIRST_RUN, these] : [FIRST_RUN]) transaction.requests.once({ operation: runs, key: named, input: null }, () => named === FIRST_RUN ? failed.map(row => row.key) : null);
+    for (const named of failed.length === 0 ? [FIRST_RUN, these] : [FIRST_RUN]) transaction.requests.once({ operation: runs, key: named, input: null }, () => null);
   });
   return { moved, failed: failed.map(({ key: id, error }) => ({ key: id, error })) };
 }

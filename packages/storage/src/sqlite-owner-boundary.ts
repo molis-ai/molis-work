@@ -18,10 +18,10 @@ const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count
   'json json_array json_array_length json_error_position json_extract json_insert json_object json_patch json_pretty json_quote json_remove json_replace json_set json_type json_valid json_group_array json_group_object jsonb jsonb_array jsonb_extract jsonb_insert jsonb_object jsonb_patch jsonb_remove jsonb_replace jsonb_set jsonb_group_array jsonb_group_object -> ->>').split(' '));
 
 /**
- * SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. `touched` hears of every one of
- * `tables` that a statement goes to, by its folded name, and of the column where it reads one (`""` where it only counts).
+ * SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. `closed`: why a statement does not get to
+ * one of `tables` now, by its folded name, all the same.
  */
-export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), touched?: (table: string, column?: string) => void): PluginSqlExecution {
+export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), closed?: (table: string, sql: string) => Error | undefined): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
     throw new ActionError('actions.service_unavailable', 'SQLite statement authorization requires Node 24.10 or later', { text_key: 'common.error.unavailable' });
   }
@@ -59,12 +59,13 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
     const {schema, schemaOrigins, jsonTables, trusted} = mainSchema();
     // Attached and temporary schemas carry their own numbers and can come and go, so they are read for every statement.
     const unambiguous = unambiguousMainTables(db, schema);
+    let refused: Error | undefined;
     const authorize: Authorizer = (action, first, second, database, origin) => {
       const denied = codes.SQLITE_DENY!, allowed = codes.SQLITE_OK!;
       // Only the exact baseline trigger checked above may reach the platform journal; package-created views/triggers do not inherit it.
       if (origin && schemaOrigins.has(fold(origin)) && !trusted.has(fold(origin)) && !businessTriggers.has(origin)) return denied;
       const technical = origin !== null && trusted.has(fold(origin));
-      if (touched && first && own.has(fold(first))) touched(fold(first), action === codes.SQLITE_READ ? fold(second ?? '') : undefined);
+      if (!technical && first && own.has(fold(first)) && (refused ??= closed?.(fold(first), sql))) return denied;
       if (action === codes.SQLITE_SELECT) return allowed;
       if (action === codes.SQLITE_FUNCTION) return second && safeFunctions.has(fold(second)) ? allowed : denied;
       if (action === codes.SQLITE_READ) {
@@ -80,6 +81,7 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
     };
     active = true;
     try { db.setAuthorizer(authorize); return execute(); }
+    catch (error) { throw refused ?? error; }
     finally { try { db.setAuthorizer(null); } finally { active = false; } }
   };
 }

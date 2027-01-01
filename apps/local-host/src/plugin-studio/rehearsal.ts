@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import type { ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginEarlierKept } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
 import { isDifference, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
@@ -11,7 +10,6 @@ import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { type Answer, answered, type Answers, compareAnswers, declaredFields, type Entry, places, readAll, type RehearsedFinding, spot, type Told, type Unsteady, unsteadyIn } from "../plugin-answers.js";
 import { fold, hasTable, type Library, onlyKey, quoted, recorded, rowsLeft, rowsOf, stepsOf } from "../plugin-rows.js";
-import { inputsFor, samplesOf, saysNothing } from "./made-inputs.js";
 import { copyAgain, type PluginCopy } from "./sandbox-copy.js";
 import { raced, type SandboxPlugin, SandboxSpace } from "./sandbox-space.js";
 
@@ -170,15 +168,12 @@ function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean
 
 // ---- the versions on a copy ------------------------------------------------------------------------------------------------------------
 
-/** An entry by which the plugin reminds the person. Its own work (`work`) is not begun on a copy. */
-const isReminder = ({ work, entry_key }: { readonly work?: unknown; readonly entry_key: string }) => !work && entry_key !== OVERVIEW_REFRESH_ENTRY_KEY;
-
 /** A version running on a copy. */
 class OnCopy {
   readonly #space: SandboxSpace;
   #plugin!: SandboxPlugin;
-  constructor(private readonly copy: PluginCopy, private readonly options: OnCopyOptions, touched?: (table: string, column?: string) => void) {
-    this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, ...(touched ? { touched } : {}), changed: () => undefined });
+  constructor(private readonly copy: PluginCopy, private readonly options: OnCopyOptions) {
+    this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, changed: () => undefined });
   }
 
   async start(definition: PluginDefinition, meanwhile?: () => void): Promise<void> {
@@ -202,40 +197,26 @@ class OnCopy {
     return readAll(this.#plugin.definition.manifest, (capability_id, input) => this.ask(capability_id, input), only);
   }
 
-  /** Which of the reminders that have not come yet it still speaks for. */
+  /** Which of the reminders that have not come yet it still speaks for. Its own work (`work`) and what waits for a change is not begun here. */
   async reminders(): Promise<readonly boolean[]> {
-    const { copy: { space: { partition_id } }, options: { install_id } } = this, entries = this.#due();
+    const { copy: { home, space: { partition_id } }, options: { install_id } } = this, due = openDueRegistry(home), entries = [];
+    try {
+      for (let cursor: string | undefined; ;) {
+        const page = due.entries({ partition_id, install_id, source: "plugin", ...(cursor ? { cursor } : {}) });
+        entries.push(...page.items);
+        if (!page.next_cursor) break;
+        cursor = page.next_cursor;
+      }
+    } finally { due.close(); }
     const { contribution, definition: { manifest } } = this.#plugin, spoken: boolean[] = [];
-    for (const { entry_key, due_at } of entries.filter(isReminder)) {
+    for (const { entry_key, due_at, work } of entries) {
+      if (work || entry_key === OVERVIEW_REFRESH_ENTRY_KEY) continue;
       const { signal } = this.options, limit = AbortSignal.timeout(READ_MS), either = signal ? AbortSignal.any([signal, limit]) : limit;
       const told = await raced(Promise.resolve(outsidePluginAction(() => contribution.onDue?.({ entry_key, due_at, source: "plugin", late: false, delivered_at: new Date().toISOString() },
         { project_id: partition_id, plugin_id: manifest.plugin_uuid, install_id, signal: either, beforeEffect: () => either.throwIfAborted() }))), either).catch(() => { signal?.throwIfAborted(); return undefined; });
       spoken.push(Boolean(told?.reminder));
     }
     return spoken;
-  }
-
-  /**
-   * Whether it does anything without one of its actions being called that is not tried here: in a job it declares, by what it brings, in work of its own that is
-   * to come, or on a reminder where there is none to try it with.
-   */
-  byItself(): boolean {
-    const { contribution, definition: { manifest } } = this.#plugin, due = this.#due();
-    return Boolean(manifest.background?.jobs.length) || BY_ITSELF.some(name => { const one = contribution[name]; return typeof one === "function" || one !== undefined && Object.keys(one).length > 0; })
-      || due.some(({ work }) => work) || contribution.onDue !== undefined && !due.some(isReminder);
-  }
-
-  /** What is still to come of its own. */
-  #due() {
-    const { copy: { home, space: { partition_id } }, options: { install_id } } = this, due = openDueRegistry(home), entries = [];
-    try {
-      for (let cursor: string | undefined; ;) {
-        const page = due.entries({ partition_id, install_id, source: "plugin", ...(cursor ? { cursor } : {}) });
-        entries.push(...page.items);
-        if (!page.next_cursor) return entries;
-        cursor = page.next_cursor;
-      }
-    } finally { due.close(); }
   }
 
   /** A row more of each table the person handed to this draft. */
@@ -262,62 +243,6 @@ async function saysNow(copy: PluginCopy, options: OnCopyOptions): Promise<Told |
     let restless: ReadonlySet<string> = new Set();
     try { await here.start(options.installed); restless = new Set(resized(answers, await here.answers())); } catch { options.signal?.throwIfAborted(); }
     return { answers, ids, unsteady, restless, reminders: await here.reminders() };
-  } finally { await here.close(); options.discard(own.home); }
-}
-
-/** What the platform hands a running plugin, or begins in it, without one of its actions being called. Of these only its reminders are tried here. */
-const BY_ITSELF = ["routes", "sources", "accounts", "web_search", "documents", "recent_mail", "site_readers", "sync", "onEvent", "onUpstreamReady", "onContinue"] as const satisfies readonly (keyof PluginContribution)[];
-
-/**
- * Why old tables are not to be emptied: the installed version still goes to one, or nothing tells whether it does. By the action where it is one's;
- * `background`: what it does without one being called.
- */
-export type StillNeeded = Pick<PluginEarlierKept["held"][number], "capability_id" | "background"> & { readonly reason: "still_read" | "untold" };
-
-/**
- * Whether the installed version has any use left for the tables its steps copy from, once `empty` ran on its library (S-plugin-earlier-version): found out
- * on a copy, where SQLite says to which tables each statement goes. Every action is called, with what its schema takes and a few rows of its tables; what a
- * read says is held against what it says now as well. One use is enough and is told alone; otherwise all of which nothing tells. `copy` is left as it is.
- */
-export async function stillNeeded(copy: PluginCopy, options: Omit<RehearsalOptions, "next" | "tables">, empty: (library: string) => void): Promise<readonly StillNeeded[]> {
-  const { installed: { manifest }, signal } = options, steps = stepsOf(manifest), before = await saysNow(copy, options);
-  if (!before) return [{ reason: "untold" }];
-  const tables = samplesOf(copy.library, [...Object.keys(manifest.databases?.partition ? describeSqliteBaseline(manifest.databases.partition).tables : {}), ...steps.map(({ from }) => from)]);
-  const own = await copyAgain(copy, options.folder());
-  if (existsSync(own.library)) empty(own.library);
-  // As it starts it looks which rows there are to copy (`moveRows`). Whatever else it takes from them then, it can say for as long as it runs.
-  let starting = true, used = false;
-  const here = new OnCopy(own, options, (table, column) => { const old = steps.filter(({ from }) => fold(from) === table); if (old.length && !(starting && old.some(({ key }) => fold(key) === column))) used = true; });
-  try {
-    try { await here.start(options.installed); } catch { signal?.throwIfAborted(); return [{ reason: "still_read" }]; }
-    if (used) return [{ reason: "still_read" }];
-    starting = false;
-    const had = new Set([...before.answers].flatMap(([id, answer]) => answered(answer) ? [id] : [])), now = await here.answers(had);
-    for (const capability_id of had) {
-      const was = before.answers.get(capability_id) as Answer, said = now.get(capability_id);
-      if (!answered(said) || compareAnswers(capability_id, was, said, before, new Set()).some(found => isDifference(found) && found.code !== "entries-added")
-        || [...was.lists].some(([at, entries]) => entries.length && !said.lists.get(at)?.length)) return [{ reason: "still_read", capability_id }];
-    }
-    // By which of them, is told below; one that goes there once and keeps what it found does not do so again.
-    const once = used, untold: StillNeeded[] = here.byItself() ? [{ reason: "untold", background: true }] : [];
-    // Reads first, and what takes things away last: what one does to the copy is not what the next is asked about.
-    const turn = ({ operation, action }: NonNullable<PluginManifest["actions"]>[number]) => operation === "query" ? 0 : action.effect === "destructive" ? 2 : 1;
-    for (const { capability_id, operation, action } of [...manifest.actions ?? []].sort((one, other) => turn(one) - turn(other))) {
-      const { inputs, takes, cut } = inputsFor(action.input_schema, tables);
-      let told = false;
-      used = false;
-      for (const input of inputs) {
-        const said = await here.ask(capability_id, input);
-        if (used) return [{ reason: "still_read", capability_id }];
-        // One that comes to no end is not waited for again with each of the others.
-        if ("refused" in said && said.refused === "timeout") { told = false; break; }
-        // A read that was told something and has nothing to say did not find what it was asked about.
-        if (!("refused" in said) && !(operation === "query" && takes && saysNothing(said.output))) told = true;
-      }
-      if (!told || cut) untold.push({ reason: "untold", capability_id });
-    }
-    await here.reminders();
-    return used || once ? [{ reason: "still_read" }] : untold;
   } finally { await here.close(); options.discard(own.home); }
 }
 

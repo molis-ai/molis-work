@@ -359,7 +359,7 @@ export {
   type PartitionStores,
   type PartitionStoresOptions,
 } from "./partition-stores.js";
-export { FIRST_RUN, movedOperation, movedRuns, moveRows, type MovedRows } from "./move-rows.js";
+export { FIRST_RUN, movedKeys, movedOperation, movedRuns, moveRows, type MovedRows } from "./move-rows.js";
 export type { RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { ObjectChanges } from "./object-changes.js";
 

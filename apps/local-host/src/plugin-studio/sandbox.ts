@@ -29,9 +29,8 @@ import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
 import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
-import { rehearseOn, type StillNeeded, stillNeeded } from "./rehearsal.js";
-import type { InstalledPlugin } from "../plugin-rows.js";
-import { type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
+import { rehearseOn } from "./rehearsal.js";
+import { copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 
@@ -381,7 +380,6 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #copies = new Map<string, Running>();
   readonly #rehearsals = new Map<string, Rehearsing>();
   readonly #told = new Map<string, Rehearsed>();
-  readonly #emptied = new Set<{ readonly control: AbortController; readonly tried: Promise<unknown> }>();
   #held = 0;
   readonly #stopping = new Set<Promise<void>>();
   readonly #queues = new Map<string, DraftQueue>();
@@ -518,33 +516,6 @@ class StudioSandbox implements StudioSandboxPort {
       this.#told.set(build_uuid, { draft, versions, view, otherwise });
       return view;
     } finally { discardSandboxDirs(own); await letGo(); }
-  }
-
-  /**
-   * Whether the installed version has any use left in each of these spaces for the tables that `empty` empties (S-plugin-earlier-version): found out on
-   * copies, as what an update does is.
-   */
-  stillNeeded(plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, readonly StillNeeded[]>> {
-    if (this.#closed) return Promise.reject(stopped());
-    const control = new AbortController(), either = signal ? AbortSignal.any([signal, control.signal]) : control.signal;
-    const tried = outsideCalls(async () => {
-      const release = installedCopy(this.#home, plugin.plugin_uuid), found = new Map<string, readonly StillNeeded[]>(spaces.map(({ partition_id }) => [partition_id, [{ reason: "untold" }]]));
-      if (!release) return found;
-      const own = this.#folders(plugin.plugin_uuid), folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true }), letGo = this.#holdCopies();
-      try {
-        const installed = codePackageDefinition(release, this.#onCopies);
-        for (const space of spaces) {
-          const into = folder();
-          try { found.set(space.partition_id, await stillNeeded(await copyPlugin(this.#home, plugin, space, into, either), { installed, install_id: plugin.install_id, buildUuid: plugin.plugin_uuid, locale: null, folder, discard, signal: either }, empty)); }
-          catch (error) { either.throwIfAborted(); hostLog.warn("studio", "earlier_not_tried", { kind: actionErrorKind(error) }, { plugin_id: plugin.plugin_uuid }); }
-          finally { discard(into); }
-        }
-        return found;
-      } finally { discardSandboxDirs(own); await letGo(); }
-    });
-    const going = { control, tried };
-    this.#emptied.add(going);
-    return tried.finally(() => { this.#emptied.delete(going); });
   }
 
   readRehearsal(buildUuid: string): StudioRehearsalView | null { return this.#told.get(buildUuid)?.view ?? null; }
@@ -737,8 +708,8 @@ class StudioSandbox implements StudioSandboxPort {
     this.#closed = true;
     this.#queues.clear();
     this.#told.clear();
-    for (const { control } of [...this.#rehearsals.values(), ...this.#emptied]) control.abort(stopped());
-    await Promise.allSettled([...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...Array.from(this.#emptied, ({ tried }) => tried), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
+    for (const { control } of this.#rehearsals.values()) control.abort(stopped());
+    await Promise.allSettled([...Array.from(this.#rehearsals.values(), ({ tried }) => tried), ...Array.from(this.#copies.values(), running => this.#remove(running)), ...this.#stopping, ...Array.from(this.#running.keys(), key => this.#drop(key))]);
     await this.#room.close();
     this.clearLeftovers();
   }
@@ -856,12 +827,6 @@ export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptio
   sandbox.clearLeftovers();
   sandboxes.bind(home, sandbox);
   return sandbox;
-}
-
-/** What only the Host itself asks of it. */
-export function tablesStillNeeded(home: string, plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, readonly StillNeeded[]>> {
-  pluginStudioSandboxFor(home);
-  return sandboxes.get(home)!.stillNeeded(plugin, spaces, empty, signal);
 }
 
 /** Returns the active sandbox preview handle for a Home (if a sandbox has been created), without mutating or creating one. */

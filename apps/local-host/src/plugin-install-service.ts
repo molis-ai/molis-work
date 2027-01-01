@@ -109,10 +109,9 @@ export interface PluginInstallPorts {
   read?(projectId: string, pluginId: string, capabilityId: string, input: object, signal: AbortSignal): Promise<unknown>;
   /** What the plugin keeps in this space (`plugin-trial.ts`). */
   kept?(projectId: string): TrialRenewalPorts<unknown>["kept"];
-  /** What is left of the version before (`plugin-earlier.ts`): told for an installation, asked for on a copy of each space, let go by its record, and emptied. */
+  /** What is left of the version before (`plugin-earlier.ts`): told for an installation, let go by its record, and emptied. */
   earlier?: {
     kept(record: PluginInstanceRecord, manifest: PluginManifest): PluginEarlierKept;
-    stillNeeded(record: PluginInstanceRecord, manifest: PluginManifest, spaces: PluginEarlierKept["spaces"], signal?: AbortSignal): Promise<ReadonlyMap<string, PluginEarlierKept["held"]>>;
     forget(projectId: string, record: PluginInstanceRecord, what: "previous" | "all", assertCurrent: () => void): Promise<void>;
     empty(record: PluginInstanceRecord, manifest: PluginManifest, assertCurrent: () => void): PluginEarlierKept["held"];
   };
@@ -729,23 +728,17 @@ export class PluginInstallService {
   }
 
   /**
-   * Clears it for good (S-plugin-earlier-version), where nothing keeps it and the installed version has no use for it any more; where nothing tells
-   * whether it has, only once the person has read of what. Once it has begun nobody goes back; what a space did not let go of then is told, and the same press
-   * goes on with it.
+   * Clears it for good (S-plugin-earlier-version), where nothing keeps it. Once it has begun nobody goes back; what a space did not let go of then is told,
+   * and the same press goes on with it.
    */
   async clearEarlier(input: PluginClearEarlierInput, projectId: string, caller: ActionExecutionContext): Promise<PluginEarlierKept> {
-    const first = this.#earlierOf(input), kept = first.earlier.kept(first.record, first.manifest);
-    if (!kept.clears) return kept;
-    // Tried with the installation let go: it may take a while, and what is found out is of the version, whatever comes into its tables meanwhile.
-    const needed = await first.earlier.stillNeeded(first.record, first.manifest, kept.spaces, caller.signal);
-    const held = kept.spaces.flatMap(({ project_id }) => (needed.get(project_id) ?? []).map(why => ({ ...why, project_id }))), read = new Set(input.despite);
-    if (held.some(({ reason, capability_id, background }) => reason !== "untold" || !read.has(capability_id ?? (background ? "background" : "")))) return { ...kept, clears: false, held };
     return this.ports.packages.withInstallation(input.plugin_id, async () => {
       this.#earlierOf(input);
       await caller.beforeEffect();
       const assertCurrent = () => { pluginPermissionSettingsDoor.entryOf(caller); assertInstallAuthority(caller); };
       assertCurrent();
       const { earlier, record, manifest } = this.#earlierOf(input), now = earlier.kept(record, manifest);
+      if (record.previous?.replaced_at !== input.replaced_at) throw installationChangedError();
       if (!now.clears) return now;
       await earlier.forget(projectId, record, "previous", assertCurrent);
       sweep(this.ports.packages, input.plugin_id);

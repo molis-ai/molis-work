@@ -3,7 +3,7 @@ import { declaresOnly, type PluginEarlierVersion, type PluginInstanceRecord, typ
 import type { PluginEarlierKept, PluginEarlierSpace } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FIRST_RUN, movedOperation, movedRuns } from "@molis-ai/molis-work-plugin-sdk";
 import { describeSqliteSchema, openSqliteConnection, readDatabaseSpace, readSqliteStore, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { requestedSince, requestKeys } from "./plugin-requests.js";
+import { requestKeys } from "./plugin-requests.js";
 import { fold, hasTable, type InstalledPlugin, type Library, libraryOf, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
 
 // What an installed plugin's version before leaves behind (batch 114-4, S-plugin-earlier-version): its package, and in every space the tables from which the
@@ -59,7 +59,7 @@ function movedIn(db: ReadOnly, library: Library, steps: readonly RowMove[]): Pic
 }
 
 /** Why the old tables of one library are not to be emptied; nothing where they may be. */
-function heldBy(db: ReadOnly, library: Library, steps: readonly RowMove[], wentBack: boolean): Pick<PluginEarlierKept["held"][number], "reason" | "table"> | undefined {
+function heldBy(db: ReadOnly, steps: readonly RowMove[], wentBack: boolean): Pick<PluginEarlierKept["held"][number], "reason" | "table"> | undefined {
   const { tables } = describeSqliteSchema(db), old = new Set(steps.map(({ from }) => fold(from)).filter(name => hasTable(db, name)));
   for (const [table, { columns, foreign_keys }] of Object.entries(tables)) {
     // Emptied, it would take along or leave hanging what refers to it.
@@ -69,12 +69,7 @@ function heldBy(db: ReadOnly, library: Library, steps: readonly RowMove[], wentB
     if (wentBack && key !== undefined && columns.some(({ name, type, pk }) => pk && fold(name) === fold(key) && /^integer$/iu.test(type))) return { reason: "numbered", table };
   }
   const trigger = (db.prepare("SELECT tbl_name AS name FROM sqlite_master WHERE type = 'trigger'").all() as { name: string }[]).find(({ name }) => old.has(fold(name)));
-  if (trigger) return { reason: "referred_to", table: trigger.name };
-  // A row came into it after the version first copied what was there: it puts new entries there itself, and it is no earlier table at all. One that was
-  // there and only got through later is none of these.
-  const still = wentBack ? undefined : steps.find(step => old.has(fold(step.from))
-    && requestedSince(journal(db), library.partition_id, library.plugin_uuid, movedOperation(step), { operation: movedRuns(step), key: FIRST_RUN }, outcome => new Set(Array.isArray(outcome) ? outcome.map(String) : [])));
-  return still && { reason: "still_read", table: still.from };
+  return trigger && { reason: "referred_to", table: trigger.name };
 }
 
 /** What there is of the version before, what of its data came along in each space, and what keeps the rest of it from being cleared. */
@@ -91,7 +86,7 @@ export function earlierKept(home: string, record: PluginInstanceRecord, manifest
         if (!found.tables.length) return;
         spaces.push({ ...space, ...found });
         if (found.state !== "moved") held.push({ reason: "not_all_moved", project_id: partition_id });
-        const why = heldBy(db, library, steps, record.went_back === "was");
+        const why = heldBy(db, steps, record.went_back === "was");
         if (why) held.push({ ...why, project_id: partition_id });
       });
     } catch {
@@ -127,7 +122,7 @@ export function clearEarlier(home: string, record: PluginInstanceRecord, manifes
       onLibrary(home, library, db => {
         const there = db as unknown as ReadOnly;
         emptyTables(db, steps, () => {
-          const why = movedIn(there, library, steps).state !== "moved" ? { reason: "not_all_moved" as const } : heldBy(there, library, steps, record.went_back === "was");
+          const why = movedIn(there, library, steps).state !== "moved" ? { reason: "not_all_moved" as const } : heldBy(there, steps, record.went_back === "was");
           if (why) { held.push({ ...why, project_id: partition_id }); throw new Held(); }
         });
       }, true);
@@ -136,9 +131,3 @@ export function clearEarlier(home: string, record: PluginInstanceRecord, manifes
   return held;
 }
 class Held extends Error {}
-
-/** The same on a copy, where nothing is asked first. */
-export function emptyLibrary(file: string, manifest: PluginManifest): void {
-  const db = openSqliteConnection(file, { fileMustExist: true });
-  try { emptyTables(db, stepsOf(manifest)); } finally { db.close(); }
-}

@@ -53,7 +53,7 @@ async function inUse(t: TestContext, first: Money = {}) {
     shown: async (space?: Parameters<typeof h.installed>[3]) => (await h.installed(id, "money.list", {}, space) as { items: { id: string }[] }).items.map(one => one.id),
     add: (entry: string, space?: Parameters<typeof h.installed>[3]) => h.installed(id, "money.add", { id: entry, title: entry, amount: 1 }, space),
     earlier: async () => (await post<PluginEarlierKept>("/installed/earlier", await named())).body,
-    clear: async (despite?: readonly string[]) => { const said = await post<PluginEarlierKept>("/installed/earlier/clear", { ...await named(), ...(despite ? { despite } : {}) }); assert.equal(said.status, 200, JSON.stringify(said.body)); return said.body; },
+    clear: async () => { const { previous, uninstall_target: target } = await row(), said = await post<PluginEarlierKept>("/installed/earlier/clear", { plugin_id: id, target, ...previous }); assert.equal(said.status, 200, JSON.stringify(said.body)); return said.body; },
     rows: (table: string, space?: string) => readSqliteStore(library(f.home, id, space), db => db.prepare(`SELECT id FROM "${table}" ORDER BY id`).all().map(one => one.id)),
     sql: (statement: string, space?: string) => { const db = openSqliteConnection(library(f.home, id, space)); try { db.exec(statement); } finally { db.close(); } },
   };
@@ -109,7 +109,7 @@ test("S-plugin-earlier-version only the person clears what is left, through the 
   await h.replace(SECOND);
   await h.installed(h.id, "money.list");
   h.sql("DELETE FROM entries_2 WHERE id = 'r3'");
-  const body = await h.named(), told = await h.earlier();
+  const body = { ...await h.named(), ...(await h.row()).previous }, told = await h.earlier();
   assert.deepEqual([told.clears, told.held, told.spaces.map(({ project_id, state, tables }) => [project_id, state, tables])], [true, [], [[PERSONAL_SPACE_PROJECT_ID, "moved", [{ table: "entries", to: "entries_2", rows: 5, left: 0 }]]]]);
   const path = "/installed/earlier/clear", refusedAt = async (given: object, headers?: Record<string, string>) => (await h.post(path, given, headers)).status >= 400;
   assert.equal(await refusedAt(body, { "x-molis-plugin-page": "page" }), true, "a plugin's own page");
@@ -193,96 +193,42 @@ test("S-plugin-earlier-version nothing is cleared that something else holds on t
   assert.deepEqual(h.rows("entries_2"), ALL);
 });
 
-/** One action more of the version's own. */
-const more = (id: string, body: string, input: object = {}, given: Parameters<typeof declaredAction>[1] = { query: true, permissions: ["money:read"] }): Money => {
-  const one = declaredAction(id, given);
-  return { actions: [{ ...one, action: { ...one.action, input_schema: { type: "object", ...input } } }], more: `{ capability_id: ${JSON.stringify(id)}, ${body} },` };
-};
-const WRITES = { permissions: ["money:write"] }, MONTH = { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" }, byId = { properties: { id: { type: "string" } }, required: ["id"] };
-/** What the old table alone has of an entry: its note, which this version does not copy. */
-const NOTE = 'db.get("SELECT note FROM entries WHERE id = ?", [id])?.note ?? null', LEAVES = { columns: "id, title, amount" };
-
-test("S-plugin-earlier-version nothing is cleared that the version still goes to, by whatever action and whatever it has to be told", slow, async t => {
-  const h = await inUse(t);
-  const keeps = async (change: Money, capability_id: string | undefined) => {
-    await h.replace({ ...SECOND, ...change });
-    await h.installed(h.id, "money.list");
-    // Nobody can want it in spite of this.
-    const said = await h.clear([...capability_id ? [capability_id] : [], "background"]);
-    assert.deepEqual([said.clears, said.held.map(one => [one.reason, one.capability_id])], [false, [["still_read", capability_id]]], capability_id);
-    assert.deepEqual([h.rows("entries"), h.record().previous !== undefined], [ALL, true]);
-  };
-  // The list is the new table's, and the page of one entry takes its note from the old one.
-  await keeps({ ...LEAVES, ...more("money.detail", `handle(_caller: any, { id }: any) { const row = db.get("SELECT id, title FROM entries_2 WHERE id = ?", [id]); return row ? { ...row, note: ${NOTE} } : null; }`, byId) }, "money.detail");
-  // Only for one of the parts it may be asked for.
-  await keeps({ ...LEAVES, ...more("money.part", `handle: (_caller: any, { id, part }: any) => ({ text: part === "note" ? ${NOTE} : id })`, { properties: { ...byId.properties, part: { enum: ["title", "note"] } }, required: ["id", "part"] }) }, "money.part");
-  // Only for an entry together with a month.
-  await keeps({ ...LEAVES, ...more("money.month", `handle(_caller: any, { id, month }: any) { if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) throw new Error("no month"); if (!db.get("SELECT id FROM entries_2 WHERE id = ?", [id])) return { note: null }; return { note: ${NOTE} }; }`,
-    { properties: { ...byId.properties, month: MONTH }, required: ["id", "month"] }) }, "money.month");
-  // Its entries have no id and say another time each time, so that two answers cannot be held against each other.
-  await keeps(more("money.old", `handle: () => ({ items: db.all("SELECT title FROM entries").map((row: any) => ({ ...row, at: Math.random() })) })`), "money.old");
-  await keeps(more("money.fix", `async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run("UPDATE entries SET title = title WHERE id = ?", [id])); return {}; }`, byId, WRITES), "money.fix");
-  // It took the notes along as it started, or as it was first asked anything, and goes nowhere afterwards.
-  const kept = more("money.detail", "handle: (_caller: any, { id }: any) => ({ note: notes?.get(id) ?? null })", byId), take = 'notes = new Map(db.all("SELECT id, note FROM entries").map((row: any) => [row.id, row.note]));';
-  await keeps({ ...LEAVES, ...kept, start: `let notes: any; ${take} ${moves()}` }, undefined);
-  await keeps({ ...LEAVES, start: `let notes: any; ${moves()}`, actions: [...kept.actions!, ...more("money.size", "").actions!], more: `${kept.more} { capability_id: "money.size", handle() { if (!notes) { ${take} } return { size: 1 }; } },` }, undefined);
+test("S-plugin-earlier-version what is copied from is closed to the version: no statement of its own gets there as it starts or later, and only the copying does", slow, async t => {
+  const h = await inUse(t), note = 'db.get("SELECT note FROM entries WHERE id = ?", [id])', byId = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+  const closed = (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden";
+  // It would have gone on to say all its life what it read then, and lost it once the old table is emptied.
+  for (const start of ['const notes = new Map(db.all("SELECT id, note FROM entries").map((row: any) => [row.id, row.note])); void notes;', 'db.get("SELECT count(*) AS count FROM entries");', 'await db.transaction((tx: any) => tx.run("DELETE FROM entries"));']) {
+    assert.equal((await h.put({ ...SECOND, start: `${moves()} ${start}` })).body.code, "actions.execution_failed", start);
+    assert.deepEqual(h.rows("entries"), ALL);
+    await h.back();
+  }
+  const own = ([id, body, query]: readonly [string, string, boolean]) => { const one = declaredAction(id, query ? { query: true, permissions: ["money:read"] } : { permissions: ["money:write"] });
+    return { declared: { ...one, action: { ...one.action, input_schema: byId } }, code: `{ capability_id: "${id}", ${body} },` }; };
+  const actions = ([["money.note", `handle: (_caller: any, { id }: any) => ({ note: ${note}?.note ?? null })`, true], ["money.both", 'handle: () => ({ all: db.all("SELECT * FROM entries_2 JOIN Entries USING (id)") })', true],
+    ["money.count", 'handle: () => ({ count: db.get("SELECT count(*) AS count FROM entries").count })', true],
+    ["money.fix", 'async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run("UPDATE entries SET title = title WHERE id = ?", [id])); return {}; }', false],
+    ["money.put", 'async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run("INSERT INTO entries (id, title, amount) VALUES (?, ?, 1)", [id + "x", id])); return {}; }', false]] as const).map(own);
+  await h.replace({ ...SECOND, actions: actions.map(({ declared }) => declared), more: actions.map(({ code }) => code).join("\n") });
+  assert.deepEqual([await h.shown(), h.rows("entries_2")], [ALL.slice(0, 2), ALL]);
+  for (const { declared } of actions) await assert.rejects(h.installed(h.id, declared.capability_id, { id: "r1" }), closed, declared.capability_id);
+  assert.deepEqual(h.rows("entries"), ALL);
+  // So nothing it says is any other once they are gone.
+  assert.deepEqual([(await h.clear()).held, h.rows("entries"), await h.shown(), h.rows("entries_2")], [[], [], ALL.slice(0, 2), ALL]);
 });
 
-test("S-plugin-earlier-version what nothing tells is named, and nothing is cleared until the person names it back", slow, async t => {
-  const h = await inUse(t, { schema: `${V1}; CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)`, partition: {} }), own = `${V2}; CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
-  h.sql("INSERT INTO tags (id, name) VALUES ('food', 'Food')");
-  const all = (...changes: Money[]): Money => ({ ...SECOND, schema: own, actions: changes.flatMap(({ actions = [] }) => actions), more: changes.map(one => one.more).join("\n") });
-  const found = (table: string) => `handle(_caller: any, { id }: any) { const row = db.get("SELECT * FROM ${table} WHERE id = ?", [id]); if (!row) throw new ActionError("actions.missing", "None", { text_key: "common.error.not-found" }); return row; }`;
-  await h.replace(all(more("money.secret", `handle() { throw new Error("not for you"); }`, byId), more("money.send", "handle: () => ({})", byId, { ...WRITES, effect: "external_send" }), more("money.none", "handle: () => ({ items: [], note: null })", byId)));
-  await h.installed(h.id, "money.list");
-  const names = ["money.secret", "money.none", "money.send"], keeps = async (despite?: readonly string[]) => {
-    const said = await h.clear(despite);
-    assert.deepEqual([said.clears, said.held.map(one => [one.reason, one.capability_id]), said.spaces.length], [false, names.map(name => ["untold", name]), 1]);
-    assert.deepEqual([h.rows("entries"), h.record().previous !== undefined], [ALL, true]);
-  };
-  await keeps();
-  await keeps(names.slice(1));
-  // Entries of two kinds, each found by an id of its own, of which the person deleted all that an old row names first: these tell.
-  await h.replace(all(more("money.detail", found("entries_2"), byId), more("money.tag", found("tags"), byId), more("money.secret", `handle() { throw new Error("not for you"); }`, byId)));
-  await h.installed(h.id, "money.list");
-  h.sql("DELETE FROM entries_2 WHERE id IN ('r1', 'r3', 'r5')");
-  assert.deepEqual((await h.clear()).held.map(one => one.capability_id), ["money.secret"]);
-  assert.deepEqual([(await h.clear(["money.secret"])).held, h.rows("entries"), h.rows("entries_2"), h.record().previous], [[], [], ["r2", "r4"], undefined]);
-});
-
-test("S-plugin-earlier-version what it does without being asked counts: a reminder is tried, and of the rest nothing is taken for granted", slow, async t => {
-  const h = await inUse(t), reminds = `${moves()} services.due.register({ entry_key: "r1", due_at: "2031-01-06T09:00:00.000Z" });`, says = (table: string) => `, onDue: ({ entry_key }: any) => ({ reminder: db.get("SELECT title FROM ${table} WHERE id = ?", [entry_key]) ?? null })`;
-  const held = async (change: Money, ...said: object[]) => {
-    await h.replace({ ...SECOND, ...change });
-    await h.installed(h.id, "money.list");
-    assert.deepEqual((await h.clear()).held, said.map(one => ({ ...one, project_id: PERSONAL_SPACE_PROJECT_ID })));
-    assert.deepEqual(h.rows("entries"), said.length ? ALL : []);
-  };
-  await held({ beside: says("entries_2") }, { reason: "untold", background: true });
-  await held({ start: reminds, beside: says("entries") }, { reason: "still_read" });
-  await held({ start: reminds, beside: says("entries_2"), declared: { background: { jobs: [{ job_id: "tidy", reason: "tidies up", permissions: ["money:read"] }] } } }, { reason: "untold", background: true });
-  assert.deepEqual([(await h.clear(["background"])).held, h.rows("entries"), h.rows("entries_2")], [[], [], ALL]);
-});
-
-test("S-plugin-earlier-version a version that puts new entries in the old table still uses it, and one that only got a row through later does not", slow, async t => {
-  const h = await inUse(t), started = async () => {
-    await h.post("/installed/disable", { plugin_id: h.id });
-    const { install_id, installation_generation, manifest_digest } = (await h.row()).uninstall_target!;
-    await h.post("/installed/enable", { plugin_id: h.id, expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } });
-    await h.installed(h.id, "money.list");
-  };
+test("S-plugin-earlier-version a copy may look up what it needs in any of the old tables, and a row that only got through later is no obstacle", slow, async t => {
+  const kinds = "CREATE TABLE IF NOT EXISTS kinds (id TEXT PRIMARY KEY, name TEXT NOT NULL)", h = await inUse(t, { schema: `${V1}; ${kinds}` }), step = { from: "kinds", key: "id", to: "kinds_2", to_key: "id" };
+  h.sql("INSERT INTO kinds (id, name) VALUES ('r1', 'Travel')");
   // Three entries have no note, and the table this version has does not take them.
-  const strict = V2.replace("note TEXT, currency", "note TEXT NOT NULL, currency");
-  await h.replace({ ...SECOND, schema: strict });
+  const second = (value: string): Money => ({ ...SECOND, schema: `${V2.replace("note TEXT, currency", "note TEXT NOT NULL, currency")}; ${kinds}; ${kinds.replace("kinds", "kinds_2")}`, partition: { moved: [step, ONCE] },
+    start: `await moveRows(db, ${JSON.stringify(step)}, (row: any, tx: any) => { tx.run("INSERT INTO kinds_2 (id, name) VALUES (?, ?)", [row.id, row.name]); });
+      await moveRows(db, ${JSON.stringify(ONCE)}, (row: any, tx: any) => { const kind = tx.get("SELECT name FROM kinds WHERE id = ?", [row.id]); tx.run("INSERT INTO entries_2 (id, title, amount, note) VALUES (?, ?, ?, ?)", [row.id, kind ? kind.name + " " + row.title : row.title, row.amount, ${value}]); });` });
+  await h.replace(second("row.note"));
   await h.installed(h.id, "money.list");
-  assert.deepEqual((await h.earlier()).spaces[0]!.tables.map(({ left }) => left), [3]);
-  await h.replace({ ...SECOND, schema: strict, start: moves('[row.id, row.title, row.amount, row.note ?? ""]') });
-  await h.installed(h.id, "money.list");
-  const told = await h.earlier();
-  assert.deepEqual([told.spaces[0]!.state, told.held, told.clears], ["moved", [], true]);
-  h.sql("INSERT INTO entries (id, title, amount, note) VALUES ('s1', 'Written since', 1, 'kept')");
-  await started();
-  assert.deepEqual([(await h.earlier()).held.map(({ reason, table }) => [reason, table]), h.rows("entries_2").includes("s1")], [[["still_read", "entries"]], true]);
+  assert.deepEqual([(await h.earlier()).spaces[0]!.tables.map(({ table, left }) => [table, left]), (await h.clear()).held.map(({ reason }) => reason)], [[["kinds", 0], ["entries", 3]], ["not_all_moved"]]);
+  await h.replace(second('row.note ?? ""'));
+  assert.equal((await h.installed(h.id, "money.list") as { items: { title: string }[] }).items[0]!.title, "Travel Train");
+  assert.deepEqual([(await h.clear()).held, h.rows("entries"), h.rows("kinds"), h.rows("entries_2")], [[], [], [], ALL]);
 });
 
 test("S-plugin-earlier-version a clearing that could not finish goes on with the next press, and every space is looked at once more as it is cleared", slow, async t => {
@@ -303,13 +249,15 @@ test("S-plugin-earlier-version a clearing that could not finish goes on with the
   assert.deepEqual([(await h.clear()).held, h.record().went_back, h.rows("entries"), h.rows("entries_2")], [[], undefined, [], [...ALL, "r6"]]);
 });
 
-test("S-plugin-earlier-version a press that is taken back while the copies are tried clears nothing", async () => {
+test("S-plugin-earlier-version a press that is taken back, or that saw another version kept, clears nothing", async () => {
   let authorized = true;
-  const done: string[] = [], manifest = { plugin_uuid: "5f0c7a52-1f6b-4b0e-9a55-3f6d0f6a7c11" }, target = { install_id: "i", installation_generation: "g", manifest_digest: "m" }, record = { ...target, plugin_id: manifest.plugin_uuid, state: "running" };
+  const done: string[] = [], manifest = { plugin_uuid: "5f0c7a52-1f6b-4b0e-9a55-3f6d0f6a7c11" }, target = { install_id: "i", installation_generation: "g", manifest_digest: "m" }, record = { ...target, plugin_id: manifest.plugin_uuid, state: "running", previous: { replaced_at: "now" } };
   const service = new PluginInstallService({ packages: { record: () => record, installedManifest: () => manifest, withInstallation: (_id: string, work: () => Promise<unknown>) => work(), sweep: () => { done.push("swept"); } },
-    earlier: { kept: () => ({ spaces: [{ project_id: "p", name: "", state: "moved", tables: [] }], held: [], clears: true }), stillNeeded: async () => { authorized = false; return new Map(); }, forget: async () => { done.push("forgot"); }, empty: () => { done.push("emptied"); return []; } } } as never);
-  const caller = { ...person("p"), call_id: "c", beforeEffect: async () => {}, assert_authority_current: () => { if (!authorized) throw new ActionError("actions.forbidden", "Signed out", { text_key: "common.error.forbidden" }); } };
-  await assert.rejects(pluginPermissionSettingsDoor.enter(caller as never, null, entry => service.clearEarlier({ plugin_id: manifest.plugin_uuid, target }, "p", entry as never)), { code: "actions.forbidden" });
+    earlier: { kept: () => ({ spaces: [{ project_id: "p", name: "", state: "moved", tables: [] }], held: [], clears: true }), forget: async () => { done.push("forgot"); }, empty: () => { done.push("emptied"); return []; } } } as never);
+  const press = (replaced_at: string, beforeEffect = async () => {}) => pluginPermissionSettingsDoor.enter({ ...person("p"), call_id: "c", beforeEffect, assert_authority_current: () => { if (!authorized) throw new ActionError("actions.forbidden", "Signed out", { text_key: "common.error.forbidden" }); } } as never, null,
+    entry => service.clearEarlier({ plugin_id: manifest.plugin_uuid, target, replaced_at }, "p", entry as never));
+  await assert.rejects(press("before"), { code: "actions.provider_changed" });
+  await assert.rejects(press("now", async () => { authorized = false; }), { code: "actions.forbidden" });
   assert.deepEqual(done, []);
 });
 

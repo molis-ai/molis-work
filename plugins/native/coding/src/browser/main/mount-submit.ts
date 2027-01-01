@@ -28,20 +28,31 @@ function mountCommands(page: Page) {
 
 /** Marks the session as one other sessions working on the same files should wait for, or clears the mark. */
 async function togglePriority(page: Page, button: HTMLButtonElement) {
-  const id = button.dataset.session;
-  if (!id) return;
+  const { s, lifetime } = page, id = button.dataset.session;
+  if (!id || s.current !== id || button.disabled) return;
+  const here = () => lifetime.alive && s.current === id && button.dataset.session === id;
+  (s.prioritySaving ??= new Set()).add(id);
+  let saved: string | undefined;
   const on = button.getAttribute("aria-checked") !== "true";
   button.disabled = true;
   try {
     const result = await api<{ priority: boolean; notified: string[]; paths: string[] }>(page, sessionPath(id) + "/priority", "POST", { on });
-    renderPriority(page, id, result.priority);
-    status(page, !on ? uiText.text("coding.priority.cleared") : result.notified.length
-      ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one"));
+    if (!lifetime.alive) return;
+    if (s.current === id && s.loading) void readCurrent(page);
+    if (here()) {
+      renderPriority(page, id, result.priority);
+      saved = !on ? uiText.text("coding.priority.cleared") : result.notified.length
+        ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one");
+      if (s.sessionOnShow) status(page, saved);
+    }
     await refreshState(page);
   } catch (error) {
-    status(page, { error });
+    if (here() && s.sessionOnShow) status(page, { error, context: saved });
+    // The mark is stored before other sessions are notified. Check it without sending another notification.
+    if (!saved && lifetime.alive && s.current === id) void readCurrent(page);
   } finally {
-    button.disabled = false;
+    s.prioritySaving.delete(id);
+    if (here()) button.disabled = false;
   }
 }
 

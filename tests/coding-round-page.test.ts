@@ -1,7 +1,10 @@
 // 115-2A: how Coding's page marks words an AI handed over, and that a round which got nowhere is said once.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate as tick } from "node:timers/promises";
 import { createContext, runInContext } from "node:vm";
+import { fakeFailureView } from "./fixtures/page-request.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { codingModule } from "./coding-piece.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 
@@ -29,6 +32,39 @@ test("the draft names the session worktree separately from project files and nev
   const lost = show("missing", null);
   assert.doesNotMatch(lost, /主项目|本轮可以编辑文件/);
   assert.match(lost, /原项目目录暂不可用/);
+});
+
+test("a late priority reply cannot retarget the next conversation's menu", async () => {
+  const ctx = page(), button = new MiniElement("button");
+  const message = node({ textContent: "", prepend(...words: string[]) { message.textContent = words.join("") + message.textContent; } });
+  const reply = Promise.withResolvers<object>(), writes: [string, boolean][] = [];
+  ctx.molisWorkRequest = Object.assign((path: string, { body }: { body?: { on: boolean } }) => {
+    if (!body) throw new Error("session list unavailable");
+    writes.push([path, body.on]);
+    return reply.promise;
+  }, fakeFailureView().view);
+  const s = { current: "slides", sessionOnShow: true, state: { sessions: [] }, ports: { status() {} } };
+  const scope = { s, refs: {}, input: node(), host: { pluginRoute: String, returns: { arrived: async () => null } },
+    q: (key: string) => key === "[data-coding-priority]" ? button : message,
+    lifetime: { alive: true, listen(el: MiniElement, type: string, fn: () => void) { el.addEventListener?.(type, fn); } } };
+  const { renderPriority } = runInContext(codingModule("main/read"), ctx);
+  runInContext(codingModule("main/mount-submit"), ctx).mountComposer(scope);
+  renderPriority(scope, s.current, false);
+  button.click();
+  renderPriority(scope, s.current, false);
+  assert.ok(button.disabled, "a refresh must not allow a second click while saving");
+  s.current = "signup";
+  renderPriority(scope, s.current, false);
+  assert.equal(button.disabled, false, "other conversations are immediately usable");
+  reply.resolve({ priority: true, notified: [] });
+  await tick();
+  assert.equal(message.textContent, "");
+  button.click();
+  await tick();
+  assert.deepEqual(writes, [["/sessions/slides/priority", true], ["/sessions/signup/priority", true]]);
+  assert.equal(button.getAttribute("aria-checked"), "true");
+  assert.equal(button.disabled, false);
+  assert.ok(message.textContent.endsWith("session list unavailable"));
 });
 
 test("selecting a session closes its old reader but leaves one opened during refresh in place", async () => {

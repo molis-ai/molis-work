@@ -8,7 +8,7 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 
 const readText = pageTextForPacks("zh", chinesePagePacks());
 
-for (const after of ["stay", "finishing", "stopped", "switch", "another project", "new round", "busy", "back", "undo interrupted"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+for (const after of ["stay", "finishing", "stopped", "switch", "another project", "new round", "busy", "back", "undo interrupted", "needs connection", "adoption failed"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
   const original = assistantViewFixtures.running;
   const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
     rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
@@ -29,6 +29,7 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
   const source = after === "switch" ? { kind: "saved", setup_id: "film" } : after === "busy" ? { kind: "draft", draft_id: "draft" } : { kind: "package", plugin_id: "film" };
   const open = { id: "plan", proposal: { title: "河岸放映会", understanding: "筹备放映", source, gaps: [] } };
   const parts = [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } },
+    ...after === "needs connection" ? [{ part_id: "mail", decision: "needs_connection", proposal: { kind: "connection", purpose: { literal: "接收报名" } } }] : [],
     ...source.kind === "saved" ? [{ part_id: "proof", decision: "update", proposal: { kind: "skill", name: { literal: "校对" }, state: "off" } }] : []];
   let taken = false;
   const interrupted = after === "undo interrupted";
@@ -37,8 +38,11 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
     if (path.endsWith("/library") && source.kind !== "draft") return { packs: [{ source: { kind: "package", plugin_id: "other" }, part_ids: ["stage"] }, { source, part_ids: parts.map(part => part.part_id) }] };
     if (path.endsWith("/draft?id=draft")) return { draft: { blueprint: { parts } } };
     if (path.endsWith("/preview")) return { preview_id: "one", parts: parts.filter(part => body.part_ids.includes(part.part_id)) };
-    if (path.endsWith("/apply")) { await apply.promise; return { adoption_id: "reserved" }; }
-    if (path.endsWith("/adopt")) { taken = true; return {}; }
+    if (path.endsWith("/apply")) {
+      await apply.promise;
+      return { adoption_id: "reserved", steps: body.part_ids.map(part_id => ({ part_id, state: part_id === "mail" ? "needs_connection" : "applied" })) };
+    }
+    if (path.endsWith("/adopt")) { taken = true; return after === "adoption failed" ? { phase: "failed", error: "未能放入资料" } : { phase: "complete" }; }
     if (path.endsWith("/revert")) {
       assert.equal(body.adoption_id, "reserved"); reverted.push(body.request_id); await undo.promise;
       if (interrupted && reverted.length === 1) throw new Error("offline");
@@ -82,6 +86,16 @@ for (const after of ["stay", "finishing", "stopped", "switch", "another project"
   assert.deepEqual(effects, ["a", "blueprints.adoption.apply"]);
   assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
   if (after === "new round" || after === "stopped" || after === "finishing" || busy) return assert.deepEqual(sent, []);
+  if (after === "adoption failed") {
+    assert.ok(card.innerHTML.includes("未能放入资料"));
+    assert.deepEqual(sent, []);
+    click("undo"); undo.resolve(); await tick();
+    return assert.deepEqual(reverted, ["reserved:revert"]);
+  }
+  if (after === "needs connection") {
+    assert.ok(card.innerHTML.includes("接收报名") && card.innerHTML.includes(readText("workbench.scene.needs_connection")));
+    assert.ok(!card.innerHTML.includes(readText("workbench.assistant-setup.done", { title: "河岸放映会" })));
+  }
   assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", true, "page", readText("workbench.assistant-setup.go-on")]]);
   if (!away) await show(b);
   reply.resolve(); await tick();

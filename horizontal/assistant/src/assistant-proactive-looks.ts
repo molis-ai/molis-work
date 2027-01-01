@@ -168,7 +168,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     if (!earlier.length) return;
     await ports.settleUse();
     for (const { work_id } of earlier) {
-      const now = () => whenThere(() => store.get(actorId, work_id)), idle = (work: StoredWork | undefined): work is StoredWork => !!work?.look && !work.draft.trim() && !work.held_drafts?.length;
+      const now = () => whenThere(() => store.get(actorId, work_id)), idle = (work: StoredWork | null): work is StoredWork => !!work?.look && !work.draft.trim() && !work.held_drafts?.length;
       const work = now();
       if (!idle(work) || store.permissionTransitions.takesInput(work_id) || store.usage.unrecorded(actorId, [work_id]).length) continue;
       // Nothing is sent into it from here on. The runtime's part goes first: cut short here, the next look finds the work and finishes it.

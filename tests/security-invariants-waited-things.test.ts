@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { StoredWork } from "@molis-ai/molis-work-service-assistant";
 import { assistantServiceFor, existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantWaitedThings } from "../apps/local-host/dist/assistant/assistant-waited-things.js";
@@ -19,7 +21,7 @@ async function folders(t: Parameters<typeof openTestHome>[0]) {
   const f = await openTestHome(t), project = await f.createProject("Reports", []), id = project.project_id, work = join(f.home, "work"), other = join(f.home, "other"), outside = join(f.home, "outside");
   for (const one of [work, other, outside]) await mkdir(one);
   const file = assistantWaitedThings(f.host).find(one => one.kind === "workspace_file")!, of = { scope: { project_id: id } } as unknown as StoredWork;
-  return { f, id, work, other, outside, /** As a round names it. */ asked: (path: string, folder?: string) => file.stands(of, path, folder === undefined ? {} : { folder }), /** By the id it was told by. */ again: (subject_id: string) => file.stands(of, subject_id),
+  return { f, id, work, other, outside, /** As a round names it. */ asked: (path: string, folder?: string) => file.stands(of, path, { asked: folder === undefined ? {} : { folder } }), /** By the id it was told by. */ again: (subject_id: string) => file.stands(of, subject_id),
     folder: async (path: string) => (await readProjectDirectories(f.web, id)).directories.find(one => one.canonical_path.endsWith(path))!.workspace_id };
 }
 const NO = { code: "actions.subject_unavailable" }, KEYS = { code: "actions.forbidden" };
@@ -77,6 +79,26 @@ async function world(t: Parameters<typeof conversation>[0], script: Reply[]) {
   const c = await conversation(t, script, undefined, { plugins: [TODO, PAGES], judge: () => assert.fail("where it stands needs no model") });
   return { ...c, ...assistantServiceFor({ localHost: c.f.host, homeDirectory: c.f.home } as never), /** As if it had been quiet for two minutes. */ quiet: () => runningPartitionPlatformServices(c.f.home)!.timer.fire(new Date(Date.now() + 120_000)) };
 }
+
+test("120-4 a file in the project's own default location is looked at also once another folder is the default", async t => {
+  const s = await folders(t), there = (await s.asked("report.txt"))!, own = (await readProjectDirectories(s.f.web, s.id)).directories.find(one => one.default)!.canonical_path;
+  await setProjectDefaultFolder(s.f.web, s.id, s.work);
+  assert.equal((await s.again(there.subject.id))?.absent, true);
+  await mkdir(own, { recursive: true }); await writeFile(join(own, "report.txt"), "here");
+  assert.equal((await s.again(there.subject.id))?.state, "present");
+});
+
+test("S-27 C-09 120-4 a file is out of reach once the person refuses its folder, and not while a team that is not reached for the moment refuses everything", async t => {
+  const s = await folders(t), { host } = s.f;
+  await setProjectDefaultFolder(s.f.web, s.id, s.work); await writeFile(join(s.work, "report.txt"), "here");
+  const id = (await s.asked("report.txt"))!.subject.id, workspace = await s.folder("work"), of = { scope: { project_id: s.id } } as unknown as StoredWork;
+  const unreached = assistantWaitedThings({ ...host, permissions: host.permissions, sessions: undefined, assistantFileAccess: (project: string) => ({ ...host.assistantFileAccess(project), authorizePath: () => { throw new ActionError("actions.forbidden", "No", { text_key: "common.error.forbidden", details: { floor: "explicit_deny" } }); } }) } as never)[0]!;
+  await assert.rejects(unreached.stands(of, id), { code: "actions.service_unavailable" });
+  await assert.rejects(unreached.stands(of, "report.txt", { asked: {} }), KEYS, "a round that asks is told no");
+  host.permissions!.service.applySync({ principal: { kind: "human", entry: "workbench" }, project_id: null } as never, [{ kind: "answer", input: { scope: { kind: "partition", partitionId: s.id }, subjectKey: "assistant", capability: capability.dirRead(workspace), answer: "deny" } }]);
+  await assert.rejects(s.again(id), KEYS);
+  await assert.rejects(unreached.stands(of, id), KEYS);
+});
 
 test("S-27 C-09 120-4 a session the project's AI may no longer read ends the wait: the person is told, and the conversation does not go on from it", { timeout: 240_000 }, async t => {
   const session = "codex:one", c = await world(t, [watch({ waits_for: "那边有了新进展", kind: "external_session", id: session }), waits("Codex 那边"), "等着。"]);

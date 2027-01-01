@@ -542,7 +542,7 @@ function wireAssistantCollaborators(
   const onlyReads = async (work: StoredWork) => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME);
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
-    things: [...ports.waitedThings ?? [], { kind: BACKGROUND_JOB_KIND, ends: JOB_ENDS, unread: true, stands: (work, id, asked) => jobs.stands(work, id, asked?.plugin_id) }],
+    things: [...ports.waitedThings ?? [], { kind: BACKGROUND_JOB_KIND, ends: JOB_ENDS, unread: true, stands: (work, id, of) => jobs.stands(work, id, of?.plugin_id) }],
     awake: (work, plugin_uuid) => ports.pluginRuns?.(workPartition(work), plugin_uuid) ?? false, quietly: read => ports.quietly?.(read) ?? read(),
     wrote: async (work, since) => {
       const adapter = (await ports.host()).adapter(RUNTIME), works = [work, ...store.delegatedBy(actorId, work, "any")];

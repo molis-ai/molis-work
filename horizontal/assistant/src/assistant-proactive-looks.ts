@@ -1,4 +1,4 @@
-import { ActionError, actionSubjectKey, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveHandIn, proactiveHandInSchema, type ProactiveHold, type ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -78,7 +78,7 @@ export async function lookAtThing(reads: LookReads, views: readonly ActionView[]
     return belongsElsewhere(project, context) ? undefined : context;
   } catch (error) {
     signal?.throwIfAborted();
-    return !(error instanceof ActionError) ? undefined : (error.kind ?? platformErrorKind(error.code)) === "not_found" ? "gone" : error.code === "actions.subject_incompatible" ? "no-text" : undefined;
+    return !(error instanceof ActionError) ? undefined : error.kind === "not_found" ? "gone" : error.code === "actions.subject_incompatible" ? "no-text" : undefined;
   }
 }
 /** As `lookAtThing`, where only what it says is of use. */

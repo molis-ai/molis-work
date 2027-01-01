@@ -332,9 +332,13 @@ test("120-4 how a session stands that a conversation waits for: how much was sai
   await assert.rejects(stands(), { code: "sessions.not_found", kind: "not_found" });
   await s.service().projectAiReadSet({ allowed: true }, PERSON);
   assert.deepEqual(await stands(), { total: 1, stopped: false });
+  // Read at any other time, what was read is ahead of what is known of its state.
+  await s.said("one", "Second");
+  await s.service().follows.catchUp(session_key, "web");
+  assert.deepEqual(await stands(), { total: 2, stopped: null });
   await busy("idle");
   await s.round(); await s.round();
-  assert.deepEqual(await stands(), { total: 1, stopped: true });
+  assert.deepEqual(await stands(), { total: 2, stopped: true });
   await assert.rejects(stands("other"), { code: "sessions.not_found", kind: "not_found" });
   await s.service().projectAiReadSet({ allowed: false }, PERSON);
   await assert.rejects(stands(), { code: "sessions.not_found", kind: "not_found" });

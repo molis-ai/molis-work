@@ -379,6 +379,8 @@ export interface ProjectsQueryApi {
    * this project's former default location (`MATERIAL_ORIGIN_NOTES.former_default_output`).
    */
   defaultOutputDirectoryId(projectId: string): string;
+  /** That location, also where the person made another folder the default and it is none of the project's folders any more. */
+  defaultOutputDirectory(projectId: string): { readonly workspace_id: string; readonly canonical_path: string };
   /**
    * The id of the folder row at this path (§3 「路径到行」): found by the path as resolved now, `outputs/<project_id>` as that project's default
    * output directory. Null where there is no row: a path that has none has no folder id, and none is made up from the path.

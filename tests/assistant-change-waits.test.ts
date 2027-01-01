@@ -23,7 +23,7 @@ const reader = (plugin_id: string, kind: string, available = true) => ({ capabil
 const readerName = (kind: string, plugin: string) => actionKey({ capability_id: `${kind}.read`, provider_id: plugin });
 
 /** As the host gives them. */
-const FILE = { kind: "workspace_file" } as const, JOB = { kind: "background_job", ends: ["done", "failed"], unread: true } as const, SESSION = { kind: "external_session", ends: ["stopped"], again: true } as const;
+const FILE = { kind: "workspace_file" } as const, JOB = { kind: "background_job", ends: ["done", "failed"], unread: true } as const, SESSION = { kind: "external_session", ends: ["stopped"], again: "working" } as const;
 const FILES = "system.materials", SESSIONS = "system.sessions", SKETCHES = "11111111-2222-4333-8444-555555555555", OWNERS: Record<string, string> = { note: NOTES, workspace_file: FILES, sketch: SKETCHES, external_session: SESSIONS }, subjectOf = (plugin_uuid: string, kind: string, id: string) => ({ plugin_uuid, kind, id });
 
 type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string; no_text?: true }> };
@@ -466,10 +466,14 @@ test("120-4 what the conversation wrote into a file itself is no news to it, and
   file.says("定稿", "2", { digest: async () => "mine" });
   await r.waits.lookAfter(); await r.pass(3);
   assert.deepEqual([r.asked.length, file.last()], [0, undefined]);
-  // By somebody else after that.
+  // By somebody else, and then by the conversation once more: what they did is still looked at.
+  file.says("别人改的", "2b", { digest: async () => "theirs" }); await r.waits.lookAfter();
+  file.says("别人改的，改了错字", "2c", { digest: async () => "mine" }); await r.waits.lookAfter(); await r.pass(3);
+  assert.deepEqual(r.asked.length, 1);
+  await r.pass(31);
   file.says("又改", "3", { digest: async () => "theirs" });
   await r.waits.lookAfter(); await r.pass(3);
-  assert.equal(r.asked.length, 1);
+  assert.equal(r.asked.length, 2);
 });
 
 test("120-4 how a thing stood as somebody began to wait for it is told to nobody: only what becomes of it is, and that is nothing that came for who waits for anything in the project", async t => {
@@ -515,22 +519,60 @@ test("120-4 a background task ends its wait however it ends, whatever state the 
   await assert.rejects(r.watch({ waits_for: "导出做完", kind: "background_job" }), { code: "assistant.invalid" });
 });
 
-test("120-4 another tool's session is waited for until it says more and stops: that it stops with nothing new, or had not been looked at yet, is no end", async t => {
-  const r = await rig(t), session = subjectOf(SESSIONS, "external_session", "s-1"), stands = (total: number, state: string) => { r.s.stands.set(session.id, { subject: session, title: "修登录", state, revision: String(total) }); };
-  const look = async () => { await r.waits.lookAfter(); await r.pass(3); };
-  stands(4, "working");
-  const wait = await r.watch({ waits_for: "那边有了新进展", kind: "external_session", id: session.id });
-  stands(4, "stopped"); await look();
-  assert.deepEqual([answerOf(r, wait), r.due.lastOf(PROJECT, session)], [undefined, undefined]);
+/** Another tool's session, and how it stands now. */
+function sessionOf(r: Awaited<ReturnType<typeof rig>>) {
+  const subject = subjectOf(SESSIONS, "external_session", "s-1");
+  return { subject, stands: (total: number, state: string) => { r.s.stands.set(subject.id, { subject, title: "修登录", state, revision: String(total) }); }, look: async () => { await r.waits.lookAfter(); await r.pass(3); },
+    watch: (more: Partial<Parameters<typeof r.waits.watch>[1]> = {}) => { r.s.under_way = true; return r.watch({ waits_for: "那边有了新进展", kind: "external_session", id: subject.id, ...more }); }, told: () => r.due.lastOf(PROJECT, subject) };
+}
+
+test("120-4 another tool's session is waited for until it says more and stops, or stops what it was at; that it stands still is no end", async t => {
+  const r = await rig(t), { stands, look, watch, told } = sessionOf(r);
+  stands(4, "stopped");
+  const wait = await watch();
+  await look();
+  // It was read just before: what it is at is not known, and that it is found to have stopped is nothing new.
+  stands(4, "unknown"); await look(); stands(4, "stopped"); await look();
   stands(6, "working"); await look();
-  assert.deepEqual([answerOf(r, wait), r.due.lastOf(PROJECT, session)], [undefined, undefined]);
+  assert.deepEqual([answerOf(r, wait), told()], [undefined, undefined]);
   stands(7, "stopped"); await look();
   assert.deepEqual([answerOf(r, wait), r.asked.length], ["arrived", 0]);
   // It said more after the round had read it, and stopped before it was waited for.
-  r.s.under_way = true;
-  const missed = await r.watch({ waits_for: "那边有了新进展", kind: "external_session", id: session.id, revision: "6" });
+  const missed = await watch({ revision: "6" });
   await look();
   assert.equal(answerOf(r, missed), "arrived");
+  const no_count = await watch({ revision: "e-17" });
+  await look();
+  assert.equal(answerOf(r, no_count), undefined, "what is no count is not taken for one");
+  // It had said its last word already, and was still at work.
+  stands(9, "working");
+  const last = await watch();
+  await look();
+  assert.equal(answerOf(r, last), undefined);
+  stands(9, "stopped"); await look();
+  assert.equal(answerOf(r, last), "arrived");
+});
+
+test("120-4 what had come and was not so any more as it was to be told is told once it comes again, though it is the same as before", async t => {
+  const r = await rig(t), session = sessionOf(r), file = fileOf(r);
+  session.stands(4, "stopped");
+  const wait = await session.watch();
+  session.stands(7, "stopped"); await r.waits.lookAfter();
+  session.stands(7, "working"); await r.pass(3);
+  assert.deepEqual([answerOf(r, wait), r.records.get(wait)!.pending], [undefined, []]);
+  session.stands(7, "stopped"); await session.look();
+  assert.equal(answerOf(r, wait), "arrived");
+  file.stands({ absent: true });
+  for (const more of [{ states: ["present"] }, {}]) {
+    r.s.under_way = true;
+    const there = await file.watch({ waits_for: "定稿", ...more });
+    file.says("定稿：三万", "1"); await r.waits.lookAfter();
+    file.stands({ absent: true }); await session.look();
+    assert.equal(answerOf(r, there), undefined);
+    file.says("定稿：三万", "1"); await session.look();
+    assert.equal(answerOf(r, there), "arrived");
+    file.stands({ absent: true });
+  }
 });
 
 test("S-27 C-09 120-4 what the conversation may not know of any more ends the wait and tells it nothing, also where that comes between the change and the answer; what cannot be looked at just now is tried again", async t => {
@@ -551,6 +593,15 @@ test("S-27 C-09 120-4 what the conversation may not know of any more ends the wa
   r.s.stands.set(session.id, new ActionError("sessions.not_allowed", "No", { kind: "forbidden", text_key: "common.error.forbidden" }));
   await r.waits.lookAfter();
   assert.deepEqual(r.s.ended, [taken, later]);
+  r.waits.soon("w"); await r.quiet();
+  // So does what the person keeps from AI, whoever tells of it.
+  const kept = await wait();
+  r.s.kept.add(session.id); await r.waits.lookAfter();
+  r.s.under_way = true;
+  r.write("doc", "草稿");
+  const note = await r.watch({ waits_for: "定稿", kind: "note", id: "doc" });
+  r.s.kept.add("doc"); r.write("doc", "定稿"); await r.pass(3);
+  assert.deepEqual([r.s.ended.slice(2), r.asked.length], [[kept, note], 0]);
 });
 
 test("120-4 what was changed after the round had looked and before it began to wait has come as well, whether or not it says which version it read", async t => {

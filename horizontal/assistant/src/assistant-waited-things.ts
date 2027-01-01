@@ -29,13 +29,13 @@ export interface WaitedThing {
   readonly kind: string;
   /** What it can come to, each of which ends the wait, whatever the round names. None: what is waited for is that it is there, or what it says. */
   readonly ends?: readonly string[];
-  /** It comes there again and again: waited for is the next time, also where it stands there now. */
-  readonly again?: true;
+  /** It comes there again and again, and `state` says so while it is on its way: waited for is the next time. Its `revision` is a count that only grows, and where it stands there now it has to be more. */
+  readonly again?: string;
   /** Nobody reads it beside this: that it may be told to the conversation is settled by `stands`. */
   readonly unread?: true;
   /**
    * As it stands now; nothing where that cannot be told just now. Throws `forbidden` or `not_found` where this conversation may not know of it, or may no longer.
    * `asked`: a round begins to wait, and may name it as it has it, such as a path in the folder it works in (`folder`). Otherwise `id` is the one it was told by.
    */
-  stands(work: StoredWork, id: string, asked?: { readonly plugin_id?: string; readonly folder?: string }): Promise<Standing | undefined>;
+  stands(work: StoredWork, id: string, of?: { readonly plugin_id?: string; readonly asked?: { readonly folder?: string } }): Promise<Standing | undefined>;
 }

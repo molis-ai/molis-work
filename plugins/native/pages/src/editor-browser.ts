@@ -491,6 +491,4 @@ export { bindComments } from "./comment-editor-client.js";
 export { editedBlocks } from "./editor-block-ids.js";
 export { endPagesTransients } from "./editor-ui.js";
 export type { PagesCommandPreset, PagesEditorHandle, PagesEditorMountOptions, PagesListItem, PagesToolGroup, PagesToolItem } from "./editor-ui.js";
-export { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
-export type { FrozenPagesFocus, PagesFocus } from "./focus.js";
 export { mountPagesLanding } from "./landing-editor.js";

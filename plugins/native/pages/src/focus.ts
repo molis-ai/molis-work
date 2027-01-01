@@ -281,10 +281,8 @@ export function pagesFocusPlugin(options: PagesFocusPluginOptions = {}): Plugin<
   });
 }
 
-export interface FrozenPagesFocus { readonly token: string; readonly from: number; readonly to: number; readonly text: string }
-
 /** Freeze the current selection (or the block being edited). Returns null when nothing is in hand. */
-export function freezePagesFocus(view: EditorView, token: string, range?: { from: number; to: number }, quiet = false): FrozenPagesFocus | null {
+export function freezePagesFocus(view: EditorView, token: string, range?: { from: number; to: number }, quiet = false): string | null {
   const { selection } = view.state;
   let from = range?.from ?? selection.from, to = range?.to ?? selection.to;
   if (!range && selection.empty) {
@@ -293,20 +291,18 @@ export function freezePagesFocus(view: EditorView, token: string, range?: { from
     from = $pos.start(); to = $pos.end();
   }
   if (to < from || (to === from && !quiet)) return null;
-  const { doc } = view.state;
   // Compare the editor slice locally. A new link or comment can leave the visible words unchanged.
-  const freeze = { token, from, to, slice: doc.slice(from, to), quiet };
+  const freeze = { token, from, to, slice: view.state.doc.slice(from, to), quiet };
   view.dispatch(view.state.tr.setMeta(pagesFocusKey, { freeze } satisfies FocusMeta).setMeta("addToHistory", false));
-  return { token, from, to, text: doc.textBetween(from, to, "\n") };
+  return token;
 }
 
 /** Where a frozen range is now, and whether its contents are still what the person acted on. */
-export function resolvePagesFrozen(view: EditorView, token: string): { from: number; to: number; text: string; intact: boolean } | null {
+export function resolvePagesFrozen(view: EditorView, token: string): { from: number; to: number; intact: boolean } | null {
   const range = pagesFocusKey.getState(view.state)?.frozen.find(item => item.token === token);
   if (!range) return null;
-  const text = range.to > range.from ? view.state.doc.textBetween(range.from, range.to, "\n") : "";
   const intact = !range.missing && range.slice.eq(view.state.doc.slice(range.from, range.to));
-  return { from: range.from, to: range.to, text, intact };
+  return { from: range.from, to: range.to, intact };
 }
 
 export function releasePagesFrozen(view: EditorView, token: string): void {

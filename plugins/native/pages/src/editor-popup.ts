@@ -447,9 +447,8 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     // Only proofreading rewrites the whole document. With nothing selected, the other commands read the whole
     // document but place their result after the paragraph the caret was in, as the menu always did at the caret.
     showPop();
-    const tokenId = "ai-" + Date.now().toString(36);
-    const token = command === "translate_new" ? null
-      : (command === "proofread" ? freezePagesFocus(view, tokenId, { from: 0, to: view.state.doc.content.size }) : freezePagesFocus(view, tokenId, range))?.token ?? null;
+    const token = command === "translate_new" ? null : freezePagesFocus(view, "ai-" + Date.now().toString(36),
+      command === "proofread" ? { from: 0, to: view.state.doc.content.size } : range);
     const mode = preset?.mode ?? (empty && command !== "proofread" ? "insert_after" : "replace");
     if (state.token && state.token !== token) releasePagesFrozen(view, state.token);
     state.token = token;

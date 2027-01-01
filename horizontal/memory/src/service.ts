@@ -272,7 +272,10 @@ export class MemoryService {
   }
   private namesSince(): string { return memoryNamesSince(this.ports.now?.() ?? new Date()); }
   /** The names that went by a memory, the latest first, as they were given: in one place, or in all of them. */
-  namesBy(actorId: string, memoryId: string, projectId?: string): MemoryNameGiven[] { return this.ports.ledger.namesBy(actorId, memoryId, this.namesSince(), projectId); }
+  namesBy(actorId: string, memoryId: string, projectId?: string): MemoryNameGiven[] {
+    if (this.forgetting.hidden("memory", memoryId)) return [];
+    return this.ports.ledger.namesBy(actorId, memoryId, this.namesSince(), projectId);
+  }
   /** What a thing's name went by, while it still has the name it was given and the person has not taken the habit back. */
   nameWentBy(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, name: string): string[] {
     const given = this.ports.ledger.nameOf(actorId, thing, this.namesSince());
@@ -443,6 +446,8 @@ export class MemoryService {
   worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }
   /** What the person said in one conversation that may be drawn on once more, for what took several rounds. */
   matterMessages(caller: MemoryCaller, rounds: readonly MatterRound[]) { return this.learning.matterMessages(caller, rounds); }
+  /** Home-level pre-check (wakes no project/plugin) for whether a nightly matter-accounting run is eligible. */
+  accountEligibility(caller: MemoryCaller, rounds: readonly MatterRound[]) { return this.learning.accountEligibility(caller, rounds); }
   /** At night: one account of each matter that took several rounds of this conversation. */
   accountForMatters(caller: MemoryCaller, rounds: readonly MatterRound[]) { return this.learning.account(caller, rounds); }
   learningContext(caller: MemoryCaller) { return this.learning.context(caller); }

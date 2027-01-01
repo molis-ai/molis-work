@@ -1,5 +1,5 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { CodingChangeSet, CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { t, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   compareChange,
@@ -80,10 +80,19 @@ export function drawIntegration(file: { path: readonly string[]; before_text?: s
 /** What a round changed, file by file, each once: from what it was before the round to what the round left. Where that cannot be put together, write by write. */
 export function roundChangesHtml(body: ChangeData): string {
   // Only what reached the disk: one that was refused or failed changed nothing, and one nobody saw end is said under the answer.
-  const files = body.change.files.filter(file => file.review.execution === "applied"), made = { ...body, change: { ...body.change, files } }, paths = [...new Set(files.map(file => file.path))];
-  return paths.map(path => {
-    const writes = files.flatMap((file, index) => file.path === path ? [index] : []), last = writes.at(-1)!, net = drawChange(made, last, true, "unified");
-    const whole = writes.length === 1 || net.view_mode === "net", before = files[writes[0]!]!.review.before_text, after = files[last]!.kind === "deleted" ? "" : files[last]!.review.after_text, lines = whole ? codingChangedLines(before, after) : undefined;
-    return `<section class="coding-round-change"><h4 title="${escapeHtml(path)}"><code>${escapeHtml(path)}</code>${lines ? `<span class="mw-made__count">${lines.added_lines ? `<b data-added>+${lines.added_lines}</b>` : ""}${lines.removed_lines ? `<b data-removed>−${lines.removed_lines}</b>` : ""}</span>` : ""}</h4>${whole ? net.html : writes.map(index => drawChange(made, index, false, "unified").html).join("")}</section>`;
+  const byPath = new Map<string, CodingFileChange[]>();
+  for (const file of body.change.files) {
+    if (file.review.execution !== "applied") continue;
+    const writes = byPath.get(file.path);
+    if (writes) writes.push(file);
+    else byPath.set(file.path, [file]);
+  }
+  const draw = (files: CodingFileChange[]) => drawChange({ ...body, change: { ...body.change, files } }, files.length - 1, true, "unified");
+  return [...byPath].map(([path, writes]) => {
+    const net = draw(writes), last = writes.at(-1)!;
+    const whole = writes.length === 1 || net.view_mode === "net";
+    const lines = whole ? codingChangedLines(writes[0]!.review.before_text, last.kind === "deleted" ? "" : last.review.after_text) : undefined;
+    const html = whole ? net.html : writes.slice(0, -1).map(file => draw([file]).html).join("") + net.html;
+    return `<section class="coding-round-change"><h4 title="${escapeHtml(path)}"><code>${escapeHtml(path)}</code>${lines ? `<span class="mw-made__count">${lines.added_lines ? `<b data-added>+${lines.added_lines}</b>` : ""}${lines.removed_lines ? `<b data-removed>−${lines.removed_lines}</b>` : ""}</span>` : ""}</h4>${html}</section>`;
   }).join("");
 }

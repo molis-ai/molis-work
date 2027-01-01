@@ -257,16 +257,15 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     const index = await deps.index.read(sessionId).catch(() => undefined);
     if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("Session belongs to a different project", { key: "common.error.invalid" });
     // Its work under way (or waiting): the files it names, against the other work under way in its directory.
-    const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state !== "idle");
-    if (!mine) return { notified: [], paths: [] };
-    const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
+    const { mine, overlaps } = await boards.project.related(project, sessionId);
+    if (!mine || mine.state === "idle") return { notified: [], paths: [] };
     // Never expose overlapping paths or inject steers into sessions of another plugin, installation or person.
     const ownOverlaps = [];
-    for (const overlap of seen.overlaps) {
+    for (const overlap of overlaps) {
       const other = await deps.index.read(overlap.conversation.session_id).catch(() => undefined);
       if (other && sameSessionOwner(other.owner, index.owner)) ownOverlaps.push(overlap);
     }
-    const targets = [...new Set(ownOverlaps.map(overlap => overlap.conversation.session_id))];
+    const targets = ownOverlaps.map(overlap => overlap.conversation.session_id);
     const paths = [...new Set(ownOverlaps.flatMap(overlap => overlap.paths))];
     if (!targets.length) return { notified: [], paths: [] };
     // The person's word, said by the Host to each round running now: it is not a letter between the sessions' agents.
@@ -465,6 +464,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
  * that has not settled yet (such a change is no longer an open wait, and the SDK lists it only once its outcome is unknown).
  */
 async function onlyAsksThePerson(runtime: Runtime, session: string, run: string): Promise<boolean> {
+  // What it started in the background goes on while it asks.
+  if (runtime.background.list({ session }).some(task => task.state === "running")) return false;
   const waits = await runtime.effects.pendings.readByOrigin({ session, run });
   const asks = (wait: typeof waits[number]) => wait.kind === "text" || wait.kind === "questionnaire";
   return waits.some(wait => wait.state === "open" && asks(wait)) && waits.every(wait => asks(wait) || wait.state !== "open"
@@ -472,8 +473,9 @@ async function onlyAsksThePerson(runtime: Runtime, session: string, run: string)
 }
 
 /**
- * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round whose
- * every file change waits for the person does not hold one while it only waits for their answer to a question.
+ * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round that only
+ * waits for the person's answer to a question, with no command of it running, does not hold the project's folder it works in: it writes nothing until
+ * they answer, and the runtime has it read again a file that changed meanwhile. It does hold a worktree of its own, which may be removed with the merge.
  */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
   // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping
@@ -510,7 +512,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run || saved!.ref.id !== session);
       const run = item.kind === "run" ? item.id : item.kind === "pending" ? item.origin.run : undefined;
-      if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.review_each_change
+      if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.execution.kind === "folder"
         && await onlyAsksThePerson(runtime, session, run)) continue;
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }

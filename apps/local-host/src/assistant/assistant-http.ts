@@ -338,8 +338,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
     try {
-      const above = run && ports.agentHost.above(run.session_id), work = above && store.ofSession(WEB_ACTOR, above);
-      if (work) store.workChanged(work.work_id);
+      const seen = new Set<string>();
+      for (let at = run && ports.agentHost.above(run.session_id); at && !seen.has(at); at = ports.agentHost.above(at)) {
+        seen.add(at);
+        const work = store.ofSession(WEB_ACTOR, at) ?? store.carriedIn(WEB_ACTOR, at);
+        if (work) store.workChanged(work.work_id);
+      }
     } catch (error) { hostLog.warn("assistant", "asked_below_not_told", error, { review_id }); }
   };
   const { reviews } = ports.agentHost, stopAskedBelow = [reviews.observe(askedBelow), reviews.observeSettlement(askedBelow)];
@@ -535,7 +539,7 @@ export const assistantPanelActions = {
     // Captured before any await: a finished answer must not clear another window's later save.
     const draft = command.kind === "answer" ? questionDrafts(store).read(input.work_id)[command.pending_id] : undefined;
     const beforeEffect = async () => { await control.beforeEffect(); };
-    const result = await service.subtasks.command(ref, sent, { control: { ...control, beforeEffect }, stillCurrent: () => { caller.signal?.throwIfAborted(); return true; },
+    const result = await service.subtasks.command(ref, sent, { control: { ...control, beforeEffect }, ...(!entry.page && isDirectLocalPerson(caller) ? { by_person: true as const } : {}), stillCurrent: () => { caller.signal?.throwIfAborted(); return true; },
       send: { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry), beforeStart: beforeEffect, assertBeforeStart: control.assertCurrent, allowConnectionChoice: !entry.page,
         ...(said ? { original_input: said, ...(!entry.page && isDirectLocalPerson(caller) ? { own_act: true as const } : {}) } : {}) } });
     if (command.kind === "answer" && result.state === "applied" && draft && matchesDraft(draft, command)) {

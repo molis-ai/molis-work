@@ -332,7 +332,8 @@ export function assistantLineAcceptance(ports: {
       const entry: ProtectedReviewEntry = { caller: personCaller, action: userAction, assertCurrent };
       const subject = acceptanceSubjectOf(work), requestId = acceptanceRequestId(subject);
       const standing = await readProjectReview(ports.localHost, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
-      if (standing.reference.version !== input.version) throw new ActionError("actions.conflict", "Review subject, scope or options changed", { text_key: "workbench.acceptance.error.review-changed" });
+      const changed = () => new ActionError("actions.conflict", "Review subject, scope or options changed", { text_key: "workbench.acceptance.error.review-changed" });
+      if (standing.reference.version !== input.version) throw changed();
       if (input.decision === "approve") {
         await decideProjectReview(ports.localHost, project, { reference: standing.reference, choice_id: "accept_all", request_key: userAction.message_ref }, entry);
         return true;
@@ -347,6 +348,7 @@ export function assistantLineAcceptance(ports: {
         request_id: requestId,
         draft: { version: view.version, accepts: [], returns: openItems.map(item => ({ id: item.id, version: item.version, ...(note ? { note } : {}) })) },
       }, entry);
+      if (prepared.target.version !== standing.target.version) throw changed();
       await decideProjectReview(ports.localHost, project, { reference: prepared.reference, choice_id: "apply", request_key: userAction.message_ref }, entry);
       return true;
     },

@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { directorySurface, readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { KIT_SETTINGS_SECTION } from "../../platform-settings-registry.js";
 import { platformSearchRows } from "../../client-directory.js";
@@ -238,7 +239,7 @@ function bindWorkspaceRecordAndSurfaceEvents(
     if (tabMenu.matches(":popover-open") && !tabMenu.contains(event.target as HTMLElement)) tabMenu.hidePopover();
   });
   tabMenu.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || composing(event)) return;
     event.preventDefault();
     event.stopPropagation();
     tabMenu.hidePopover();

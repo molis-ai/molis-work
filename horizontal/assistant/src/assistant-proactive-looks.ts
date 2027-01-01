@@ -47,6 +47,10 @@ export interface ProactiveLooksPorts extends HostedPorts {
   /** The Assistant's own reads there, without a model's round behind them. None: nothing can be read now. */
   reads(work: StoredWork): Promise<LookReads | undefined>;
   stop(work: StoredWork): Promise<void>;
+  /** Erases what the runtime keeps of that conversation: what was read there too. One already erased is fine. */
+  erase(work: StoredWork): Promise<void>;
+  /** Carries it on apart from the caller; what goes wrong is logged, and taken up again after the next look. */
+  apart(run: () => Promise<void>): void;
 }
 
 /** Which kind it is, whatever version of its Skill said it. */
@@ -154,6 +158,28 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     }
   };
 
+  /**
+   * Only the latest conversation of a project is kept, the one its row in the list of what runs by itself opens: nobody is shown an earlier one, so what
+   * it read does not stay. Its use is counted first, and it stays while that cannot be told or while words of the person's wait in it.
+   */
+  let tidying: Promise<void> = Promise.resolve();
+  const keepLatest = async (projectId: string) => {
+    const [, ...earlier] = works(projectId).sort((a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+    if (!earlier.length) return;
+    await ports.settleUse();
+    for (const { work_id } of earlier) {
+      const now = () => whenThere(() => store.get(actorId, work_id)), idle = (work: StoredWork | null): work is StoredWork => !!work?.look && !work.draft.trim() && !work.held_drafts?.length;
+      const work = now();
+      if (!idle(work) || store.permissionTransitions.takesInput(work_id) || store.usage.unrecorded(actorId, [work_id]).length) continue;
+      // Nothing is sent into it from here on. The runtime's part goes first: cut short here, the next look finds the work and finishes it.
+      const letGo = store.permissionTransitions.holdWorkPermissions([work_id]);
+      try {
+        await ports.erase(work);
+        if (idle(now())) store.forget(work, "assistant.look_replaced");
+      } finally { letGo(); }
+    }
+  };
+
   /** A kind goes by its Skill's name in the language the page is read in now. */
   const standing = async (project: LocalHostProjectReference): Promise<{ one: StoredSuggestion<KeptSuggestion>; name: string }[]> => {
     const kept = preference().enabled && !gate.leftOut(project.project_id) ? gate.suggestions<KeptSuggestion>(project.project_id) : [];
@@ -248,6 +274,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     over(work) {
       if (!work.look) return;
       gate.end(work.look.look_id);
+      // One after another: a Host that starts hears of every kept look at once.
+      const next = () => keepLatest(workPartition(work));
+      ports.apart(() => tidying = tidying.then(next, next));
     },
 
     halt,

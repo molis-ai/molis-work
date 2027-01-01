@@ -64,7 +64,13 @@ test("S-surface-round a website, a step from this computer's page to one, and a 
 
 test("S-surface-round the person has pages of this computer asked about again, from the next step of a round under way on", { timeout: 240_000 }, async t => {
   const shown = page(), h = await efficient(t, shown.driver);
-  const unasked = () => h.f.web.get<{ unasked: boolean }>("/api/browser/local-pages");
+  const unasked = async () => {
+    const response = await fetch(h.f.origin + "/api/browser/local-pages", {
+      headers: { "x-molis-work-control-token": h.f.controlToken },
+    });
+    assert.equal(response.status, 200);
+    return await response.json() as { unasked: boolean };
+  };
   assert.deepEqual(await unasked(), { unasked: true });
   const running = h.run(async (request, turn) => {
     if (turn === 3) assert.deepEqual(await h.f.web.post("/api/browser/local-pages", { unasked: false }), { unasked: false });

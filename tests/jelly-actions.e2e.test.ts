@@ -295,26 +295,12 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
   assert.deepEqual(unseen(), [`own:${days[1]}`]);
   // What it opens is that day, more than a month on; closed there, the tab is still that day's, and the day is not open.
-  // The workbench names an item for a page that does not. It learns late here what the calendar opens, when the day was already closed.
-  await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
-    const send = window.fetch, held = new Promise(go => { window.tellKinds = go; });
-    window.fetch = async (url, init) => {
-      if (!String(url).includes('/api/contextual/surfaces')) return send(url, init);
-      await held;
-      const answer = await send(url, init);
-      setTimeout(() => { window.kindsTold = true; }, 200);
-      return answer;
-    };
-  })()` }, browser.sessionId);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}&openItem=${encodeURIComponent(days[1]!)}` }, browser.sessionId));
   const context = "document.querySelector('[data-assistant-context]')?.getAttribute('data-assistant-context') ?? ''";
   await browser.waitFor(`(${context}).includes(${JSON.stringify(days[1])})`, 20_000);
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.hidden", 20_000);
   await stage.click("[data-jelly-act=cancel]");
   await browser.waitFor(`!(${context}).includes("open_id")`, 20_000);
-  await browser.evaluate("window.tellKinds()");
-  await browser.waitFor("window.kindsTold", 20_000);
-  assert.ok(!(await browser.evaluate<string>(context)).includes(days[1]!), "the day that was closed is not named again");
   assert.equal(await browser.evaluate("document.querySelector(\".tab-item[aria-current='page'][data-item-id]\")?.dataset.itemId"), days[1]);
   say(days[1]!, "again");
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");

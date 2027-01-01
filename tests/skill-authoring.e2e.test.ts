@@ -76,12 +76,23 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
 
   await page.command("Page.navigate", { url: kitPath });
   await page.wait("!!document.querySelector('[data-kit-body] .kit-row')");
+  const setup = (await all()).find(entry => entry.ref.skill_id === "space-setup")!;
+  const viewSetup = () => page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:open-settings-path",
+    { cancelable: true, detail: { href: ${JSON.stringify(linkTo(setup))} } }))`);
+  await viewSetup();
+  await page.wait(`document.querySelector('[data-kit-skill] h3')?.innerText === ${JSON.stringify(setup.name)}`, { describe: state });
+  await page.click(act("overview"));
 
   // 新建 → 先说一句：起草失败留在原处；再起草，表单在左边改、右边试的工作区里打开，列表收起；保存之前它不在列表里。
   await page.click(act("skill-new"));
   await page.wait("document.activeElement?.dataset.auField === 'intent'");
   assert.equal(await page.evaluate(`document.querySelector('${act("au-draft")}').disabled`), true, "nothing to draft from yet");
   await page.fill("[data-au-field=intent]", "每周五把一周的进展整理成周报");
+  await viewSetup();
+  const cancel = "dialog[data-page-dialog=confirm][open] button[type=button]";
+  await page.wait(`!!document.querySelector('${cancel}')`, { describe: state });
+  await page.click(cancel);
+  await page.wait("document.querySelector('[data-au-field=intent]')?.checkVisibility()", { describe: state });
   answers.push(MODEL_FAILS);
   await page.click(act("au-draft"));
   await page.wait("!!document.querySelector('.au-ask .au-failure')", { describe: state });

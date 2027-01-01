@@ -72,6 +72,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void;
     removeFacts(projectId: string): number;
     syncStagedPlugins: ProjectService["syncStagedPlugins"];
+    outputShared(projectId: string): boolean;
     removeWorkspaceMembershipsForProject(projectId: string): number;
     findDeletion(actorId: string, idempotencyKey: string): StoredProjectDeletion | null;
     insertDeletion(record: StoredProjectDeletion): void;
@@ -156,7 +157,8 @@ export class ProjectsModule implements ProjectsApplicationApi {
       appendEvent: (projectId, type, actorId, payload) => this.records.appendEvent(projectId, type, actorId, payload),
       removeFacts: (projectId) => this.records.removeFacts(projectId),
       syncStagedPlugins: this.records.syncStagedPlugins.bind(this.records),
-      removeWorkspaceMembershipsForProject: (projectId) => repository.workspaces.removeWorkspaceMembershipsForProject(projectId),
+      outputShared: repository.workspaces.outputShared,
+      removeWorkspaceMembershipsForProject: repository.workspaces.removeWorkspaceMembershipsForProject,
       findDeletion: (actorId, idempotencyKey) => this.records.findDeletion(actorId, idempotencyKey),
       insertDeletion: (record) => this.records.insertDeletion(record),
       insertDeletionSteps: (deletionId, ownerIds) => this.deletionSteps.begin(deletionId, ownerIds),

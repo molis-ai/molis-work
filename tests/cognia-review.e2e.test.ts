@@ -6,20 +6,19 @@ import { join } from "node:path";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { COGNIA_PLUGIN_ID, type Draft, type Material } from "@molis-ai/molis-work-plugin-cognia";
-import { seedBoard } from "./fixtures/goal-application.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("Cognia keeps a failed ask with the model's whole reply, and marks an unsupported citation during review and after adoption without making it a link", { timeout: 90_000 }, async t => {
   const invalid = '選材失败「原答」、source  list\n<em>保留原文</em> & {title}。\n' + "word".repeat(70);
   const answer = { title: "Library review", body: "A claim with no source [S1]", cited: [] };
-  const browser = await openGoalBrowser(t, "user", seedBoard, async (_data, options) => {
+  const browser = await openProject(t, async (_data, options) => {
     if (options?.structured?.name === "knowledge_card") return organizedCard;
     if (options?.structured?.name === "cognia_pick") return invalid;
     assert.equal(options?.structured?.name, "cognia_answer");
     return JSON.stringify(answer);
-  }, undefined, undefined, { projectPlugins: ["cognia"], requireChrome: true });
+  }, { projectPlugins: ["cognia"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, web, navigate, command, sessionId } = browser;
   assert.ok(projectId);
@@ -98,7 +97,7 @@ test("Cognia keeps a failed ask with the model's whole reply, and marks an unsup
 test("an ask runs beside the list, stops the model when stopped, and answers as a draft whose numbers open the cited versions", { timeout: 90_000 }, async t => {
   const signals: AbortSignal[] = [], gate: { open?: () => void } = {};
   let hold = true;
-  const browser = await openGoalBrowser(t, "user", seedBoard, async (_data, options) => {
+  const browser = await openProject(t, async (_data, options) => {
     if (options?.structured?.name === "knowledge_card") return organizedCard;
     if (options?.structured?.name === "cognia_pick") {
       if (hold) {
@@ -109,7 +108,7 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
       return JSON.stringify({ labels: ["M1"] });
     }
     return JSON.stringify({ title: "Width", body: "At least 1.4 metres [S1].", cited: ["S1"] });
-  }, undefined, undefined, { projectPlugins: ["cognia"], requireChrome: true });
+  }, { projectPlugins: ["cognia"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const path = `/projects/${browser.projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const { material } = await browser.web.post<{ material: Material }>(path + "/materials", { title: "Fire rules", body: "The exit is 1.4 metres wide." });
@@ -177,7 +176,7 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(join(root, "review.md"), "# Review\nA single note in the chosen directory.");
   let picks = 0;
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+  const browser = await openProject(t, undefined, {
     projectPlugins: ["cognia"],
     requireChrome: true,
     chooseDirectory: async () => { picks++; return { status: "picked", path: root }; },
@@ -225,7 +224,7 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await writeFile(join(folder, "rules", "exit.md"), "# Exit\nKeep 1.4 metres free.");
   await writeFile(join(folder, "table.xls"), "x");
   await writeFile(join(folder, ".git", "config"), "x");
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["cognia"], requireChrome: true });
+  const browser = await openProject(t, undefined, { projectPlugins: ["cognia"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   type Library = { items: Material[]; domains: { id: string; name: string }[]; sources: { id: string; name: string }[] };
   const path = `/projects/${browser.projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`, library = () => browser.web.get<Library>(path);
@@ -315,8 +314,7 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
 
 test("124-6 a conclusion whose cited text changed waits above the list, shows what changed, and becomes its next version when the person keeps the new answer", { timeout: 90_000 }, async t => {
   let answer = { title: "120 seats", body: "The terrace holds 120 people [S1].", cited: ["S1"] };
-  const browser = await openGoalBrowser(t, "user", seedBoard, async (_data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : JSON.stringify(answer),
-    undefined, undefined, { projectPlugins: ["cognia"], requireChrome: true });
+  const browser = await openProject(t, async (_data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : JSON.stringify(answer), { projectPlugins: ["cognia"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { web, projectId } = browser, path = `/projects/${projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const { material } = await web.post<{ material: Material }>(path + "/materials", { title: "Venue", body: "The terrace holds 120 people." });

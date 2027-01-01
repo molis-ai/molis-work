@@ -17,6 +17,7 @@ import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { hostLog } from '@molis-ai/molis-work-host-base';
 import { installationChanged, installationMarked } from './partition-plugin-host.js';
+import { earlierAfter } from './plugin-earlier.js';
 import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
@@ -262,7 +263,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
     if (!hasPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('Package and installation sources differ', { key: 'workbench.installed.error.source-mismatch' });
-    if (record.state === 'quarantined') throw pluginErrors.quarantined('Cannot upgrade a quarantined plugin', { key: 'workbench.installed.error.quarantined' });
+    // The person goes back to the version before from one that fails again and again; no other version takes its place.
+    if (record.state === 'quarantined' && release.digest !== record.previous?.package_digest) throw pluginErrors.quarantined('Cannot upgrade a quarantined plugin', { key: 'workbench.installed.error.quarantined' });
     if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('Upgrade package matches installed digest', { key: 'workbench.installed.error.same-package' });
     if (grants.consent !== true) throw pluginErrors.upgrade_required('Package replacement needs consent', { key: 'workbench.installed.error.confirm-upgrade' });
     const installed = c.releaseFor(pluginId);
@@ -416,7 +418,8 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       epoch = c.platform.supervisor.generation(pluginId);
     }
     // Stage 1: package upgrade / start (SLIM-14 Decision 70: no automatic rollback when upgrade() fails or the replacement fails to start).
-    const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, grants: next.manifest.permissions.map(item => item.permission), ...control?.trial === null ? { trial: null } : {} });
+    const earlierThen = control?.undoes ?? earlierAfter(record, earlier?.packaged.manifest, { digest: release.digest, manifest: next.manifest }, new Date().toISOString());
+    const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, grants: next.manifest.permissions.map(item => item.permission), ...control?.trial === null ? { trial: null } : {}, earlier: earlierThen });
     const current = c.recordFor(pluginId);
     const moved = ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
       && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)
@@ -442,7 +445,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       if (earlier) {
         try {
           const original = c.definition(earlier);
-          const restoredState = await c.platform.upgrade(pluginId, original, { grants: record.grants, trial: record.trial ?? null });
+          const restoredState = await c.platform.upgrade(pluginId, original, { grants: record.grants, trial: record.trial ?? null, earlier: record });
           const restored = c.recordFor(pluginId);
           if (!restored || !same(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
             || restored.package_digest !== record.package_digest || restored.manifest_digest !== record.manifest_digest

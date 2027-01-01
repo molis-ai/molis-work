@@ -499,7 +499,7 @@ export function requirePluginReadGrant(context: PluginStartContext, permission: 
  * the calls it has under way (`endPluginActivation`), whatever stops it: switched off, uninstalled, its Home or project closing, or a failed
  * start taken back.
  */
-export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string, permits?: PluginServicePermits) {
+export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string, permits?: PluginServicePermits, home?: string) {
   let active = true;
   const grants = Object.freeze([...record.grants]);
   const holds = (permission: string, use?: PluginServiceUse) => permits ? permits(record, permission, use) : grants.includes(permission);
@@ -522,7 +522,7 @@ export function createActivationContext(record: PluginInstanceRecord, definition
   readChecks.set(context, permission => {
     if (!active || !holds(permission, { read: true })) throw missingGrant(permission);
   });
-  beginPluginActivation(context, record.plugin_id);
+  beginPluginActivation(context, record.plugin_id, home);
   return { context, definition, capturePermission(permission: string) {
     if (!active || !holds(permission)) throw missingGrant(permission);
     return () => {

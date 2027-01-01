@@ -12,6 +12,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
+const doneLabel = pageText("zh")("workbench.home.card.done-at", { at: "" }).replace(/[，,\s]+$/u, "");
+
 test("a personal work card shown in a project reads its rows and figures there in personal space, and opens the original item", { timeout: 120_000 }, async t => {
   const calls: ScriptedCall[] = [];
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"],
@@ -132,7 +134,6 @@ test("a round puts an object, a figure and an action on one card; the card shows
   await b.evaluate(`document.querySelector('${kept} .work-card__do [data-ix-action="run"]').click()`);
   assert.equal((await titles()).length, 2, "C-08: a press no person made runs nothing on the home either");
   await b.click(`${kept} .work-card__do [data-ix-action="run"]`);
-  const doneLabel = pageText("zh")("workbench.home.card.done-at", { at: "" }).replace(/[，,\s]+$/u, "");
   await b.waitFor(`document.querySelector('${kept} [data-kind="action"]').textContent.includes(${JSON.stringify(doneLabel)}) && !document.querySelector('${kept} .work-card__do:not([hidden])')`, 15_000);
   assert.equal((await titles()).length, 3);
   // It was done, and says so on the page the person comes back to; it can still be done again.
@@ -265,8 +266,7 @@ test("identical actions on a kept card are previewed, run and marked done on the
     }, "the selected action to save its result");
     assert.deepEqual(asked, [["prepare", 1], ["run", 1]]);
     assert.deepEqual(saved, [false, true]);
-    assert.equal(await b.evaluate("document.querySelector('" + first + "').textContent.includes('已做')"), false);
-    assert.equal(await b.evaluate("document.querySelector('" + last + "').textContent.includes('已做')"), true);
+    assert.deepEqual(await b.evaluate(`${JSON.stringify([first, last])}.map(selector => document.querySelector(selector).textContent.includes(${JSON.stringify(doneLabel)}))`), [false, true]);
     assert.equal(await b.evaluate("document.querySelectorAll('" + kept + " .work-card__do:not([hidden])').length"), 0);
     const rows = await typedActionClient(client).invoke(me, todoActions.list, { view: "all" });
     assert.deepEqual(rows.items.map((row: { title: string }) => row.title), ["准备门票"]);

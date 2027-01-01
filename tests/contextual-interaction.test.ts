@@ -797,16 +797,19 @@ test("frozen ranges: a result goes to what was selected at the click, never to t
   assert.equal(view.state.doc.child(2).textContent, "（注）竞品多为 14 天试用。");
   assert.equal(view.state.doc.child(1).textContent, "我们认为主因是上手困难。", "the current selection was not touched");
 
-  // Now an edit inside the frozen text: applying is refused, nothing is written.
+  // Changes to the selected content count even when the visible words are identical.
   const again = find(view.state, "我们认为");
-  select(view, again, again + "我们认为主因是上手困难。".length);
-  freezePagesFocus(view, "t2");
-  view.dispatch(view.state.tr.insertText("明显", again + 6));
-  const before = view.state.doc.toJSON();
-  assert.deepEqual(applyToPagesFrozen(view, "t2", "改写", "replace"), { ok: false, reason: "changed" });
-  assert.deepEqual(view.state.doc.toJSON(), before);
-  releasePagesFrozen(view, "t2");
-  assert.equal(resolvePagesFrozen(view, "t2"), null);
+  for (const mark of [null, s.mark("link", { href: "https://example.org" }), s.mark("comment", { id: "c1", text: "补一份原始数据" })]) {
+    select(view, again, again + view.state.doc.child(1).textContent.length);
+    freezePagesFocus(view, "t2");
+    const tr = view.state.tr;
+    view.dispatch(mark ? tr.addMark(again, again + 4, mark) : tr.insertText("明显", again + 6));
+    const before = view.state.doc.toJSON();
+    assert.deepEqual(applyToPagesFrozen(view, "t2", "改写", "replace"), { ok: false, reason: "changed" });
+    assert.deepEqual(view.state.doc.toJSON(), before);
+    releasePagesFrozen(view, "t2");
+    assert.equal(resolvePagesFrozen(view, "t2"), null);
+  }
 });
 
 test("insert after returns the inserted range, which a quiet freeze can later remove exactly (undo)", () => {

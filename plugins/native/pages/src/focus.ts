@@ -1,4 +1,4 @@
-import { Fragment, type Node } from "prosemirror-model";
+import { Fragment, type Node, type Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { pagesSchema } from "./schema.js";
@@ -10,7 +10,7 @@ import { wholeEnds } from "./whole-characters.js";
  * The editor reports its focus whenever it changes. When the person clicks something outside the editor — the bar, an
  * Assistant card, the writing menu — the range is *frozen*: it is mapped through every later edit and stays
  * highlighted, and anything applied afterwards goes to that frozen range, never to wherever the caret is by then. If
- * the frozen text itself was changed in the meantime, applying is refused rather than written somewhere else.
+ * the selected content itself was changed in the meantime, applying is refused rather than written somewhere else.
  */
 
 type PagesFocusRole = "heading" | "paragraph" | "list" | "task" | "table" | "quote" | "code";
@@ -34,7 +34,7 @@ export interface PagesFocus {
   readonly surroundings: { readonly heading_path: readonly string[]; readonly before?: string; readonly after?: string };
 }
 
-interface FrozenRange { readonly token: string; readonly from: number; readonly to: number; readonly text: string; readonly quiet?: boolean; readonly missing?: boolean }
+interface FrozenRange { readonly token: string; readonly from: number; readonly to: number; readonly slice: Slice; readonly quiet?: boolean; readonly missing?: boolean }
 interface FocusPluginState {
   readonly frozen: readonly FrozenRange[];
   /** A second range the person set aside to compare with the current selection (Alt + select). */
@@ -293,17 +293,20 @@ export function freezePagesFocus(view: EditorView, token: string, range?: { from
     from = $pos.start(); to = $pos.end();
   }
   if (to < from || (to === from && !quiet)) return null;
-  const frozen = { token, from, to, text: view.state.doc.textBetween(from, to, "\n"), ...(quiet ? { quiet } : {}) };
-  view.dispatch(view.state.tr.setMeta(pagesFocusKey, { freeze: frozen } satisfies FocusMeta).setMeta("addToHistory", false));
-  return frozen;
+  const { doc } = view.state;
+  // Compare the editor slice locally. A new link or comment can leave the visible words unchanged.
+  const freeze = { token, from, to, slice: doc.slice(from, to), quiet };
+  view.dispatch(view.state.tr.setMeta(pagesFocusKey, { freeze } satisfies FocusMeta).setMeta("addToHistory", false));
+  return { token, from, to, text: doc.textBetween(from, to, "\n") };
 }
 
-/** Where a frozen range is now, and whether its text is still what the person acted on. */
+/** Where a frozen range is now, and whether its contents are still what the person acted on. */
 export function resolvePagesFrozen(view: EditorView, token: string): { from: number; to: number; text: string; intact: boolean } | null {
   const range = pagesFocusKey.getState(view.state)?.frozen.find(item => item.token === token);
   if (!range) return null;
   const text = range.to > range.from ? view.state.doc.textBetween(range.from, range.to, "\n") : "";
-  return { from: range.from, to: range.to, text, intact: !range.missing && text === range.text };
+  const intact = !range.missing && range.slice.eq(view.state.doc.slice(range.from, range.to));
+  return { from: range.from, to: range.to, text, intact };
 }
 
 export function releasePagesFrozen(view: EditorView, token: string): void {
@@ -316,7 +319,7 @@ function paragraph(text: string): Node {
 }
 
 /**
- * Write text for a frozen range: replace it, or insert after it. Refuses when the frozen text was changed meanwhile,
+ * Write text for a frozen range: replace it, or insert after it. Refuses when the frozen contents changed meanwhile,
  * so a late result can never land on another part of the document. Within one paragraph the text replaces inline;
  * across paragraphs it becomes paragraphs.
  */

@@ -1,6 +1,6 @@
 {
-  "revision": "cdba0c285f8d3b4cb3bc6b414cd697d9e7e0e560",
-  "generatedAt": "2027-01-01T11:26:09Z",
+  "revision": "dca4fe8bbbf176f2da6a21e323ddddea43bcc902",
+  "generatedAt": "2027-01-01T11:29:13Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9200,7 +9200,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/cdba0c285f8d3b4cb3bc6b414cd697d9e7e0e560/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/dca4fe8bbbf176f2da6a21e323ddddea43bcc902/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10211,10 +10211,6 @@
     {
       "number": 4998,
       "title": "把重复的 UTF-16 截断测试并入 SDK，保留三个独有输入"
-    },
-    {
-      "number": 5004,
-      "title": "验收只对正在看的版本生效，保留写到一半的退回意见"
     },
     {
       "number": 5005,

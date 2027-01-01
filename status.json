@@ -1,6 +1,6 @@
 {
-  "revision": "89576311a2b04c5708c909a5a78fd23c5bd80753",
-  "generatedAt": "2027-01-01T12:21:22Z",
+  "revision": "1b1b09a5d3860f589ceac3cb259203dd5c405491",
+  "generatedAt": "2027-01-01T12:36:08Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9200,7 +9200,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/89576311a2b04c5708c909a5a78fd23c5bd80753/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1b1b09a5d3860f589ceac3cb259203dd5c405491/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10193,10 +10193,6 @@
       "title": "115-7 ① · AI 收工前，平台把没落实的列给它一次"
     },
     {
-      "number": 4993,
-      "title": "空项目发第一句话，宽窄窗口都先给建议，沿用已选的模板"
-    },
-    {
       "number": 4996,
       "title": "合同测试共用类型检查，旧名核对只读一次源码"
     },
@@ -10229,24 +10225,8 @@
       "title": "设置评测测试按文件启动浏览器，逐次隔离页面和 Home"
     },
     {
-      "number": 5016,
-      "title": "照手册构建示例插件后，仍能打开首页和查看每日统计"
-    },
-    {
       "number": 5017,
       "title": "讨论摘录测试等撤销按钮可见再点击，分别核实拖放和键盘撤销"
-    },
-    {
-      "number": 5018,
-      "title": "中途让帮手保留现稿时，去掉额外的撤销指令"
-    },
-    {
-      "number": 5019,
-      "title": "新建项目移除邮箱后，刷新不再选回"
-    },
-    {
-      "number": 5020,
-      "title": "测试：同一个 Home 停下再打开时，等后一个 Host 关好才删目录"
     },
     {
       "number": 5021,

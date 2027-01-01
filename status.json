@@ -1,6 +1,6 @@
 {
-  "revision": "e27c5e0fb5224ef53e13950207fdfbe073998d53",
-  "generatedAt": "2027-01-01T11:57:42Z",
+  "revision": "66b695970b401a6e63120405a74a49a60b3d5a3e",
+  "generatedAt": "2027-01-01T11:59:30Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9199,7 +9199,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e27c5e0fb5224ef53e13950207fdfbe073998d53/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/66b695970b401a6e63120405a74a49a60b3d5a3e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10216,14 +10216,6 @@
       "title": "目标列表与当前选中项共用一次读取，移除重复的分组逻辑"
     },
     {
-      "number": 5008,
-      "title": "待办保存后保留结果和撤销，点刷新只重新读取"
-    },
-    {
-      "number": 5010,
-      "title": "无痕对话里准确说明聊天记录和长期记忆的区别"
-    },
-    {
       "number": 5011,
       "title": "从事项清单直接打开当天那场日程，改期后也能找对"
     },
@@ -10322,6 +10314,10 @@
     {
       "number": 5036,
       "title": "从聊天资料列表打开同名文档时，读回当时附上的那一版"
+    },
+    {
+      "number": 5037,
+      "title": "fix(runtime,computer,workflows,briefing): 12-30 日评 PR-2 运行时、工作流与简报收口修复波"
     }
   ]
 }

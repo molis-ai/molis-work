@@ -319,11 +319,12 @@ test("preview and enable use the person's condition alone and reuse one rule", a
   const natural = new Node("button", { "data-feed-rule-mode": "natural" }), preview = new Node("button", { "data-feed-rule-preview-run": "" });
   const instructions = "收集所有退款申请\n  包括已经办完的", field = new Node("textarea", { "data-feed-rule-instructions": "" });
   const save = new Node("button", { "data-feed-out-rule-create": "" }), calls: [string, unknown][] = [];
+  let key = "refunds";
   const result = new Node("section", { "data-feed-rule-preview": "" });
   const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, result, save]);
   const page = await feedPage(t, [new Node("section", { "data-feed-out-rules": "source-1" }, [editor])], async ({ capability_id }, body) => {
     calls.push([capability_id, body]);
-    return { function: { id: "r1", function_key: "refunds" } };
+    return { function: { id: "r1", function_key: key } };
   });
   await page.click(natural); field.value = instructions;
   await page.click(preview);
@@ -335,13 +336,15 @@ test("preview and enable use the person's condition alone and reuse one rule", a
   trial.answer({ status: "ok", suggested_behavior_ids: ["inbox.admit"] });
   await settle();
   assert.equal(result.querySelector("[data-match]")?.dataset.match, "true");
+  key = "returns"; // Renamed in Settings after the trial.
   await page.click(save);
+  assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, { ...judgment, capability_id: "functions.rule.returns" });
   assert.equal(calls[0]?.[0], "functions.authoring.create");
   assert.deepEqual(calls.slice(1), [
     ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
       subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" } } }],
+    ["functions.authoring.get", { id: "r1" }],
   ]);
-  assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, judgment);
 });
 
 test("running the rules over a source's messages goes through every page after the person moved on", async t => {

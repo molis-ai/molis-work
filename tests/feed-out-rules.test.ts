@@ -380,11 +380,12 @@ test("Feed rule preview matches recent source messages without writes or backfil
       occurredAt: `2026-09-${String(index + 10).padStart(2, "0")}T00:00:00.000Z`, attention: false,
     });
     data.feed.ingestItem({ source: another, externalId: "foreign", title: "launch from another source", summary: "foreign", occurredAt: "2026-09-30T00:00:00.000Z", attention: false });
-    const service = new ActionService(), tried: string[] = [];
+    const service = new ActionService(), tried: string[] = [], read: string[] = [];
     service.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: "preview-project" },
-      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => ({
-        ...item, materials: item.materials.map(material => ({ ...material, content: "Order 82" })),
-      }), { ...selection, preview: async (_, input) => { tried.push(input); return { status: "ok", suggested_behavior_ids: [] }; } }) });
+      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => {
+        read.push(item.item_id);
+        return { ...item, materials: item.materials.map(material => ({ ...material, content: "Order 82" })) };
+      }, { ...selection, preview: async (_, input) => { tried.push(input); return { status: "ok", suggested_behavior_ids: [] }; } }) });
     const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "model:invoke"] })));
     const writesBefore = data.store.db.prepare("SELECT total_changes() AS n").get();
     const before = data.feed.snapshot(DEMO_PROJECT_ID);
@@ -397,6 +398,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
     assert.equal(tried.length, 0);
     const trial = await routes.handle({ ...request, pathname: request.pathname + "-judgment", body: { item_id: samples[4]!.item_id, judgment: { capability_id: "fixture.judgment", provider_id: "fixture" } } });
     assert.equal(trial?.status, 200);
+    assert.deepEqual(read, [samples[4]!.item_id], "only the message sent for judgment needs material text");
     assert.equal(tried.length, 1);
     const input = tried[0]!;
     assert.ok(input.includes("Order 82") && input.includes("退款申请.pdf"));

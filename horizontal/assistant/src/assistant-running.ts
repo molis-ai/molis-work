@@ -53,9 +53,9 @@ function lookRow({ gate, enabled }: LookOver, project: string): SelfRunning[] {
     ...(off ? {} : { stop: { action: { capability_id: assistantRunningActions.leaveOut.capability_id, provider_id: PROVIDER }, input: {} } }) }];
 }
 
-/** What a conversation waits for, as one row: it goes on by itself once that is here. */
-function waitRow({ work, wait }: Awaited<ReturnType<AssistantContinuations["standingIn"]>>[number], of: (changeId: string) => ChangeWait | undefined): SelfRunning {
-  const watched = wait.conditions.map(({ change_id, label }) => change_id && of(change_id)?.title || label).join(" · "), label = readWorkbenchText("workbench.common.assistant");
+/** What a conversation waits for, as one row: it goes on by itself once that is here. `titled`: what the one object it waits for is called, for who may be told. */
+function waitRow({ work, wait }: Awaited<ReturnType<AssistantContinuations["standingIn"]>>[number], titled: (changeId: string) => string | undefined): SelfRunning {
+  const watched = wait.conditions.map(({ change_id, label }) => change_id && titled(change_id) || label).join(" · "), label = readWorkbenchText("workbench.common.assistant");
   return { id: `wait:${wait.wait_id}`, title: wait.reason, when: { watches: watched }, next_at: null, state: work.continuation_hold ? "waiting" : "on",
     open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || wait.reason, label },
     stop: { action: { capability_id: assistantRunningActions.stopWait.capability_id, provider_id: PROVIDER }, input: { work_id: work.work_id, wait_id: wait.wait_id } } };
@@ -78,7 +78,8 @@ export function assistantRunningRegistration(followUps: () => AssistantFollowUps
   return { definitions: Object.values(assistantRunningActions), handlers: [
     bindActionHandler(assistantRunningActions.list, async (_input, caller) => {
       const project = here(caller.project_id), standing = await waits().standingIn(project);
-      return { items: [...lookRow(look(), project), ...followUps().running(project).map(rowOf), ...standing.map(one => waitRow(one, of))] };
+      const titled = (changeId: string) => { const one = of(changeId), to = one?.to; return to && to !== "project" && to.id !== undefined && !caller.kept_from_ai?.([{ kind: to.kind, id: to.id }]).length ? one.title : undefined; };
+      return { items: [...lookRow(look(), project), ...followUps().running(project).map(rowOf), ...standing.map(one => waitRow(one, titled))] };
     }),
     bindActionHandler(assistantRunningActions.stopWait, async ({ work_id, wait_id }, caller) => {
       const found = (await waits().standingIn(here(caller.project_id))).find(({ work, wait }) => work.work_id === work_id && wait.wait_id === wait_id);

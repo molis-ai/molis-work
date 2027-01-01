@@ -256,7 +256,6 @@ export function belongsElsewhere(projectId: string, context: ActionSubjectContex
 /** What a conversation is called as an object of the platform. */
 export const ASSISTANT_WORK_KIND = "assistant_work";
 
-/** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`, those a plugin makes for one of them too). */
 /**
  * Whose the Assistant's entries are in the platform's change register, and under which name what a conversation changes stands there, or what it handed out does
  * (`ActionCallContext.pieces_of_work`): what it waits for itself does not hear of that (S-partition-wake-scope).
@@ -264,6 +263,7 @@ export const ASSISTANT_WORK_KIND = "assistant_work";
 export const CHANGE_WAITS_DUE_OWNER = "system.assistant-waits";
 export const conversationWork = ({ work_id }: Pick<StoredWork, "work_id">): PieceOfWork => ({ plugin_uuid: CHANGE_WAITS_DUE_OWNER, work: work_id });
 
+/** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`, those a plugin makes for one of them too). */
 export const callingWork = (context: { readonly audit_actor_id?: string }): string | null => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
 
 /** The partition chosen at work creation (spec R15). */

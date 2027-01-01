@@ -210,7 +210,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   });
   // A time that came and nobody there: this round and those the Host goes on with from it only read, and hand on to whom the person chose.
   const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
-  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : intent?.given ? givenAuthority(authority, intent.given) : authority; };
+  const roundAuthority = async () => { const now_so = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }), authority = intent?.given ? givenAuthority(now_so, intent.given) : now_so; return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);

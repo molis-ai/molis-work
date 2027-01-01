@@ -496,43 +496,62 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
     applies_to: "both",
     state: "auto",
     availability: { available: true },
-    pack: { title: "My Pack", scope: "project" },
-    enabled: { scope: "project" },
+    pack: { title: "My Pack", scope: "home" },
+    enabled: { scope: "home" },
   } as unknown as SkillCatalogEntry;
-  setGlobal("molisWorkRequest", Object.assign(async () => ({ skills: [entry] }), { show() {}, text: (e: unknown) => String(e) }));
+  const writes: unknown[] = [];
+  setGlobal("molisWorkRequest", async (path: string, { body, readOnly }: { body: { state?: string }; readOnly: boolean }) => {
+    if (readOnly && path === "/projects/proj-1/api/skills/list") return { skills: [entry] };
+    writes.push([path, body, readOnly]);
+    return { ...entry, state: body.state, local_state: body.state };
+  });
 
-  mountSkillPicks({ project: "proj-1", card() {} });
+  let undo: (() => void) | undefined;
+  mountSkillPicks({ project: "proj-1", card: (_title, _detail, actions) => { undo = actions[0]?.run; } });
   const dispatched: FakeEvent[] = [];
   doc.addEventListener("molis-work:open-settings-path", event => {
     dispatched.push(event);
     event.preventDefault();
   });
 
-  doc.dispatchEvent(new FakeEvent("molis:skill-pick-open", {
-    cancelable: true,
-    detail: {
-      reply: "r1",
-      consumer: "assistant",
-      picks: [{ ref: entry.ref, name: entry.name, picked: "auto" }],
-      index: 0,
-      box: { x: 10, y: 10, width: 80, height: 24 },
-    },
-  }));
-  await new Promise(resolve => setImmediate(resolve));
-  const pop = doc.querySelector("[data-skill-why]");
-  assert.ok(pop, "popover mounted");
-  const popBody = pop!.querySelector(".mw-skill-why__body")!;
-  const detailMatch = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>(?:(?!<\/button>)[\s\S])*?View this Skill in Settings/g)];
-  assert.equal(detailMatch.length, 1, "details action rendered in skill-picks popover");
-  const btn = doc.createElement("button");
-  btn.dataset.skillWhyAction = detailMatch[0]![1];
-  popBody.append(btn);
-  popBody.dispatchEvent(Object.assign(new FakeEvent("click"), { target: btn }));
+  const click = async (label: string, twice = false) => {
+    doc.dispatchEvent(new FakeEvent("molis:skill-pick-open", {
+      cancelable: true,
+      detail: {
+        reply: "r1",
+        consumer: "assistant",
+        picks: [{ ref: entry.ref, name: entry.name, picked: "auto" }],
+        index: 0,
+        box: { x: 10, y: 10, width: 80, height: 24 },
+      },
+    }));
+    await new Promise(resolve => setImmediate(resolve));
+    const pop = doc.querySelector("[data-skill-why]");
+    assert.ok(pop, "popover mounted");
+    const popBody = pop!.querySelector(".mw-skill-why__body")!;
+    const matches = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>([\s\S]*?)<\/button>/gu)]
+      .filter(([, , content]) => content!.includes(label));
+    assert.equal(matches.length, 1, label);
+    const btn = doc.createElement("button");
+    btn.dataset.skillWhyAction = matches[0]![1];
+    popBody.append(btn);
+    const press = () => popBody.dispatchEvent(Object.assign(new FakeEvent("click"), { target: btn }));
+    press();
+    if (twice) { press(); await new Promise(resolve => setImmediate(resolve)); }
+    assert.equal(pop.open, false, "popover closes before opening settings or after saving");
+  };
+  await click("View this Skill in Settings");
 
   assert.equal(dispatched.length, 1, "dispatches molis-work:open-settings-path");
   assert.equal((dispatched[0]!.detail as { href: string }).href, "http://127.0.0.1:4321/projects/proj-1/settings/kit");
   assert.equal(assigned.length, 0, "does not call location.assign when settings overlay handles the event");
-  assert.equal(pop!.open, false, "popover closes before opening settings overlay");
+  await click("Turn off", true);
+  assert.ok(undo);
+  undo();
+  await new Promise(resolve => setImmediate(resolve));
+  const change = (state: string) => ["/projects/proj-1/api/skills/set", { scope: "project", ...entry.ref, state }, false];
+  assert.deepEqual(writes, [change("off"), change("inherit")]);
+  assert.equal(undo, undefined);
 });
 
 test("PR-35 P1-41 S3-2-P1-13 guidance awaits done() and pages past page 1 for draft_ref promotion", async t => {

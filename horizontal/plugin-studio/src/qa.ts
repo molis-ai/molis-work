@@ -1,5 +1,4 @@
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { Verification, VerificationRoute } from "./verification.js";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 import type { MovedProblem } from "./moved.js";
@@ -55,18 +54,8 @@ export interface StudioQaState {
   /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
   readonly drawn: readonly string[];
   /** What this version gets wrong with the tables the installed one keeps the person's data in, where there is any (`moved.ts`). The work is not done while there is. */
-  readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string }[];
+  readonly moved?: readonly { readonly code: MovedProblem["code"]; readonly text: string; /** The table it is about. */ readonly table?: string }[];
   readonly requirements: readonly StudioRequirementState[];
-}
-
-/**
- * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
- * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
- * look of its own that nobody asked for, or while the person's data would not come along as it is.
- */
-export function studioQaVerdict({ version, requirements, drawn, moved, previous }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (previous || version === null || drawn.length || moved?.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
-  return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 
 type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; capability_id: string | null };

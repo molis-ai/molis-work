@@ -27,8 +27,9 @@ import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./
 import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { movedProblems, type MovedProblem } from "./moved.js";
-import { exercise, validateExercise, verificationRoute, verify, type LayoutSample } from "./verification.js";
-import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
+import { exercise, validateExercise, verificationRoute, verify, type LayoutSample, type Observation } from "./verification.js";
+import { studioQaVerdict } from "./progress.js";
+import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, type StudioQaState } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 import { PLUGIN_STUDIO_QA_ROLE_ID } from "./team.js";
 
@@ -209,7 +210,7 @@ const settingsView = {
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } },
-  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, requirements: { type: "array", items: {
+  moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" }, table: { type: "string" } } } }, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
@@ -609,8 +610,21 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   };
   const stateOf = (buildId: string, purpose: "work" | "use" = "work"): StudioQaState => {
     const { version, drawn, previous } = drafts.output(buildId, purpose), moved = movedIn(buildId, purpose);
-    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason }) => ({ code, text: reason })) } : {}) };
+    const state = { ...qa.state(buildId, version, drawn), ...(moved.length ? { moved: moved.map(({ code, reason, text_args: { from, table = from } }) => ({ code, text: reason, ...(table === undefined ? {} : { table }) })) } : {}) };
     return previous ? { ...state, previous: true } : state;
+  };
+  /** The record as the person reads it: each action QA called by its own name in their language, another plugin's too. */
+  const named = async (buildId: string, state: StudioQaState, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<StudioQaState> => {
+    const called = state.requirements.flatMap(({ verification }) => verification?.steps ?? []).filter(({ capability_id }) => capability_id !== undefined);
+    const description = called.length ? drafts.description(buildId) : null, port = ports.catalog?.();
+    if (!description || !port) return state;
+    const { titles } = port.made(description.manifest, description.read, call), theirs = called.flatMap(({ capability_id, plugin_uuid }) => plugin_uuid === undefined ? [] : [capability_id!]);
+    const others = theirs.length ? [...await port.actions(call), ...port.elsewhere(theirs, call)] : [];
+    const titleOf = ({ capability_id, plugin_uuid }: Observation) => plugin_uuid === undefined ? titles[capability_id ?? ""] : others.find(one => one.provider_id === plugin_uuid && one.capability_id === capability_id)?.title;
+    return { ...state, requirements: state.requirements.map(one => one.verification ? { ...one, verification: { ...one.verification, steps: one.verification.steps.map(step => {
+      const action = titleOf(step);
+      return action === undefined ? step : { ...step, action };
+    }) } } : one) };
   };
   /** A build as it is answered: with what the installed version makes of it, which the build itself does not know. */
   const answered = (buildId: string, built: StudioBuildResult, locale: string | null) => localizeBuildResult({ ...built, warnings: [...built.warnings, ...(built.ok ? movedIn(buildId) : []).map(problem =>
@@ -725,7 +739,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
       const matches = built && ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }), current = matches !== false;
       return { draft: found, installed: { trial: installed.trial, content: installed.content, current, version: matches ? built.version : null,
-        renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
+        renewal: renewal && renewal.version === built?.version ? renewal.outcome : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
         // An earlier version takes it once the latest is in its place.
         tables_untaken: current ? [...new Set(left.flatMap(one => takenBy(takes, one) ? [] : [one.file]))] : [] } };
     }),
@@ -896,7 +910,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await agent().setGoal(speaker.session_id, speaker.words);
       return stateOf(build_uuid);
     }),
-    defineAction(pluginStudioActions.requirementsGet, (caller, input) => stateOf(drafts.get(input.build_uuid).build_uuid, isDirectPerson(caller) ? "use" : "work")),
+    defineAction(pluginStudioActions.requirementsGet, async (caller, input) => {
+      const { build_uuid } = drafts.get(input.build_uuid);
+      return isDirectPerson(caller) ? named(build_uuid, stateOf(build_uuid, "use"), { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) }) : stateOf(build_uuid);
+    }),
     defineAction(pluginStudioActions.qaRecord, (caller, input) => checking(input.build_uuid, async () => {
       const { build_uuid } = drafts.get(input.build_uuid), member = speakerIn(build_uuid)?.member;
       if (member?.role_id !== PLUGIN_STUDIO_QA_ROLE_ID) throw studioErrors.qa_only("Only QA records what QA found", { key: "workbench.plugin-studio.error.qa-only" });

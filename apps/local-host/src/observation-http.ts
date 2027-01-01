@@ -9,7 +9,7 @@ import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-action
 import { dispatchNativePluginJsonHttp, readNativePluginJsonBody } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { webEntryDoor } from "./web-entry-actions.js";
-import { sendLocalWebJson as json, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebJson as json, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 
 // ---- Shell UI stage reporting door ----
 
@@ -73,11 +73,7 @@ export async function handleObservationHttp(
   project?: LocalHostProjectReference,
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/observation/") || url.pathname === UI_REPORT_ROUTE) return false;
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Observation request closed", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Observation request closed", { text_key: "common.error.cancelled" }));
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/observation",
@@ -105,7 +101,6 @@ export async function handleObservationHttp(
       },
     });
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", disconnected);
+    controller.dispose();
   }
 }

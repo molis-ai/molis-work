@@ -36,7 +36,7 @@ import { handlePersonActionRoutes, invokePersonPageAction } from "./side-files-h
 import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-home-http.js";
 import { needsPositionWindow, positionCorrection, positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";
 import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
+import { requestAbortSignal, readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
 
 // ---- Display view projections ----
@@ -391,11 +391,7 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
  */
 async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/mainline", maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;
@@ -430,8 +426,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
       return { status: 200, body: converted as object };
     } });
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", disconnected);
+    controller.dispose();
   }
 }
 

@@ -1,3 +1,4 @@
+import { requestAbortSignal } from "../web-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, assertAuthorityThenCheckAbort, requireSynchronous, type ActionDefinition, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -145,9 +146,7 @@ const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/sk
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   host: HostPersonEntry, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel); response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   // Every other skills request names Skills and states, and gets no room the form needs (MR21-13).
   const maxBodyBytes = FORM_ROUTES.has(url.pathname) ? LOCAL_JSON_CONTROL_BYTES : 64_000;
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/skills", maxBodyBytes,
@@ -167,5 +166,5 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
       }
       return { status: 200, body: await invoke() };
     } });
-  } finally { request.off("aborted", cancel); response.off("close", disconnected); }
+  } finally { controller.dispose(); }
 }

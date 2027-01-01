@@ -61,7 +61,7 @@ export const JELLY_STYLES = `
   .jelly-period button { display: inline-flex; gap: 6px; align-items: center; background: transparent; padding: 0; border: 0; font: inherit; color: inherit; cursor: pointer; }
   .jelly-period svg { width: 14px; height: 14px; color: var(--muted); }
   .jelly-jump label { display: grid; gap: 8px; padding: 10px; color: var(--ink-soft); font-size: 13px; }
-  .jelly-modes { margin-inline-start: auto; .mw-toggle { padding-inline: 6px; &:last-child { padding-inline-end: 0; } } }
+  .jelly-modes { margin-inline: auto 10px; .mw-toggle { padding-inline: 6px; &:last-child { padding-inline-end: 0; } } }
   .jelly-sub, .jelly-chips, .jelly-chip, .jelly-cat { display: flex; align-items: center; gap: 6px; }
   .jelly-sub { flex: none; border-top: 1px solid var(--line); min-height: 48px; overflow: auto; }
   .jelly-sub > .jelly-chip { padding-inline-start: 0; }
@@ -249,6 +249,8 @@ export const JELLY_STYLES = `
     /* The period and the page's own actions share the first line; what moves and changes the view goes under them. */
     .jelly-head { flex-wrap: wrap; row-gap: 0; padding-block: 6px; &::after { content: ""; order: 1; flex-basis: 100%; } }
     .jelly-nav { display: contents; > :is(.mw-btn, .jelly-modes) { order: 2; } }
+    .jelly-nav > [data-jelly-step="-1"] { margin-inline-start: -8px; }
+    .jelly-modes { margin-inline-end: 0; }
     .jelly-period { flex: 1; min-width: 0; }
     .jelly-month { grid-auto-rows: minmax(70px, 1fr); }
     .jelly-day { padding-block: 3px; line-height: 1; }

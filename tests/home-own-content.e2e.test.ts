@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { pageText } from "./fixtures/page-text.js";
 import type { HomeLayoutState, HomePiece } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { BAR_FIELD, sayBelow, sendBelow } from "./fixtures/home-box.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 

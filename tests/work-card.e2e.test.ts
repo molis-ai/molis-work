@@ -9,6 +9,7 @@ import { connectorAssistantModel, untilSetup, type ScriptedCall } from "./fixtur
 import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("a personal work card shown in a project reads its rows and figures there in personal space, and opens the original item", { timeout: 120_000 }, async t => {
@@ -131,12 +132,13 @@ test("a round puts an object, a figure and an action on one card; the card shows
   await b.evaluate(`document.querySelector('${kept} .work-card__do [data-ix-action="run"]').click()`);
   assert.equal((await titles()).length, 2, "C-08: a press no person made runs nothing on the home either");
   await b.click(`${kept} .work-card__do [data-ix-action="run"]`);
-  await b.waitFor(`document.querySelector('${kept} [data-kind="action"]').textContent.includes("已做") && !document.querySelector('${kept} .work-card__do:not([hidden])')`, 15_000);
+  const doneLabel = pageText("zh")("workbench.home.card.done-at", { at: "" }).replace(/[，,\s]+$/u, "");
+  await b.waitFor(`document.querySelector('${kept} [data-kind="action"]').textContent.includes(${JSON.stringify(doneLabel)}) && !document.querySelector('${kept} .work-card__do:not([hidden])')`, 15_000);
   assert.equal((await titles()).length, 3);
   // It was done, and says so on the page the person comes back to; it can still be done again.
   for (let tries = 0; tries < 50; tries++) { const { pieces, layout } = await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "read" } } })`) as HomeLayoutState & { pieces: Record<string, HomePiece> }; const last = layout!.blocks.at(-1)!, content = last.kind === "piece" ? pieces[last.piece_id]?.content : undefined; if (content?.kind === "card" && content.items.some(item => item.kind === "action" && item.done_at)) break; await new Promise(resolve => setTimeout(resolve, 100)); }
   await b.navigate(() => b.command("Page.reload", {}, b.sessionId));
-  await b.waitFor(`document.querySelector('${kept} [data-kind="action"]')?.textContent.includes("已做") && document.querySelector('${kept} [data-work-card-act^="see:"]')`, 25_000);
+  await b.waitFor(`document.querySelector('${kept} [data-kind="action"]')?.textContent.includes(${JSON.stringify(doneLabel)}) && document.querySelector('${kept} [data-work-card-act^="see:"]')`, 25_000);
   await b.click(`${kept} [data-work-card-act="change"]`);
   await b.waitFor(`document.querySelector('${kept} [data-kind="object"] [data-work-card-act^="off:"]')`);
   const before = (await saved()).blocks.at(-1) as { id: string; piece_id: string };

@@ -171,7 +171,6 @@ test("a personal template kept from a project is published back to it, and start
   const b = await pages(t);
   if (!b) return;
   const { frame, web, river, personal, api, open, text, shot } = b;
-  const zh = pageText("zh", "pages");
   const { document } = await web.post<{ document: { id: string } }>(api(river), { title: "Screening", markdown: "## Doors\n\nEast gate, 18:30." });
   await open(river, document.id);
   const save = async (title: string) => {
@@ -179,7 +178,7 @@ test("a personal template kept from a project is published back to it, and start
     await frame.click("[data-pages-save-template]");
     await frame.waitFor("document.querySelector('[data-pages-template-save]').open && document.activeElement.matches('[data-template-name]')");
     assert.equal(await frame.evaluate("document.activeElement.value"), "Screening");
-    assert.ok((await text("[data-template-lead]")).includes(zh("workbench.chooser.personal-space")));
+    assert.ok((await text("[data-template-lead]")).includes(words("workbench.chooser.personal-space")));
     await frame.evaluate(`document.activeElement.value = ${JSON.stringify(title)}`);
   };
   // Saying no to turning Pages on leaves the template where it was made, and says so.
@@ -187,7 +186,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-template-store]");
   await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
   await b.click(".placement-dialog footer button:first-child");
-  const notKept = zh("workbench.placement.not-kept-personally", { title: "Not yet" });
+  const notKept = words("workbench.placement.not-kept-personally", { title: "Not yet" });
   await b.waitFor(`document.body.innerText.includes(${JSON.stringify(notKept)})`);
   const { items: [left] } = await web.get<{ items: { id: string; title: string }[] }>(api(river, "/templates"));
   assert.equal(left!.title, "Not yet");
@@ -228,7 +227,7 @@ test("a personal template kept from a project is published back to it, and start
     words("pages.template.published"), "Guide", words("pages.version.number", { version: 1 }), "· Doors East gate, 18:30.", words("pages.template.default"), "",
   ].join(" ")));
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
-  assert.ok((await text(".pages-template-manage a")).includes(zh("workbench.chooser.personal-space")));
+  assert.ok((await text(".pages-template-manage a")).includes(words("workbench.chooser.personal-space")));
   assert.equal(await frame.evaluate("document.querySelector('.pages-template-manage a').getAttribute('href')"), `${personal}/?openPlugin=${PAGES}`);
   await shot("templates-project");
   await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");
@@ -255,21 +254,21 @@ test("a personal template kept from a project is published back to it, and start
   try {
     await frame.click("[data-template-store]");
     const saving = await gate.next();
-    assert.equal(await text("[data-template-lead]"), zh("pages.status.saving"));
+    assert.equal(await text("[data-template-lead]"), words("pages.status.saving"));
     for (let press = 0; press < 2; press++) {
       for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, b.sessionId);
     }
     assert.equal(await frame.evaluate("document.querySelector('[data-pages-template-save]').open && document.querySelector('[data-template-store]').disabled"), true);
     await gate.release(saving);
   } finally { await gate.close(); }
-  await frame.waitFor(`document.querySelector('[data-template-store]:enabled')?.textContent === ${JSON.stringify(zh("pages.template.move"))}`);
-  assert.equal(await text("[data-template-lead]"), zh("pages.template.move-lead"));
-  assert.ok((await text("[data-template-store]")).includes(zh("workbench.chooser.personal-space")));
+  await frame.waitFor(`document.querySelector('[data-template-store]:enabled')?.textContent === ${JSON.stringify(words("pages.template.move"))}`);
+  assert.equal(await text("[data-template-lead]"), words("pages.template.move-lead"));
+  assert.ok((await text("[data-template-store]")).includes(words("workbench.chooser.personal-space")));
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");
   // The workbench says it once the move is done; the page closes its own dialog before that.
-  const name = words("workbench.placement.verb-title", { verb: "", title: "Slow" }).trim();
-  await b.waitFor(`[...document.querySelectorAll('.placement-toast[data-mw-state=done] small')].some(node => node.textContent.startsWith(${JSON.stringify(name + " · ")}))`, 20_000);
+  const movedTitle = `${words("workbench.placement.verb-title", { verb: "", title: "Slow" }).trim()} · `;
+  await b.waitFor(`[...document.querySelectorAll('.placement-toast[data-mw-state=done] small')].some(node => node.textContent.startsWith(${JSON.stringify(movedTitle)}))`, 20_000);
   assert.deepEqual([(await templates(personal)).toSorted(), await templates(river)], [["Guide", "Slow"], []]);
 });

@@ -14,7 +14,7 @@
     "dropbox.guide.oauth-link": "View Dropbox OAuth guide",
     "dropbox.guide.token-note": "Create an app in the Dropbox App Console and paste its access token here.",
     "dropbox.setup.open-dropbox-app-console": "Open Dropbox App Console",
-    "dropbox.permission.network.reason": "Search and download Dropbox files and, with permission, upload and rename them",
+    "dropbox.permission.network.reason": "Search and download Dropbox files, and upload or rename them with your approval",
     "dropbox.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "dropbox.permission.secret.reason": "Use your securely stored Dropbox connection credentials",
     "dropbox.file.search": "Search Dropbox files",

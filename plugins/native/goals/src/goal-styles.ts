@@ -259,9 +259,9 @@ export const GOALS_DOCUMENT_STYLES = `
   [data-goal-view] .focus-section-card-reveal .relation-group > div { padding: 0 12px; }
   [data-goal-view] .focus-section-card-reveal .relation-group .empty-row { margin: 0; padding: 12px 4px 16px; color: var(--faint); }
   [data-goal-view] .focus-section-card-reveal .relation-record { align-items: stretch; border-color: var(--line); }
-  [data-goal-view] .focus-section-card-reveal .relation-row { padding: 16px 8px 16px 4px; display: grid; grid-template-columns: 54px minmax(0, 1fr) auto 16px; align-items: start; justify-content: stretch; gap: 12px; color: var(--ink-soft); }
+  [data-goal-view] .focus-section-card-reveal .relation-row { padding: 16px 8px 16px 4px; display: grid; grid-template-columns: minmax(54px, max-content) minmax(0, 1fr) auto 16px; align-items: start; justify-content: stretch; gap: 12px; color: var(--ink-soft); }
   [data-goal-view] .focus-section-card-reveal .relation-row:hover { background: var(--nav-hover); }
-  [data-goal-view] .focus-section-card-reveal .relation-kind { width: fit-content; max-width: 54px; margin-top: 1px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--rail) 74%, var(--paper)); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
+  [data-goal-view] .focus-section-card-reveal .relation-kind { width: fit-content; max-width: 112px; margin-top: 1px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--rail) 74%, var(--paper)); line-height: 1.35; white-space: normal; overflow-wrap: break-word; }
   [data-goal-view] .focus-section-card-reveal .relation-copy { gap: 4px; }
   [data-goal-view] .focus-section-card-reveal .relation-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
   [data-goal-view] .focus-section-card-reveal .relation-heading strong { color: var(--ink); font-size: 12px; line-height: 1.45; }
@@ -293,7 +293,8 @@ export const GOALS_DOCUMENT_STYLES = `
   }
   @container (max-width: 430px) {
     [data-goal-view] .focus-section-card-reveal .relation-record { grid-template-columns: minmax(0, 1fr); }
-    [data-goal-view] .focus-section-card-reveal .relation-row { padding-right: 4px; grid-template-columns: 48px minmax(0, 1fr) auto; }
+    [data-goal-view] .focus-section-card-reveal .relation-row { padding-right: 4px; grid-template-columns: minmax(48px, max-content) minmax(0, 1fr) auto; }
+    [data-goal-view] .focus-section-card-reveal .relation-kind { max-width: 88px; }
     [data-goal-view] .focus-section-card-reveal .relation-row > svg { display: none; }
     [data-goal-view] .focus-section-card-reveal .relation-deactivate-open { min-height: 34px; border-top: 1px solid var(--line); border-left: 0; justify-content: flex-end; }
   }

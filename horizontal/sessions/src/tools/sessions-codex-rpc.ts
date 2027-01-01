@@ -9,6 +9,7 @@ import {
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors,
   type ExternalSessionActivity,
@@ -220,7 +221,7 @@ const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 /** Every page of the list starts the program again, which costs more than what is on it. */
 const THREADS_PER_PAGE = 100;
 const TURNS_PER_PAGE = 20;
-const UNREAD_ATTACHMENT_NOTE = "[附件未读取]";
+const unreadAttachmentNote = (): string => tryUiText("workbench.sessions.attachment-unread") ?? "[Attachment not read]";
 
 /** What a step of Codex's is called on the page: its protocol's own names (`commandExecution`) are for programs. Null for an item that is no step. */
 export function codexStepName(item: Record<string, unknown>): string | null {
@@ -349,7 +350,7 @@ function parseCodexTurn(turn: Record<string, unknown>): CodexThreadEntry[] {
       for (const part of content) {
         if (!isRecord(part)) continue;
         if (part.type === "text" && typeof part.text === "string") parts.push(part.text);
-        else if (part.type === "image" || part.type === "localImage" || part.type === "file") parts.push(UNREAD_ATTACHMENT_NOTE);
+        else if (part.type === "image" || part.type === "localImage" || part.type === "file") parts.push(unreadAttachmentNote());
       }
       const joined = parts.length > 0 ? parts.join("\n") : (typeof rec.text === "string" ? rec.text : "");
       if (joined) entries.push({ position, role: "you", at, text: joined, truncated: false, ...(typeof rec.clientId === "string" ? { message_id: rec.clientId } : {}) });

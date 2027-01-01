@@ -18,7 +18,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_resolve",
     description:
-      "Read the current connection. For bound, use the returned project. Otherwise call context_bind directly only if the user explicitly asks in this message to connect or advance a named project with Molis Work and exactly one returned project matches. A mention, history or host hint is insufficient. Without an explicit choice, ask the user. For choose, list suggested_projects nearest first and explain whether each is linked to this folder or a parent folder. For suggested, show the candidates for confirmation. For unbound, list projects and offer to create one. Show names without reason codes or project IDs. Bind personal space only on explicit request with binding_scope=session and on-screen confirmation.",
+      "Read the current connection. For bound, use the returned project. Otherwise call context_bind directly only if the user explicitly asks in this message to connect or advance a named project with Molis Work and exactly one returned project matches. A mention, history or host hint is insufficient. Without an explicit choice, ask the user. For choose, list suggested_projects nearest first and explain whether each is linked to this folder or a parent folder. For suggested, show the candidates for confirmation. For unbound, list projects and offer to create one. Show names without reason codes or project IDs. Bind Personal Space only on explicit request with binding_scope=session and on-screen confirmation.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -67,7 +67,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_unbind",
     description:
-      "Use only when the user asks to disconnect. By default, remove the override for this session only. With binding_scope=workspace_default and project_id, remove the folder default and any link created by a tool. A folder link the user created stays in place. If the result includes kept, explain that the link remains and can be removed in Project settings. In that case changed=true means only the default was removed. Check resolution for the current connection. This tool never deletes a project or its database.",
+      "Use only when the user asks to disconnect. By default, remove the override for this session only. With binding_scope=workspace_default and project_id, remove the folder default and any link created by a tool. A folder link the user created stays in place. If the result includes kept, explain that the link remains and can be removed in Space settings › Folders. In that case changed=true means only the default was removed. Check resolution for the current connection. This tool never deletes a project or its database.",
     inputSchema: {
       type: "object",
       properties: {
@@ -102,7 +102,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_project_delete",
     description:
-      "Delete a local project only after the user names it and separately confirms deletion in this conversation. This removes the database, session bindings, folder associations and project data saved by plugins. Files in the default output folder are preserved. Report kept_output_directory when present. Personal space cannot be deleted. For a cloud project, ask the user to move it to the trash in Molis Work. If catalog.project_terminal_live is returned, ask the user to close the project's terminal before retrying. Reuse the same idempotency_key for retries. Check the receipt for unfinished cleanup steps and tell the user what remains pending.",
+      "Delete a local project only after the user names it and separately confirms deletion in this conversation. This removes the database, session bindings, folder associations and project data saved by plugins. Files in the default working folder are preserved. Report kept_output_directory when present. Personal Space cannot be deleted. For a cloud project, ask the user to move it to the trash in Molis Work. If catalog.project_terminal_live is returned, ask the user to close the project's terminal before retrying. Reuse the same idempotency_key for retries. Check the receipt for unfinished cleanup steps and tell the user what remains pending.",
     inputSchema: {
       type: "object",
       properties: {

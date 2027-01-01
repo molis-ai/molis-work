@@ -124,13 +124,13 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   assert.deepEqual([again.state, again.title, again.location], ["ok", "上线前检查清单", workbench]);
   const uses = again.associations.filter(link => link.type === "used_in").map(link => link.target.project_id);
   assert.deepEqual(uses, [q4.project_id], "still used in Q4, and the relation taken out of the interviews stays out");
-  assert.ok(again.associations.some(link => link.label.includes("复制到《上线前检查清单》")), "the original knows it was copied");
+  assert.ok(again.associations.some(link => link.label.includes("复制到「上线前检查清单」")), "the original knows it was copied");
   const q4Related = await after.call<{ items: { object: Placed; title: string }[] }>(`/api/placement/related?project_id=${q4.project_id}`);
   assert.deepEqual(q4Related.items.map(item => item.object.id), [checklist.object.id], "Q4's home lists the checklist it uses");
   const interviewsRelated = await after.call<{ items: unknown[] }>(`/api/placement/related?project_id=${interviews.project_id}`);
   assert.equal(interviewsRelated.items.length, 0, "the interviews project lists nothing it no longer uses");
   const copied = await after.call<Description>("/api/placement/describe", { object: copy.object });
-  assert.deepEqual([copied.location?.title, copied.associations.some(link => link.label.includes("复制自《上线前检查清单》"))], [interviewsTitle, true]);
+  assert.deepEqual([copied.location?.title, copied.associations.some(link => link.label.includes("复制自「上线前检查清单」"))], [interviewsTitle, true]);
   // The old reference (from before the move) still finds the brief, where it now is, and says where it came from.
   const moved = await after.call<Description>("/api/placement/describe", { object: brief.object });
   assert.deepEqual([moved.state, moved.location?.title, moved.moved_from], ["ok", q4Title, workbench], "the refused move changed nothing");

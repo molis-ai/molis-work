@@ -43,6 +43,37 @@ test("command receipt fields survive restored reads and printed exit text cannot
   } finally { await adapter.close(); }
 });
 
+test("what a check came to while its round was being read back is on what the reader gets, and stands over nothing written later", async () => {
+  type Listener = Parameters<NonNullable<PrologueRuntimePort["listenChecks"]>>[0];
+  const saved = { ref: { session_id: ref.session_id, run_id: "checked-run" }, frozen: savedFrozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal: true, events: [{ type: "completed" }] as PrologueEvent[] };
+  const other = { ...saved, ref: { session_id: "another", run_id: "another-run" } };
+  const came = (state: "not-run" | "passed") => ({ runs: [{ run_id: "k", check_id: "types", display_name: "Types", when: "after-changes" as const, origin: "own" as const, files: [], state, at: "2026-12-10T00:00:01Z" }] });
+  let tell: Listener = () => {}, now = Date.parse("2026-12-10T00:00:00Z"), kept: ReturnType<typeof came> | undefined;
+  const reading = Promise.withResolvers<void>(), slow = Promise.withResolvers<void>();
+  const adapter = new PrologueAgentAdapter({ now: () => new Date(now), modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {
+    sessions: { create: async () => { throw new Error("unused"); }, restore: async id => {
+      if (id === "slow") { await slow.promise; throw new Error("never read"); }
+      // What is read is from before whatever is written while it is being read.
+      const checks = kept;
+      await reading.promise;
+      return { title: "Checks", owner, runs: [id === "another" ? other : { ...saved, ...(checks ? { checks } : {}) }] };
+    } },
+    listenChecks: listen => { tell = listen; return () => {}; },
+    startAgentRun: async () => { throw new Error("no dispatch"); }, shutdown: async () => {},
+  } });
+  // Another conversation is being read back all along.
+  const waiting = adapter.read({ session_id: "slow", run_id: "slow-run" }).catch(() => undefined);
+  try {
+    const read = adapter.read(saved.ref);
+    tell("checked-run", kept = came("not-run")); reading.resolve();
+    assert.deepEqual((await read).checks, came("not-run"));
+    tell("checked-run", kept = came("passed"));
+    now += 24 * 60 * 60_000;
+    await adapter.read(other.ref);
+    assert.deepEqual((await adapter.read(saved.ref)).checks, came("passed"), "let go of meanwhile, and read back again");
+  } finally { slow.resolve(); await waiting; await adapter.close(); }
+});
+
 test("who follows a round hears how each command ended while the round goes on, and an unreadable receipt settles nothing", async () => {
   let emit: (event: PrologueEvent) => void = () => {};
   const adapter = new PrologueAgentAdapter({

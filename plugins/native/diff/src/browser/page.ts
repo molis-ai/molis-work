@@ -1,5 +1,5 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isAbort, pluginRequest, readStoredText, requiredQuery, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { accessLost, isAbort, pluginRequest, readStoredText, requiredQuery, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { alignSplitRows, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton, renderMenuItem, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -216,9 +216,12 @@ export function diffPage(host: Host): void {
       note.textContent = "";
     } catch (error) {
       if (!signal.aborted && !isAbort(error) && lifetime.visible && id === read) {
-        body.replaceChildren();
-        shown = undefined; drawn = ""; reading = undefined; root.dataset.diffContent = "empty";
-        clearFeedback();
+        // The comparison on screen was read before: it stays, with the reader's place in it.
+        if (accessLost(error)) {
+          body.replaceChildren();
+          shown = undefined; drawn = ""; reading = undefined; root.dataset.diffContent = "empty";
+          clearFeedback();
+        }
         molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
     } finally {

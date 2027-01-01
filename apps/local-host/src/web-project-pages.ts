@@ -414,7 +414,14 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
         .invoke(blueprintActions.library, { adoption_id });
       const [adoption] = library.adoptions, wanted = library.preview?.target;
       if (adoption?.target.kind !== "project") return null;
-      return { project_id: adoption.target.project_id, title: wanted?.kind === "new_project" ? wanted.display_name : "literal" in adoption.title ? adoption.title.literal : adoption.title.key };
+      const targetProjectId = adoption.target.project_id;
+      const projectTitle = wanted?.kind === "new_project"
+        ? wanted.display_name
+        : await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(targetProjectId).display_name).catch(() => null);
+      return {
+        project_id: targetProjectId,
+        title: projectTitle || ("literal" in adoption.title ? adoption.title.literal : adoption.title.fallback ?? ""),
+      };
     },
     folders: async (home, project_id) => {
       return bindLocalWebActions(localHost, await reference(home, project_id), projectDirectoryActions.add.action.permissions, entry);

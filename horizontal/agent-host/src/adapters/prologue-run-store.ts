@@ -1,7 +1,7 @@
 import { errorMessage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { submittedOpening } from "./prologue-session-index.js";
-import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentRoundChecks, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { type PrologueControlPort, type PrologueRestoredSession, type PrologueRuntimePort, type PrologueAdapterPorts, type PrologueModelConfiguration, type PrologueRunPort, type PrologueRunTiming, readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
 import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
@@ -163,6 +163,8 @@ export class PrologueRunStore {
   readonly #following = new Map<string, RunRecord["listeners"]>();
   /** When each held session was last read or written (ms), for letting a rested one go. */
   readonly #touched = new Map<string, number>();
+  /** What checks came to, of rounds not held here, while a session is being restored: one of its rounds may be among them. */
+  readonly #heardChecks = new Map<string, AgentRoundChecks>();
   /** Looks for rested sessions while any is held, whether or not anything is read meanwhile. */
   #resting: ReturnType<typeof setTimeout> | undefined;
   readonly #runtime: PrologueRuntimePort;
@@ -198,7 +200,7 @@ export class PrologueRunStore {
     });
     runtime.listenChecks?.((run, checks) => {
       const record = this.#runs.get(run);
-      if (!record) return;
+      if (!record) { if (this.#restoring.size) this.#heardChecks.set(run, checks); return; }
       record.state.checks = checks;
       this.publish(run);
     });
@@ -323,7 +325,7 @@ export class PrologueRunStore {
     const loading = this.#restoreSession(sessionId);
     this.#restoring.set(sessionId, loading);
     try { return await loading; }
-    finally { this.#restoring.delete(sessionId); }
+    finally { this.#restoring.delete(sessionId); if (!this.#restoring.size) this.#heardChecks.clear(); }
   }
 
   /** The session's latest round has ended (or it has none). */
@@ -339,6 +341,11 @@ export class PrologueRunStore {
     for (const record of records) {
       const { run_id } = record.view.ref;
       record.listeners = this.#following.get(run_id) ?? record.listeners;
+      // Written while the session was being read: what was read may be from before it.
+      const checks = this.#heardChecks.get(run_id);
+      if (checks) record.state.checks = checks;
+      // From here on the record hears for itself. Kept, this would stand over what comes later, once the round is read back again.
+      this.#heardChecks.delete(run_id);
       this.#following.delete(run_id);
       this.#runs.set(run_id, record);
     }

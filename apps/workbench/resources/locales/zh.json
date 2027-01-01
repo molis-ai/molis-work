@@ -1703,6 +1703,7 @@
     "workbench.memory.error.import-version": "不支持这个记忆包的版本（{version}），未导入任何记忆。",
     "workbench.memory.error.kind-invalid": "请选择偏好、约定、背景事实或经验。",
     "workbench.memory.error.kind-required": "请选择记忆类别。",
+    "workbench.memory.error.cleared": "这是你清掉记忆之前说的，没有再记。想记住，请再说一遍。",
     "workbench.memory.error.learning-changed": "原来的内容或学习权限有变化，已停止从这次工作中学习。",
     "workbench.memory.error.learning-context-changed": "参考的记忆或建议有变化，这次没有发给模型。",
     "workbench.memory.error.learning-incomplete": "这次学习的结果没能全部记录，请先核对记忆和建议。",

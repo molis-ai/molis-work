@@ -611,6 +611,8 @@ export const GATEWAY_FEEDBACK = {
     "Forming memories is switched off here; tell the person you did not keep it."),
   memoryIncognito: internalPrompt("system:agent-host", "tool.feedback.memory-incognito",
     "No long-term memory was saved. Incognito mode preserves the conversation but prevents new memories. Turning it off does not save earlier messages retroactively. If they asked you to remember this, tell them in one sentence, and that with incognito off they can say it again. Do not save it anywhere else instead."),
+  memoryCleared: internalPrompt("system:agent-host", "tool.feedback.memory-cleared",
+    "Nothing was saved. Since that was said, the person had what was learned here forgotten, so it is not kept again. If they asked you to remember it, tell them in one sentence that what they said earlier was cleared at their request, and that they can say it again to have it kept."),
   memoryCandidate: internalPrompt("system:agent-host", "tool.feedback.memory-candidate",
     "This was not saved directly. A suggestion on the work panel is waiting for the person's approval. Saving memories is on here. The card details explain why it was held."),
   memoryWaits: internalPrompt("system:agent-host", "tool.feedback.memory-waits",

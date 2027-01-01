@@ -389,7 +389,7 @@ test("116-5: a clearing that is gone on with later is still from when the person
   const NOTICE = "以后通知都先写时间和地点", { f, service, say, learn, kept } = await learningHome(t, { "以后通知都先写时间和地点": "通知先写时间和地点" });
   await service.write(person("before"), { text: "写东西先给结论" });
   const clear = () => service.clear({ ...person("clear"), project_id: null }, ["*", "project-a"]), fault = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("stopped half way"); });
-  await assert.rejects(clear());
+  await assert.rejects(clear(), /Forgetting/u);
   fault.mock.restore();
   await new Promise(resolve => setTimeout(resolve, 5));
   const notice = say("one", "1", NOTICE);
@@ -408,7 +408,7 @@ test("116-5: cleared, the conversation's own AI keeps nothing of it either, aske
   await new Promise(resolve => setTimeout(resolve, 5));
   await service.sessionClear.clear({ ...who, operation_id: "clear" });
   for (const [at, keep] of [() => tools.remember!({ text: SAID, said: SAID } as never, call("same")), () => tools.remember!({ text: "点菜避开花生", said: SAID } as never, call("reworded")), () => tools.propose!({ text: "点菜时避开花生", why: "对花生过敏", applies: "" } as never, call("suggested"))].entries())
-    await assert.rejects(keep(), { code: "memory.off", text_key: "workbench.memory.error.learning-changed" }, String(at));
+    await assert.rejects(keep(), { code: "memory.off", text_key: "workbench.memory.error.cleared", details: { reason: "cleared" } }, String(at));
   assert.deepEqual([await waiting(), (await service.list(person("none"))).items.length], [[], 0]);
   await new Promise(resolve => setTimeout(resolve, 5));
   heard.push(say(session_id, "2", "以后周报用表格写"));

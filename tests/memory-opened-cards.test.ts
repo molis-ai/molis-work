@@ -13,7 +13,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
-import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { memoryServiceHome, storedText } from "./fixtures/memory-service-home.js";
 import { createRunMemoryBinding } from "../horizontal/agent-host/dist/adapters/prologue-memory.js";
 import { memoryExecutors } from "../horizontal/agent-host/dist/adapters/prologue-action-delegations.js";
 import { MEMORY_TOOLS } from "../horizontal/agent-host/dist/gateway-prompts.js";
@@ -73,7 +73,7 @@ async function codingTalk(f: Home) {
   return {
     memories: `/api/memory/sessions/coding/${CODING}/${session.session_id}`,
     say: async (task: string) => {
-      const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${path}/${session.session_id}/runs`, { task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
+      const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${path}/${session.session_id}/runs`, { task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: task } });
       assert.equal(started.status, 200, JSON.stringify(started.body));
       return started.body.run.ref;
     },
@@ -116,7 +116,29 @@ async function scripted(t: TestContext, window?: number) {
   const round = async (talk: { say(text: string): Promise<AgentRunRef> }, calls: typeof script, text = "eins zwei") => { script.push(...calls); sent.length = 0; return f.ended(await talk.say(text)); };
   return { f, sent, during, manager, keep, round };
 }
+/** Use is noted a moment after the answer. */
+const until = async (holds: () => boolean) => { for (let tries = 0; tries < 100 && !holds(); tries++) await new Promise(resolve => setTimeout(resolve, 100)); assert.ok(holds()); };
 const open = (card_id: string) => ({ name: "list-memories", input: { card_id } });
+
+for (const who of ["assistant", "coding"] as const) test(`116-5: once the person had forgotten what ${who} learned here, it keeps nothing said before that in other words either, and is told why`, { timeout: 120_000 }, async t => {
+  const SAID = "我对花生过敏，点菜一定避开", { f, sent, manager, round } = await scripted(t), talk = who === "coding" ? await codingTalk(f) : assistantTalk(f);
+  await round(talk, [], SAID);
+  const cleared = await f.call(f.project.project_id, talk.memories + "/clear", { operation_id: randomUUID() });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  await round(talk, [{ name: "remember", input: { text: "点菜避开花生", said: SAID } }], "接着刚才的说");
+  assert.match(answers(sent.at(-1)!), /cleared at their request/);
+  assert.deepEqual([(await manager().invoke(memoryActions.candidates, {})).candidates, (await manager().invoke(memoryActions.list, {})).items], [[], []]);
+});
+
+test("116-5: until a conversation is named, its first message is in no record of the memories it used", { timeout: 120_000 }, async t => {
+  const { f, keep, round } = await scripted(t), talk = assistantTalk(f);
+  await keep("别处没有的一条");
+  await round(talk, [open(CARDS[0]!)], "门禁密码是 48210937，帮我写个通知");
+  const { rounds } = await f.web.get<AssistantWorkView>(`/projects/${f.project.project_id}/api/assistant/works/${talk.work()}`);
+  assert.deepEqual(rounds[0]!.memories_used?.used.map(one => one.text), ["别处没有的一条"]);
+  await until(() => /"work_id":"work-/u.test(JSON.stringify(storedText(f.home, ["memory_events"])).replaceAll("\\", "")));
+  assert.doesNotMatch(storedText(f.home, ["memory_events", "memory_pending"]), /48210937/u);
+});
 
 test("116-5: one kept in another plugin's work is opened as any other on its card, and looked at counts as used", { timeout: 120_000 }, async t => {
   const { f, sent, manager, keep, round } = await scripted(t), TEXT = "提交说明用英文写";

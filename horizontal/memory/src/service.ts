@@ -354,7 +354,7 @@ export class MemoryService {
   private assertKept(caller: MemoryCaller): void {
     if (!this.conversations.keeps(caller)) throw memoryErrors.off(INCOGNITO_REASON, { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
     // Heard before the person had what was learned here forgotten, and only now about to be kept.
-    if (this.conversations.clearedSince({ ...caller, space: spaceOf(caller) })) throw memoryErrors.off("What was learned here was cleared since this was said", { key: "workbench.memory.error.learning-changed" });
+    if (this.conversations.clearedSince({ ...caller, space: spaceOf(caller) })) throw memoryErrors.off("What was learned here was cleared since this was said", { key: "workbench.memory.error.cleared" }, { reason: "cleared" });
   }
 
   async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {

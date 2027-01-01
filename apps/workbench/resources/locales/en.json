@@ -1817,6 +1817,7 @@
     "workbench.memory.error.import-version": "Memory package version {version} isn’t supported. No memories were imported.",
     "workbench.memory.error.kind-invalid": "Choose a preference, convention, background fact or lesson.",
     "workbench.memory.error.kind-required": "Choose a memory type.",
+    "workbench.memory.error.cleared": "This was said before you cleared these memories, so it wasn’t saved again. To keep it, say it again.",
     "workbench.memory.error.learning-changed": "The source or learning permissions changed. Learning from this work has stopped.",
     "workbench.memory.error.learning-context-changed": "A memory or suggestion changed before it could be sent. Nothing was sent to the model.",
     "workbench.memory.error.learning-incomplete": "Some learning results couldn’t be recorded. Check your memories and suggestions first.",

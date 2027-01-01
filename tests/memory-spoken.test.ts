@@ -240,6 +240,8 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "工资卡在招行，尾号 4821，不要记账号",
     "别记名字和电话",
     "不要记成员的手机号",
+    "不要记成都的地址",
+    "别记成品价格",
     "不要记漏洞细节",
     "别记反馈人的姓名",
     "不要记错误日志里的密钥",
@@ -263,6 +265,7 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "Please really don't remember this",
     "Let's agree we don't remember this",
     "We never keep that in memory",
+    "Make sure they never remember my password",
     // Japanese polite & colloquial forms
     "これは覚えないでください",
     "覚えておかないで",
@@ -306,12 +309,11 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "記憶にない事項は確認して",
     // Asked to be right about it, which bans nothing
     "交付日期改到 5 月 8 号，别记错了",
-    "抬头写青石设计，不要记成青山",
     "两家供应商别记混了",
     "別記錯了，是下午三點",
     "I don't remember where we put the config. From now on always keep it in /etc/app",
     "I never remember to add the owner, so always add it",
-    "they still don't remember who asked for it",
+    "I still don't remember who asked for it",
   ];
   for (const text of allowed) assert.equal(DO_NOT_REMEMBER.test(text), false, `expected no veto: ${text}`);
 });

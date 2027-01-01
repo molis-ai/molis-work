@@ -72,16 +72,17 @@ const TIDY_CHARS = 32_768;
 export interface TidyProgress { settled: ReadonlySet<string>; part?: readonly string[]; with?: readonly string[]; through?: ReadonlySet<string> }
 /**
  * What one question compares next: all of them while they fit. Of more, some of those that are new or changed go beside some of the others, new ones
- * too, until each pair stood in one question. `last`: with this one those of `part` are settled. Undefined: nothing new.
+ * too, until each pair stood in one question. `with`: what those of `part` are compared with after it, from nothing again once one of them changed.
+ * `last`: with this one they are settled. Undefined: nothing new.
  */
-export function tidyPortion<One extends Located>(all: readonly One[], { settled, part: open, with: done, through }: TidyProgress): { part: One[]; beside: One[]; last: boolean } | undefined {
+export function tidyPortion<One extends Located>(all: readonly One[], { settled, part: open, with: done, through }: TidyProgress): { part: One[]; beside: One[]; with: string[]; last: boolean } | undefined {
   const size = (some: readonly One[]) => some.reduce((sum, { entry }) => sum + entry.text.length, 0), fresh = all.filter(one => !settled.has(mark(one)));
   if (!fresh.length) return undefined;
-  if (size(all) <= TIDY_CHARS) return { part: fresh, beside: all.filter(one => settled.has(mark(one))), last: true };
+  if (size(all) <= TIDY_CHARS) return { part: fresh, beside: all.filter(one => settled.has(mark(one))), with: [], last: true };
   const first = (some: readonly One[]) => { const out: One[] = []; for (const one of some) { if (out.length && size(out) + one.entry.text.length > TIDY_CHARS / 2) break; out.push(one); } return out; };
   const goesOn = open?.length && open.every(one => fresh.some(item => mark(item) === one)), part = goesOn ? fresh.filter(one => open.includes(mark(one))) : first(fresh);
   const others = all.filter(one => !part.includes(one) && !through?.has(mark(one)) && !(goesOn && done?.includes(mark(one)))), beside = first(others);
-  return { part, beside, last: beside.length === others.length };
+  return { part, beside, with: [...goesOn ? done ?? [] : [], ...beside.map(mark)], last: beside.length === others.length };
 }
 
 async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
@@ -149,7 +150,7 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   for (;;) {
     const next = tidyPortion(active.filter(one => !mergedAway.has(one.entry.memory_id)), { ...progress, through });
     if (!next) break;
-    const compared = new Set([...next.part, ...next.beside]), told = await askTonight(run, "tidy", () => tidy(active.filter(one => compared.has(one)).map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
+    const compared = new Set([...next.part, ...next.beside]), told = compared.size < 2 ? { duplicates: [], conflicts: [] } : await askTonight(run, "tidy", () => tidy(active.filter(one => compared.has(one)).map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
       .catch(error => { if (caller.signal?.aborted) throw error; return null; });
     caller.signal?.throwIfAborted();
     // What was compared before this stays so: the next night goes on from there.
@@ -162,7 +163,7 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
     if (!on() || failures.length !== failed) return;
     const part = next.part.map(mark);
     if (next.last) { for (const one of part) { progress.settled.add(one); through.add(one); } delete progress.part; delete progress.with; }
-    else { progress.part = part; progress.with = [...progress.with ?? [], ...next.beside.map(mark)]; }
+    else { progress.part = part; progress.with = next.with; }
     save();
   }
   save();

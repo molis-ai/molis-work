@@ -322,7 +322,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   /** Nothing was said here since then, or it is from before that they asked: whatever the model still knows of it is not kept. */
   const assertSaidSince = (available: readonly AgentMemorySourceSnapshot[], asked_at?: string) => {
     if (available.length && available.every(source => cleared(source.occurred_at_ms)) || asked_at && cleared(Date.parse(asked_at)))
-      throw memoryErrors.off("What was learned here was cleared since this was said", { key: "workbench.memory.error.learning-changed" });
+      throw memoryErrors.off("What was learned here was cleared since this was said", { key: "workbench.memory.error.cleared" }, { reason: "cleared" });
   };
   const propose: AgentMemoryTools["propose"] = async (request, call) => {
     const invocation = await memoryInvocation(input, call, true, standing, true), { sources, available } = invocation;

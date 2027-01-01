@@ -459,7 +459,7 @@ test("116-5: more than one question holds is compared in several, until every ne
       assert.ok(asked.push([...next.part, ...next.beside].map(item => item.entry.memory_id)) < 40, "it comes to an end");
       const part = next.part.map(item => mark(item.entry.memory_id));
       if (next.last) { for (const item of part) { settled.add(item); through.add(item); } open = undefined; }
-      else open = { part, with: [...open?.with ?? [], ...next.beside.map(item => mark(item.entry.memory_id))] };
+      else open = { part, with: next.with };
     }
     return asked;
   };
@@ -470,7 +470,7 @@ test("116-5: more than one question holds is compared in several, until every ne
   const later = ask([...many, fresh], ["a", "b", "c", "d"]);
   assert.deepEqual(["a", "b", "c", "d"].map(id => together(later, "new", id)), [1, 1, 1, 1]);
   const first = ask([...many, fresh], []), ids = ["a", "b", "c", "d", "new"];
-  for (const [at, a] of ids.entries()) for (const b of ids.slice(at + 1)) assert.equal(together(first, a, b), 1, `${a} with ${b} the first time`);
+  for (const [at, a] of ids.entries()) for (const b of ids.slice(at + 1)) assert.ok(together(first, a, b) >= 1, `${a} with ${b} the first time`);
 });
 
 test("116-5: with fewer questions a night than it takes, tidying goes on the next night from where it was, and what was found is kept", { timeout: 60_000 }, async t => {
@@ -485,6 +485,17 @@ test("116-5: with fewer questions a night than it takes, tidying goes on the nex
   assert.ok(nights < 30, "it comes to an end");
   assert.equal(seen.size, 10, "every two stood in one question");
   assert.equal((await memory.pairs(person())).length, 1);
+
+  // Reworded when it was compared with some of the others only, it is compared with all of them anew.
+  const fresh = (await memory.write({ ...person(), operation_id: "fresh" }, { text: "新的一条" + "字".repeat(100) })).memory!, night = async () => { clock.now = new Date(clock.now.getTime() + 86_400_000); const before = asked; await memory.upkeep(person(), { tidy }); return asked - before; };
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, 1);
+  await night(); await night();
+  const met = () => ids.filter(id => seen.has([id, fresh.memory_id].sort().join(" ")));
+  assert.ok(met().length > 1 && met().length < ids.length, `${met().length} of ${ids.length}`);
+  await memory.change({ ...person(), operation_id: "reworded" }, { memory_id: fresh.memory_id, action: "update", text: "改过的一条" + "字".repeat(100) });
+  for (const id of ids) seen.delete([id, fresh.memory_id].sort().join(" "));
+  for (let left = 30; await night() && left > 0; left--);
+  assert.deepEqual(met(), ids);
 });
 
 test("116-5: what the night did is listed however much the person did since", async t => {

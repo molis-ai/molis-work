@@ -226,9 +226,10 @@ export function withRoomForMemories<Role extends { memory?: AgentRecalledMemory 
   let room = memoryTokens(window, told.text);
   const pinned = memory.pinned.filter(({ bytes = 0, cards = [], with_card }) => {
     const takes = counter.count(" ".repeat(bytes + TOLD_WITH_BYTES)).tokens;
-    if (takes <= room) { room -= takes; return true; }
-    for (const card of cards) short.add(card);
-    return !with_card;
+    if (takes > room) for (const card of cards) short.add(card);
+    if (takes > room && with_card) return false;
+    room = Math.max(0, room - takes);
+    return true;
   });
   if (!short.size) return { role, materials };
   const directory: AgentMemoryDirectory = { ...memory.directory, cards: memory.directory.cards.map(({ given, ...card }) => given && !short.has(card.card_id) ? { ...card, given } : card) };

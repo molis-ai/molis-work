@@ -1713,6 +1713,7 @@
     "workbench.memory.error.import-version": "メモリパッケージのバージョン {version} には対応していません。メモリは 1 件も取り込んでいません。",
     "workbench.memory.error.kind-invalid": "好み、取り決め、背景情報、学びのいずれかを選んでください。",
     "workbench.memory.error.kind-required": "メモリの種類を選んでください。",
+    "workbench.memory.error.cleared": "メモリを消去する前の内容のため、保存しませんでした。覚えてほしい場合は、もう一度入力してください。",
     "workbench.memory.error.learning-changed": "元の内容または学習の権限が変わったため、この作業からの学習を停止しました。",
     "workbench.memory.error.learning-context-changed": "参照したメモリや提案が変わったため、今回はモデルに送信していません。",
     "workbench.memory.error.learning-incomplete": "学習結果をすべて記録できませんでした。まずメモリと提案をご確認ください。",

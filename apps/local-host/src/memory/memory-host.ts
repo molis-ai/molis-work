@@ -326,7 +326,7 @@ async function datedCaller(
   service: MemoryService,
   answersTo: (id: string) => readonly (readonly string[])[] | undefined,
   who: MemoryCaller,
-  text: string,
+  { text, said }: { readonly text: string; readonly said?: string },
 ): Promise<MemoryCaller> {
   const keeps = service.keeps(who);
   if (who.person || !who.session_id || keeps && !service.clearedSince(who, new Date(0).toISOString()) || service.conversation(who.actor_id, who.session_id).incognito) return who;
@@ -339,8 +339,8 @@ async function datedCaller(
     const carried = ports.assistantSources ? await ports.assistantSources.wordsFor(who.actor_id, session_id, runs.at(-1)?.run_id) : [];
     heard.push(...typed, ...carried);
   }
-  // Words that are in none of their messages are from before a clearing where nothing was said since.
-  const said_at = lastSaid(text, heard) ?? (keeps && heard.length ? new Date(Math.max(...heard.map(one => one.occurred_at_ms))).toISOString() : undefined);
+  // After a clearing, what it keeps in other words goes by the message it was asked for in; where none is named, by the latest.
+  const said_at = lastSaid(text, heard) ?? (keeps && heard.length ? (said === undefined ? undefined : lastSaid(said, heard)) ?? new Date(Math.max(...heard.map(one => one.occurred_at_ms))).toISOString() : undefined);
   return said_at ? { ...who, said_at } : who;
 }
 
@@ -380,7 +380,7 @@ function memoryActionBindings(input: {
     bindActionHandler(memoryActions.recall, async (params, context) => (await reading(context)).recall(caller(context), params, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: it changes nothing
     bindActionHandler(memoryActions.page, (params, context) => forCall(context).page(caller(context), params)),
     bindActionHandler(memoryActions.list, async (params, context) => (await reading(context)).list(caller(context), params)),
-    bindActionHandler(memoryActions.write, async (params, context) => { const call = forCall(context), who = await datedCaller(ports, service, answersTo, caller(context), params.text); await context.beforeEffect(); return call.write(who, params); }),
+    bindActionHandler(memoryActions.write, async (params, context) => { const call = forCall(context), who = await datedCaller(ports, service, answersTo, caller(context), params); await context.beforeEffect(); return call.write(who, params); }),
     bindActionHandler(memoryActions.change, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), params).catch(vendorKeyInWords); }),
     bindActionHandler(memoryActions.remove, async (params, context) => { const call = forCall(context); await context.beforeEffect();

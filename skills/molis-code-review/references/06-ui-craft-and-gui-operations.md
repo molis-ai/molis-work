@@ -69,9 +69,9 @@
 - **独立负责进程与生命周期（`D09` - `D11`）**：
   - 核查 `apps/local-host/native/computer/`（Swift，`swiftc` 直编）产出的 `Molis Work Computer Helper.app`（`LSUIElement` 不进 Dock）是否由 `local-host` 经 LaunchServices（`open -n -g`）独立拉起，使系统 TCC 权限（屏幕录制、辅助功能）归属 Helper 自身而非借用终端或宿主；与 `local-host` 经 Unix Domain Socket 传 JSON 行，**Socket 一断 Helper 必须立即自退**。
   - macOS 14+ 启用 `ScreenCaptureKit`，在 macOS 13 上「电脑」标签如实显示不可用并说明原因；总开关默认关闭。
-- **人在场最高优先与单 FIFO 排队**：
+- **人在场最高优先、桌面单 FIFO 排队与侧栏浏览器按对话分 tab**：
   - Helper 自身注入的合成输入事件必须带专属标记（绝不误判成真人输入）；一旦监听到另一进程的真实用户鼠标移动、滚轮或按键，或用户亲手锁屏（`Ctrl+Cmd+Q`），正在执行的动作必须**当场暂停并记 `paused` / `person.present`（或 `screen-locked`）**。
-  - 个人助理与获授 `agent:side-panel` 的插件共享右栏侧边浏览器与桌面操控 Surface 时，必须遵守**真人永远最高优先 + 单 FIFO 排队条**，且一轮会话结束后 `release()` 准确释放租约与关闭记录。
+  - 个人助理与获授 `agent:side-panel` 的插件使用**桌面操控 Surface** 时，遵守**真人永远最高优先 + 单 FIFO 排队条**（`S-surface-computer-round`）；**侧栏浏览器**按一对话一页 + 本人一页独立承载（不共用桌面单 FIFO 排队条，见 [`docs/horizontal/browser.md`](../../../docs/horizontal/browser.md) 与 `S-surface-browser-round`），一轮会话结束后 `release()` 准确释放租约与关闭记录。
 
 ### 6. GUI 六重硬安全防线（`C-07` / `S-25`，缺一不可）
 

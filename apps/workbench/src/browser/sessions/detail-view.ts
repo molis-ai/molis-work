@@ -304,8 +304,8 @@ export interface UnfiledRenderInput {
   readonly selectedKey: string | null;
 }
 
-function suggestionFor(row: ExternalSessionRow, live: ReadonlyMap<string, ExternalSessionSuggestion>): ExternalSessionSuggestion | null {
-  return live.get(row.session_key) ?? (row.attribution.state === "unfiled" ? row.attribution.suggestion : null);
+function pendingChoice({ attribution }: ExternalSessionRow) {
+  return attribution.state === "unfiled" && !attribution.left ? attribution : null;
 }
 
 function chosenProjectId(row: ExternalSessionRow, projects: readonly ProjectSelection[], dirty: ReadonlyMap<string, string>, suggestion: ExternalSessionSuggestion | null): string {
@@ -321,7 +321,8 @@ function chosenProjectId(row: ExternalSessionRow, projects: readonly ProjectSele
 
 function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): string {
   const uiText = globalThis.t;
-  const suggestion = suggestionFor(row, input.liveSuggestions);
+  const pending = pendingChoice(row);
+  const suggestion = pending && (input.liveSuggestions.get(row.session_key) ?? pending.suggestion);
   const selectedProject = chosenProjectId(row, input.projects, input.dirtyChoices, suggestion);
   const title = sessionName(row);
   const evidence = suggestion?.status === "ready" && suggestion.evidence.length > 0
@@ -339,8 +340,10 @@ function renderUnfiledCard(row: ExternalSessionRow, input: UnfiledRenderInput): 
   const active = input.selectedKey === row.session_key ? " is-selected" : "";
   return `<article class="sessions-unfiled-card" data-unfiled-card="${escapeHtml(row.session_key)}"><button class="sessions-row${active}" type="button" data-session-key="${escapeHtml(row.session_key)}" data-frame-asset-title="${escapeHtml(title)}"><span class="sessions-row-head"><strong class="sessions-row-title">${escapeHtml(title)}</strong>${row.directory ? `<small>${escapeHtml(row.directory)}</small>` : ""}</span>
     <span class="sessions-tool">${sessionMark(row.tool)}<span>${escapeHtml(row.tool.display_name)}</span></span><time title="${escapeHtml(formatActivityTime(row.last_activity_at))}">${escapeHtml(globalThis.format.date(row.last_activity_at, "date"))}</time></button>
-    <details><summary>${uiText("workbench.sessions.why")}</summary>${suggestLine}</details>
-    <div class="sessions-unfiled-controls"><select class="mw-select" data-unfiled-select="${escapeHtml(row.session_key)}" aria-label="${uiText("workbench.sessions.target-project")}"${input.projects.length === 0 ? " disabled" : ""}>${options}</select><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-unfiled-keep="${escapeHtml(row.session_key)}">${uiText("workbench.sessions.keep-unfiled")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-unfiled-file="${escapeHtml(row.session_key)}"${!selectedProject ? " disabled" : ""}>${uiText("workbench.sessions.file-to-project")}</button></div></article>`;
+    ${pending ? `<details><summary>${uiText("workbench.sessions.why")}</summary>${suggestLine}</details>` : suggestLine}
+    <div class="sessions-unfiled-controls"><select class="mw-select" data-unfiled-select="${escapeHtml(row.session_key)}" aria-label="${uiText("workbench.sessions.target-project")}"${input.projects.length === 0 ? " disabled" : ""}>${options}</select>
+      ${pending ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-unfiled-keep="${escapeHtml(row.session_key)}">${uiText("workbench.sessions.keep-unfiled")}</button>` : ""}
+      <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-unfiled-file="${escapeHtml(row.session_key)}"${!selectedProject ? " disabled" : ""}>${uiText("workbench.sessions.file-to-project")}</button></div></article>`;
 }
 
 export function renderUnfiledList(input: UnfiledRenderInput): string {
@@ -355,7 +358,8 @@ export function renderUnfiledList(input: UnfiledRenderInput): string {
 export function pickSuggestBatchKeys(rows: readonly ExternalSessionRow[], live: ReadonlyMap<string, ExternalSessionSuggestion>): string[] {
   const groups = new Set<string>(), keys: string[] = [];
   for (const row of rows) {
-    if (row.attribution.state !== "unfiled" || row.attribution.suggestion || live.has(row.session_key)) continue;
+    const pending = pendingChoice(row);
+    if (!pending || pending.suggestion || live.has(row.session_key)) continue;
     const groupKey = row.directory || `single:${row.session_key}`;
     if (!groups.has(groupKey) && groups.size >= EXTERNAL_SESSION_SUGGEST_MAX_GROUPS) continue;
     groups.add(groupKey);

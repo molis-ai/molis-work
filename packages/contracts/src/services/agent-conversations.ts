@@ -80,8 +80,9 @@ export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
 /**
  * A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept.
  * `model_selection`: the model chosen for the conversation's next round; without one, the model its latest round used.
+ * When idle, use the folder chosen for the next round. The Host resolves both IDs. A running round keeps its own folder.
  */
-export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }>; model_selection?: { provider_id: string; model_id: string } }
+export interface AgentAsideInput { session: AgentSessionRef; question: string; folder_selection?: { workspace_id: string; worktree_id?: string }; earlier?: ReadonlyArray<{ question: string; answer: string }>; model_selection?: { provider_id: string; model_id: string } }
 
 /** Whether an aside answer finished normally or stopped early at the model's output limit. */
 export type AgentConversationAskKept = "complete" | "truncated";
@@ -187,6 +188,8 @@ const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_
 const write = { kind: "operation", effect: "local_write", ...own } as const;
 
 type OfSession = { session: AgentSessionRef };
+/** A local conversation, the caller's passive copies in timeline order, or both. No copy confers runtime access. */
+type ExportInput = { session?: AgentSessionRef; saved_history?: readonly string[]; format: AgentConversationExportFormat; title?: string };
 
 /** The shape `agent.conversation.done.done_action` is recognised by; `defineGoalCheckAction` writes it. */
 export const GOAL_CHECK_INPUT_TYPE = "molis.agent.goal-check.query.v1";
@@ -279,14 +282,15 @@ export const agentConversationActions = {
     capability_id: "agent.conversation.export", operation: "query",
     action: { title: "Export a conversation", description: "Write one of the caller's own conversations as a Markdown or HTML file, with every finished round and one line for each step. Keys are taken out. Command output and the model's thinking are left out.",
       kind: "query", effect: "read", scheduling: "concurrent", ...own,
-      input_schema: inputSchemaFor<OfSession & { format: AgentConversationExportFormat; title?: string }>()({ type: "object", required: ["session", "format"], properties: { session, format: { enum: [...AGENT_CONVERSATION_EXPORT_FORMATS] }, title: { type: "string" } } }),
+      input_schema: inputSchemaFor<ExportInput>()({ type: "object", required: ["format"], properties: { session, saved_history: { type: "array", items: text }, format: { enum: [...AGENT_CONVERSATION_EXPORT_FORMATS] }, title: { type: "string" } } }),
       output_schema: { type: "object", required: ["filename", "media_type", "text", "rounds", "hidden"], properties: { filename: text, media_type: { enum: ["text/markdown", "text/html"] }, text, rounds: { type: "integer", minimum: 0 }, hidden: { type: "integer", minimum: 0 } } } },
-  } as ActionDefinition<OfSession & { format: AgentConversationExportFormat; title?: string }, AgentConversationExport>,
+  } as ActionDefinition<ExportInput, AgentConversationExport>,
   ask: {
     capability_id: "agent.conversation.ask", operation: "query",
     action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included, and from the files of the folder it works in. It uses the conversation's model, changes nothing and leaves no trace in the conversation.",
       kind: "query", effect: "read", scheduling: "concurrent", execution: { cost: "metered" }, ...own, permissions: ["model:invoke"],
       input_schema: inputSchemaFor<AgentAsideInput>()({ type: "object", required: ["session", "question"], properties: { session, question: text,
+        folder_selection: { type: "object", required: ["workspace_id"], properties: { workspace_id: id, worktree_id: id } },
         earlier: { type: "array", items: { type: "object", required: ["question", "answer"], properties: { question: text, answer: { type: "string" } } } }, model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: id, model_id: id } } } }),
       output_schema: { type: "object", required: ["answer", "kept"], properties: { answer: { type: "string" }, kept: { enum: [...AGENT_CONVERSATION_ASK_KEPT] } } } },
   } as ActionDefinition<AgentAsideInput, AgentConversationAskResult>,

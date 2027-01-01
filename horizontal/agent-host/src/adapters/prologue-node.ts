@@ -117,10 +117,8 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       // The files this session's round under way names or wrote, against the other work under way in its directory.
       const saved = await index.read(sessionId).catch(() => undefined);
       if (!saved) return [];
-      const project = saved.owner.project_id, mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state === "running");
-      if (!mine) return [];
-      const seen = await boards.project.read(project, { session_id: sessionId, directory: mine.directory, paths: mine.paths });
-      return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
+      const { mine, overlaps } = await boards.project.related(saved.owner.project_id, sessionId);
+      return mine?.state === "running" ? overlaps.map(hit => hit.conversation.session_id) : [];
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
     selectPrompt: runId => state.activeRuns.get(runId)?.selectPrompt,

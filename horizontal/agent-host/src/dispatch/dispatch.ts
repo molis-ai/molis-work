@@ -197,7 +197,7 @@ export class Dispatches {
   }
 
   /** The person's yes for what a later round of this conversation is to hand to other plugins (`permitAhead`). */
-  ahead(from: DispatchConversation, asked: { readonly title: string; readonly brief: string }, wanted: readonly string[], signal?: AbortSignal, sending?: Parameters<typeof permitAhead>[5]): Promise<() => Promise<string[]>> {
+  ahead(from: DispatchConversation, asked: { readonly title: string; readonly brief: string; readonly folder?: string }, wanted: readonly string[], signal?: AbortSignal, sending?: Parameters<typeof permitAhead>[5]): Promise<() => Promise<string[]>> {
     return permitAhead(this.scene, from, asked, wanted, signal, sending);
   }
 

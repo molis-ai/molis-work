@@ -437,3 +437,41 @@ test("CUI-01: a failed current Run read cannot open an idle snapshot without a l
     assert.equal(q.modelCalls(), 1);
   } finally { await q.close(); await f.close(); }
 });
+
+test("P2-8③ askedBelow walks multi-level agentHost.above() chains and matches both ofSession and carriedIn works", async t => {
+  const f = await fixture(t);
+  const parents = new Map<string, string>([
+    ["sess-grandchild-1", "sess-child-1"],
+    ["sess-child-1", "sess-root-1"],
+    ["sess-grandchild-2", "sess-child-2"],
+    ["sess-child-2", "sess-carried-2"],
+  ]);
+  t.mock.method(f.agents.agentHost, "above", (sessionId: string) => parents.get(sessionId));
+  const { store } = assistantServiceFor(f.ports);
+  const rootWork = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Root", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  store.update(LOCAL_PERSON_ACTOR_ID, rootWork.work_id, null, { session_id: "sess-root-1" });
+  const carriedWork = store.create({
+    actor_id: LOCAL_PERSON_ACTOR_ID, title: "Carried", scope: personalPartition.project_id, project_ref: personalPartition, origin: null,
+    executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: "ext-1", runtime_session_id: "sess-carried-2" },
+  });
+
+  const changed: string[] = [];
+  const off = store.onChange(workId => { changed.push(workId); });
+  t.after(off);
+
+  const enqueue = (review_id: string, session_id: string) => f.agents.agentHost.reviews.request({
+    review_id,
+    reference: { owner: { kind: "agent-review", project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID }, id: review_id, version: "v1" },
+    run: { run_id: `run-${review_id}`, session_id },
+    project_id: personalPartition.project_id,
+    plugin_id: ASSISTANT_PLUGIN_ID,
+    kind: "command",
+    document: { kind: "command", command: "echo hi", cwd: f.home } as never,
+    requested_at: "2026-12-31T00:00:00.000Z",
+  });
+
+  enqueue("rev-deep-1", "sess-grandchild-1");
+  enqueue("rev-deep-2", "sess-grandchild-2");
+  assert.ok(changed.includes(rootWork.work_id), "multi-level above() chain notifies root work matched by ofSession");
+  assert.ok(changed.includes(carriedWork.work_id), "multi-level above() chain notifies carried work matched by carriedIn");
+});

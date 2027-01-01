@@ -178,6 +178,16 @@ test("122-4 a conversation the person goes on with is told of however long ago i
     assert.deepEqual([await said(), (await read("user")).events.find(event => event.subject.id === "report")!.occurred_at], [[["report", "occurred", false, false]], "2026-12-15T08:00:00.000Z"], state);
     assert.equal((await names("user", { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" })).includes("report"), false, "it goes with its window then");
   }
+  const next = { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" };
+  const times = async (window: typeof later) => (await read("user", window)).events.filter(event => event.subject.id === "report").map(event => event.occurred_at);
+  report.work = { ...report.work, title: "改名后的报告", updated_at: next.now };
+  report.state = "completed";
+  for (const since of [undefined, at(40)]) {
+    report.since = since;
+    assert.deepEqual([await times(later), await times(next)], [["2026-12-15T08:00:00.000Z"], []], "renaming alone does not move a finish");
+  }
+  report.since = "2026-12-16T07:00:00.000Z";
+  assert.deepEqual([await times(later), await times(next)], [[], ["2026-12-16T07:00:00.000Z"]], "a new reply moves it to that reply, even after another rename");
   Object.assign(report, { state: "completed", work: { ...report.work, archived: true } });
   // A reply into a thread and a part that was handed out are no work of the person's own.
   for (const id of ["thread", "done-errand"]) { const one = works.find(({ work }) => work.work_id === id)!; Object.assign(one, { state: "completed", work: { ...one.work, goes_on: true } }); }

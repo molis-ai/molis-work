@@ -112,6 +112,21 @@ function allowsPersonalWorkbenchPlugins(status: TeamSpaceStatus, teamId: string)
   return status.teamId === teamId && status.active && !status.readOnly;
 }
 
+function allowsTeamAbility(status: TeamSpaceStatus | null | undefined, teamId: string | null, ability: TeamCatalogAbility, options?: CatalogAbilityOptions): boolean {
+  if (!status || !teamId || status.teamId !== teamId) return false;
+  if (ability === "manageProjectPlugins") {
+    if (options?.projectId === PERSONAL_SPACE_PROJECT_ID) {
+      return allowsPersonalWorkbenchPlugins(status, teamId);
+    }
+    if (!options?.projectId && !options?.newProject) return false;
+    if (options?.newProject && !status.abilities.createProject) return false;
+  }
+  return status.abilities[ability]
+    && (!options?.projectId || status.projectAccess.some(p => p.projectId === options.projectId && p.role === "manager" && (ability !== "manageProjectPlugins" || !p.deleted)))
+    && (ability === "purgeProject" || !status.readOnly)
+    && (!options?.plugins || status.abilities.manageProjectPlugins);
+}
+
 export interface CatalogAccess {
   readonly status?: TeamSpaceStatus;
   allows(ability: "manageProjectPlugins", options: ProjectPluginAbilityOptions): boolean;
@@ -125,6 +140,7 @@ export interface CatalogAccess {
 export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   const space = readStorageSpace(home);
   if (space?.kind !== "team") return { allows: () => true, require: () => undefined, requireWritable: () => undefined };
+  const { teamId } = space;
   const authority = catalogAuthorities.get(home);
   const current = () => {
     if (!authority || catalogAuthorities.get(home) !== authority) throw teamPolicyDenied();
@@ -132,31 +148,30 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     return authority;
   };
   let status: TeamSpaceStatus | undefined;
+  let observedStatus: TeamSpaceStatus | null | undefined;
   try {
-    status = await current().readStatus();
+    const active = current();
+    observedStatus = active.currentStatus?.();
+    status = await active.readStatus();
     current();
   } catch {
     status = undefined;
   }
 
-  const allows = (ability: TeamCatalogAbility, options?: CatalogAbilityOptions): boolean => {
-    if (status === undefined || status.teamId !== space.teamId) return false;
-    if (ability === "manageProjectPlugins") {
-      if (options?.projectId === PERSONAL_SPACE_PROJECT_ID) {
-        return allowsPersonalWorkbenchPlugins(status, space.teamId);
-      }
-      if (!options?.projectId && !options?.newProject) return false;
-      if (options?.newProject && !status.abilities.createProject) return false;
-    }
-    return status.abilities[ability]
-      && (!options?.projectId || status.projectAccess.some(p => p.projectId === options.projectId && p.role === "manager" && (ability !== "manageProjectPlugins" || !p.deleted)))
-      && (ability === "purgeProject" || !status.readOnly)
-      && (!options?.plugins || status.abilities.manageProjectPlugins);
-  };
+  const allows = (ability: TeamCatalogAbility, options?: CatalogAbilityOptions): boolean =>
+    allowsTeamAbility(status, teamId, ability, options);
 
   function requireAbility(ability: TeamCatalogAbility, options?: CatalogAbilityOptions): void {
     if (!allows(ability, options)) throw teamPolicyDenied();
-    try { current(); } catch { throw teamPolicyDenied(); }
+    try {
+      const active = current();
+      if (active.currentStatus) {
+        const live = active.currentStatus();
+        if (live !== observedStatus && !allowsTeamAbility(live, teamId, ability, options)) {
+          throw teamPolicyDenied();
+        }
+      }
+    } catch { throw teamPolicyDenied(); }
   }
 
   return {

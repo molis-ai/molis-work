@@ -2,7 +2,7 @@ import { projectAccessFor } from "./team-project-scope.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, asksNobody, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, wasSetOffByItself, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeForProject, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -563,7 +563,8 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" && !agentRound ? null : space;
     // A deletion that can be got back is an ordinary change only to an AI that the person is there with, also where a plugin does it for that AI. A page
     // that set it off, a plugin of its own accord and an AI nobody is there with delete as for good (S-irreversible-callers).
-    const forTheirAi = pagePlugin === undefined && (agentRound ? asksPerson(caller) : caller.delegated_audience === "agent" && caller.judgment_use === undefined);
+    const forTheirAi = pagePlugin === undefined && !asksNobody(caller.pieces_of_work) && (agentRound ? asksPerson(caller)
+      : caller.delegated_audience === "agent" && caller.judgment_use === undefined && caller.delegated_asks_person === true && !wasSetOffByItself(caller.pieces_of_work));
     const effect = definition.action.deletes && !forTheirAi ? "destructive" : definition.action.effect;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
     return judged.every(pluginUuid => {

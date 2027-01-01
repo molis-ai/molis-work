@@ -335,3 +335,146 @@ test("完成条件 a part that was stopped is the person's stop by the word kept
   assert.deepEqual(await theirs(node(`${PART}.f1`, "cancelled"), records(told)), [], "nothing of it ran");
   assert.deepEqual(await theirs(node("a", "cancelled", { reports: [{ human: { id: "person" } }] }), records()), ["a"], "they said so on the board");
 });
+
+// P1-18: Coding builder has `board-revise`, and `molis-plan-kept` protects confirmed plans (including `add` under them),
+// person-added `user-*` steps, and host `job.*` steps (including cancelled jobs so `depends-on` cannot revive them).
+test("P1-18: Coding builder cannot inject sub-steps under a confirmed plan step via board-revise add", { timeout: 45_000 }, async t => {
+  const toolResults: string[] = [];
+  const root = await mkdtemp(join(tmpdir(), "molis-p1-18-plan-"));
+  const home = await mkdtemp(join(tmpdir(), "molis-p1-18-plan-home-"));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]));
+  const run = Promise.withResolvers<AgentRunRef>();
+  let turn = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body) as { messages?: Array<{ content?: unknown }> };
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
+    toolResults.push(JSON.stringify(body.messages ?? []));
+    const board = (await adapter.read(await run.promise)).step_board!;
+    turn += 1;
+    if (turn === 1) return response("", { name: "board-revise", input: { board: board.taskboard_id, version: board.version, node: "injected", change: "add", title: "Unauthorized sub-step", parent: `plan-${board.plan}.step-1` } });
+    if (turn === 2) return response("", { name: "board-open", input: { node: `plan-${board.plan}.step-1` } });
+    if (turn === 3) return response("", { name: "board-report", input: { board: board.taskboard_id, version: board.version, node: `plan-${board.plan}.step-1`, state: "succeeded", note: "done 1" } });
+    if (turn === 4) return response("", { name: "board-open", input: { node: `plan-${board.plan}.step-2` } });
+    if (turn === 5) return response("", { name: "board-report", input: { board: board.taskboard_id, version: board.version, node: `plan-${board.plan}.step-2`, state: "succeeded", note: "done 2" } });
+    return response("完成。");
+  });
+  const adapter = await createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService({ cautious: ["board"] }), boardPermission: sameProjectBoards,
+    app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: QUESTION_CARD_TYPES,
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(() => adapter.close());
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService({ cautious: ["board"] }) });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "plan guard" });
+  const started = await host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "执行计划。", execution_plan: plan,
+    text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+  run.resolve(started.ref);
+  const done = await until(async () => { const view = await adapter.read(started.ref); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined; });
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.ok(toolResults[1]!.includes("confirmed"), "molis-plan-kept must refuse adding a child under plan-1.step-1");
+  assert.equal((await adapter.conversationBoard!.read(session)).tasks.some(task => task.id === "injected"), false);
+});
+
+test("P1-18: Coding builder cannot revise or add children under a person-added user-* step", { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-p1-18-user-"));
+  const home = await mkdtemp(join(tmpdir(), "molis-p1-18-user-home-"));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]));
+  let userStepId = "";
+  let turn = 0;
+  const toolResults: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body) as { messages?: Array<{ content?: unknown }> };
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
+    const serialized = JSON.stringify(body.messages ?? []);
+    toolResults.push(serialized);
+    const boardId = /Conversation board:\s*([^\s\\"]+)/u.exec(serialized)?.[1];
+    assert.ok(boardId, "expected conversation board id in model context");
+    const { version } = await adapter.conversationBoard!.read(session);
+    turn += 1;
+    if (turn === 1) return response("", { name: "board-revise", input: { board: boardId, version, node: userStepId, change: "depends-on", dependsOn: [] } });
+    if (turn === 2) return response("", { name: "board-revise", input: { board: boardId, version, node: userStepId, change: "assignee" } });
+    if (turn === 3) return response("", { name: "board-revise", input: { board: boardId, version, node: "under-user", change: "add", title: "Sub-step", parent: userStepId } });
+    return response("知道了。");
+  });
+  const adapter = await createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService({ cautious: ["board"] }), boardPermission: sameProjectBoards,
+    app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: QUESTION_CARD_TYPES,
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(() => adapter.close());
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService({ cautious: ["board"] }) });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "user step guard" });
+  const added = await adapter.collaboration!.revise!(session.session_id, { kind: "add", title: "人工核对" }, "user");
+  userStepId = added.node;
+  assert.match(userStepId, /^user-/u);
+  const started = await host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "只回复即可。" },
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+  const done = await until(async () => { const view = await adapter.read(started.ref); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined; });
+  assert.equal(done.phase, "completed", done.stop_reason);
+  for (const idx of [1, 2, 3]) assert.ok(toolResults[idx]!.includes("confirmed"), `turn ${idx} board-revise on user-* must be denied`);
+  const tasks = (await adapter.conversationBoard!.read(session)).tasks;
+  assert.deepEqual(tasks.map(task => task.id), [userStepId]);
+});
+
+test("P1-18: Coding builder cannot revise or revive a cancelled host job.* step via board-revise", { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-p1-18-job-"));
+  const home = await mkdtemp(join(tmpdir(), "molis-p1-18-job-home-"));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]));
+  let jobNodeId = "";
+  let boardId = "";
+  let turn = 0;
+  const toolResults: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body) as { messages?: Array<{ content?: unknown }> };
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
+    toolResults.push(JSON.stringify(body.messages ?? []));
+    const { version } = await adapter.conversationBoard!.read(session);
+    turn += 1;
+    if (turn === 1) return response("", { name: "board-revise", input: { board: boardId, version, node: jobNodeId, change: "depends-on", dependsOn: [] } });
+    if (turn === 2) return response("", { name: "board-revise", input: { board: boardId, version, node: "under-job", change: "add", title: "Sub", parent: jobNodeId } });
+    return response("明白了。");
+  });
+  const adapter = await createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService({ cautious: ["board"] }), boardPermission: sameProjectBoards,
+    app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: QUESTION_CARD_TYPES,
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(() => adapter.close());
+  const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService({ cautious: ["board"] }) });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "job step guard" });
+  const boards = adapter.collaboration!.boards!;
+  const { taskboard_id } = await boards.open({ session_id: session.session_id, title: "job step guard" });
+  boardId = taskboard_id;
+  const followed = await boards.follow({
+    taskboard_id, key: `conversation.${session.session_id}.bg`, job_id: "bg-1", title: "Background build",
+    query: { action: { provider_id: owner.plugin_id, capability_id: "coding.job.status" }, input: {}, path: ["status"], done: ["done"], failed: ["failed"] },
+    every: { first_ms: 60_000, max_ms: 60_000 },
+  });
+  jobNodeId = followed.node_id;
+  assert.match(jobNodeId, /^job\./u);
+  await boards.end({ taskboard_id, node_id: jobNodeId, note: "Cancelled by user", actor_id: "user" });
+  const started = await host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "只回复即可。" },
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+  const done = await until(async () => { const view = await adapter.read(started.ref); return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined; });
+  assert.equal(done.phase, "completed", done.stop_reason);
+  for (const idx of [1, 2]) assert.ok(toolResults[idx]!.includes("confirmed"), `turn ${idx} board-revise on job.* must be denied`);
+  const cells = await boards.read(taskboard_id);
+  const jobCell = cells.find(cell => cell.node_id === jobNodeId);
+  assert.equal(jobCell?.state, "cancelled", "cancelled job.* step must NEVER be revived to ready");
+});

@@ -158,7 +158,7 @@ export const CODING_STYLES = `
 .coding-step-verdict { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-height:28px; }
 .coding-step-verdict .mw-btn--ghost { border-color:transparent; background:none; box-shadow:none; color:var(--muted); font-weight:400; }
 .coding-step-verdict .mw-btn--ghost:hover { color:var(--ink); }
-.coding-step-verdict__notes { color:var(--ink); font-size:14px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.coding-step-verdict__notes { color:var(--ink); line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
 .coding-record { display:none; flex:1 1 auto; min-height:0; padding-block:16px 32px; padding-inline:var(--mw-page-insets,24px); outline:none; }
 .coding-record > * { max-width:var(--coding-reading); margin-inline:auto; }
 .coding-record-child { flex:1 1 auto; min-height:0; }

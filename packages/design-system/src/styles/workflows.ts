@@ -245,14 +245,14 @@ export const TASK_BOARD_STYLES = DONE_LIST_STYLES + `
     min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px;
     :is(h2, p, dl, dd) { margin: 0; }
     > header { display: flex; align-items: baseline; gap: 8px 20px; > span { flex: none; margin-inline-start: auto; font-size: 12px; } }
-    h2 { min-width: 0; color: var(--ink); font-size: 22px; font-weight: 640; line-height: 1.35; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
-    .mw-step-work__goal { margin-top: 6px; max-width: 60ch; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
-    .mw-step-work__warn { position: relative; margin-top: 16px; padding-inline-start: 20px; color: var(--ink); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; &::before { content: ""; position: absolute; inset-inline-start: 0; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--red); } }
+    h2 { min-width: 0; color: var(--ink); font-size: 20px; font-weight: 640; line-height: 1.35; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+    .mw-step-work__goal { margin-top: 6px; max-width: 60ch; line-height: 1.7; overflow-wrap: anywhere; }
+    .mw-step-work__warn { position: relative; margin-top: 16px; padding-inline-start: 20px; color: var(--ink); line-height: 1.7; overflow-wrap: anywhere; &::before { content: ""; position: absolute; inset-inline-start: 0; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--red); } }
     > dl { display: grid; gap: 24px; margin-top: 28px; > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0 16px; } }
     dt { padding-block: 4px; font-size: 12px; } dd { min-width: 0; > p { padding-block: 4px; } }
-    .mw-step-work__said { max-width: 60ch; color: var(--ink); font-size: 14px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .mw-step-work__said { max-width: 60ch; color: var(--ink); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
     .mw-step-work__there { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-    @container (max-width: 520px) { > dl { gap: 16px; > div { grid-template-columns: minmax(0, 1fr); } } h2 { font-size: 20px; } }
+    @container (max-width: 520px) { > dl { gap: 16px; > div { grid-template-columns: minmax(0, 1fr); } } }
   }
   @media (hover: none) { .mw-task-line__more { opacity: 1; } }
 

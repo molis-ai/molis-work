@@ -105,6 +105,15 @@ test("the standard page shows all that the rows of an answer hold, however deep 
   const open = { type: "object", properties: { surface: { type: "string" }, title: { type: "string" }, rows: words() } }, held = { orders: [{ what: "Train", open: { surface: "main", title: "Train 7", rows: ["4"] } }] };
   assert.deepEqual(await answered(list({ what, open }), held), ["What", "Train"]);
   assert.deepEqual(await answered(list({ what, open: { ...open, properties: { ...open.properties, title: { type: "string", title: "Headline" } } } }), held), ["What", "Headline", "Train", "Train 7"]);
+  // Nor is what has a word left out because the list it stands in has none: it goes without a heading. One of bare numbers still says nothing.
+  const legs = { type: "array", items: { type: "object", properties: { to: { type: "string", title: "To" }, title: { type: "string" } } } }, numbers = { type: "array", items: { type: "number" } };
+  assert.deepEqual(await answered(list({ what, legs, numbers }), { orders: [{ what: "Train", legs: [{ to: "Lyon", title: "L-7" }], numbers: [3, 4] }, { what: "Taxi", legs: [{ title: "T-1" }] }] }), ["Train", "To", "Lyon", "Taxi"]);
+  assert.deepEqual(await answered(list({ what, days: { type: "array", items: { type: "object", properties: { legs, numbers } } } }), { orders: [{ what: "Train", days: [{ legs: [{ to: "Lyon" }], numbers: [3] }] }] }), ["Train", "To", "Lyon"], "however deep that stands");
+  assert.deepEqual(await answered(list({ what, legs }), { orders: [{ what: "Train", legs: [{ title: "L-7" }] }] }), ["What", "Train"], "a usual word might be anybody's there as well");
+  // Rows in which nothing stands are no content; only an answer without any is an act that is done.
+  const empty = await answered(list({ what }), { orders: [] });
+  for (const orders of [[{}, {}], [[1, 2]], [{ legs: [] }]]) assert.deepEqual(await answered(list({ what, legs }), { orders }), empty);
+  assert.notDeepEqual(await answered({}, {}), empty);
 
   const view = { result_view: { summary: "Summed up", title_pointer: "/said", truncated_pointer: "/cut" } }, [whole, cut] = [await answered(view, { said: "So far", cut: false }), await answered(view, { said: "So far", cut: true })];
   assert.deepEqual(whole, ["So far"]);

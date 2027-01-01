@@ -20,21 +20,23 @@ import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
 for (const retry of [false, true]) test(`CUI-18: first message keeps its original materials and setup method (${retry ? "retry" : "new attachment"})`, { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const held = retry ? "/api/host/surface-home" : "/api/assistant/methods";
   let barrier = await sendBarrier(browser, [
-    { urlPattern: "*/api/assistant/methods", requestStage: "Response" },
+    { urlPattern: "*" + held, requestStage: "Response" },
     { urlPattern: "*/api/assistant/send", requestStage: "Request" },
   ]);
   try {
+    if (retry) await browser.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
-    await browser.waitFor("document.body.hasAttribute('data-home-start')");
+    await browser.waitFor(retry ? "document.querySelector('[data-assistant-composer] textarea')?.checkVisibility()" : "document.body.hasAttribute('data-home-start')");
     await browser.click("[data-assistant-composer] textarea");
-    const methods = await barrier.next();
-    assert.ok(methods.request.url.endsWith("/methods"));
+    const reading = await barrier.next();
+    assert.ok(reading.request.url.endsWith(held));
     await putInput(browser, "准备  周报");
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const next = `[...document.querySelectorAll("[data-strip-key^='file:']")].some(item => item.innerText.includes("第二条的材料"))`;
     if (!retry) { await putInput(browser, "再看这份", "第二条的材料"); await browser.waitFor(next); }
-    await barrier.release(methods);
+    await barrier.release(reading);
     const first = await barrier.next();
     const body = JSON.parse(first.request.postData!) as AssistantSendInput;
     assert.equal(body.text, "准备  周报");

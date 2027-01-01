@@ -4,6 +4,8 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import type { AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { arrangementActions } from "@molis-ai/molis-work-contracts/services/arrangement";
+import { arrangementCall } from "./fixtures/arranging-home.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { recordingTextModel, wireText, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -326,6 +328,35 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
     [580, "detached", true, "第一行\n第二行\n第三行", 4, 7]);
   assert.equal(calls, 1);
   assert.equal(count("/api/assistant/send"), 1);
+});
+
+test("a proposed project template shows its parts before the first task, then continues with just the selected ones", { timeout: 90_000 }, async t => {
+  const proposal = arrangementCall("change-reversible", arrangementActions.propose.capability_id, {
+    scene: "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4", understanding: "维护报名网站", title: "活动报名", first_task: "介绍项目用途和运行办法",
+  });
+  const browser = await sendBrowser(t, true, [], { script: [proposal, { text: "可以用编写代码模板。" }] });
+  if (!browser) return;
+  const id = await seedWork(browser, "我要维护报名网站，先介绍一下怎么运行。");
+  await openWork(browser, id);
+  const adopt = '[data-setup-act="adopt"]:enabled';
+  await browser.waitFor(`document.querySelector('${adopt}')?.checkVisibility()`);
+  const chosen = () => browser.evaluate(`molisWorkRequest('/projects/${browser.projectId}/api/blueprints/library').then(r => r.adoptions.map(a => a.request.part_ids))`);
+  assert.deepEqual(await chosen(), []);
+  await browser.setViewport(390, 844, true);
+  await browser.waitFor(`document.querySelector('${adopt}')?.checkVisibility()`);
+  const todo = `document.querySelector('[data-setup-part="todo"]')`;
+  await browser.evaluate(`${todo}.focus()`);
+  const space = { key: " ", code: "Space", windowsVirtualKeyCode: 32 };
+  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", ...space, text: " " }, browser.sessionId);
+  await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...space }, browser.sessionId);
+  assert.deepEqual(await browser.evaluate(`[document.activeElement === ${todo}, ${todo}.checked]`), [true, false]);
+  const toggleOthers = `document.querySelectorAll('[data-setup-part]:enabled:not([data-setup-part="todo"])').forEach(el => el.click())`;
+  await browser.evaluate(toggleOthers);
+  assert.equal(await browser.evaluate(`!!document.querySelector('${adopt}')`), false);
+  await browser.evaluate(toggleOthers);
+  await browser.click(adopt);
+  await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+  assert.deepEqual(await chosen(), [["coding", "diff", "git", "source-control"]]);
 });
 
 test("CUI-01/05: reopen the paragraph on an older page, with its actual reply and without sending again", { timeout: 90_000 }, async t => {

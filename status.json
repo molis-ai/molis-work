@@ -1,6 +1,6 @@
 {
-  "revision": "214dea8f67d5c4e7fcecd5fdd6b423f5a7780852",
-  "generatedAt": "2027-01-01T09:45:47Z",
+  "revision": "4fcf75e21640f10e6244952c8f673b38dd3f039b",
+  "generatedAt": "2027-01-01T09:49:54Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9199,7 +9199,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/214dea8f67d5c4e7fcecd5fdd6b423f5a7780852/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4fcf75e21640f10e6244952c8f673b38dd3f039b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10186,14 +10186,6 @@
     {
       "number": 4974,
       "title": "数据表 · 统一明细与汇总，按行列编辑，预览导入和历史版本"
-    },
-    {
-      "number": 4983,
-      "title": "关闭再打开任务板，保留「加一步」里正在写的内容"
-    },
-    {
-      "number": 4984,
-      "title": "输入法选词时，方向键和 Esc 留在输入框里"
     },
     {
       "number": 4985,

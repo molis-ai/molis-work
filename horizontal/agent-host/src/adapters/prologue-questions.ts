@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer, type HookHandler, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer, type Runtime, type ExactRef, type PendingAnswer, type SubagentHandle } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { type AgentQuestion, type AgentQuestionProblem, AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentSaidAnswer, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -118,19 +119,30 @@ export function takenUpAnswer({ key, steerId, text }: { readonly key?: string | 
   return said?.trim() ? said : null;
 }
 
-/** When the person answered each question card, and which questions of it they wrote their answer to, by the card. The words stay in the receipt. */
-export type HeardAnswers = Record<string, { at_ms: number; questions: number[] }>;
+/**
+ * What the Host heard the person write on its question cards, by the card: the round that asked, and for each question a digest of the words with when
+ * they came. The words themselves stay in the runtime's receipt, and only the very same words there are the person's: an answer that was refused, or
+ * that another one got ahead of, leaves nothing behind.
+ */
+export type HeardAnswers = Record<string, { run: string; words: Record<string, number> }>;
+const heardKey = (question: number, text: string) => `${question}:${createHash("sha256").update(text.trim()).digest("hex")}`;
+
+/** With these words heard too. Heard before, they keep the moment they were first said. */
+export function withHeard(heard: HeardAnswers | undefined, run: string, card: string, written: readonly { question: number; text: string }[], at_ms: number): HeardAnswers {
+  const words = Object.fromEntries(written.map(one => [heardKey(one.question, one.text), at_ms]));
+  return { ...heard, [card]: { run, words: { ...words, ...heard?.[card]?.words } } };
+}
 
 /** What the person wrote themselves in one answer, out of the runtime's receipt of it. */
 export function saidIn(receipt: unknown, heard: HeardAnswers | undefined): AgentSaidAnswer[] {
   const { answered, answeredBy, value, picked } = (receipt ?? {}) as { answered?: unknown; answeredBy?: unknown; value?: unknown; picked?: unknown };
-  const mark = typeof answered === "string" && !answeredBy && heard && Object.hasOwn(heard, answered) ? heard[answered] : undefined;
-  if (!mark) return [];
+  const card = typeof answered === "string" && !answeredBy && heard && Object.hasOwn(heard, answered) ? heard[answered] : undefined;
+  if (!card) return [];
   const answers = Array.isArray(picked) ? picked as { question?: unknown; other?: unknown; value?: unknown }[] : [{ question: 0, value }];
   return answers.flatMap(one => {
-    const text = one.other ?? one.value;
-    return typeof one.question === "number" && mark.questions.includes(one.question) && typeof text === "string" && text.trim()
-      ? [{ pending_id: answered as string, question: one.question, text, at_ms: mark.at_ms }] : [];
+    const text = one.other ?? one.value, question = one.question;
+    const at_ms = typeof question === "number" && typeof text === "string" ? card.words[heardKey(question, text)] : undefined;
+    return at_ms === undefined ? [] : [{ input_id: `${card.run}/${answered as string}/${question as number}`, question: question as number, text: text as string, at_ms }];
   });
 }
 const parsed = (json: string): unknown => { try { return JSON.parse(json); } catch { return undefined; } };
@@ -238,11 +250,12 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();
-    if (heard && !fromParent && !scope) {
-      const questions = (pending.options.length ? [] : writtenAnswers(pending.questions, answer)).map(one => one.question), at_ms = (await runtime.readClock()).wallTimeMs;
-      // Kept first: the round goes on with the answer at once. Without the answer it says nothing.
-      if (questions.length) await deps.index.update(run.session_id, saved => { (saved.heard_answers ??= {})[pending.ref.id] = { at_ms, questions }; });
-      heard(pending.ref.id, { at_ms, questions });
+    const written = heard && !fromParent && !scope && !pending.options.length ? writtenAnswers(pending.questions, answer) : [];
+    if (written.length) {
+      const at_ms = (await runtime.readClock()).wallTimeMs, add = (held: HeardAnswers | undefined) => withHeard(held, run.run_id, pending.ref.id, written, at_ms);
+      // Kept first: the round goes on with the answer at once.
+      await deps.index.update(run.session_id, saved => { saved.heard_answers = add(saved.heard_answers); });
+      heard!(add);
     }
     if (fromParent) {
       // For an SDK child, childQuestionScope has proved the exact parent, original run and owner.

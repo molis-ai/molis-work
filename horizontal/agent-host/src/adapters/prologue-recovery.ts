@@ -689,7 +689,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       await index.update(saved.ref.id, async held => {
         if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: held.title, owner: held.owner, attempts: [], conversation, continues: held.ref.id, ...(held.branch_of ? { branch_of: held.branch_of } : {}), ...(held.item_id === undefined ? {} : { item_id: held.item_id }),
           earlier_plan: latestPlan(held), ...(held.step_pause_mode ? { step_pause_mode: held.step_pause_mode } : {}), ...(held.network_off ? { network_off: true as const } : {}), ...(ids.length ? { handoff_effects: ids } : {}),
-          ...(held.handed_out ? { handed_out: held.handed_out } : {}), ...(held.handed_back ? { handed_back: held.handed_back } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}) });
+          ...(held.heard_answers ? { heard_answers: held.heard_answers } : {}), ...(held.handed_out ? { handed_out: held.handed_out } : {}), ...(held.handed_back ? { handed_back: held.handed_back } : {}), ...(held.handed_from ? { handed_from: held.handed_from } : {}) });
         await boards.moved(held.ref.id, next.id);
         held.continued_by = next.id;
       });

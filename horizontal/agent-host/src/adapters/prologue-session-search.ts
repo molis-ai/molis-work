@@ -1,7 +1,7 @@
 import type { Session, Runtime } from "@prologue/sdk";
 import type { AgentFoundPassage, AgentRuntimeAdapter, AgentSaidInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { type AgentSaidAnswer, answerInputId } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { AgentSaidAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SUPPLEMENT_READER } from "../run-prompts.js";
 import { originalInputOf, originalRunEvents } from "./prologue-model-switch.js";
 import { saidInStep, saidInTakenUp, takenUpAnswer } from "./prologue-questions.js";
@@ -60,7 +60,7 @@ export function sessionSearchPort({ runtime, index }: { readonly runtime: Runtim
         const kept = opened.get(session), events = kept ? await originalRunEvents(kept, run) : [], began = refOf(attempt);
         const withdrawn = new Set(events.flatMap(event => event.type === "steer-withdrawn" ? [event.steerId] : [])), added: AgentSaidInput[] = [];
         // What they wrote on a card is an input too: where that is forgotten, the answer given on it is not found either.
-        const written = (said: readonly AgentSaidAnswer[]) => said.map((one): AgentSaidInput => ({ session_id: session, kind: "answer", input_id: answerInputId(run.id, one) }));
+        const written = (said: readonly AgentSaidAnswer[]) => said.map((one): AgentSaidInput => ({ session_id: session, kind: "answer", input_id: one.input_id }));
         for (const event of events) {
           if (event.type === "tool-result" && event.name === "ask-user") added.push(...written(saidInStep(event.text, one.heard_answers)));
           if (event.type !== "prompt" || event.role !== "user" || event.steerId === undefined || withdrawn.has(event.steerId)) continue;

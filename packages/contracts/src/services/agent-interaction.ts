@@ -107,9 +107,9 @@ export interface AgentAnswerControl {
 
 /**
  * What the person wrote on a question card themselves, word for word. Never an option they picked, a date, a number or an object: those words are the
- * asker's. `at_ms`: when the Host took the answer.
+ * asker's. `input_id`: the same whichever round was given it, and however often one had to start again. `at_ms`: when the Host took the answer.
  */
-export interface AgentSaidAnswer { pending_id: string; question: number; text: string; at_ms: number }
+export interface AgentSaidAnswer { input_id: string; question: number; text: string; at_ms: number }
 
 /** Of an answer, what was written rather than picked: a text question's words, and an answer of one's own beside the options. */
 export function writtenAnswers(questions: readonly { readonly index: number; readonly type?: string }[], answer: Pick<AgentAnswerControl, "text" | "answers">): Pick<AgentSaidAnswer, "question" | "text">[] {
@@ -120,12 +120,9 @@ export function writtenAnswers(questions: readonly { readonly index: number; rea
   });
 }
 
-/** One written answer as an input of the person's: the round that was given it, the question card and the question on it. */
-export const answerInputId = (runId: string, { pending_id, question }: Pick<AgentSaidAnswer, "pending_id" | "question">): string => `${runId}/${pending_id}/${question}`;
-
-/** All the person wrote on the cards of one round, each under its `answerInputId`. */
-export const saidAnswersIn = (view: { readonly ref: { readonly run_id: string }; readonly activity: readonly { readonly said?: readonly AgentSaidAnswer[] }[]; readonly turns: readonly { readonly said?: readonly AgentSaidAnswer[] }[] }): (AgentSaidAnswer & { input_id: string })[] =>
-  [...view.activity, ...view.turns].flatMap(({ said }) => said ?? []).map(one => ({ ...one, input_id: answerInputId(view.ref.run_id, one) }));
+/** All the person wrote on question cards that one round was given. An answer to an earlier round counts once the model had it, as a supplement does. */
+export const saidAnswersIn = (view: { readonly activity: readonly { readonly said?: readonly AgentSaidAnswer[] }[]; readonly turns: readonly { readonly said?: readonly AgentSaidAnswer[]; readonly steer?: { readonly state: string } }[] }): AgentSaidAnswer[] =>
+  [...view.activity, ...view.turns.filter(({ steer }) => steer && ["applied", "read"].includes(steer.state))].flatMap(({ said }) => said ?? []);
 
 /** R8 protocol catalog: states the runtime can report for an unavailable question. */
 export const AGENT_QUESTION_UNAVAILABLE_CODES = ["loading", "unreadable", "closed", "offline"] as const;

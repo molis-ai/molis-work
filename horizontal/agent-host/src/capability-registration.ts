@@ -5,7 +5,7 @@ import { type AgentAsideInput, type AgentConversationAskResult, agentConversatio
 import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type AgentAnswerControl, writtenAnswers } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { exportConversation } from "./conversation-export.js";
-import { conversationText, goesOnFrom, typedFor } from "./material-instructions.js";
+import { conversationText, goesOnFrom, type SupplementAuthority, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { standing } from "./dispatch/hand-over.js";
 import { withParts } from "./dispatch/part-view.js";
@@ -62,6 +62,8 @@ export interface AgentCallPorts<C extends Call> {
   projectId(call: C): string;
   /** The calling plugin's own start authority, checked current again before it is returned. */
   authority(call: C): Promise<AgentStartAuthority>;
+  /** The person's words the Host stamped on this very call. */
+  originalInput(call: C): SupplementAuthority | undefined;
   /** After an owner's MCP servers changed: republished for that owner alone, never undoing the change. */
   mcpChanged(call: C, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner): Promise<void>;
   /** One answer from the model named, read from the material and the folder alone. */
@@ -304,10 +306,10 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
 }
 
 /** Whether what this answer says in words is what the person wrote on the plugin's page: the Host's stamp on this very call has the same card and the same words, in order. */
-async function answeredByPerson(adapter: AgentRuntimeAdapter, run: AgentRunRef, control: AgentAnswerControl, offered: AgentStartAuthority["original_input"], install_id: string): Promise<boolean> {
-  if (offered?.use !== "answer" || offered.written_by !== "person" || offered.install_id !== install_id || offered.input_id !== control.pending_id) return false;
+async function answeredByPerson(adapter: AgentRuntimeAdapter, run: AgentRunRef, control: AgentAnswerControl, offered: SupplementAuthority | undefined, install_id: string): Promise<true | undefined> {
+  if (offered?.use !== "answer" || offered.written_by !== "person" || offered.install_id !== install_id || offered.input_id !== control.pending_id) return undefined;
   const asked = (await adapter.read(run)).awaiting_input.find(one => one.pending_id === control.pending_id);
-  return !!asked && writtenAnswers(asked.questions ?? [], control).map(one => one.text).join("\n") === offered.text;
+  return !!asked && writtenAnswers(asked.questions ?? [], control).map(one => one.text).join("\n") === offered.text || undefined;
 }
 
 /**
@@ -373,9 +375,10 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
         await scene.takeUp(await scene.own(session.session_id), run.run_id, control.pending_id, working(await ports.authority(context)));
         return;
       }
+      const heard = control.kind === "answer" && await answeredByPerson(adapter, run, control, ports.originalInput(context), owner.install_id) || undefined;
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       if (control.kind === "switch-model" && !adapter.withEffect) throw agentErrors.capability_unavailable("Runtime cannot switch models under the original grant", { key: "common.error.invalid" });
-      await adapter.control(run, control, undefined, control.kind === "answer" && await answeredByPerson(adapter, run, control, (await ports.authority(context)).original_input, owner.install_id) ? true : undefined);
+      await adapter.control(run, control, undefined, heard);
     }),
   ];
 }
@@ -510,7 +513,7 @@ export function registerAgentHostCapabilities<Context>(
   };
   const answerAside = (call: Call, aside: AsideMaterial, means: AsideMeans) => owners.answerAside?.(call.source, aside, means, call.invocation)
     ?? Promise.reject(agentErrors.capability_unavailable("No model answers questions beside a conversation", { key: "common.error.model-required" }));
-  const calls: AgentCallPorts<Call> = { ...ports, answerAside, pluginFor, denied, readScopedSession, requireRun };
+  const calls: AgentCallPorts<Call> = { ...ports, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), answerAside, pluginFor, denied, readScopedSession, requireRun };
   const disposers = [
     register(agentHostCapabilities.listActions, async (context, [runtimeId]) => {
       const authority = await ports.authority(context);

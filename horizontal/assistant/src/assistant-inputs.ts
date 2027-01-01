@@ -155,9 +155,11 @@ export function typedMemorySources(views: readonly AgentRunView[]): AssistantMem
     const eligible: AssistantMemorySource[] = [
       // The words a round goes on from are the earlier round's: learned with that one, or not at all where it never completed.
       ...(original?.written_by === "person" && !view.frozen.continued_from ? [{ run_id: view.ref.run_id, input_id: null, version: "1" as const, original: original.ref, text: original.text }] : []),
-      ...saidAnswersIn(view).map(({ input_id, text }) => ({ run_id: view.ref.run_id, input_id, version: "1" as const, answer: true as const, text })),
-      ...view.turns.filter(turn => turn.steer && !turn.said && ["applied", "read"].includes(turn.steer.state) && personalInputText(turn.text, turn.steer) !== undefined)
-        .map(turn => ({ run_id: view.ref.run_id, input_id: turn.steer!.id, version: "1" as const, text: personalInputText(turn.text, turn.steer!)! })),
+      // In the order they came, whether typed in the box or on a card.
+      ...[...saidAnswersIn(view).map(({ input_id, text, at_ms }) => ({ at: at_ms, source: { run_id: view.ref.run_id, input_id, version: "1" as const, answer: true as const, text } })),
+        ...view.turns.filter(turn => turn.steer && !turn.said && ["applied", "read"].includes(turn.steer.state) && personalInputText(turn.text, turn.steer) !== undefined)
+          .map(turn => ({ at: turn.steer!.accepted_at_ms ?? 0, source: { run_id: view.ref.run_id, input_id: turn.steer!.id, version: "1" as const, text: personalInputText(turn.text, turn.steer!)! } }))]
+        .sort((a, b) => a.at - b.at).map(one => one.source),
     ];
     for (const source of eligible) {
       const key = memorySourceIdentity(source);

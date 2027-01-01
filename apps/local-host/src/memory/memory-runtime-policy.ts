@@ -3,10 +3,10 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentMemoryCaller, AgentMemoryExtractor, AgentMemorySourceRef, AgentMemorySourceRequest,
-  AgentMemorySourceSnapshot, AgentRunRef, AgentRuntimeAdapter, AgentSessionView,
+  AgentMemorySourceSnapshot, AgentRunRef, AgentRuntimeAdapter, AgentSessionRef, AgentSessionView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { saidAnswersIn } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentSaidAnswer, saidAnswersIn } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
@@ -315,6 +315,16 @@ function sourceFormationAllowed(owner: MemorySourceOwner, caller: AgentMemoryCal
     && owner.policy.bindableSpaces({ actor_id: caller.actor_id, project_id: space, ...reader }).includes(space);
 }
 
+/** What the person wrote on a question card, and the last round that was given it: the one that asked, or, answered after a restart, a later one, and again a later one where that could not start. */
+async function roundGiven(adapter: AgentRuntimeAdapter, session: AgentSessionRef, input_id: string): Promise<AgentSaidAnswer & { run: AgentRunRef } | undefined> {
+  for (const run of [...(await adapter.readSession(session)).runs].reverse()) {
+    const found = saidAnswersIn(await adapter.read(run)).find(one => one.input_id === input_id);
+    if (found) return { ...found, run };
+    if (input_id.startsWith(`${run.run_id}/`)) return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Reads only the canonical inputs of one session and their existing owners; body text is never copied into a source ledger. All of them or none:
  * a long round's messages share one look at who owns them before they are read and one after, however many they are.
@@ -359,9 +369,9 @@ async function readSessionSources(owner: MemorySourceOwner, caller: AgentMemoryC
       if (!found || found.original.written_by !== "person") return undefined;
       read.push({ identity, text: found.original.text, at: Date.parse(found.original.occurred_at), run: found.accepted_run });
     } else if (identity.kind === "answer") {
-      const view = await owner.adapter.read({ session_id, run_id: identity.input_id.split("/", 1)[0]! }), found = saidAnswersIn(view).find(one => one.input_id === identity.input_id);
+      const found = await roundGiven(owner.adapter, sessionRef, identity.input_id);
       if (!found) return undefined;
-      read.push({ identity, text: found.text, at: found.at_ms, run: view.ref });
+      read.push({ identity, text: found.text, at: found.at_ms, run: found.run });
     } else {
       const found = await owner.adapter.inputs?.read?.({ session_id, input_id: identity.input_id });
       if (!found || found.state !== "run" || personalInputText(found.text, found.receipt) === undefined || !["applied", "read"].includes(found.receipt.state)

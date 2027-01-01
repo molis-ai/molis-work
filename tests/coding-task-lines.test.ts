@@ -5,7 +5,7 @@ import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/age
 import { createContext, runInContext } from "node:vm";
 import type { ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingModule } from "./coding-piece.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // specs/conversation-execution-ui CUI-03, CUI-21, CUI-22: what the board says when part of it is folded away, stale or not readable.
 
@@ -316,7 +316,8 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   };
   assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /执行方：查资料/);
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /执行方：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
+  assert.match(there, /执行方：画图[^]*data-step-work-there[^>]*>[^]*画图/);
+  assert.ok(there.slice(there.indexOf("data-step-work-there")).includes(pageText("zh", "coding")("coding.sub.open-there", { plugin: "画图" })));
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
   assert.match(await headed("sub-gone"), /执行方：子任务/, "one that cannot be found any more is called a sub-task");
   // CUI-27. An identical step number belongs to a different session.

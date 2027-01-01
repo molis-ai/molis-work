@@ -730,8 +730,9 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   assert.equal((await state()).text, "");
   await page.click("[data-composer-add]");
   await page.wait(`document.querySelector('[data-composer-source]') && document.querySelector('[data-composer-command="1"]')`);
-  await page.evaluate("globalThis.composerActions.reverse(); true");
-  await page.click("[data-composer-command='0']");
+  await page.evaluate(`document.querySelector('[data-composer-command="0"]').focus();
+    globalThis.composerActions.reverse(); globalThis.composerHandle.refresh()`);
+  await c.key();
   await type("/"); await type("other");
   await page.wait("document.querySelectorAll('[data-composer-command]').length === 1");
   await page.evaluate("globalThis.composerActions.reverse(); true");

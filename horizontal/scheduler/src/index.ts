@@ -142,7 +142,7 @@ interface WatchRow {
 interface ChangeRow { readonly seq: number; readonly subject_plugin: string; readonly subject_kind: string; readonly subject_id: string; readonly what: ObjectChange["what"]; readonly state: string | null; readonly revision: string | null; readonly at: string }
 /** How long an object's kind and id may be: they are its address. What does not fit in it is no address, and is refused. */
 const ADDRESS_CHARS = { plugin_uuid: 200, kind: 200, id: 1_024 } as const;
-const isSubject = (subject: Subject): boolean => (["plugin_uuid", "kind", "id"] as const).every(part => typeof subject[part] === "string" && subject[part] !== "" && subject[part].length <= ADDRESS_CHARS[part]);
+export const isSubject = (subject: Subject): boolean => (["plugin_uuid", "kind", "id"] as const).every(part => typeof subject[part] === "string" && subject[part] !== "" && subject[part].length <= ADDRESS_CHARS[part]);
 /** An owner may point at any text of its answer as the version. One that is no plain token is kept as its digest: equal where the version is, and nothing else. */
 const versionToken = (revision: string): string => /^[A-Za-z0-9_.:+/=-]{1,200}$/u.test(revision) ? revision : `sha256:${createHash("sha256").update(revision).digest("hex")}`;
 const ONE_OBJECT = "partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?";

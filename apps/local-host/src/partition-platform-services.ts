@@ -10,7 +10,7 @@ import { AttentionDispositions, attentionOverviewNotificationRows } from "@molis
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
-import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, isPlatformPart, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
+import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, isPlatformPart, isSubject, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
 import type { DueSubscription, DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -386,10 +386,11 @@ export class PartitionPlatformServices {
   }
 
   objectsChanged(partitionId: string, ownerId: string, subjects: readonly ActionSubject[], pieces: readonly PieceOfWork[], what: Omit<ReportedChange, "subject">): void {
-    const named = subjects.filter(({ kind, id }) => typeof kind === "string" && kind && typeof id === "string" && id);
-    if (!named.length) return;
+    // One that names no object is left out, and the others are still told.
+    const changes = subjects.map(({ kind, id }) => ({ ...what, subject: { plugin_uuid: ownerId, kind, id } })).filter(({ subject }) => isSubject(subject));
+    if (!changes.length) return;
     // A change that cannot be noted is no reason to fail what made it.
-    try { if (this.due.report(partitionId, named.map(({ kind, id }) => ({ ...what, subject: { plugin_uuid: ownerId, kind, id } })), pieces)) this.timer.arm(); }
+    try { if (this.due.report(partitionId, changes, pieces)) this.timer.arm(); }
     catch (error) { hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId, plugin_id: ownerId }); }
   }
 

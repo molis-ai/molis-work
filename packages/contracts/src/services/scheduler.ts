@@ -48,6 +48,7 @@ export interface ObjectChange {
   readonly what: "made" | "changed" | "gone";
   /** In its owner's word, where the owner said it as the object changed; left out, only its owner can tell. */
   readonly state?: string;
+  /** As its owner said it; one that is no plain token (letters, digits and `_.:+/=-`, at most 200) is its digest, `sha256:…`, which equals no version read elsewhere. */
   readonly revision?: string;
   readonly at: string;
 }

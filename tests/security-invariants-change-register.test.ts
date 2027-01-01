@@ -3,12 +3,14 @@ import test, { type TestContext } from "node:test";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import type { DueEntryRecord, DueSubscription } from "@molis-ai/molis-work-contracts/services/scheduler";
+import { WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
-import { attachPlatformDue, platformDueEntries } from "../apps/local-host/dist/partition-platform-services.js";
+import { attachPlatformDue, partitionObjectsChanged, platformDueEntries } from "../apps/local-host/dist/partition-platform-services.js";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { carryKeptVersions } from "../apps/local-host/dist/placement-actions.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { deskAction, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
 // S-partition-wake-scope, what the platform itself waits for (120-4), on a real Host with real plugins. The register's own rules are tests/scheduler.test.ts.
 const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), FORM = builtinPluginUuid("form"), DATASET = builtinPluginUuid("dataset"), RISK = builtinPluginUuid("risk"), LINGGUANG = builtinPluginUuid("lingguang"), SCHEDULE = builtinPluginUuid("schedule"), PPT = builtinPluginUuid("ppt");
@@ -78,6 +80,17 @@ test("S-partition-wake-scope what is put back after it was deleted is new again,
   await became("made", () => s.call(SCHEDULE, "schedule.tasks.revert", { change_id }), () => item.id);
   const { presentation } = await became("made", () => s.call<{ presentation: { id: string } }>(PPT, "ppt.create", { title: "汇报" }), made => made.presentation.id, true);
   await became("changed", () => s.call(PPT, "ppt.outline", { id: presentation.id, text: "# 一\n- 二" }), () => presentation.id, true);
+});
+
+test("S-partition-wake-scope a workflow that was deleted stays gone though its run goes on, and one thing that cannot be named loses none of the others", { timeout: 120_000 }, async t => {
+  const slow = deskAction("slow", []), gate = Promise.withResolvers<void>(), s = await openWorkflowsHome(t, { targets: [slow], handle: async () => { await gate.promise; return { note: "好了" }; } });
+  const rows = () => (runningPartitionPlatformServices(s.home)!.due as unknown as { db: { prepare(sql: string): { all(): Record<string, unknown>[] } } }).db.prepare("SELECT * FROM due_changes ORDER BY seq").all();
+  const { workflow_id } = await s.save("慢慢来", [deskStep(slow)]), run_id = await s.start(workflow_id);
+  await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: w.delete.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, { id: workflow_id });
+  gate.resolve(); await s.settled(run_id); await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(rows().filter(row => row.subject_id === workflow_id).at(-1)?.what, "gone");
+  partitionObjectsChanged(s.home, s.projectId, TODO, [{ kind: "todo_item", id: "x".repeat(1_025) }, { kind: "todo_item", id: "named" }]);
+  assert.deepEqual(rows().filter(row => row.subject_plugin === TODO).map(row => row.subject_id), ["named"]);
 });
 
 test("S-partition-wake-scope the 成果库 says exactly which version was added, moved with its object or taken back", { timeout: 120_000 }, async t => {

@@ -242,7 +242,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       if (before && (!now || before.instructions !== now.instructions || !sameHand(hand_to, now.hand_to))) await arrange(before, now, hand_to, caller);
       await runtime.write(caller, (tx, touched) => { revertChange(tx, input.change_id, nowIso()); touched(task_id); });
       // Which task it was is in no answer: an edit taken back, a deletion, or the making of it.
-      services.ui.invalidate({ topics: [], subjects: [{ kind: "schedule_task", id: task_id }], ...(before && after ? {} : { objects: before ? "made" : "gone" }) });
+      try { services.ui.invalidate({ topics: [], subjects: [{ kind: "schedule_task", id: task_id }], ...(before && after ? {} : { objects: before ? "made" : "gone" }) }); }
+      catch { /* No notice for a caller whose access ended: what was taken back stays so. */ }
       if (!before && now?.hand_to) await arrange({ ...now, task_id }, now, null, caller).catch(() => undefined);
       return { reverted: true as const };
     }),

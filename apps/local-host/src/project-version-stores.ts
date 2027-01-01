@@ -119,7 +119,7 @@ export function openProjectVersionStores(store: LocalProjectDatabase, clock: () 
     if (artifactChanged && event.objectType === "artifact") queueMicrotask(() => {
       const state = VERSION_STATES[event.type], version_uuid = String(actionDotPathValue(event.payload, "version_uuid"));
       // A write that was taken back at its commit added nothing, and a library closed meanwhile tells nothing more.
-      const stands = () => { try { return Boolean(artifacts.query.peekArtifactVersion?.(event.projectId, { version_uuid })); } catch { return false; } };
+      const stands = () => { try { const version = artifacts.query.peekArtifactVersion?.(event.projectId, { version_uuid }); return version !== undefined && version !== null && (version.lifecycle_state === "archived") === (state === "archived"); } catch { return false; } };
       artifactChanged(event.projectId, ...(state && stands() ? [{ version_uuid, made: state === "available", state }] : []));
     });
     return cursor;

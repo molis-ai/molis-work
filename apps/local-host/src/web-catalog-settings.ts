@@ -1,4 +1,4 @@
-import { modelSettingActions, modelSettingOwner, localManagedSettingsView, readManagedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
+import { managedSpaceOf, modelSettingActions, modelSettingOwner, localManagedSettingsView, readManagedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus, imageModelStatus, savedDefaultModel, selectConfiguredTextModel } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { checksAddress, manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -115,6 +115,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   evaluation: async ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => {
     localHost.mountEvaluation();
     const draft = url.searchParams.get("draft");
+    if (homeDirectory && managedSpaceOf(homeDirectory).spaceKind === "team") return { evaluation_models: [] };
     const models = await composition.withCatalog({ homeDirectory }, catalog => {
       const first = homeDirectory ? selectConfiguredTextModel(homeDirectory, catalog.models) : undefined;
       return catalog.models.list()
@@ -148,6 +149,10 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     web_service: await webService.detect(),
   }),
   models: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, composition } }) => {
+    if (homeDirectory && managedSpaceOf(homeDirectory).spaceKind === "team") {
+      const managed = await managedSettingsView(homeDirectory, { mode: "nonblocking" });
+      return { model_settings: { managed, providers: [], health: [], connections: [], templates: [], selected_provider_id: null } };
+    }
     const read = await composition.withCatalog({ homeDirectory }, catalog => {
       const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
       const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);

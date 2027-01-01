@@ -3,7 +3,7 @@ import type { ModelChoice } from "@molis-ai/molis-work-contracts/services/models
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, typeSafeModelsIn, type ConfiguredTypeSafe } from "./configured-models.js";
 import { environmentTextModelId } from "./host-complete-text.js";
-import { readManagedPreferences } from "./managed-models.js";
+import { managedSpaceOf, readManagedPreferences } from "./managed-models.js";
 import { savedJudgmentModel } from "./model-settings.js";
 
 /**
@@ -32,16 +32,17 @@ function pickOf(home: string): ModelChoice | null {
 
 /** The choice as it is now. A caller that asks one question reads it once, so one call never mixes two models. */
 export function readJudgmentTargets(home: string): JudgmentTargets {
-  const pick = pickOf(home);
+  const team = managedSpaceOf(home).spaceKind === "team";
+  const pick = team ? null : pickOf(home);
   const typeSafeTarget = (row: ConfiguredTypeSafe): JudgmentTarget => ({ option: typeSafeOption(row), connection_id: row.connection_id,
     selection: { provider_id: row.provider.provider_id, model_id: row.model_id }, typesafe: true });
   const opened = openConfiguredModels(home);
   let gone: string | undefined;
   try {
-    const typesafe = opened ? typeSafeModelsIn(home, opened.store) : [];
+    const typesafe = opened && !team ? typeSafeModelsIn(home, opened.store) : [];
     const first = opened && selectConfiguredTextModel(home, opened.store);
     // Development and tests: a text model named by the environment, when no service is configured.
-    const environment = first || opened?.store.list().length ? undefined : environmentTextModelId();
+    const environment = team || first || opened?.store.list().length ? undefined : environmentTextModelId();
     const fallback: JudgmentTarget | null = first ? { option: { provider_id: first.provider.provider_id, model_id: first.model.model_id, label: first.model.display_name ?? first.model.model_id, probabilities: false }, connection_id: first.connection_id }
       : environment ? { option: { provider_id: "environment", model_id: environment, label: environment, probabilities: false }, connection_id: null } : null;
     const default_label = fallback?.option.label ?? null;

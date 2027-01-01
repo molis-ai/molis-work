@@ -89,6 +89,13 @@ const keySteps = (local: boolean) => [local ? uiText.text("workbench.settings-mo
   local ? uiText.text("workbench.settings-models.check-service") : uiText.text("workbench.settings-models.check-key"), uiText.text("workbench.settings-models.ready")] as const;
 
 export function renderModelSettingsDocument(model: ModelSettingsModel): string {
+  if (model.managed?.space_kind === "team") {
+    return `<section class="settings-document model-settings-document" aria-labelledby="settings-title" data-model-settings>
+      <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-models.models")}</h1></header>
+      <p role="status" aria-live="polite" data-model-status></p>
+      <div class="model-tracks">${renderManagedTrack(model.managed, model.primitives)}</div>
+    </section>`;
+  }
   const { draft_provider: draft } = model;
   const selected = draft ?? model.providers.find(provider => provider.provider_id === model.selected_provider_id);
   const first = !model.providers.length && !selected;

@@ -239,9 +239,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       // Asked until the model has it, and again as it hands in: what the person switches off meanwhile does not begin after all.
       const stands = () => { if (stopped(project_id) || !gate.underWay().some(one => one.look_id === look.look_id)) throw assistantErrors.action_revoked("Proactive help was switched off", { key: "common.error.forbidden" }); };
       try {
-        const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false), before = gate.latest().find(one => one.project_id === project_id && one.look_id !== look.look_id);
+        const held = holdFolder(project_id), said = gate.suggestions<KeptSuggestion>(project_id, false), before = gate.lastRun(project_id);
         // One whose source is gone or says something else took its words along: they are not told to a later round either.
-        const event: LookEvent = { source: "look", looked_before: before?.started_at ?? null, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })), ...await ports.lately(project, before?.started_at ?? null),
+        const event: LookEvent = { source: "look", looked_before: before, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description, ...(skill.proactive === "habit" ? { habit: true as const } : {}) })), ...await ports.lately(project, before),
           said_before: said.filter(one => one.answer !== "withdrawn").slice(-SAID_BEFORE).map(one => ({ words: one.body.words, said_at: one.said_at, answer: one.answer ?? (gate.lapsed(one) ? "lapsed" : "none") })) };
         const title = readWorkbenchText("workbench.assistant-proactive.look-title");
         // Each kind's Skill goes along whole, as one the person would bring with “/”: when to keep quiet is in its body, and a round left to open it by itself does not.

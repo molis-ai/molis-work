@@ -128,12 +128,13 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
 export const arriveAtProject = ({ service, defaultFolder }: Assistant, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ look: boolean; hold?: string }> =>
   service.looks.arrive(project, caller, defaultFolder satisfies HoldFolder).then(answer => "hold" in answer ? { look: false, hold: answer.hold } : { look: true });
 
-/** How far back a first look asks what changed, and how far back a habit is looked for: three weeks hold a weekly thing three times. */
+/** How far back a look asks what changed, and how far back a habit is looked for: three weeks hold a weekly thing three times. */
 const CHANGED_DAYS = 7, HABIT_DAYS = 21, CHANGED_SHOWN = 40;
 /** The work records summed up for a look: the objects that have a new version, the latest first, and what the person keeps doing by hand. */
 export async function lookedLately(layer: Pick<HostObservation["layer"], "objectTouches" | "handiwork"> | undefined, person: ActionCallContext, since: string | null): Promise<Pick<LookEvent, "changed" | "by_hand">> {
   if (!layer) return { changed: [], by_hand: [] };
   const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const { touches } = await layer.objectTouches(person, since ?? ago(CHANGED_DAYS), { changed: true }), latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
+  const week = ago(CHANGED_DAYS);
+  const { touches } = await layer.objectTouches(person, since && since > week ? since : week, { changed: true }), latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
   return { changed: [...latest.values()].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, CHANGED_SHOWN), by_hand: await layer.handiwork(person, ago(HABIT_DAYS), PROACTIVE_OCCASIONS, at => localDate(new Date(at), zone)) };
 }

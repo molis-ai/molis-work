@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HomeLayoutState, HomePiece } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { BAR_FIELD, sayBelow, sendBelow } from "./fixtures/home-box.js";
 import { pageText } from "./fixtures/page-text.js";
 
+const chrome = sharedGoalChrome();
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 test("a person draws on the home and drops a picture onto it: both are there after a reload, and one step back brings back what was there", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"] }); if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["todo", "dataset"] }); if (!b) return;
   const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`;
   const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
   const open = async () => {
@@ -72,7 +74,7 @@ test("a person draws on the home and drops a picture onto it: both are there aft
 });
 
 test("what a person made on the home outlives a save that fails, a page that is left, and a drawing that is redrawn under the pen", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] }); if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["todo"] }); if (!b) return;
   const project = b.projectId!, endpoint = `/projects/${project}/api/host/surface-home`;
   const ask = <T>(body: object) => b.evaluate(`molisWorkRequest(${JSON.stringify(endpoint)}, { method: "POST", body: ${JSON.stringify(body)} })`) as Promise<T>;
   const saved = async () => (await ask<HomeLayoutState>({ layout: { change: "read" } })).layout!;

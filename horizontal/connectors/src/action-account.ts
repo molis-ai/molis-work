@@ -12,7 +12,10 @@ import {
   type ActionInputAuthority,
   type ActionProvider,
   type ActionReference,
+  type ActionView,
   defineErrorCodes,
+  isSubjectReader,
+  parseServiceSubjectId,
   serviceOutcomeUnknown,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -195,6 +198,16 @@ function selectActionCandidate(home: string, caller: ActionCallContext, use: Act
 export function chosenActionAccount(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, action: ActionReference): string | undefined {
   try { return selectActionCandidate(home, caller, use, provider, permissions, undefined, action).choice.account; }
   catch (error) { if (error instanceof ActionError) return undefined; throw error; }
+}
+
+/**
+ * The account one of a service's things is waited for with by this caller (S-97): the one it names, or else the one it would be read with. Refused as reading it with
+ * `reader` would be now, and for what the account is not granted though hearing of it needs it (`scopes`).
+ */
+export function accountToHear(home: string, caller: ActionCallContext, reader: Pick<ActionView, "capability_id" | "action" | "provider">, permissions: Permissions, account: string | undefined, scopes: readonly string[] = []): string {
+  const use = reader.action.account;
+  if (!use) throw new ActionError("actions.forbidden", "Nothing of a service is read with this", { text_key: "common.error.forbidden" });
+  return selectActionCandidate(home, caller, { ...use, scopes: [...new Set([...use.scopes ?? [], ...scopes])] }, reader.provider, permissions, account, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }).choice.account;
 }
 
 function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string, query: unknown) {
@@ -380,8 +393,10 @@ async function encodeActionUpload(
 export function resolveActionAccount(home: string, caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown, permissions: Permissions,
   files: SavedFiles): ActionInputAuthority {
   const use = definition.action.account!, id = use.service_id;
-  const { account, ...fields } = input as Record<string, unknown>;
-  if (account !== undefined && typeof account !== "string") refuse("account_unavailable", id);
+  const { account: asked, ...fields } = input as Record<string, unknown>;
+  // A thing of the service is read with the account its id names, and with no other.
+  const named = isSubjectReader(definition.action) && typeof fields.subject_id === "string" ? parseServiceSubjectId(fields.subject_id)?.account : undefined, account = asked ?? named;
+  if (account !== undefined && typeof account !== "string" || named !== undefined && account !== named) refuse("account_unavailable", id);
   const current_action = { capability_id: definition.capability_id, provider_id: provider.provider_id };
   const resolve = () => selectActionCandidate(home, caller, use, provider, permissions, account, current_action);
   const first = resolve();

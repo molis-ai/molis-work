@@ -1,6 +1,7 @@
 import { isGraphqlRead } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern, regexPatternSafetyProblem } from "./oauth-pattern.js";
+import { OBJECT_STATE_WORD } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { assertJsonSchema } from "./json-schema.js";
 import { isNonBlankText as text, isPositiveSafeInteger, isRecord } from "./json-value.js";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
@@ -28,7 +29,7 @@ export { validServiceAction } from "./connection-service-declarations.js";
 
 const INTEGRATION_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const DOCUMENT_SOURCE = /^[a-z][a-z0-9-]{0,63}$/u;
-const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "read_posts", "max_query_characters", "setup", "presentation", "hosts"]);
+const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "read_posts", "max_query_characters", "setup", "presentation", "hosts", "messages", "only_messages"]);
 const TOKEN_FIELDS = new Set(["kind", "label", "placeholder"]);
 const HINT_KEYS = new Set(["git_hosts", "files", "dependencies"]);
 const HINT_FILE = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*\/?$/u;
@@ -322,11 +323,23 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
       problems.push(`Source integration ${id}: read_methods can only be distinct GET, HEAD, POST`);
     }
   }
+  if (value.messages !== undefined && !(value.kind === "source" && value.setup === undefined && typeof value.service_id === "string" && serviceIds.has(value.service_id) && validMessages(value.messages))) {
+    problems.push(`Source integration ${id}: messages takes distinct kinds with target, states and scopes, on an account service this plugin declares`);
+  }
+  if (value.only_messages !== undefined && (value.only_messages !== true || value.messages === undefined)) problems.push(`Source integration ${id}: only_messages needs messages`);
   if (value.read_posts !== undefined && (value.kind !== "source" || !Array.isArray(value.read_methods) || !value.read_methods.includes("POST")
     || !Array.isArray(value.read_posts) || !value.read_posts.length || !value.read_posts.every(post => validReadPost(post, origins, sends)))) {
     problems.push(`Source integration ${id}: each read_posts entry must declare a full URL on this plugin's service with a fixed-shape body, and read_methods must include POST`);
   }
   return problems;
+}
+
+const MESSAGE_KIND = /^[a-z][a-z0-9_]{0,63}$/u, MESSAGE_FIELDS = new Set(["kind", "target", "states", "scopes"]);
+function validMessages(value: unknown): boolean {
+  const words = (list: unknown, one: (word: string) => boolean) => list === undefined || Array.isArray(list) && list.length > 0 && list.every(word => typeof word === "string" && one(word)) && new Set(list).size === list.length;
+  return Array.isArray(value) && value.length > 0 && value.every(entry => isRecord(entry) && Object.keys(entry).every(key => MESSAGE_FIELDS.has(key)) && typeof entry.kind === "string" && MESSAGE_KIND.test(entry.kind)
+    && (entry.target === undefined || entry.target === true) && words(entry.states, word => OBJECT_STATE_WORD.test(word)) && words(entry.scopes, scope => scope.length <= 200 && !/\s/u.test(scope)))
+    && new Set(value.map(entry => (entry as { kind: string }).kind)).size === value.length;
 }
 
 /** The fixed origins of the integration's service, when this Manifest declares that service. */

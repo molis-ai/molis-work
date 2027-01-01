@@ -456,6 +456,21 @@ export interface SourceReadPost {
   readonly body: JsonSchema;
 }
 
+/**
+ * One kind of thing a source tells of, so that it can be waited for (120-4, S-97): a pull gives `ConnectorRawEvent.message` for each. What is in it is read by the same
+ * plugin's subject reader of that kind (`serviceSubject`), with the account and the permission of whoever reads.
+ */
+export interface PluginMessageDeclaration {
+  /** As the plugin's subject reader names it. */
+  readonly kind: string;
+  /** One of them is waited for by its name in the service, and only that one is asked about: the pull gets the name as the setting `target`. None: whatever of the kind the account is told of. */
+  readonly target?: true;
+  /** The plain words for where one can stand, when it has any. */
+  readonly states?: readonly string[];
+  /** What the account must have granted for it. */
+  readonly scopes?: readonly string[];
+}
+
 /** A site reader claims public hostnames. Document and mail readers use a service of their own. */
 export type PluginIntegrationDeclaration = {
   readonly integration_id: string;
@@ -477,6 +492,10 @@ export type PluginIntegrationDeclaration = {
    * only POSTs its sources may still send. `read_methods` must name `POST`.
    */
   readonly read_posts?: readonly SourceReadPost[];
+  /** Only `source`, and only on a service this Manifest declares: what can be waited for through it. */
+  readonly messages?: readonly PluginMessageDeclaration[];
+  /** Only `source` with `messages`: it is pulled for who waits alone, and is no source a person adds. */
+  readonly only_messages?: true;
   /** Only `web_search`: maximum query length in Unicode code points. */
   readonly max_query_characters?: number;
 } & (

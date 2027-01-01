@@ -150,7 +150,7 @@ function handleDatasetPress(
   setOpening: (on: boolean) => void,
   button: HTMLButtonElement,
 ): boolean {
-  const { selection, choices, render, flow, directories, saves, sources } = host, { dataset: data } = button;
+  const { selection, choices, render, flow, sources } = host, { dataset: data } = button;
   if (data.choose) { setOpening("openFolder" in data); document.getElementById("ob-pick-" + data.choose)?.click(); }
   else if (data.bring) {
     const kind = data.bring as SourceKind, asProject = "openFolder" in data;
@@ -168,11 +168,6 @@ function handleDatasetPress(
   else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
   else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
   else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
-  else if ("folderDays" in data) void run(async () => {
-    const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
-    for (const place of places) { place.days = next; invalidateSource(place); await directories.metadata(place); }
-    await saves.save();
-  });
   else if (data.option) {
     const question = host.asking()!.questions.find(one => one.index === Number(data.question))!, at = Number(data.option), reply = host.replies.get(question.index) ?? { indexes: new Set<number>(), words: "" }, had = reply.indexes.has(at);
     if (!question.multiple) { reply.indexes.clear(); reply.words = ""; reply.own = false; }
@@ -241,7 +236,7 @@ export function bindActions(host: ActionHost) {
   let choicesChanged = false;
   function saveChoices(focus?: string) {
     choicesChanged = true;
-    void run();
+    if (!page.busy) void run();
     render(focus);
   }
   async function run(work?: () => Promise<unknown> | void, focus?: string) {
@@ -270,6 +265,11 @@ export function bindActions(host: ActionHost) {
     if (!button || button.disabled) return;
     if (button.dataset.action) void actions[button.dataset.action]?.(button);
     else if (button.dataset.group) { toggleGroup(host, button.dataset.group); saveChoices(); }
+    else if ("folderDays" in button.dataset) void run(async () => {
+      const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
+      for (const place of places) { place.days = next; invalidateSource(place); await host.directories.metadata(place); }
+      saveChoices();
+    });
     else handleDatasetPress(host, run, change, sourceOps, on => { opening = on; }, button);
   });
 

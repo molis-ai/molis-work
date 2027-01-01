@@ -13,7 +13,6 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { untilPasses } from "./fixtures/until-passes.js";
 
 const chrome = sharedGoalChrome(), SCHEDULE = builtinPluginUuid("schedule");
 const act = (name: string) => `[data-schedule-act="${name}"]`, row = (id: string) => `[data-schedule-row="${id}"]`;
@@ -396,6 +395,13 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   // Schedule reads a task through the plugin model. The shared recurrence editor uses the configured Home model.
   const page = await schedulePage(t, reply, async home => { await recordingTextModel(t, home, reply); }); if (!page) return;
   const { child, browser } = page, field = "document.querySelector('[data-schedule-sentence] [name=sentence]')", said = "每天早上 8 点看一眼周六的天气";
+  browser.observePageClient(SCHEDULE, `const { invokeAction } = host;
+    window.readings = [];
+    host.invokeAction = (...args) => {
+      const result = invokeAction(...args);
+      if (args[0].capability_id === "recurrence.read") window.readings.push(result);
+      return result;
+    };`);
   const say = async (text: string) => {
     await child.evaluate(`${field}.value = ${JSON.stringify(text)}`);
     await child.evaluate("document.querySelector('[data-schedule-sentence]').requestSubmit()");
@@ -450,14 +456,15 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
     input.dispatchEvent(new Event('input', { bubbles: true }));
     for (const repeat of [false, true, false]) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat, bubbles: true }));
     if (${chooseMonth}) document.querySelector('[data-rec=unit][data-value=month]').click();
+    return Promise.all(window.readings.splice(0)).then(answers => answers.length);
   })()`);
   answer = { rule: { unit: "day", every: 1 }, time: null, unclear: null };
-  await readTiming("每天看一次报名");
+  assert.equal(await readTiming("每天看一次报名"), 1);
   await child.waitFor("document.querySelector('[data-rec=unit][data-value=day][aria-pressed=true]')", 20_000);
   assert.equal(asked.filter(text => text.includes("每天看一次报名")).length, 1);
   answer = { rule: { unit: "week", every: 1, weekdays: [3] }, time: null, unclear: null };
-  await readTiming("每周三看报名", true);
-  await untilPasses(() => assert.equal(asked.filter(text => text.includes("每周三看报名")).length, 1), { timeout: 20_000 });
+  assert.equal(await readTiming("每周三看报名", true), 1);
+  assert.equal(asked.filter(text => text.includes("每周三看报名")).length, 1);
   assert.equal(await page.text("[data-rec-said]"), hint);
   assert.equal(await child.evaluate("document.querySelector('[data-rec=unit][aria-pressed=true]').dataset.value"), "month");
   // Leaving asks first; the line still has the words the next time.

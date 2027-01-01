@@ -1,4 +1,6 @@
-# 技能选用：选用解释、改选与停用的可点定样（路线书第 41 批）
+# 技能选用：选用解释、改选与停用的定样（路线书第 41 批）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/skill-selection)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：用户已定（2026-11-14）：**A 回复上方一行**。决定写进 [Skill 策略](../../../../specs/prologue-strategies/skill.md)的决策记录；B、C 留着对照，不实现。
 
@@ -15,16 +17,6 @@
 - 你点名的技能用不了时如实说明，不悄悄换成另一个。
 - 几个技能一起用时，做完的留着，只有等失败那一步的部分停下，别的照常做。
 - 改成仅手动、停用都立即生效，提示里可以撤销；保存失败就地说「什么都没改」。
-
-## 怎么打开
-
-先按[组件板实件](../component-board/README.md#生成)生成 `component-board/dist/`，再在仓库根目录运行下面的命令，打开 <http://127.0.0.1:4422/skill-selection/>：
-
-```sh
-python3 -m http.server 4422 --bind 127.0.0.1 --directory docs/design
-```
-
-顶上一条斜纹是**原型控制**，不是产品的一部分：切方案、位置（助理／Coding）、状态、中英文和浅深色。宽度 1440、1024、390 都看过。
 
 ## 三个方案
 

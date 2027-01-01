@@ -4,7 +4,7 @@
 
 状态：已随第 06 批 [#2009](https://github.com/molis-ai/molis-work/pull/2009) 合入 main `a720834a09`（2026-11-13）。N12 四插件采用、Files 退役与 SDK 共用实现完成；真实 Home 采用另授权，剩余真实 Home 与本人验收。
 
-这是 [06-2](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-2) 与 [Files 退役](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-1) 的 S1 技术切片。原需求沿用 [审查台账 N12／N13／N15／N16](../../docs/reviews/adversarial-review-2026-11-01.md)、[项目资料 WMD §5–7](../product-flow-governance/workspace-and-materials-design.md) 和 [06 批 11-08 方案](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-plan-2026-11-08)。第 05 批公共资料合同已随 #1979 合入。实施目标沿 06 批的合同、消费者切换、迁移回读、删除和完整体验验收。分片状态与证据见各节。
+这是 [06-2](../../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-2) 与 [Files 退役](../../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-1) 的 S1 技术切片。原需求沿用 [审查台账 N12／N13／N15／N16](../../../docs/reviews/adversarial-review-2026-11-01.md)、[项目资料 WMD §5–7](../../product-flow-governance/workspace-and-materials-design.md) 和 [06 批 11-08 方案](../../post-anticorruption-roadmap/reference/batches/06.md#batch-06-plan-2026-11-08)。第 05 批公共资料合同已随 #1979 合入。实施目标沿 06 批的合同、消费者切换、迁移回读、删除和完整体验验收。分片状态与证据见各节。
 
 ## 1. 使用结果和切片顺序
 
@@ -16,11 +16,11 @@
 
 ### 现状与边界
 
-`services.artifacts.join(tx, write)` 已用于 Feed 的项目事务。Host 的 [plugin-transaction.ts](../../apps/local-host/src/plugin-transaction.ts) 以客户端和存活期识别事务，成果 owner 在同一项目连接内执行 `head/publish`、提交成果和事件。现有 [S-100 拒绝测试](../../tests/security-invariants-plugin-artifact-join.test.ts) 覆盖串行动作、错误事务、异步闭包、保存点回滚及撤权。
+`services.artifacts.join(tx, write)` 已用于 Feed 的项目事务。Host 的 [plugin-transaction.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/plugin-transaction.ts) 以客户端和存活期识别事务，成果 owner 在同一项目连接内执行 `head/publish`、提交成果和事件。现有 [S-100 拒绝测试](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/tests/security-invariants-plugin-artifact-join.test.ts) 覆盖串行动作、错误事务、异步闭包、保存点回滚及撤权。
 
 Dataset、Form、Pages、PPT 声明的是 `databases.home.project_rows`。项目实例有插件独立的 Home 库连接，多个项目共享这个库，行用 `project_id` 区分。成果仍在 `projects/<project_id>/molis-work.db`。插件现有流程依次写 pending、向成果库注册固定版本、更新原对象的固定引用。待处理记录包含原作者、源对象版本和快照。移走后回来时，用成果线最新版本与对象计数共同确定下一版本。Pages 恢复时只在原 Goal 关联未被后来编辑修改的情况下更新它。实现在四个插件的 `promote.ts`、`store.ts` 和 `database.ts`，并与各自复制、移动、删除和同步判断相连。
 
-两类连接都默认 WAL，见 [plugin-database.ts](../../apps/local-host/src/plugin-database.ts) 与 [storage/sqlite.ts](../../packages/storage/src/sqlite.ts)。双事务有半提交窗口。WAL 下用 `ATTACH` 虽能处理同一进程里的拒绝与回滚，机器在 COMMIT 中断仍可只提交一个文件。现有 WAL、两个事实位置、所有旧 pending 恢复语义三项同时保留时，无法直接复用同库 `join` 达成跨库原子提交。[SQLite ATTACH](https://sqlite.org/lang_attach.html) · [SQLite 多文件提交](https://www.sqlite.org/atomiccommit.html#multi_file_commit)
+两类连接都默认 WAL，见 [plugin-database.ts](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/apps/local-host/src/plugin-database.ts) 与 [storage/sqlite.ts](../../../packages/storage/src/sqlite.ts)。双事务有半提交窗口。WAL 下用 `ATTACH` 虽能处理同一进程里的拒绝与回滚，机器在 COMMIT 中断仍可只提交一个文件。现有 WAL、两个事实位置、所有旧 pending 恢复语义三项同时保留时，无法直接复用同库 `join` 达成跨库原子提交。[SQLite ATTACH](https://sqlite.org/lang_attach.html) · [SQLite 多文件提交](https://www.sqlite.org/atomiccommit.html#multi_file_commit)
 
 ### 存储选项与开工条件
 
@@ -32,7 +32,7 @@ Dataset、Form、Pages、PPT 声明的是 `databases.home.project_rows`。项目
 
 **采用前隔离探针。** 用仓库 `openSqliteConnection`、Node 24.15.0／SQLite 3.51.3 和两个磁盘文件做了隔离探针。两库使用 `DELETE`／`FULL`。在项目主文件已出现新 pin、Home 文件尚无新值、super-journal 和两份回滚日志均在时中止进程。两次重开均得到旧业务行、事件和两库复制记录。32 MiB 负载只用于拉长 COMMIT 窗口。同版本 CAS 失败及显式抛错均双回滚。`busy_timeout` 设为 100 ms，实际 125–148 ms 才拒绝。任一侧长读阻塞 COMMIT，Home 写者阻塞 `BEGIN IMMEDIATE`。该探针未走产品开库、权限和备份路径，未覆盖断电和 super-journal 删除后的中止窗口。
 
-采用 A 前，以现行 Host、成果 owner 与真实两库日志重复验证 BSH-02、BSH-03。正常启动与升级在 `StorageOwner` 原租约下，先从 Catalog 与已登记的 Manifest 导出路径，校验回滚日志 footer 和 super-journal 名单形成精确闭包，再将配对的库及日志复制到私有临时目录，在副本中重定位日志路径并用同一 SQLite 驱动恢复。只凭 `immutable=1` 会读到未提交的 owner/version，已实测其从表面同空间 v2 回滚到外来 v99。先验恢复副本的空间、版本、项目根和库登记，再重核原租约与文件身份，交给 SQLite 恢复原件。未知路径、外来库和较新版在原件写开前拒绝。业务预检与升级 stamp 快径排在恢复之后。离线 Home 快照和恢复目标只做检测，发现未恢复的事务时拒绝并提示先走正常恢复，保持快照源只读。已有 `snapshotFileStat` 可核普通文件、规范路径及硬链接。进程中止后剩余的零头日志由 U1 既有独占校验处理。项目 SQL worker 当前会重设 WAL，须服从项目库 owner 的模式。实测通过后由存储主人技术裁定，再同步 [Home 数据说明](../../docs/system/HOME-DATA.md) 与 [升级链的日志及快照说明](../archive/upgrade-continuity/upgrade-chain-design.md)。真实 Home 的操作窗口另约。若 A 需要放宽授权、长期冻结访问或改变产品语义，回合同台处理具体阻塞。
+采用 A 前，以现行 Host、成果 owner 与真实两库日志重复验证 BSH-02、BSH-03。正常启动与升级在 `StorageOwner` 原租约下，先从 Catalog 与已登记的 Manifest 导出路径，校验回滚日志 footer 和 super-journal 名单形成精确闭包，再将配对的库及日志复制到私有临时目录，在副本中重定位日志路径并用同一 SQLite 驱动恢复。只凭 `immutable=1` 会读到未提交的 owner/version，已实测其从表面同空间 v2 回滚到外来 v99。先验恢复副本的空间、版本、项目根和库登记，再重核原租约与文件身份，交给 SQLite 恢复原件。未知路径、外来库和较新版在原件写开前拒绝。业务预检与升级 stamp 快径排在恢复之后。离线 Home 快照和恢复目标只做检测，发现未恢复的事务时拒绝并提示先走正常恢复，保持快照源只读。已有 `snapshotFileStat` 可核普通文件、规范路径及硬链接。进程中止后剩余的零头日志由 U1 既有独占校验处理。项目 SQL worker 当前会重设 WAL，须服从项目库 owner 的模式。实测通过后由存储主人技术裁定，再同步 [Home 数据说明](../../../docs/system/HOME-DATA.md) 与 [升级链的日志及快照说明](../upgrade-continuity/upgrade-chain-design.md)。真实 Home 的操作窗口另约。若 A 需要放宽授权、长期冻结访问或改变产品语义，回合同台处理具体阻塞。
 
 候选的项目库、Home 库和项目 SQL worker 统一采用 `DELETE`／`EXTRA`（3）。原 WAL／FULL 的单库写入有耐久承诺。SQLite 的 rollback DELETE／FULL 在提交后立即断电时可能回滚上一笔已确认写入。EXTRA 在删除 journal 后同步目录。此前 FULL 探针只证明多文件 COMMIT 的进程中止窗口。平台测试使用实际打包驱动，包含带 Unicode 的 Home 路径。[SQLite synchronous](https://sqlite.org/pragma.html#pragma_synchronous)
 
@@ -196,13 +196,13 @@ Dataset、Form、Pages、PPT 在自己已有的 Home 根表声明固定字段，
 
 **BSH-01 提交结果丢失。** 在 Form 的实际浏览器固定入口等待真实 HTTP 成功返回，在编辑器收到返回值之前丢弃它。原请求已提交 v1。编辑器的实际 GET 重读拿到相同成果引用，按钮显示可另存一个版本，整个恢复只发出一次固定 POST。源对象 revision 只增一，根行没有 pending，项目成果库只有该 v1。
 
-**本片验证范围。** 已跑真实 Host 恢复、U1 顺序、离线快照与不透明恢复目标定向、原构建四家旧 pending 原作者结清及本节定向用例。整批继续跑 [Host](../../apps/local-host/README.md) 的 Home upgrade／maintenance 与 snapshot／restore CLI、内容、owner 和安全专项，[Storage](../../packages/storage/README.md) 的 driver conformance、upgrade chain／snapshot 和 Home backup recovery，[成果](../../modules/artifacts/README.md)、[Runtime](../../packages/plugin-runtime/README.md) 与四个插件的 README 其余适用项，包含比较与删除。完整测试与页面资源比较未在此重复。真实 Home 的旧 pending 数量与实际采用仍待维护窗口。
+**本片验证范围。** 已跑真实 Host 恢复、U1 顺序、离线快照与不透明恢复目标定向、原构建四家旧 pending 原作者结清及本节定向用例。整批继续跑 [Host](../../../apps/local-host/README.md) 的 Home upgrade／maintenance 与 snapshot／restore CLI、内容、owner 和安全专项，[Storage](../../../packages/storage/README.md) 的 driver conformance、upgrade chain／snapshot 和 Home backup recovery，[成果](../../../modules/artifacts/README.md)、[Runtime](../../../packages/plugin-runtime/README.md) 与四个插件的 README 其余适用项，包含比较与删除。完整测试与页面资源比较未在此重复。真实 Home 的旧 pending 数量与实际采用仍待维护窗口。
 
 N12③ 比过五份 `duplicate`。Dataset 用 `copy:` 目标分区回执复用创建后更新，保留列、行和描述，按新表内容算状态，初始两步版本不抄旧版本或历史。Form 直接插入 v1 草稿，题目稳定 ID 保留，答卷和 `share_id` 留在来源。PPT 同用目标分区回执并记来源，新 v1 为每页换 ID，带正文与配色。Pages 走导入回执，源 ID 或源 revision 变化即不能重用同一请求，目标只取得标题与正文，原文件夹、Goal、评论和修改历史留原处。Lingguang 的指纹包含源 ID 与分区，源正文后改时同一请求仍返回原副本，新记录只取标题与正文。Dataset、Form、PPT 先按各自回执读目标。Pages 先读当前源再核请求哈希，Lingguang 先核源身份指纹。五份只共享已存在的放置入参与作用域合同。它们没有同义的 owner 回执或复制写入，保留在各自库。
 
 ## 3. Files 退役的系统产生者合同
 
-**界面定样（用户 2026-11-09）。** 采用 [A「就地预览」](../../docs/design/archive/batch-06-materials/README.md)：侧栏和 Coding 文件区就地阅读，保留任务上下文；长文有明确主区入口，宽屏选择器并排、窄屏逐页。原来源分组、最近五份、工作目录抬头及临时浏览不改执行位置保持。B「主区阅读」不作默认。后续组件板标本和 D 轨合审、真实资料与授权、迁移回读仍须完成；本次确认是选样，不是产品实操验收。
+**界面定样（用户 2026-11-09）。** 采用 [A「就地预览」](../../../docs/design/archive/batch-06-materials/README.md)：侧栏和 Coding 文件区就地阅读，保留任务上下文；长文有明确主区入口，宽屏选择器并排、窄屏逐页。原来源分组、最近五份、工作目录抬头及临时浏览不改执行位置保持。B「主区阅读」不作默认。后续组件板标本和 D 轨合审、真实资料与授权、迁移回读仍须完成；本次确认是选样，不是产品实操验收。
 
 A 的资料引用、Goal/Coding 消费者、插件选择器、分段阅读与 N52 调用合同见[就地预览接入设计](materials-ui-contract.md)。用户 2026-11-09 明确保留功能与代码范围，但已有 v2/v6 保持、取消本批新增升版：项目库保持 2、D1 保持 6、过程项同步及 Agent 轮次索引保持 1。此前 2→3、6→7、1→2 是已被覆盖的设计，不再执行；官方 Coding 两个私有键（含非 Files）及历史轮次来源完整性继续做，具体数据保全沿同版本采用合同。此决定不授权清空旧数据或操作真实 Home、部署和云端。
 
@@ -216,13 +216,13 @@ A 的资料引用、Goal/Coding 消费者、插件选择器、分段阅读与 N5
 
 现有 `createPluginOutputsClient.publish` 先记过程项，再单独写 graph 输出并立即评估。系统写入口采用同一项目连接的同步事务，复用现有版本分配、类型检查、过程项登记、日志和端口行保存。一次 `beforeEffect()` 返回后同步核当前 action、actor、项目、目录和来源版本；两次业务写与最终提交前仍受同一原调用检查。端口写失败则成果事件、过程项与复制日志一起回滚，成功才通知和评估消费者。打开文件是否同时交付集合由 WMD 定样明确。换浏览位置或目录授权失效时收回活动端口，旧固定版本按其自身授权仍可读。
 
-Manifest 借用现行对象形状表达精确系统来源，例如 `default_source: { plugin_id: "system.materials", port: "before" }`。只在 [SDK 端口声明校验](../../packages/plugin-sdk/src/wiring-declarations.ts) 接受这一个平台声明 id 和合格端口语法，继续按既有 `PLUGIN_ID` 校验插件身份、安装和信任。写了这份输入声明只表达消费意图。Runtime resolver 从 supervisor 或 Host 登记返回当前项目有效的 id、名称、签名和输出声明，供绑定、候选、写入、读取和默认同意共用。目标仍须是有效插件。现行 `source_plugin_id` 存储字段可表达两类输出来源，系统来源不进入安装与生命周期列表。
+Manifest 借用现行对象形状表达精确系统来源，例如 `default_source: { plugin_id: "system.materials", port: "before" }`。只在 [SDK 端口声明校验](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/plugin-sdk/src/wiring-declarations.ts) 接受这一个平台声明 id 和合格端口语法，继续按既有 `PLUGIN_ID` 校验插件身份、安装和信任。写了这份输入声明只表达消费意图。Runtime resolver 从 supervisor 或 Host 登记返回当前项目有效的 id、名称、签名和输出声明，供绑定、候选、写入、读取和默认同意共用。目标仍须是有效插件。现行 `source_plugin_id` 存储字段可表达两类输出来源，系统来源不进入安装与生命周期列表。
 
 `resolvePortInput` 用实际接收者与项目读权限核对输出版本，检查来源现行可用、声明 type/schema、输出引用、记录 producer id/signature，个人过程项还须匹配其 `owner_actor_id`。固定成果沿原固定绑定口。默认绑定核当前完整 subject 的有效同意，拒绝缓存、旧签名和仅凭 `origin: "default"` 的访问。读取、消费者入队后开始交付、消费回调的 `beforeEffect` 和最后收尾都通过现有 `#resolve` 路径复核，revision 仅用于触发重新评估与取消旧交付。
 
 ### 默认同意的切换与恢复
 
-[Supervisor 启动](../../packages/plugin-runtime/src/supervisor-releases.ts) 现按新 Manifest 计算 host-build 同意，[账本](../../packages/plugin-runtime/src/consent-ledger.ts) 只按完整 subject 去重。来源换名会使原撤回失去拦截作用。修订为：能证明目标是本 Home 真正首次安装、且目标与来源均属可信宿主构建时，才自动签发指向系统来源的同意。升级、重启及同一目标身份在本 Home 其他项目曾有安装或相应撤回历史时，按存量处理。账本的同意范围跨项目，仅当前项目缺安装记录不能证明首次安装。查不到 Home 范围的历史证据时走本人确认。旧记录按原 subject 撤销或失效，迁移只搬配置和历史，不写新 grant。现有 [外部安装预览](../../apps/local-host/src/plugin-install-service.ts#L219) 传空来源解析，仍不在外部安装中自动授予默认连线。系统来源被识别不改变外部授权范围。
+[Supervisor 启动](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/packages/plugin-runtime/src/supervisor-releases.ts) 现按新 Manifest 计算 host-build 同意，[账本](../../../packages/plugin-runtime/src/consent-ledger.ts) 只按完整 subject 去重。来源换名会使原撤回失去拦截作用。修订为：能证明目标是本 Home 真正首次安装、且目标与来源均属可信宿主构建时，才自动签发指向系统来源的同意。升级、重启及同一目标身份在本 Home 其他项目曾有安装或相应撤回历史时，按存量处理。账本的同意范围跨项目，仅当前项目缺安装记录不能证明首次安装。查不到 Home 范围的历史证据时走本人确认。旧记录按原 subject 撤销或失效，迁移只搬配置和历史，不写新 grant。现有 [外部安装预览](../../../apps/local-host/src/plugin-install-service.ts#L219) 传空来源解析，仍不在外部安装中自动授予默认连线。系统来源被识别不改变外部授权范围。
 
 | 采用前的状态 | 采用后与恢复 |
 | --- | --- |
@@ -237,7 +237,7 @@ Manifest 借用现行对象形状表达精确系统来源，例如 `default_sour
 
 ### 项目库 v2 同版本采用与交接
 
-- 项目库 `molis-work.db` 维持 v2。依[同版本采用](current-version-adoption.md)在隔离环境由受信 Home owner 显式接管。原 owner 按准确旧基线完成旧升级与恢复，采用程序重新检查原件和当前结构。项目事务只组合各 owner 的确定性操作，过程项归 `modules/artifacts`，绑定、输出、安装归 Plugin Runtime。保留机制见[合同变更](../../docs/system/CONTRACT-CHANGES.md)。
+- 项目库 `molis-work.db` 维持 v2。依[同版本采用](current-version-adoption.md)在隔离环境由受信 Home owner 显式接管。原 owner 按准确旧基线完成旧升级与恢复，采用程序重新检查原件和当前结构。项目事务只组合各 owner 的确定性操作，过程项归 `modules/artifacts`，绑定、输出、安装归 Plugin Runtime。保留机制见[合同变更](../../../docs/system/CONTRACT-CHANGES.md)。
 - 仅改由旧官方 Files 身份与 `official-files-binding` 产生、且全线版本均为三种已声明 type/schema 的身份行。预检身份、碰撞、混合版本和缺引用，失败保留原库。把 `producer_*` 身份切到系统登记，保留版本行的生产版本史、作者、scope、owner、payload、digest、状态、supersedes、时间及原 `artifact_id@version`。更新 `plugin_port_outputs.plugin_id` 与 `plugin_port_bindings.source_plugin_id`，保留引用、输出失效状态、scope_key 和 origin，生效按同意表。固定成果输入表沿原规则。新产出从 `system.materials:<port>` 起线，已有固定版本经原 ref 读取。逐个核对工作流引用、端口与读回内容。
 - 同版本采用里的历史改属不能被当作新业务产出。用 owner 的现有同步标志或在事务内恢复精确基线触发器，并核原有事件和同步游标。是否允许启用新版与删除 Files 另过下一节的同步检查。
 - 安装、私有设置、同意有不同存储范围。项目库步骤完成该项目的改属、绑定输出和本库安装清理；Home 同意账本由 Runtime owner 幂等撤销，只撤与 Files 相关的现行同意，处理匹配的 Home 私有值与安装。以显式采用和原件备份做先后闸门；在所有相关项目采用、旧资料回读与消费者切换都成功前，不执行最后删除或启动混合来源。中断按同版本采用合同核准确原形或当前结构重入。正式 Home 的启动升级／维护时间另授权。
@@ -254,9 +254,9 @@ Manifest 借用现行对象形状表达精确系统来源，例如 `default_sour
 | 项目库 `process_items_replica_changes` | 只存 seq/key，尚未冻结的操作以后会读取升级后的业务行。保持原 key、顺序和游标。若该 key 涉及旧同步选择，优先在旧版、旧身份下正常发完，并确认该轮收发一致，再开始切换。 |
 | 项目库 `process_items_replica_outbox.operation` | 冻结 payload、base 和 operationId；同 id 回执与冻结值逐字段比较。使用现有发件和回执按原样结清。无法结清即阻塞。不能就地改同 id 的值、删条目或重置游标。 |
 | 项目库 conflict/recovery 与 `sync.db` 的 deferred/download failures | 项目 conflict 可能持完整事件，recovery 持本地/远端快照；`sync.db` 的同步失败 owner 持延迟重试事件与游标，和项目冲突表分开。分别列出命中旧 Files 身份的项，走既有冲突解决或重试，核还有可恢复的旧身份快照。剩余项目由对应 owner 提出有限迁移或阻塞采用。历史证据不得删除，升级编排不直接改队列。 |
-| 只在远端、旧客户端迟到、换机重拉 | [固定版本 apply](../../modules/artifacts/src/fixed-version-replication.ts) 在本机已有同 id 时会拒不同生产者，无本机行时可照旧 payload 建身份。[Host prepare](../../apps/local-host/src/personal-artifact-sync.ts) 还可能在 apply 前建出项目。须有让远端历史读到、避免旧身份重新落地且保持授权的切换证据。 |
+| 只在远端、旧客户端迟到、换机重拉 | [固定版本 apply](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/modules/artifacts/src/fixed-version-replication.ts) 在本机已有同 id 时会拒不同生产者，无本机行时可照旧 payload 建身份。[Host prepare](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/personal-artifact-sync.ts) 还可能在 apply 前建出项目。须有让远端历史读到、避免旧身份重新落地且保持授权的切换证据。 |
 
-隔离实施走现有同步协调器的 [PersonalSync.run](../../modules/sync-replication/src/index.ts) 和 [双 Home + Rust/D1/R2 夹具](../../apps/sync-worker/process-items.test.mjs)。先用原构建拉齐真实旧流，核正文、回执、队列、冲突和 deferred，再按同版本协议封旧并播种完整活动图。改属在项目 v2 的显式隔离事务中执行。验证空 Home、未排空旧端及本地已有身份行三种接管，检查拒绝是否发生在建项之前。原流保留原操作历史与游标，当前活动流有独立状态。
+隔离实施走现有同步协调器的 [PersonalSync.run](../../../modules/sync-replication/src/index.ts) 和 [双 Home + Rust/D1/R2 夹具](../../../apps/sync-worker/process-items.test.mjs)。先用原构建拉齐真实旧流，核正文、回执、队列、冲突和 deferred，再按同版本协议封旧并播种完整活动图。改属在项目 v2 的显式隔离事务中执行。验证空 Home、未排空旧端及本地已有身份行三种接管，检查拒绝是否发生在建项之前。原流保留原操作历史与游标，当前活动流有独立状态。
 独立复核确认现有 `PUT /v1/policy` 的 revision CAS 与 D1 写入条件能够拒绝撤选后的旧 namespace 新操作；准确重放原回执须验零新增。上传不推进 policy revision，末次拉取与撤选之间仍有窗口；撤选后的 changes、history、附件读取都验当前选择，保存 head 不延长读权。最小隔离试验先用可控旧端正常结清、停止生产和自动／手动同步、排空在途，再由最后受权旧端拉齐并核正文与相关失败，最后 CAS 撤选或替换。`setDevice(false)` 只关自动工作，不阻止手动运行。新 namespace 还需从干净队列／head 合法播种整个已选集合（含非 Files），不能沿用固定前缀的旧 outbox。
 
 **2026-11-09 隔离探针（历史，使用模拟版本分流）。** Node 24.15.0／SQLite 3.51.3 下的单文件探针通过（最终 1/1，20.5 秒）。使用真实 `createStaticPersonalSync`／`PersonalSync.run`、项目目录与过程项 owner；HTTP 在进程内模拟，SQLite 执行现行 D1 schema 及从 Rust 提取的 heads、policy CAS、changes、receipt 和事件插入 SQL。未运行 Rust Worker、Miniflare、R2、真实 Auth 或云端；仅 inline 内容。探针在临时目录，测试 Home 与进程已清理，不算正式 BSH-11 验收。
@@ -285,7 +285,7 @@ N52 随 S4/S5 接同一公共界面：现有 `/sources` 响应合并可见来源
 ## 4. S3 公用 SDK 工具
 
 - **N13／N12⑤。** `/browser` 沿用浏览器安全的叶子入口，复用 `/ui` 的 HTML 转义与已存在请求基础 `molisWorkRequest`。仅提取实际共用的 `required`、错误消息／状态、abort 识别和 `pluginRequest(host, { fallback, codes })`。保持不同路由的已定项目参数、body、翻译回退、失败 code/status 与当前生命周期 `signal`，调用点负责附上实际的挂载／离开信号（Dataset BL-1033）。浏览器助手复用 Pages 已有文档内容 owner。search/body/start 的输入、权限、摘要和错误先比对，只有纯粹的适配相同才共享。页面专用控件与非同义辅助代码仍在各自插件。
-- **N15。** 取时区部件复用 SDK `card-values.ts` 的 `wallClockIn` 内现成 `formatToParts` 规则，提取 `zonedParts` 并保持本地时区、h23、跨日和 DST 行为。通过实际 `Intl` 接受的时区统一 `isTimeZone`，保留 Jelly/Coding 调用方现有空输入政策。面向界面先复用 SDK `ui/message-format.ts` 的 `formatDate` 与现行 locale。缺相同格式时补小段共用日期标签，保持今天／日期回退由当前语言决定，将审查发现的英文界面缺口归 [语言书 §6.1](../font-and-skin-system/spec.md#61-现状与注意事项2026-10-21视觉细节目标-vux-40-的英文实走所得)。 2026-11-09 核查确认四文档插件的短月日标签同义，但现有 `formatDate` 的坏值回退和月份长度不同，不能无差别替换；Images／Workflows／Jelly 的各自格式保留。用量午夜的 DST 偏差已修（2026-11-13：`startOfToday` 按目标日午夜偏移，`tests/assistant-usage-ledger-dst.test.ts` 钉住洛杉矶两侧与上海），不再单列 BL。
+- **N15。** 取时区部件复用 SDK `card-values.ts` 的 `wallClockIn` 内现成 `formatToParts` 规则，提取 `zonedParts` 并保持本地时区、h23、跨日和 DST 行为。通过实际 `Intl` 接受的时区统一 `isTimeZone`，保留 Jelly/Coding 调用方现有空输入政策。面向界面先复用 SDK `ui/message-format.ts` 的 `formatDate` 与现行 locale。缺相同格式时补小段共用日期标签，保持今天／日期回退由当前语言决定，将审查发现的英文界面缺口归 [语言书 §6.1](../../font-and-skin-system/spec.md#61-现状与注意事项2026-10-21视觉细节目标-vux-40-的英文实走所得)。 2026-11-09 核查确认四文档插件的短月日标签同义，但现有 `formatDate` 的坏值回退和月份长度不同，不能无差别替换；Images／Workflows／Jelly 的各自格式保留。用量午夜的 DST 偏差已修（2026-11-13：`startOfToday` 按目标日午夜偏移，`tests/assistant-usage-ledger-dst.test.ts` 钉住洛杉矶两侧与上海），不再单列 BL。
 - **N16／E3。** 在 `whole-units.ts` 实现 `cutWithEllipsis`，沿用 `cutHead/cutCharacters`，输出不拆代理对。按调用点核截断前清理、UTF-16／码点预算、尾记是否计入预算及既有 `…`／`...`，明确选项只覆盖现存差异。E3 的无省略号提醒标题直接改用 `cutHead`。门禁只增加用户已批准的直接 `slice` 后加省略号的源码计数，按文件比较基点只减不增，跳过无关的一般切片。库快照与用例随同一 PR。
 - #1987 已收口 `isRecord`、`compareCodeUnits` 和 Shelf/工作台的转义。这里直接复用该 SDK 实现，contracts 的工具依赖方向按 BL 另算。SDK 公开入口和快照写前按实际文件查 #1999／#2000，当前已知 `packages/plugin-sdk/src/index.ts` 与部分入口在途。先以有消费的子路径缩小出口范围，再等待同文件的接力。
 
@@ -307,7 +307,7 @@ BSH-10 独立复核发现，括号内的省略号和以省略号开头的模板�
 
 候选的完整构建、包边界及与 `origin/main` 比较的健康门禁通过。25 个定向文件共 277 项通过，含真实 Dataset 浏览器、五家 Runtime 路由、日期及省略号边界。文档路由测试在构建结束后独立复跑 22 项，公开 SDK 的离线打包样例也通过。公开 API 快照仅涉及 SDK 根入口、`/browser` 与 `/whole-units`。最终真实 Host 页面资源和 CI Full 随本批集成头验证。
 
-**N47 的 Runtime 主人已独立裁定 GO（06-4）。** 在实际交给插件的最终 callback view 装惰性 `allowed_actions`。首次读取才克隆数组和每条引用，同一回调内保持同一个可改副本，其他回调和原权限快照各自隔离。保留缺省字段与空数组的区别、可枚举、赋值和序列化语义。Host ingress 继续立即取得独立权限快照，首次读取依据同一可信来源。检查 [action-provider](../../packages/plugin-runtime/src/action-provider.ts) 和 [scene-provider](../../packages/plugin-runtime/src/scene-provider.ts) 构造视图时的对象 spread，它会过早触发 getter。最终 view 安装 getter，或在转交时保留描述符。普通回调、availability 和场景入口各测未读、首次读、重复读与改值，再测嵌套调用及序列化。
+**N47 的 Runtime 主人已独立裁定 GO（06-4）。** 在实际交给插件的最终 callback view 装惰性 `allowed_actions`。首次读取才克隆数组和每条引用，同一回调内保持同一个可改副本，其他回调和原权限快照各自隔离。保留缺省字段与空数组的区别、可枚举、赋值和序列化语义。Host ingress 继续立即取得独立权限快照，首次读取依据同一可信来源。检查 [action-provider](../../../packages/plugin-runtime/src/action-provider.ts) 和 [scene-provider](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/plugin-runtime/src/scene-provider.ts) 构造视图时的对象 spread，它会过早触发 getter。最终 view 安装 getter，或在转交时保留描述符。普通回调、availability 和场景入口各测未读、首次读、重复读与改值，再测嵌套调用及序列化。
 
 独立合成探针走生产回调函数，1,502 次各 164 条引用共复制 246,328 个引用对象，即使回调完全不读。该值是探针证据，真实 brief 请求的前后成本由 06-4 单独测。
 

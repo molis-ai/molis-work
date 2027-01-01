@@ -2,7 +2,7 @@
 
 > 归档（2026-11-24）：判定为**部分实现**。#2203 已合入 main，负责人 Claude。剩余事项已移到统一待办清单：BL-mr21-review-followups、BL-mr21-personal-purge-finalize。
 
-复核报告见 [`docs/reviews/main-review-2026-11-21.md`](../../../docs/reviews/main-review-2026-11-21.md)（11-18～11-21 合入的 75 个 PR 与全部已合入批次）。
+复核报告见 [`docs/reviews/main-review-2026-11-21.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/reviews/main-review-2026-11-21.md)（11-18～11-21 合入的 75 个 PR 与全部已合入批次）。
 
 ## 范围
 

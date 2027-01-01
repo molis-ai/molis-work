@@ -2,17 +2,9 @@
 
 2026-12-23 出稿，用户当天确认（[决定 116](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-116)）。实现方案见 [`specs/git-pull-requests/spec.md`](../../../specs/git-pull-requests/spec.md)。数据、账号和等待时间都是编的，没有连真的 GitHub。
 
-先 `pnpm build`，再生成一个能直接打开的网页：
+现行实现见[PR 页面](../../../plugins/native/git/src/browser/pulls-view.ts)，相关验证见[浏览器用例](../../../tests/git-pulls.e2e.test.ts)。[定样时的模拟页面与生成脚本](https://github.com/molis-ai/molis-work/tree/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/design/git-pull-requests)保留在 Git 历史中。
 
-```bash
-node docs/design/git-pull-requests/build.mjs
-```
-
-打开同目录的 `git-pr.html`。顶上的黑条是样稿自己的：换屏、目录、宽度、深浅、中英。地址后面加 `#屏名` 直接到那一屏，例如 `git-pr.html#talk&th=dark&w=390`。
-
-第一屏可以从头点到尾，不换页：去修复 → 批准推送 → 回复 → 标为已处理 → 合并。
-
-行、对比、审批卡、发送卡、设置行和 Git 现有的样子都取自构建结果，`page.css` 只写布局。外框照 2026-12-21 改版后的工作台画。
+下文记录 2026-12-23 的对比。后续关于手动操作与 AI 发起操作的确认范围见[决定 146](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-146)。真实账号验证情况以需求书为准。
 
 第一版把审批、评审、看文件和设置各做成一页，用户 2026-12-23 看后要求「减少屏幕切换，同屏能完成操作」，这是第二版。
 

@@ -1,6 +1,6 @@
 # Molis Work 审查报告与优化策略
 
-本轮六方向审查与纳入改造已完成工程和隔离 Home 验收。负责人 Codex。草稿候选 `94d9c58ede` 的 Verify 与 48 片 Full 均通过。相对该次实测主干 `f1e875d11e`，涉及 570 个文件，其中生产源码 277 个、测试与夹具 185 个。登记覆盖 Host、Workbench、Runtime、SDK 和各插件，共 75 个现行包、84 个 contracts 子路径及根入口，另复核退役的 WebQuery。报告列出 98 项编号发现与 16 项平台候选的证据和处置。 [草稿 PR #2101](https://github.com/molis-ai/molis-work/pull/2101) · [最终验收](#最终候选与实际验收) · [逐包覆盖](coverage.md) · [六方向结论](#六个方向的独立结论) · [平台候选及处置](#平台化与通用化检查及处置) · [需求实现度](#需求整体实现度) · [BL 清理与保留事项](#bl-与事项清理建议) · [验收编号](spec.md)
+本轮六方向审查与纳入改造已完成工程和隔离 Home 验收。负责人 Codex。草稿候选 `94d9c58ede` 的 Verify 与 48 片 Full 均通过。相对该次实测主干 `f1e875d11e`，涉及 570 个文件，其中生产源码 277 个、测试与夹具 185 个。登记覆盖 Host、Workbench、Runtime、SDK 和各插件，共 75 个现行包、84 个 contracts 子路径及根入口，另复核退役的 WebQuery。报告列出 98 项编号发现与 16 项平台候选的证据和处置。 [草稿 PR #2101](https://github.com/molis-ai/molis-work/pull/2101) · [最终验收](#最终候选与实际验收) · [逐包覆盖](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/quality-experience-audit/coverage.md) · [六方向结论](#六个方向的独立结论) · [平台候选及处置](#平台化与通用化检查及处置) · [需求实现度](#需求整体实现度) · [BL 清理与保留事项](#bl-与事项清理建议) · [验收编号](spec.md)
 
 批量导入保留未处理的文件，用户选择一次便可分批继续，重试只处理未成功项。Git 刷新或切文件可以接着用已写的提交说明与冲突草稿，独立 Git 和 Coding 内嵌都走同一交接。Inbox 的二十条固定规则建议在隔离 Home 实测，完成时间中位数从上一候选的 8.24 秒降至 2.44 秒，批次中宿主已能响应其他请求。 导入与 Git 的具体证据见 QF-01 和 QF-03。 [Inbox QF-98](#第-120-批-qf-98--p2-连续写入放大被动通知读取)
 
@@ -82,7 +82,7 @@ QF-48 已实施：保留 Acceptance 原库、表、ID 和动作，用同一 atta
 
 已有成果保存在原分支：Pages/共享选择 `67288d2e47`、Feed 公开 SourcePull/首次引导恢复 `29f6d1383e`、无关安装声明隔离 `03b3a58f76`，以及此前搜索、后台操作、Sessions、Git 草稿、共享材料、Coding、Memory、Workflows 批次。QF-47 本地定向已过，当前头复验中。固定 `29f6d1383e` 的205文件包回归已结束：202通过，desktop-tui/verify-release-versions因退役 Feed 版本例外失败，editor-control-names因旧控件对象读取失败；日志 `/tmp/quality-audit-feed-onboarding-required.log`。后者已在主干整合批修夹具并通过23项，前两项待已提交的门禁删除审批。旧运行不能记全绿，也不能挪作新头证据。
 
-Git 冲突主区及迟到反馈 QF-23/46 已保存于 `ff006e19f0`，冻结该头的11文件109项全部通过（`/tmp/quality-audit-git-frozen-acceptance.log`）；认可正文 QF-49 保存于 `b82dd631b3`，2文件7项通过。自动采集钥匙串 QF-50 已保存于 `d7d146a2da`，10文件73项有通过证据。仍在本轮：Inbox 阻塞 QF-51 的改造验收、平台候选/后台入口的余下深查、最新主干交集、资源和最终准确提交的 Full CI。QF-15 固定版本警告迁移及 Feed 废弃版本例外删除有具体方案待既有批准请求回复；不阻断其他工作。用户已明确延后的 PF-03 第三个会话记忆消费者条件保留，不报告为已平台化。旧头 `77e2cc0d5` 的 CI 只覆盖旧批次。草稿 [PR #2101](https://github.com/molis-ai/molis-work/pull/2101) · [需求与验收](spec.md) · [逐包覆盖](coverage.md)。
+Git 冲突主区及迟到反馈 QF-23/46 已保存于 `ff006e19f0`，冻结该头的11文件109项全部通过（`/tmp/quality-audit-git-frozen-acceptance.log`）；认可正文 QF-49 保存于 `b82dd631b3`，2文件7项通过。自动采集钥匙串 QF-50 已保存于 `d7d146a2da`，10文件73项有通过证据。仍在本轮：Inbox 阻塞 QF-51 的改造验收、平台候选/后台入口的余下深查、最新主干交集、资源和最终准确提交的 Full CI。QF-15 固定版本警告迁移及 Feed 废弃版本例外删除有具体方案待既有批准请求回复；不阻断其他工作。用户已明确延后的 PF-03 第三个会话记忆消费者条件保留，不报告为已平台化。旧头 `77e2cc0d5` 的 CI 只覆盖旧批次。草稿 [PR #2101](https://github.com/molis-ai/molis-work/pull/2101) · [需求与验收](spec.md) · [逐包覆盖](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/quality-experience-audit/coverage.md)。
 
 以下按发现保留代码依据与逐批证据；带旧基线的历史记录不表示当前状态。
 ## 早期批次判断与依据（历史基线）
@@ -1006,7 +1006,7 @@ Home 签名包 6/6、沙箱开关 5/5、签名表单 3/3 通过。Home 签名表
 
 ### 隐藏问题收集的首屏取舍
 
-`apps/workbench/src/side-panel.ts:487` 按声明的组合键预载文档，触发真实首屏观测中的 Issues iframe。路由、文档和录入由工作台与 Issues 各自负责。现有 ISSUE-35 明确要求第一次按键前已经预载，项目测试也会查已加载的 iframe，再发送真实按键。`BL-first-screen-hidden-side-doc` 提议首开才取，两者的时点要求需要统一。可先量出能否缩减预载文档，同时保留首次按键后立即录入与原稿恢复。到达页、项目选择页和工作台分别实测。2026-12-26 补记，#2343 已改为首次打开时加载，三个入口的首屏、输入焦点与草稿恢复已复验。[ISSUE-35](../archive/issue-home-v0/spec.md#首期体验重构issue-35-至-issue-412026-10-12) · [首屏事项](../../../docs/qa/2026-12-26/backlog-acceptance.md)
+`apps/workbench/src/side-panel.ts:487` 按声明的组合键预载文档，触发真实首屏观测中的 Issues iframe。路由、文档和录入由工作台与 Issues 各自负责。现有 ISSUE-35 明确要求第一次按键前已经预载，项目测试也会查已加载的 iframe，再发送真实按键。`BL-first-screen-hidden-side-doc` 提议首开才取，两者的时点要求需要统一。可先量出能否缩减预载文档，同时保留首次按键后立即录入与原稿恢复。到达页、项目选择页和工作台分别实测。2026-12-26 补记，#2343 已改为首次打开时加载，三个入口的首屏、输入焦点与草稿恢复已复验。[ISSUE-35](../issue-home-v0/spec.md#首期体验重构issue-35-至-issue-412026-10-12) · [首屏事项](../../../docs/qa/2026-12-26/backlog-acceptance.md)
 
 ### QF-70 / P1 当时的启用状态阻碍同一已保存安装的确认回执
 
@@ -1074,7 +1074,7 @@ QEA-143 两项定向回归通过。在隔离 Home 写入两条灵光，切换与
 
 ### QF-74 / P2 项目删除和卸载撤回时读取了无关批准明细
 
-从 `apps/local-host/src/project-deleted-owners.ts:143` 的项目删除和 `apps/local-host/src/plugin-installation-cleanup.ts:23,55` 的卸载进入 `HomeConsentLedger`，最后由 Runtime 的同意账本撤回。旧 `packages/plugin-runtime/src/consent-ledger.ts:261` 解码每份活动同意的全部批准动作后才筛选，撤回选中行后又解码一次。SQLite 接受 `[7]` 这样的 JSON 数组，授权读取按动作合同正确拒绝。旧的撤回因此也失败，真实项目删除停在「待清理」，另一个项目的坏行也能阻断处理。安装范围的账本反证复现同一条拒绝，为 [D0301 的原记录](../../../docs/reviews/daily-quality/2026-11-08-medium.md)补上实际入口证据。日志 `quality-audit-b73-cleanup-before.log`。
+从 `apps/local-host/src/project-deleted-owners.ts:143` 的项目删除和 `apps/local-host/src/plugin-installation-cleanup.ts:23,55` 的卸载进入 `HomeConsentLedger`，最后由 Runtime 的同意账本撤回。旧 `packages/plugin-runtime/src/consent-ledger.ts:261` 解码每份活动同意的全部批准动作后才筛选，撤回选中行后又解码一次。SQLite 接受 `[7]` 这样的 JSON 数组，授权读取按动作合同正确拒绝。旧的撤回因此也失败，真实项目删除停在「待清理」，另一个项目的坏行也能阻断处理。安装范围的账本反证复现同一条拒绝，为 [D0301 的原记录](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/reviews/daily-quality/2026-11-08-medium.md)补上实际入口证据。日志 `quality-audit-b73-cleanup-before.log`。
 
 `packages/plugin-runtime/src/consent-ledger.ts:262` 在原事务只读活动行的同意 ID 和主体。使用原主体解析来决定撤回范围，全部主体可确认后才为目标行写撤回时间。批准集合由授权路径和完整历史读取继续按原合同校验。删除能正常完成已知归属的撤回，账本少解码无关的批准动作、少逐行读取刚更新的回执。当前存储仍须核对活动主体。无法确认归属或写入失败时，原事务与删除恢复流程提供可观察的失败和重试。
 
@@ -1334,11 +1334,11 @@ QEA-172 将仅依赖 Goals 的六个原旅程放进同样种了 Goal 数据的�
 
 组件板模拟 Host 同时拥有样本数据和注意力通知，只有其独立前缀下的地址会收到样本流。正常页面复用 Home 流后，组件板也去请求它拒绝的根路径，原铃铛测试在远端及本机均失败。共享客户端接受由页面 owner 注入的通知地址，组件板继续读自己的样本，真实工作台沿第 100 批批准的 Home 流。负例之后，组件板、四窗外观写入和注意力范围隔离 3 文件 9 项均通过。模拟 Host（已移除路径 `apps/workbench/src/browser/board/assistant-frame.ts#L126`） · 组件板装配（已移除路径 `apps/workbench/src/assistant-board-frame.ts#L97`） · [通知客户端](../../../apps/workbench/src/browser/shell/attention.ts#L23)
 
-QF-65 的窄窗回归在 780 × 493 的内容区复现。待审面在打开设置时仍保存 301 px 占位，返回时滚动已经恢复到 146 px。真实审查读取在途时，父页随后发布空容器的 0 px，滚动被截回 0，原拒绝按钮下移到工作面外。工作台按实际绘制内容或确定为空的结果回报尺寸，重复尺寸不再发送。Coding 目录切换的第二轮则经 Sessions 的当前行回到会话，继续实际操作可见控件。整合候选的四项 QEA-174 通过。四次切换各读回原目录编辑。等待真实 Host 回答时仍在原位置，返回后直接拒绝同一请求，HEAD 保持，重试及后来批准只清理对应草稿快照。两笔获批提交均只写一次。[审查槽](../../../apps/workbench/src/browser/plugin-frame/reviews.ts#L107) · Git 和 Coding 实操（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L119`）
+QF-65 的窄窗回归在 780 × 493 的内容区复现。待审面在打开设置时仍保存 301 px 占位，返回时滚动已经恢复到 146 px。真实审查读取在途时，父页随后发布空容器的 0 px，滚动被截回 0，原拒绝按钮下移到工作面外。工作台按实际绘制内容或确定为空的结果回报尺寸，重复尺寸不再发送。Coding 目录切换的第二轮则经 Sessions 的当前行回到会话，继续实际操作可见控件。整合候选的四项 QEA-174 通过。四次切换各读回原目录编辑。等待真实 Host 回答时仍在原位置，返回后直接拒绝同一请求，HEAD 保持，重试及后来批准只清理对应草稿快照。两笔获批提交均只写一次。[审查槽](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/browser/plugin-frame/reviews.ts#L107) · Git 和 Coding 实操（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L119`）
 
 ### 第 104 批主干子任务修复交集
 
-两条实际入口分别从助理工作和 Coding 工作台到 SDK 的同一个对话适配。SDK 复用带版本的等待投影，主动读取与订阅交错时检查代次。草稿比较和原请求的结算绑定编辑器当时持有的版本。子任务历史与预算由 Agent Host 读原运行，Host 和插件分别校验本人及父工作，运行前复核权限，写入后由原回执报结果。主干清理首读重复取历史和无变化时重绘助理问题卡。工作台同时保留本轮停止命令去重及主干按原始点击路径判断浮窗归属的修复。[助理入口](../../../apps/workbench/src/browser/assistant-subtasks.ts#L60) · [Coding 入口](../../../plugins/native/coding/src/browser/subtask-conversation.ts#L31) · [SDK 适配](../../../packages/plugin-sdk/src/browser/agent-subtask-source.ts#L29) · [草稿结算](../../../packages/plugin-sdk/src/browser/subtask-draft.ts#L47) · [Agent Host](../../../horizontal/agent-host/src/adapters/prologue-subagent-conversation.ts#L91) · [任务面板](../../../apps/workbench/src/browser/work-tasks.ts#L248)
+两条实际入口分别从助理工作和 Coding 工作台到 SDK 的同一个对话适配。SDK 复用带版本的等待投影，主动读取与订阅交错时检查代次。草稿比较和原请求的结算绑定编辑器当时持有的版本。子任务历史与预算由 Agent Host 读原运行，Host 和插件分别校验本人及父工作，运行前复核权限，写入后由原回执报结果。主干清理首读重复取历史和无变化时重绘助理问题卡。工作台同时保留本轮停止命令去重及主干按原始点击路径判断浮窗归属的修复。[助理入口](../../../apps/workbench/src/browser/assistant-subtasks.ts#L60) · [Coding 入口](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/coding/src/browser/subtask-conversation.ts#L31) · [SDK 适配](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/plugin-sdk/src/browser/agent-subtask-source.ts#L29) · [草稿结算](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/plugin-sdk/src/browser/subtask-draft.ts#L47) · [Agent Host](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/agent-host/src/adapters/prologue-subagent-conversation.ts#L91) · [任务面板](../../../apps/workbench/src/browser/work-tasks.ts#L248)
 
 ### 第 104 批资源复量
 
@@ -1427,7 +1427,7 @@ main `43a3c3fa2f` 与候选独立构建并实测了 67 个静态资源和十组�
 
 ### 第 111 批持久化界面文字和事实归属
 
-主干 `#2118` 将卡片结果的常见反馈转为 SDK 生成的键和参数，由原卡片持久化并随 Workbench 语言显示。Assistant 自有库从 1 到 2 对历史内容转为原文引用。项目库从 4 到 5 沿 Runtime 的私值转换，只迁移 Coding 正式安装声明的值。Work Brief 自有库从 1 到 2，保留已写历史原文，新来源取 Manifest 的名称引用。该版本已审批的转换与本轮资料导入固定版本是不同事实，结构与回读分别验收。[卡片结果](../../../packages/plugin-sdk/src/action-cards.ts#L124) · [项目升级](../../../apps/local-host/src/project-database-schema.ts#L67) · [简报升级](../../../plugins/native/work-brief/src/database.ts#L43) · [原批准 PR](https://github.com/molis-ai/molis-work/pull/2118)
+主干 `#2118` 将卡片结果的常见反馈转为 SDK 生成的键和参数，由原卡片持久化并随 Workbench 语言显示。Assistant 自有库从 1 到 2 对历史内容转为原文引用。项目库从 4 到 5 沿 Runtime 的私值转换，只迁移 Coding 正式安装声明的值。Work Brief 自有库从 1 到 2，保留已写历史原文，新来源取 Manifest 的名称引用。该版本已审批的转换与本轮资料导入固定版本是不同事实，结构与回读分别验收。[卡片结果](../../../packages/plugin-sdk/src/action-cards.ts#L124) · [项目升级](../../../apps/local-host/src/project-database-schema.ts#L67) · [简报升级](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/work-brief/src/database.ts#L43) · [原批准 PR](https://github.com/molis-ai/molis-work/pull/2118)
 
 PF-15 复核。合并后的资料侧栏入口仍按原动作 `title` 展示成果和置物架来源，现行 Work Brief 已提供真实的 Manifest `name_text` 读取场景。后续资料来源合同可复用现有 TextRef 和实际语言读取，需先统一两个页面消费的同一个来源描述。[资料来源](../../../apps/local-host/src/side-files-http.ts#L48) · [置物架声明](../../../modules/shelf/src/surface/search.ts#L45)
 
@@ -1457,7 +1457,7 @@ Full 按集成分支完成 48 片。38 片通过，10 片失败。第 10、13、
 
 ### QF-94 / P3 原件关系卡的目标类型名未随中文界面切换（PF-16）
 
-灵光转目标后，Workbench 的确认回执显示「已转为目标」，Placement 读回的关系卡显示「已建成 Goal」。实际关系来自同一转化，关系类型名则由公开 `placement_relation.target.noun` 的当前 Goals 声明提供。Full 第 24 片已收到指向项目内 Pages 与目标的两条关系。QEA-184 保留两处原状的严格文字断言，增加通过公开读取核对实际目标与原件的完整链。[回执](../../../apps/workbench/src/browser/shell/placement.ts#L194) · [关系描述](../../../horizontal/placement/src/index.ts#L418) · [提供方声明](../../../plugins/native/goals/src/contract/goal-action-definition.ts#L18) · [第 24 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904428)
+灵光转目标后，Workbench 的确认回执显示「已转为目标」，Placement 读回的关系卡显示「已建成 Goal」。实际关系来自同一转化，关系类型名则由公开 `placement_relation.target.noun` 的当前 Goals 声明提供。Full 第 24 片已收到指向项目内 Pages 与目标的两条关系。QEA-184 保留两处原状的严格文字断言，增加通过公开读取核对实际目标与原件的完整链。[回执](../../../apps/workbench/src/browser/shell/placement.ts#L194) · [关系描述](../../../horizontal/placement/src/index.ts#L418) · [提供方声明](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/goals/src/contract/goal-action-definition.ts#L18) · [第 24 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904428)
 
 PF-16 的现行消费者是 Placement 描述、灵光和其他关联原件的界面，目前一个实际提供方声明该目标类。编号、关系和公开读取继续由原服务维护。后续给提供方的类型名复用 TextRef，并由平台按显示语言取词，再一起迁移所有实际读取端。公开合同和外部提供方需要同批验证，当前按显示影响列后续。
 
@@ -1475,7 +1475,7 @@ PF-16 的现行消费者是 Placement 描述、灵光和其他关联原件的界
 
 ### QF-95 / P2 位置后台刷新会收起正在使用的菜单和确认
 
-等你位置收到助理效果或目标列表更新时，普通读取和重绘原先各调用一次 `suspend`。它会中止位置纠正并关闭当前确认。默认设置菜单还会因 open 属性与新 DOM 不同而被替换。第 13 片的浏览器在既有移走后的真实回执之后等不到确认。工作台现在复用不变的菜单渲染，普通重读交同一个位置控制器按实际修订保留或失效确认。位置退出、读取失败及新修订仍关闭过期内容。清除的位置范围照原已批准确认，实际纠正、本人身份和修订由 Host 和 Surfaces 核对。成本低，未改合同或持久结构。[重读](../../../apps/workbench/src/browser/project-position.ts#L38) · [菜单](../../../apps/workbench/src/browser/project-home.ts#L44) · [确认](../../../apps/workbench/src/browser/project-position-corrections.ts#L26) · [Surfaces 写点](../../../horizontal/surfaces/src/corrections.ts#L70) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904522)
+等你位置收到助理效果或目标列表更新时，普通读取和重绘原先各调用一次 `suspend`。它会中止位置纠正并关闭当前确认。默认设置菜单还会因 open 属性与新 DOM 不同而被替换。第 13 片的浏览器在既有移走后的真实回执之后等不到确认。工作台现在复用不变的菜单渲染，普通重读交同一个位置控制器按实际修订保留或失效确认。位置退出、读取失败及新修订仍关闭过期内容。清除的位置范围照原已批准确认，实际纠正、本人身份和修订由 Host 和 Surfaces 核对。成本低，未改合同或持久结构。[重读](../../../apps/workbench/src/browser/project-position.ts#L38) · [菜单](../../../apps/workbench/src/browser/project-home.ts#L44) · [确认](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/browser/project-position-corrections.ts#L26) · [Surfaces 写点](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/surfaces/src/corrections.ts#L70) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904522)
 
 QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现当前菜单被收起。未插入此刷新交错的原用例也有一次通过记录。候选 `01539451ea` 沿相同隔离 Home 路径验证菜单、对话框与焦点都能保留，取消前后修订相同。另一笔实际写入生成新修订时关闭旧确认、返回菜单，重新进入且确认后只增一次修订，原 Feed 条目保持原修订。候选测试用时 14.4 秒。日志 `quality-audit-b115-position-{base,before,actual}.log`。实际路径（已移除路径 `tests/surface-cross-positions.e2e.test.ts#L598`）
 
@@ -1513,11 +1513,11 @@ QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现
 
 上一提交的 Full 完成 48 片，47 片通过。核对唯一失败后，将草稿和集成分支推至同一 `9c4087e1e9`，启动完整 48 片。期间最新主干 `72ee7666e4` 是 iframe 任务焦点独立修复，四个文件与本轮差异无重叠，Git 合并检查无冲突。当前验收固定在已有实际测量的 `651432a3ba`。 [上一轮 Full](https://github.com/molis-ai/molis-work/actions/runs/44309173320) · [当前 Full](https://github.com/molis-ai/molis-work/actions/runs/44317467475)
 
-当前 Full 的第 31 片已通过，含上一轮超时的三种布局引导返回。第 13 片的 QEA-189 已通过，同片的讨论用例在实际点击 Pages 原件后等待目标标签页超时。正常速度本机复跑 1 次通过。另在四倍 CPU 限速下分别重建隔离 Home，记录三次真实按下、松开、点击、同一消息位置的打开请求及浏览器最后标签。每次正好一条打开请求，HTTP 200，真实 Pages 标签页均打开。远端未打开的具体阶段仍待同提交复跑确认。源码和等待上限维持现行用例。日志 `quality-audit-b116-discussion-{probe,stress}.log`。 [讨论发起](../../../apps/workbench/src/browser/project-position-discussion.ts#L51) · [Host 读取](../../../apps/local-host/src/im-discussion-surfaces.ts#L125) · [工作台导航](../../../apps/workbench/src/browser/shell/tab-workspace-plugins.ts#L396) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280233) · [第 31 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280331)
+当前 Full 的第 31 片已通过，含上一轮超时的三种布局引导返回。第 13 片的 QEA-189 已通过，同片的讨论用例在实际点击 Pages 原件后等待目标标签页超时。正常速度本机复跑 1 次通过。另在四倍 CPU 限速下分别重建隔离 Home，记录三次真实按下、松开、点击、同一消息位置的打开请求及浏览器最后标签。每次正好一条打开请求，HTTP 200，真实 Pages 标签页均打开。远端未打开的具体阶段仍待同提交复跑确认。源码和等待上限维持现行用例。日志 `quality-audit-b116-discussion-{probe,stress}.log`。 [讨论发起](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/browser/project-position-discussion.ts#L51) · [Host 读取](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/im-discussion-surfaces.ts#L125) · [工作台导航](../../../apps/workbench/src/browser/shell/tab-workspace-plugins.ts#L396) · [第 13 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280233) · [第 31 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847280331)
 
 第 47 片的 QEA-124 在点 Home 助理的草稿回执后得到浏览器调试连接的「目标已导航或关闭」。同一构建本机三个现行场景全过，实际进入对应编辑器、读回原 ID、正文及同一 SQLite 记录。临时诊断在真实文档请求暂停期间遇到旧页面读取超时，释放同一真实请求后可进入目标编辑器并保持零新增写入。该诊断展示导航期间的读取时序。远端首轮的具体调用需要结合复跑判断。日志 `quality-audit-b116-draft-receipt{,-stress,-release}.log`。 实际路径（已移除路径 `tests/assistant-chooser-open-result.e2e.test.ts#L92`） · [第 47 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847286582)
 
-第 32 片的 QEA-34 在进入实际 Git 冲突前未找到 Coding 「＋」中的 `/context`。本机正常路径 14.5 秒通过，四倍 CPU 限速路径 19.0 秒通过，真实输入目录拒写、修改磁盘后重新读取、拒绝使用旧版本、后续原审查批准一次写入的断言均保持。限速时观察到会话已接管输入栏且公开命令已登记，输入框和「＋」仍因首次草稿读取而停用，稍后同一接管状态内启用。旧用例单核对已接管，未等控件可操作。已定位待增强的验收时序，远端实际复跑沿相同源码和上限。日志 `quality-audit-b116-git-context{,-stress}.log`。 用例等待（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L45`） · [实际命令](../../../plugins/native/coding/src/browser/main/commands.ts#L54) · [第 32 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847279824)
+第 32 片的 QEA-34 在进入实际 Git 冲突前未找到 Coding 「＋」中的 `/context`。本机正常路径 14.5 秒通过，四倍 CPU 限速路径 19.0 秒通过，真实输入目录拒写、修改磁盘后重新读取、拒绝使用旧版本、后续原审查批准一次写入的断言均保持。限速时观察到会话已接管输入栏且公开命令已登记，输入框和「＋」仍因首次草稿读取而停用，稍后同一接管状态内启用。旧用例单核对已接管，未等控件可操作。已定位待增强的验收时序，远端实际复跑沿相同源码和上限。日志 `quality-audit-b116-git-context{,-stress}.log`。 用例等待（已移除路径 `tests/git-edit-drafts.e2e.test.ts#L45`） · [实际命令](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/coding/src/browser/main/commands.ts#L54) · [第 32 片](https://github.com/molis-ai/molis-work/actions/runs/44317467475/job/134847279824)
 
 首轮完成 48 片，45 片通过。三片失败已按同一 `9c4087e1e9` 提交复跑。 [Full 复跑](https://github.com/molis-ai/molis-work/actions/runs/44317467475/attempts/2)
 
@@ -1529,9 +1529,9 @@ QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现
 
 同提交验收完成后，主干已合入任务 iframe 回焦与角色及事项归属修复。以 `8c844c5bb6` 计算，出现 Home 数据说明、spec 索引与主线测试三处实际文本冲突，助理调用、事项事务和生成快照也有重叠。上一候选证据归档。新组合按 QEA-191～193 复验。 [回焦修复](https://github.com/molis-ai/molis-work/pull/2129) · [角色与事项修复](https://github.com/molis-ai/molis-work/pull/2121) · [当前验收](spec.md#第-117-批整合任务回焦角色与事项归属合同)
 
-角色入口共用 Characters 目录与编辑抽屉。助理从可信动作读取稳定选择，Coding 续办读取原轮固定版，Agent Host 核实际版本、范围和授权，角色原件与跟随事务由 Characters 写入。保留本轮的助理资料推荐降级及滚动处理。 [工作台选角](../../../apps/workbench/src/browser/characters/task-picker.ts#L159) · [助理角色合同](../../../apps/local-host/src/assistant/assistant-characters.ts#L19) · [Coding 续办](../../../plugins/native/coding/src/start-round.ts#L159) · [执行固定版](../../../horizontal/agent-host/src/run-start.ts#L246) · [角色事实](../../../modules/characters/src/service.ts#L70)
+角色入口共用 Characters 目录与编辑抽屉。助理从可信动作读取稳定选择，Coding 续办读取原轮固定版，Agent Host 核实际版本、范围和授权，角色原件与跟随事务由 Characters 写入。保留本轮的助理资料推荐降级及滚动处理。 [工作台选角](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/browser/characters/task-picker.ts#L159) · [助理角色合同](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/assistant/assistant-characters.ts#L19) · [Coding 续办](../../../plugins/native/coding/src/start-round.ts#L159) · [执行固定版](../../../horizontal/agent-host/src/run-start.ts#L246) · [角色事实](../../../modules/characters/src/service.ts#L70)
 
-事项安放从公开动作进入。主线在一次本地事务切换任务归属，任务主人仍写事件关系。工作台任务面板只发送事件去处。公开动作允许同时提交两个字段，事件写入在事项事务前。第 37 批接入两种去处时应明确两个服务各自的结算反馈和重试，避免把失败回执当作都未写入。保留主线服务的过期转换预检及来源请求键，快照重生成保留助理角色字段、资料建议的失败值，以及导入和 Sessions 合同。 [工作台入口](../../../apps/workbench/src/browser/work-tasks.ts#L265) · [公开声明与顺序](../../../horizontal/mainline/src/index.ts#L379) · [事务](../../../horizontal/mainline/src/store.ts#L297) · [转换预检](../../../horizontal/mainline/src/items.ts#L169)
+事项安放从公开动作进入。主线在一次本地事务切换任务归属，任务主人仍写事件关系。工作台任务面板只发送事件去处。公开动作允许同时提交两个字段，事件写入在事项事务前。第 37 批接入两种去处时应明确两个服务各自的结算反馈和重试，避免把失败回执当作都未写入。保留主线服务的过期转换预检及来源请求键，快照重生成保留助理角色字段、资料建议的失败值，以及导入和 Sessions 合同。 [工作台入口](../../../apps/workbench/src/browser/work-tasks.ts#L265) · [公开声明与顺序](../../../horizontal/mainline/src/index.ts#L379) · [事务](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/mainline/src/store.ts#L297) · [转换预检](../../../horizontal/mainline/src/items.ts#L169)
 
 本地完整构建与重生成通过，111 份公开 API 快照、640 项 Manifest 动作、617 项额外宿主动作、44 个库结构、版本与包边界一致。真实事项动作 14/14 与归属不变量 5/5 通过，保存和撤销的角色服务 11/11，通过原 Coding HTTP 验证固定版实际生效。隔离 Home 的 3 条回执用例全部通过，两种现行 Skill 草稿打开后记录不变。Git 只读目录的用例在本机四倍限速与构建争用期间到原单项时限，正常速度同一用例 28.1 秒通过，失效审查无写入及最终磁盘结果保持。角色抽屉同文件的三条用例通过，窗口草稿用例在首次点设置前的页面加载命令超时，已安排同条件单独复验。日志 `quality-audit-b117-{regenerate,contract-gates,action-checks,browser-entries,git-context,git-context-normal}.log`。
 
@@ -1547,7 +1547,7 @@ QEA-189 在原位置实现上接收相同修订的真实 HTTP 回答后，复现
 | 全插件工作台 | +1,750 / −7,213 | +1,667 / −7,189 |
 | 示例工作台 | −266,765 / −275,728 | −268,179 / −277,035 |
 
-组合后的 `MainlineStore` 触及现行 25 方法上限。分组放置只读写传来的排列，提为原模块的 `placeInGroup`。创建方式和完成后恢复沿相同事务调用容量、分组和次序规则，没有新增公开方法、状态或库写入。QEA-194 沿原事项用例复验。 [分组规则](../../../horizontal/mainline/src/store.ts#L49) · [真实公开动作](../../../tests/mainline-items.test.ts)
+组合后的 `MainlineStore` 触及现行 25 方法上限。分组放置只读写传来的排列，提为原模块的 `placeInGroup`。创建方式和完成后恢复沿相同事务调用容量、分组和次序规则，没有新增公开方法、状态或库写入。QEA-194 沿原事项用例复验。 [分组规则](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/mainline/src/store.ts#L49) · [真实公开动作](../../../tests/mainline-items.test.ts)
 
 角色抽屉跨窗口草稿保持、版本冲突和覆盖前重试单独复验通过，61.0 秒。初次服务验收合计 9/9 文件通过。Coding 的卡片、结果两类入口已通过回焦与维持原输入的用例。任务板入口首轮在新建会话前遇浏览器调试超时，单独复验以及最终组合另记。 角色草稿和选角（已移除路径 `tests/characters-window-drafts.e2e.test.ts`） · 三个真实子任务入口（已移除路径 `tests/coding-subtask-real-entry.e2e.test.ts`）
 
@@ -1607,9 +1607,9 @@ QEA-199 原 15 个场景仍由产品子集执行器运行。三个组内复用�
 
 ### 第 120 批 QF-98 / P2 连续写入放大被动通知读取
 
-正常 Inbox 的每条判断写入唤醒 Host 的注意力流，Workbench 重读等你，再按该次游标读位置角标。已有的 500 ms 合并只覆盖在途通知，前次回答刚回到页面时，新的自动通知会立刻发第二次请求。相同诊断在主干 `afaeabdd4a` 和候选 `65a24fb547` 实测，每批分别出现 1 次与 15～16 次等你读取、1 次与 14～15 次位置角标读取。主干的健康请求等到第 20 条返回，候选第 3～4 条已返回。准确五轮正常入口的中位数为主干 5,509 ms、候选 8,243 ms。原候选的 QEA-201 反证在第一轮得到九次回答到再发请求的间隔均小于 200 ms，最短 2 ms。日志 `quality-audit-b119-{main,candidate}-timing.log`、`quality-audit-b119-{main,exact}-inbox.log`、`quality-audit-b120-attention-before.log`。 [原通知读取](../../../apps/workbench/src/browser/shell/attention.ts#L119) · 原位置角标（原路径 `../../apps/workbench/src/scripts/client/assistant-notices.ts#L149`，已移除或迁移） · [每笔变更的 Host 入口](../../../apps/local-host/src/attention-changes.ts#L32)
+正常 Inbox 的每条判断写入唤醒 Host 的注意力流，Workbench 重读等你，再按该次游标读位置角标。已有的 500 ms 合并只覆盖在途通知，前次回答刚回到页面时，新的自动通知会立刻发第二次请求。相同诊断在主干 `afaeabdd4a` 和候选 `65a24fb547` 实测，每批分别出现 1 次与 15～16 次等你读取、1 次与 14～15 次位置角标读取。主干的健康请求等到第 20 条返回，候选第 3～4 条已返回。准确五轮正常入口的中位数为主干 5,509 ms、候选 8,243 ms。原候选的 QEA-201 反证在第一轮得到九次回答到再发请求的间隔均小于 200 ms，最短 2 ms。日志 `quality-audit-b119-{main,candidate}-timing.log`、`quality-audit-b119-{main,exact}-inbox.log`、`quality-audit-b120-attention-before.log`。 [原通知读取](../../../apps/workbench/src/browser/shell/attention.ts#L119) · 原位置角标（原路径 `../../apps/workbench/src/scripts/client/assistant-notices.ts#L149`，已移除或迁移） · [每笔变更的 Host 入口](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/attention-changes.ts#L32)
 
-Workbench 在每次同地址读取完成后的半秒归并被动提示。期间的最后一个提示仍触发后续读取。切换项目或界面走新地址，本人刷新可越过合并等待。业务写入、位置权限、Home 跨窗口与错误反馈由现有服务提供。迁移成本低，集中在正常页面的读取协调。新构建五轮的等你和角标请求每轮各 2 次，间隔 502～504 ms；第 3～4 条判断时可读健康，最大事件循环延迟 346～379 ms。二十条建议先显示，每轮 Inbox 只重读一次，中位完成 2,438 ms。原动作回归保存第一条已提交判断，取消后重试仅补写剩余项。此数据来自固定规则，用于确认界面与 Host 本身的等待。日志 `quality-audit-b120-attention-{after,server}.log`。 真实按钮与时间（已移除路径 `tests/inbox-evaluate-reads.e2e.test.ts#L119`） · [取消和重试写入](../../../tests/inbox-action-scenes.test.ts#L19)
+Workbench 在每次同地址读取完成后的半秒归并被动提示。期间的最后一个提示仍触发后续读取。切换项目或界面走新地址，本人刷新可越过合并等待。业务写入、位置权限、Home 跨窗口与错误反馈由现有服务提供。迁移成本低，集中在正常页面的读取协调。新构建五轮的等你和角标请求每轮各 2 次，间隔 502～504 ms；第 3～4 条判断时可读健康，最大事件循环延迟 346～379 ms。二十条建议先显示，每轮 Inbox 只重读一次，中位完成 2,438 ms。原动作回归保存第一条已提交判断，取消后重试仅补写剩余项。此数据来自固定规则，用于确认界面与 Host 本身的等待。日志 `quality-audit-b120-attention-{after,server}.log`。 真实按钮与时间（已移除路径 `tests/inbox-evaluate-reads.e2e.test.ts#L119`） · [取消和重试写入](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/tests/inbox-action-scenes.test.ts#L19)
 
 准确构建复量 67 条静态资源和十组首屏。相对上一候选，既有工作台脚本及六组工作台冷加载各增 75 B，项目选择中英文冷、热均增 99 B，热量相对主干仍减少 53／58 B。现有 22 条已批准请求继续命中，登记差额后本机两项策略通过。源数据 `quality-audit-b120-resource-proof.json`。 资源登记（历史 `tooling/gates/page-asset-allowances/quality-experience-audit-review-catalog.json`，已于第 100 批退役）
 
@@ -1650,7 +1650,7 @@ Workbench 在每次同地址读取完成后的半秒归并被动提示。期间�
 - Linux 正式门禁对照 `f1e875d11e`，67 条静态资源与十组首屏通过。默认工作台中英文冷加载分别增 622、528 B，热加载分别减 8,453、8,440 B。全插件中英文冷加载增 1,870、1,787 B，热加载减 7,205、7,181 B。项目选择中英文冷增 2,265、2,153 B，热减 53、58 B。示例两组列入报告口径。 [包边界及资源作业](https://github.com/molis-ai/molis-work/actions/runs/44381132107/job/135073704999)
 - 本地从正常入口验了各批的状态、实际持久化、失败、取消和恢复。第 122 批隔离 Home 浏览器 79 项通过，新并入评测及排程的服务检查 32 项通过。长代码三倍 CPU 加压的一次 165.9 ms 峰值与原样复验的 71.8 ms 均保留。真实模型质量、线上同步、生产 Home 和本人验收按原事项结算。
 
-收尾拉取时主干已新增 `517a4d78fa` 的项目删除恢复、待办回执、生图一致性及输入草稿清理。将它和通过全量的候选组成隔离树 `fa606593c9aaa7c3627dfe4108b4a6c30fb0865d`，合并预检无冲突。Images 的共享动作绑定和主干新增事务可共同运行。项目删除沿原回执重启并清理所属数据，Todo 拒绝过期提醒确认并按实际变更反馈，生图撤权后呈现中断且原业务记录无追加，库 1→2 实际升级通过。输入草稿分批清理末项与 Coding 的原位继续交付都通过。14 个定向文件共 203 项，含真实浏览器入口 29 项。组合构建、健康、75 包边界、公开 API、动作、44 个库结构及版本通过。两项远端 CI 链接对应上文的草稿候选。日志 `quality-audit-final-latest-{build,gates,entrypoints}.log`。 [主干 #2130](https://github.com/molis-ai/molis-work/pull/2130) · [最新交集入口](coverage.md#收尾主干交集)
+收尾拉取时主干已新增 `517a4d78fa` 的项目删除恢复、待办回执、生图一致性及输入草稿清理。将它和通过全量的候选组成隔离树 `fa606593c9aaa7c3627dfe4108b4a6c30fb0865d`，合并预检无冲突。Images 的共享动作绑定和主干新增事务可共同运行。项目删除沿原回执重启并清理所属数据，Todo 拒绝过期提醒确认并按实际变更反馈，生图撤权后呈现中断且原业务记录无追加，库 1→2 实际升级通过。输入草稿分批清理末项与 Coding 的原位继续交付都通过。14 个定向文件共 203 项，含真实浏览器入口 29 项。组合构建、健康、75 包边界、公开 API、动作、44 个库结构及版本通过。两项远端 CI 链接对应上文的草稿候选。日志 `quality-audit-final-latest-{build,gates,entrypoints}.log`。 [主干 #2130](https://github.com/molis-ai/molis-work/pull/2130) · [最新交集入口](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/quality-experience-audit/coverage.md#收尾主干交集)
 
 第 122 批结算时，草稿与临时集成分支同指 `94d9c58ede`，临时分支按批准删除。随后接到将最终报告推送并入队合并的授权，按下节复验。 [PR #2101](https://github.com/molis-ai/molis-work/pull/2101)
 

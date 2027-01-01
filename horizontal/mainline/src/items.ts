@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf as referenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, actionSubjectKey as subjectKey, WORK_ITEM_PARTS, isItemBelongingAction, isItemPartAction, parseItemPartReference, platformErrorKind, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCompleteResult, type WorkItemCreateInput,
   type WorkItemBelongingResult, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,7 +14,7 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineChange, type MainlineHold, type MainlineItemPlace, type MainlineResult, type MainlineRevertRequest, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import { untilCancelled } from "./sources.js";
+import { codeOf, untilCancelled } from "./sources.js";
 import { INTENTS_SCHEMA } from "./intents.js";
 import { putSuggestionsBack, type Suggestion, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
 import { LINKS_SCHEMA, putLinksBack, readOrders, takeLinksOf, type LinkRow } from "./links.js";
@@ -576,10 +576,7 @@ export function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCal
 }
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 
-const referenceOf = actionReferenceOf;
-const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const asTarget = (itemId: string): ActionSubject => ({ kind: WORK_ITEM_KIND, id: itemId });
-const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
 interface ItemSource { kind: string; owner: string; provider_id: string; date?: WorkItemDate; parts: Partial<Record<WorkItemPart, Required<ActionReference>>> }
 
@@ -760,7 +757,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 export async function belongingTo(caller: ActionCallContext, client: ActionClient, itemIds: string[], directory: readonly ActionView[]) {
   const owners = itemIds.length ? directory.filter(view => view.availability.available && isItemBelongingAction(view)) : [], issues: MainlineIssue[] = [], asked = new Set(itemIds);
   const groups = await Promise.all(owners.map(async view => {
-    const source = actionReferenceOf(view);
+    const source = referenceOf(view);
     try { return (await client.invoke({ ...caller, query_only: true }, source, { item_ids: itemIds }) as WorkItemBelongingResult).items.map(one => ({ source, ...one })); }
     catch (error) { caller.signal?.throwIfAborted(); issues.push({ source, title: view.action.title, code: codeOf(error) }); return []; }
   }));

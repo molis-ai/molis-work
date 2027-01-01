@@ -273,11 +273,12 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (everywhere) return allowed(everywhere);
   if (agents.kind.deny) return deny("explicit_deny", "explicit");
   if (agents.kind.ask) return prompt(effect);
-  if (agents.kind.allow) return allowed(agents.kind.allow);
   // 3–5. Nothing is stored in this scope: the row's own answer.
   const passed = rule.passes?.(asked);
   if (passed) return passed;
   if (rule.unset[effect] === "refuse") return rule.home === "answers" && inHome.allow ? allowed(inHome.allow) : deny("explicit_deny", rule.refusal!);
+  // A kind-level allow (`default:local_write`) only covers ordinary non-account acts whose rule does not refuse when unset (C-08).
+  if (agents.kind.allow && request.object === undefined && inScope(request)) return allowed(agents.kind.allow);
   const unset = unsetAnswer(rule, request);
   if (unset === "allow" && inScope(request)) return { verdict: "allow", via: "scope_default" };
   // A command inside a project folder: the efficient workspace lets it through, the cautious tier asks (the tier governs commands only).

@@ -52,6 +52,7 @@ interface GuidanceCtx {
   contentInput: HTMLInputElement;
   reasonInput: HTMLInputElement;
   receipt: HTMLElement | null;
+  editorUsed: boolean;
   saving: boolean;
   guidancePath(id?: string): string;
   remember(text: string, undo: ReturnType<typeof guidanceUndoFor>): Promise<void>;
@@ -118,6 +119,7 @@ function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, sear
   // D0225: only an opaque, actor/project/purpose-bound one-time reference crosses the URL.
   const reference = new URLSearchParams(search).get("draft_ref");
   if (!reference) return;
+  const canPrefill = () => ctx.editor.isConnected && !ctx.editorUsed && !ctx.saving;
   if (new URLSearchParams(location.search).has("draft_ref")) history.replaceState(null, "", location.pathname);
   else if (container?.dataset.settingsSearch) delete container.dataset.settingsSearch;
   void molisWorkRequest<{ text: string }>(ctx.routePrefix + "/api/contextual/draft-reference/take", {
@@ -127,32 +129,32 @@ function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, sear
       const [id, version] = JSON.parse(draft.text), project = decodeURIComponent(ctx.routePrefix.slice("/projects/".length));
       type MemoryPageRow = { memory_id: string; spaces: string[]; version: number; text: string };
       type MemoryPagePayload = { items: MemoryPageRow[]; exhausted?: boolean; cursor?: string };
-      let memory: MemoryPageRow | undefined;
       let cursor: string | undefined;
       const seen = new Set<string>();
-      while (ctx.editor.isConnected) {
+      while (canPrefill()) {
         const input = { spaces: [project], ...(cursor ? { cursor } : {}) };
         const data = await molisWorkRequest<MemoryPagePayload>(
           ctx.routePrefix + "/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input)),
         );
-        if (!ctx.editor.isConnected) return;
-        memory = data.items.find(
+        if (!canPrefill()) return;
+        const memory = data.items.find(
           (item) => item.memory_id === id && item.spaces.includes(project) && item.version === version,
         );
-        if (memory || data.exhausted || !data.cursor || seen.has(data.cursor)) break;
+        if (memory) {
+          ctx.openEditor("add");
+          ctx.kindInput.value = "convention";
+          ctx.contentInput.value = memory.text.trim();
+          ctx.reasonInput.value = globalThis.t.text("workbench.settings.promoted-project-memory");
+          return;
+        }
+        if (data.exhausted || !data.cursor || seen.has(data.cursor))
+          throw new Error(globalThis.t.text("workbench.settings.this-memory-has-changed-or-is-unavailable-return"));
         seen.add(data.cursor);
         cursor = data.cursor;
       }
-      if (!ctx.editor.isConnected) return;
-      if (!memory)
-        throw new Error(globalThis.t.text("workbench.settings.this-memory-has-changed-or-is-unavailable-return"));
-      ctx.openEditor("add");
-      ctx.kindInput.value = "convention";
-      ctx.contentInput.value = memory.text.trim();
-      ctx.reasonInput.value = globalThis.t.text("workbench.settings.promoted-project-memory");
     })
     .catch((failure) => {
-      if (ctx.receipt?.isConnected) {
+      if (canPrefill() && ctx.receipt?.isConnected) {
         ctx.receipt.hidden = false;
         ctx.receipt.setAttribute("role", "alert");
         molisWorkRequest.show(ctx.receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!, failure);
@@ -286,6 +288,7 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
     contentInput: form.elements.namedItem("content") as HTMLInputElement,
     reasonInput: form.elements.namedItem("reason") as HTMLInputElement,
     receipt,
+    editorUsed: false,
     saving: false,
     guidancePath: (id?: string) => routePrefix + "/api/project-guidance" + (id ? "/" + encodeURIComponent(id) : ""),
     async remember(text, undo) {
@@ -299,6 +302,7 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
     },
     openEditor(mode, guidanceId = "", trigger = null) {
       if (ctx.saving) return;
+      ctx.editorUsed = true;
       clearTimeout(focusTimer);
       const entry = entries.find((item) => item.guidance_id === guidanceId);
       const copy = labels[mode] || labels.add;

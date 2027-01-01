@@ -56,6 +56,7 @@ function receiveStationText(packsFor: ProjectSettingsPagePorts["catalogTextPacks
 export interface ShellProject {
   project_id: string;
   display_name: string;
+  sharing?: { teamId: string; role: import("@molis-ai/molis-work-contracts/platform/storage").ProjectRole; readOnly: boolean };
 }
 
 export interface WorkbenchShellPageView extends Pick<MolisWorkWebView, "stage_request" | "stage_data"> {
@@ -287,6 +288,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       "data-project-title": view.project?.display_name || null,
       "data-project-plugin-revision": view.project_plugin_revision ?? null,
       "data-workbench-space": view.workbench_space ?? null,
+      "data-project-read-only": view.project?.sharing && (view.project.sharing.role === "viewer" || view.project.sharing.readOnly) ? "true" : null,
       "data-team-composer-drafts": view.team_composer_drafts ?? null,
       "data-desktop-shell": "true",
       "data-desktop-surface": selection.initialDesktopSurface,

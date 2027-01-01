@@ -1,4 +1,4 @@
-import { ActionError, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveHandIn, proactiveHandInSchema, type ProactiveHold, type ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -47,6 +47,10 @@ export interface ProactiveLooksPorts extends HostedPorts {
   /** The Assistant's own reads there, without a model's round behind them. None: nothing can be read now. */
   reads(work: StoredWork): Promise<LookReads | undefined>;
   stop(work: StoredWork): Promise<void>;
+  /** Erases what the runtime keeps of that conversation: what was read there too. One already erased is fine. */
+  erase(work: StoredWork): Promise<void>;
+  /** Carries it on apart from the caller; what goes wrong is logged, and taken up again after the next look. */
+  apart(run: () => Promise<void>): void;
 }
 
 /** Which kind it is, whatever version of its Skill said it. */
@@ -91,7 +95,7 @@ const didByHand = ({ fact, outcome, detail, entry, actor }: OccasionRecord): boo
  */
 async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, signal: AbortSignal): Promise<KeptSuggestion[]> {
   const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
-  const thing = (subject: ActionSubject) => { const key = JSON.stringify([subject.kind, subject.id]), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
+  const thing = (subject: ActionSubject) => { const key = actionSubjectKey(subject), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
   const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
   const records = new Map(ids.length ? (await reads.invoke({ capability_id: observationActions.recordsQuery.capability_id, provider_id: OBSERVATION_PROVIDER_ID }, { record_ids: ids, use: "assistant", limit: ids.length }) as { records: readonly OccasionRecord[] })
     .records.map(record => [record.record_id, record] as const) : []);
@@ -151,6 +155,28 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       if (!work_id) continue;
       const work = whenThere(() => store.get(actorId, work_id)), state = work?.look && await ports.state(work);
       if (!state || !assistantStateUnknown(state) && !assistantRoundOpen(state)) gate.end(look_id);
+    }
+  };
+
+  /**
+   * Only the latest conversation of a project is kept, the one its row in the list of what runs by itself opens: nobody is shown an earlier one, so what
+   * it read does not stay. Its use is counted first, and it stays while that cannot be told or while words of the person's wait in it.
+   */
+  let tidying: Promise<void> = Promise.resolve();
+  const keepLatest = async (projectId: string) => {
+    const [, ...earlier] = works(projectId).sort((a, b) => a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+    if (!earlier.length) return;
+    await ports.settleUse();
+    for (const { work_id } of earlier) {
+      const now = () => whenThere(() => store.get(actorId, work_id)), idle = (work: StoredWork | null): work is StoredWork => !!work?.look && !work.draft.trim() && !work.held_drafts?.length;
+      const work = now();
+      if (!idle(work) || store.permissionTransitions.takesInput(work_id) || store.usage.unrecorded(actorId, [work_id]).length) continue;
+      // Nothing is sent into it from here on. The runtime's part goes first: cut short here, the next look finds the work and finishes it.
+      const letGo = store.permissionTransitions.holdWorkPermissions([work_id]);
+      try {
+        await ports.erase(work);
+        if (idle(now())) store.forget(work, "assistant.look_replaced");
+      } finally { letGo(); }
     }
   };
 
@@ -248,6 +274,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     over(work) {
       if (!work.look) return;
       gate.end(work.look.look_id);
+      // One after another: a Host that starts hears of every kept look at once.
+      const next = () => keepLatest(workPartition(work));
+      ports.apart(() => tidying = tidying.then(next, next));
     },
 
     halt,

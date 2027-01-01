@@ -42,7 +42,7 @@ export const onlyRead = (held: NonNullable<SendIntent["folder"]>): NonNullable<S
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
 /** What a conversation's state says of its first round. One the Host cannot read now is not called over; one that ended on something only the person can check is, and says so (`problem`). */
 export const HOSTED_STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
-  idle: "failed", queued: "running", running: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
+  idle: "failed", queued: "running", running: "running", waiting: "running", "waiting-input": "waiting", "waiting-review": "waiting", paused: "waiting", completed: "succeeded",
   failed: "failed", stopped: "failed", "needs-check": "failed", unreadable: "running",
 };
 

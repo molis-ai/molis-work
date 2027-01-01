@@ -514,7 +514,7 @@ test("a round of the Assistant's that ended to wait is learned then, once; one o
   let state: "running" | "waiting-input" = "running";
   const learned: string[] = [], phases = new Map([["work", "completed"]]), rounds = [{ run_id: "run-1" }], over = new Set(["run-1"]);
   const work = { work_id: "work", executor: { kind: "assistant" } } as never, notices = new AssistantNotices(
-    { observed: { of: () => state, set: () => {} }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
+    { observed: { of: () => state, set: () => {} }, notices: { standing: () => [] }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
     { learnFromRound: ({ run_id }: { run_id: string }) => { learned.push(run_id); } } as never, LOCAL_PERSON_ACTOR_ID, () => new Date(),
     { phases, assistantPart: async () => ({ sourceViews: rounds.map(({ run_id }) => ({ ref: { run_id }, phase: over.has(run_id) ? "completed" : "running", turns: [], frozen: {} })) }) } as never, new AbortController().signal);
   // Looked at again and again in the same state: only what is learned is of interest here.

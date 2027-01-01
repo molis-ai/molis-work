@@ -157,6 +157,10 @@ export function holdPolicyForRun(state: ReviewQueueState, source: PolicySource, 
       if (currentHold.stopped) throw agentErrors.review_not_permitted("Reused permission was revoked", { key: "workbench.agent-host.error.grant-revoked" });
       assertRuleCurrent(state.permissions, source, check);
     },
+    assertRoundCurrent: () => {
+      if (currentHold.stopped) throw agentErrors.review_not_permitted("Reused permission was revoked", { key: "workbench.agent-host.error.grant-revoked" });
+      assertRuleCurrent(state.permissions, source, check, { round: true });
+    },
     release: () => {
       use.claims.delete(request.review_id);
       if (!currentHold.stopped && !use.claims.size && currentHold.stops.get(run.run_id) === use) {

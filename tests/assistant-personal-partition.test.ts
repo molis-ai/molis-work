@@ -24,7 +24,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
-import { workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-connections.js";
+import { workConnectionsKey } from "../horizontal/assistant/dist/assistant-work-rows.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -182,7 +182,7 @@ test("the round keeps personal and project facts stable across display languages
   store.addRound(work.work_id, { run_id: "with-picture", started_at: at, text: "", context: null,
     materials: [{ kind: "image", material_id: "image", title: picture, explicit: true }] });
   for (const locale of ["en", "ja", "zh"] as const) {
-    const round: RoundMaterials = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], false));
+    const round: RoundMaterials = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], { open: [], over: [] }));
     const situation = JSON.parse(round.materials.find(item => item.material_id === "situation")!.text);
     assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", weekday: "Thursday", work: work.title,
       scope: { kind: "personal" }, page: "Notes", previous_images: [picture] });

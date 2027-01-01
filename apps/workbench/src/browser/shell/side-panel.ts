@@ -1,6 +1,7 @@
 import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { sideToolKeys } from "./home-tool-keys.js";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
 import type { RestoreSide, SideShown } from "../side-tools/reviews.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
@@ -542,7 +543,7 @@ function bindSideListeners(c: SideCtx) {
   addEventListener("keydown", (event) => {
     if (
       event.repeat ||
-      event.isComposing ||
+      composing(event) ||
       event.defaultPrevented ||
       event.key !== "\\" ||
       event.shiftKey ||
@@ -556,9 +557,8 @@ function bindSideListeners(c: SideCtx) {
   addEventListener(
     "keydown",
     (event) => {
-      if (event.repeat || event.isComposing) return;
-      const keys = `${event.metaKey || event.ctrlKey ? "Mod+" : ""}${event.shiftKey ? "Shift+" : ""}${event.altKey ? "Alt+" : ""}${String(event.code).replace(/^Key/, "")}`;
-      if (sideChord(c, keys)) event.preventDefault();
+      const keys = sideToolKeys(event);
+      if (keys && sideChord(c, keys)) event.preventDefault();
     },
     true,
   );

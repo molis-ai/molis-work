@@ -94,7 +94,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     else if (!path.includes(panel(shown)!)) close(false);
   });
   document.addEventListener("keydown", (event) => {
-    if (!shown || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;
+    if (!shown || event.defaultPrevented || composing(event) || document.querySelector("dialog[open]")) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close(true);

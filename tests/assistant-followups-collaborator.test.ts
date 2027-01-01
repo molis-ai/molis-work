@@ -239,6 +239,15 @@ test("RES-04 User 12-06 §5.3: a follow-up whose time went by is not made up; a 
   assert.deepEqual([find(once.followup_id).last?.outcome, find(once.followup_id).enabled], ["missed", false], "a single one is over");
 });
 
+test("a follow-up comes at its time while the conversation only waits for something", async () => {
+  const h = harness("2026-11-21T08:00:00.000Z");
+  await h.followUps.save({ work_id: "w1", text: "看一眼", at: "2026-11-21T09:00:00.000Z", label: "一会儿看一眼" });
+  h.state("waiting");
+  await h.at("2026-11-21T09:00:20.000Z");
+  assert.deepEqual([h.sent.map(({ request }) => request.text), h.notices.length], [["看一眼"], 0]);
+  await h.close();
+});
+
 test("a follow-up waits while the conversation is busy, unchecked or unreadable: it begins once that is over, and is told with its reason when it has to be passed over", async () => {
   for (const [state, key] of [["running", "workbench.assistant-followup.busy"], ["needs-check", "workbench.assistant-followup.needs-check"], ["unreadable", "workbench.assistant-followup.unreadable"]] as const) {
     const h = harness("2026-11-21T08:00:00.000Z");

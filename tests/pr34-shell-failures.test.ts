@@ -806,7 +806,7 @@ const flush = async (turns = 6) => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
 
-test("a card sees a new delivery while the person is returning the one in the requirements column", async t => {
+test("returning one item keeps the note through accepting another and seeing a new delivery", async t => {
   const db = openSqliteConnection(":memory:");
   t.after(() => db.close());
   db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p1')");
@@ -814,7 +814,10 @@ test("a card sees a new delivery while the person is returning the one in the re
   const service = openAcceptance(db, "p1"), person = { project_id: "p1", actor_id: "me", person: true, session: null };
   const subject = { provider_id: "events", subject: { kind: "task", id: "venue" } };
   const ports = { artifactReadable: async () => false, checkRun: async () => "none" as const, stopped: () => false };
-  service.set(person, { subject, requirements: [{ id: "map", statement: "Mark the entrances", requires_person: true }] });
+  service.set(person, { subject, requirements: [
+    { id: "map", statement: "Mark the entrances", requires_person: true },
+    { id: "hours", statement: "Include the opening hours", requires_person: true },
+  ] });
   await service.deliver(person, { subject, version: "map-1" }, ports);
   const document = new FakeDocument(), sent: AcceptanceDecideRequest[] = [];
   document.body.innerHTML = "<section data-acceptance-column></section>";
@@ -840,6 +843,11 @@ test("a card sees a new delivery while the person is returning the one in the re
   column.querySelector("[data-acceptance-return]")!.click();
   const note = "Keep the north gate\nAdd the west gate";
   column.querySelector("textarea")!.value = note;
+  column.querySelector("[data-acceptance-accept]")!.click();
+  await settled();
+  assert.deepEqual(sent.shift(), { subject, version: "map-1", accepts: [{ id: "hours", version: 1 }], returns: [] });
+  assert.equal(service.read(person, { subjects: [subject] }).views[0]!.requirements.find(item => item.id === "hours")?.person, "accepted");
+  assert.equal(column.querySelector("textarea")?.value, note);
   await service.deliver(person, { subject, version: "map-2", touches: ["map"] }, ports);
   card.update();
   await settled();

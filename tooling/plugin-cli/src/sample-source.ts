@@ -19,7 +19,7 @@ export function sampleManifest({ plugin_id, publisher_id, name, prefix }: Sample
   const notes = objectSchema({ notes: { type: "array", items: objectSchema({ id: { type: "string" }, text: { type: "string" } }) } });
   const action = (id: "list" | "add", shape: "query" | "local_write", title: string, description: string, input_schema: ActionSchema, more: Partial<ActionMetadata> = {}): ActionDefinition =>
     createActionDefinition(`${prefix}.${id}`, shape, { title, title_text: { key: `${prefix}.action.${id}` }, description, description_text: { key: `${prefix}.action.${id}-about` },
-      audiences: ["user"], permissions: ["storage:private"], subject_kinds: [], input_schema, output_schema: notes, ...more });
+      audiences: ["user", "agent"], permissions: ["storage:private"], subject_kinds: [], input_schema, output_schema: notes, ...more });
   const contribution = `${plugin_id}.main`;
   return {
     plugin_uuid: plugin_id,

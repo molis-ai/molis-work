@@ -73,6 +73,16 @@ test("116-4: what took several rounds is kept at night as one account in the per
   assert.ok(change?.undoable && change.account, "it can be taken back, and is told apart from what an answer left");
 });
 
+test("a message with a provider's key in it is left out at night, and the matter told around it is kept all the same", { timeout: 60_000 }, async t => {
+  const { say, asked, tell, tonight: look } = await night(t), key = ["sk-", "a1b2".repeat(8)].join("");
+  say(DROOPS); say(WATERED); say(`顺便把这个存一下：${key}`); say(MOVED); say(STANDS);
+  tell(data => [basil(data)]);
+  assert.deepEqual((await look("d1")).map(one => one.outcome), ["written"]);
+  assert.deepEqual(asked[0]!.messages.map(one => one.text), [DROOPS, WATERED, MOVED, STANDS]);
+  say(`换成这个：${key}`);
+  assert.deepEqual([await look("d2"), asked.length], [[], 1], "and is nothing new to ask about");
+});
+
 test("116-4: an account of one round, without how it ended, with a paragraph resting on nothing said, or sharing a message with another is not kept at all", { timeout: 60_000 }, async t => {
   const { say, tell, tonight: look, kept, asked } = await night(t);
   say(DROOPS); say(WATERED); say(MOVED); say(STANDS);

@@ -80,10 +80,12 @@ import {
 export { waitingPlace };
 
 /** Ongoing authority boundary for later steps answered on the same card (stripped of single-request submissionId and finished-action beforeEffect). */
-const reusableBoundary = (boundary: DecisionBoundary | undefined): DecisionBoundary | undefined =>
-  boundary?.assertCurrent || boundary?.beforeSave
+const reusableBoundary = (given: DecisionBoundary | undefined): DecisionBoundary | undefined => {
+  const boundary = given?.laterSteps ?? given;
+  return boundary?.assertCurrent || boundary?.beforeSave
     ? { ...(boundary.assertCurrent ? { assertCurrent: boundary.assertCurrent } : {}), ...(boundary.beforeSave ? { beforeSave: boundary.beforeSave } : {}) }
     : undefined;
+};
 
 /** Host-owned approval queue. Only a recorded decision releases an effect via `consumeApproval`. */
 export class AgentReviewQueue implements AgentReviewQueueApi {

@@ -2,7 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { requestSkills, setSkillState, type SkillSetting } from "./skill-client.js";
+import { requestSkills, setSkillState, skillStateText, type SkillSetting } from "./skill-client.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
 
 /**
@@ -31,7 +31,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: stri
   const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node;
 };
 const same = (a: SkillSelection, b: SkillSelection) => JSON.stringify(a) === JSON.stringify(b);
-const STATE = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" } as const;
 /** What the toast says once a Skill's state was changed: the title and the line under it. */
 const NOW = { off: "workbench.skill-picks.now-off", auto: "workbench.skill-picks.now-auto", manual: "workbench.skill-picks.now-manual" } as const;
 const NOW_DETAIL = {
@@ -112,7 +111,7 @@ export function mountSkillPicks(ports: Ports): void {
     const draw = (all: SkillCatalogEntry[]) => {
       if (!pick) { others(all, request.picks.filter(used => used.picked === "named").map(({ ref, name }) => ({ ref, name }))); return; }
       const entry = all.find(row => same(row.ref, pick.ref));
-      const facts = entry ? ([[uiText.text("workbench.skill-picks.what"), entry.description], [uiText.text("workbench.skill-picks.when"), entry.when_to_use], [uiText.text("workbench.skill-picks.from"), entry.pack.title], [uiText.text("workbench.skill-picks.setting"), uiText.text(STATE[entry.state])]] as const)
+      const facts = entry ? ([[uiText.text("workbench.skill-picks.what"), entry.description], [uiText.text("workbench.skill-picks.when"), entry.when_to_use], [uiText.text("workbench.skill-picks.from"), entry.pack.title], [uiText.text("workbench.skill-picks.setting"), uiText.text(skillStateText[entry.state])]] as const)
         .flatMap(([label, text]) => text ? [[label, text] as const] : []) : [];
       // The round again without this one: the Skills the person named stay, this one leaves, and the AI adds none of its own.
       const kept = request.picks.filter(used => used.picked === "named" && used !== pick).map(({ ref, name }) => ({ ref, name }));

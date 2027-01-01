@@ -449,7 +449,7 @@ export async function fetchModelsForSettings(ask: ModelListAsk, signal: AbortSig
 
 // ── Model connection usage & account switching ───────────────────────────────────────────────────────────────────────
 
-export const modelConnectionUsages = defineConnectorUsagesAction("models.connection.usages", "模型配置使用的连接", ["connectors:management:read"], "home");
+export const modelConnectionUsages = defineConnectorUsagesAction("models.connection.usages", "Connections used by model providers", ["connectors:management:read"], "home");
 export function modelConnectionUsagesHandler(home: string): ActionHandlerBinding {
   return bindActionHandler(modelConnectionUsages, ({ connection_id }) => {
     const connection = withConnectorConnections(home, store => store.get(connection_id), true);
@@ -471,7 +471,7 @@ export const modelProviderSwitchErrors = defineErrorCodes("model_provider", { or
 const usageMissing = () => modelProviderSwitchErrors.usage_missing("Model provider no longer uses the source account", { key: "workbench.model-provider-setup.error.usage-changed" });
 const originMismatch = () => modelProviderSwitchErrors.origin_mismatch("Model origin differs from saved account origin", { key: "workbench.model-provider-setup.error.origin-mismatch" });
 
-export const modelProviderSwitch = defineConnectorUsagesSwitchAction("models.connection.switch", "换用模型配置的账号", ["connectors:management:write"], "home");
+export const modelProviderSwitch = defineConnectorUsagesSwitchAction("models.connection.switch", "Switch model provider account", ["connectors:management:write"], "home");
 
 function usableOrigin(home: string, connectionId: string): string | null {
   return withConnectorConnections(home, store => {

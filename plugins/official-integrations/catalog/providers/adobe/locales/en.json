@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "adobe.connection.auth-help": "Enter the Adobe app’s Client ID (API key) and the Adobe IMS user access token in their separate fields.",
-    "adobe.connection.inbound": "API checks Adobe IMS identity",
+    "adobe.connection.inbound": "Verify Adobe IMS account",
     "adobe.connection.summary": "Creative tools.",
     "adobe.connection.token-label": "Adobe IMS access token",
     "adobe.connection.token-placeholder": "Client ID and access token",

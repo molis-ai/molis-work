@@ -7,6 +7,7 @@ import type { OutsideTools } from "@molis-ai/molis-work-service-agent-host";
 import type { SessionHands } from "@molis-ai/molis-work-service-sessions";
 import { localOwnerContext } from "./local-web-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { localizedToolName } from "./sessions-tool-name.js";
 
 export interface OutsideToolPorts {
   readonly localHost: Pick<MolisWorkLocalHost, "sessions" | "readAuthorizationFolder"> & Parameters<typeof localOwnerContext>[0];
@@ -44,7 +45,7 @@ export function outsideTools({ localHost, project, places }: OutsideToolPorts): 
       if (!sessions || !writable.length) return [];
       return (await sessions.takes(writable.map(({ canonical_path }) => canonical_path))).map(({ entry_id, display_name, directories }) => {
         const folders = writable.filter(({ canonical_path }) => directories.includes(canonical_path));
-        return { tool: entry_id, title: display_name, folders: folders.map(({ workspace_id, display_name: name }) => ({ workspace_id, name })), folder: folders.some(({ workspace_id }) => workspace_id === usual?.workspace_id) ? usual!.workspace_id : null };
+        return { tool: entry_id, title: localizedToolName(entry_id, display_name), folders: folders.map(({ workspace_id, display_name: name }) => ({ workspace_id, name })), folder: folders.some(({ workspace_id }) => workspace_id === usual?.workspace_id) ? usual!.workspace_id : null };
       });
     },
     async standing(space, { tool, workspace_id }) {

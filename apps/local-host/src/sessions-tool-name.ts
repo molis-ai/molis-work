@@ -10,8 +10,8 @@ const TOOL_NAMES_BY_ID = new Map<string, Readonly<Record<string, string>>>(
 );
 
 /** An outside tool by its name in the reader's language. */
-export function localizedToolName(entryId: string, defaultName: string): string {
+export function localizedToolName(entryId: string, defaultName: string, locale?: string | null): string {
   const names = TOOL_NAMES_BY_ID.get(entryId);
   if (!names) return defaultName;
-  return names[matchLocale(currentLocale(), Object.keys(names), "en")] ?? defaultName;
+  return names[matchLocale(locale ?? currentLocale(), Object.keys(names), "en")] ?? defaultName;
 }

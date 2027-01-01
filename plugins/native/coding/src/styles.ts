@@ -488,12 +488,18 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 @container molis-coding (max-width:640px) {
   /* Leave the fixed help key its 44px hit area and bottom inset, also when the resume prompt is present. */
   .coding-turns[data-coding-welcoming] ~ .coding-composer { margin-bottom:46px; }
+  .coding-now-line { align-items:flex-start; }
+  .coding-now-line > .mw-state-ring { margin-top:3px; flex:none; }
+  .coding-now-line > [data-coding-now-words] { flex:1 1 0; white-space:normal; overflow-wrap:anywhere; }
 }
 
 
 /* The side block already names the conversation. Keep the list and rename actions in reach. */
 [data-page-side] {
   .coding-dialogue { padding:0; }
+  .coding-now-line { align-items:flex-start; }
+  .coding-now-line > .mw-state-ring { margin-top:3px; flex:none; }
+  .coding-now-line > [data-coding-now-words] { flex:1 1 0; white-space:normal; overflow-wrap:anywhere; }
   [data-coding-workbench] :is(.mw-btn,.mw-toggle,.coding-pull) { min-height:var(--compact-h); }
   .mw-layout-primitives .coding-dialogue-head { gap:4px; padding:6px 12px; }
   .coding-identity { flex:1 1 108px; gap:3px; }

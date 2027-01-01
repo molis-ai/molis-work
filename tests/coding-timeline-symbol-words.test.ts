@@ -66,10 +66,10 @@ test("the execution report says of the person's checks what the conversation say
         frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z", checks: { runs, ...more } } as never }).body_markdown;
     const checked = said([ran("passed", { exit_code: 0 })], [receipt]);
-    assert.match(checked, /检查都过了 · 类型检查/); assert.doesNotMatch(checked, /没有再跑过命令/);
+    assert.match(checked, /全部检查已通过 · 类型检查/); assert.doesNotMatch(checked, /没有再跑过命令/);
     assert.doesNotMatch(checked, /共记录 \d+ 条命令/, "a check's receipt is never counted as a command of the AI's");
-    for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /「类型检查」没过/); assert.doesNotMatch(failed, /未记录验证命令/); }
-    assert.match(said([], [], { unseen: 2 }), /仓库的 2 条检查没跑 · 这一轮时还没开启/);
+    for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /「类型检查」未通过/); assert.doesNotMatch(failed, /未记录验证命令/); }
+    assert.match(said([], [], { unseen: 2 }), /仓库中有 2 项检查未运行 · 本轮执行时还未启用/);
     const theirs = said([], [], {}, [{ session_id: "c", run: { activity: [{ call_id: "x", name: "write", activity_kind: "file-change", state: "completed", target: "b.ts" }, { call_id: "y", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1 }] } }]);
     assert.match(theirs, /pnpm test · 未通过 · 退出码 1 · 子任务跑的/, "the report has what the page has");
   });

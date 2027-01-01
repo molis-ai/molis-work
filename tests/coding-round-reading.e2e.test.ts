@@ -91,7 +91,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   const line = await frame.evaluate<string>(words(within(".mw-process__line")));
   assert.match(line, /运行 \d+ 条命令，1 项未通过/); assert.match(line, /已拒绝「.*git push.*」，未执行/);
   // 115-7: what is left stands out, with one thing to press; the rest is one line of words. Decision ③: nobody is said to have made the commit.
-  assert.equal((await each(".mw-turn-end__item")).length, 1); assert.match((await each(".mw-turn-end__item"))[0]!, /没过 退出码 2$/);
+  assert.equal((await each(".mw-turn-end__item")).length, 1); assert.match((await each(".mw-turn-end__item"))[0]!, /未通过 退出码 2$/);
   assert.deepEqual(await each(".mw-turn-end__act"), ["让它接着修"]);
   const facts = await each(".mw-turn-end__fact");
   assert.deepEqual(facts.slice(0, 2), ["2 个文件 +3", "本轮新增 1 个提交"]); assert.match(facts.slice(2).join(" "), / 通过/);

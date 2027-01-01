@@ -367,6 +367,7 @@ export const codingManifest: PluginManifest = {
         slot: "navigator",
         refresh: { revalidate_on_visible: true },
         title: "Coding",
+        title_text: { key: "coding.directory.name" },
         contribution_id: CODING_UI_CONTRIBUTION_ID,
         icon: "code",
         order: 53,
@@ -376,6 +377,7 @@ export const codingManifest: PluginManifest = {
         view_id: "settings",
         slot: "settings",
         title: "Coding",
+        title_text: { key: "coding.directory.name" },
         contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
         settings_overview: {
           description: { key: "coding.settings.lede" },

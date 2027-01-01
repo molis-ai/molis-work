@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "deepseek-search.connection.auth-help": "Use a DeepSeek API key. Connecting checks your balance without running a search. Searches may incur charges. Check your balance and current pricing.",
-    "deepseek-search.connection.inbound": "Web search (when it is the default)",
+    "deepseek-search.connection.inbound": "Web search (when set as default)",
     "deepseek-search.connection.summary": "Search the web with DeepSeek. Current service rates apply.",
     "deepseek-search.connection.token-label": "DeepSeek API key",
     "deepseek-search.setup.open-deepseek-api-keys": "Open DeepSeek API keys",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { boardReport } from "./fixtures/board-report.js";
-import { openConversation } from "./fixtures/coding-conversation.js";
+import { decide, openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 
@@ -109,6 +109,7 @@ test("a step called done with a command that failed says so first, and goes back
     if (step !== "report") return typeof step === "string" ? cogniaModelResponse(step) : cogniaScriptedResponse(step as never);
     return cogniaScriptedResponse(boardReport(JSON.stringify(request), "cap", "succeeded", "The cap is 50 now."));
   });
+  decide(t, { home });
   const ref = await start("Cap the signups.", "execute");
   const ended = await home.ended(ref);
   assert.equal(ended.phase, "completed", JSON.stringify(ended.activity.map(item => [item.name, item.target, item.state, item.error_code])));

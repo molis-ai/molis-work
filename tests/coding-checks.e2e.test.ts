@@ -120,6 +120,9 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await frame.waitFor("document.querySelector('[data-review-do=revisit]')?.checkVisibility()", 30_000);
     assert.ok((await frame.evaluate<string>(evidence)).includes(failed));
     await frame.click("[data-coding-change-close]");
+    // Put away again, and back at the end: the shell's card stands over its place only where that place is on show.
+    await frame.click(`[data-run="${first.run_id}"] [data-coding-after] [data-made-changes^="behind:made:"]`);
+    await frame.evaluate("(()=>{const turns=document.querySelector('[data-coding-turns]');turns.scrollTop=turns.scrollHeight;})()");
     await page.viewport(1280, 860);
     await shot("caught-up");
 

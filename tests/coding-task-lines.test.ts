@@ -312,7 +312,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   };
   assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /<h2>画按钮<\/h2><span>查资料<\/span>/);
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /<span>画图<\/span>[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
+  assert.match(there, /<span>画图<\/span>[^]*data-step-work-there[^>]*>[^]*在 画图 中打开/);
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
   assert.match(await headed("sub-gone"), /<span>子任务<\/span>/, "one that cannot be found any more is called a sub-task");
 });

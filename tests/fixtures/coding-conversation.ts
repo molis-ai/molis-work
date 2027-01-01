@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
@@ -80,4 +81,14 @@ export async function openConversation(t: TestContext, respond: (request: Coding
       return { ref, side: await column() };
     },
   };
+}
+
+/** The person answers each review as it comes: anything that names `refuse` is declined, the rest goes ahead. */
+export function decide(t: TestContext, { home }: Pick<Awaited<ReturnType<typeof openConversation>>, "home">, refuse = "\0") {
+  const reviews = ensureSystemAgentService(home.host, home.home).agentHost.reviews, decided = new Set<string>();
+  const answering = setInterval(() => { for (const review of reviews.list(home.project.project_id, "pending")) if (!decided.has(review.review_id)) {
+    decided.add(review.review_id);
+    void reviews.respond({ review_id: review.review_id, version: review.reference.version, decision: JSON.stringify(review).includes(refuse) ? "reject" : "approve", actor_id: "web-user" });
+  } }, 50);
+  t.after(() => clearInterval(answering));
 }

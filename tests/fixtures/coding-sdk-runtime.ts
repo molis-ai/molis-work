@@ -96,8 +96,10 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
     await local.close(); permits.close(); await adapter.close(); await resident.close(); store.close(); installs.db.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-  const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () =>
-    router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));
+  const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () => {
+    const [pathname, search] = path.split("?");
+    return router.dispatch({ method, pathname: prefix + pathname, actor_id: "web-user", ...(search ? { query: Object.fromEntries(new URLSearchParams(search)) } : {}), ...(body === undefined ? {} : { body }) });
+  });
   const create = (id: string) => sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() });
   const reopenSdk = async () => { await adapter.close(); adapter = await makeAdapter(); agentHost = new AgentHost({ prompts, reviews }); agentHost.register(adapter); };
   return { home, withCatalog, store, artifacts, sessions, service, reviews, platform, prompts, call, create, reopenSdk, answerModel: (answer: LoopbackModelAnswer) => { modelAnswer = answer; }, get adapter() { return adapter; } };

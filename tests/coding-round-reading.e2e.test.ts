@@ -4,12 +4,11 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { promisify } from "node:util";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID, SESSION_PAGE, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX } from "./fixtures/coding-composer.js";
-import { openConversation } from "./fixtures/coding-conversation.js";
+import { decide, openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 /**
@@ -27,15 +26,6 @@ async function shot({ page }: Pick<Conversation, "page">, name: string) {
 const node = (code: string) => ({ name: "run-command", input: { executable: "node", argv: ["-e", code] } });
 const run = (executable: string, ...argv: string[]) => ({ name: "run-command", input: { executable, argv } });
 
-/** The person answers each review as it comes: anything that names `refuse` is declined, the rest goes ahead. */
-function decide(t: TestContext, { home }: Pick<Conversation, "home">, refuse = "\0") {
-  const reviews = ensureSystemAgentService(home.host, home.home).agentHost.reviews, decided = new Set<string>();
-  const answering = setInterval(() => { for (const review of reviews.list(home.project.project_id, "pending")) if (!decided.has(review.review_id)) {
-    decided.add(review.review_id);
-    void reviews.respond({ review_id: review.review_id, version: review.reference.version, decision: JSON.stringify(review).includes(refuse) ? "reject" : "approve", actor_id: "web-user" });
-  } }, 50);
-  t.after(() => clearInterval(answering));
-}
 const back = ({ page }: Pick<Conversation, "page">) => page.evaluate("window.dispatchEvent(new Event('focus'))");
 async function writesOf({ home, id }: Conversation, run: string) {
   const result = await home.call<{ change: { files: { path: string; review: { review_id: string; execution: string } }[] } }>(

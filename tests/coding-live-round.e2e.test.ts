@@ -283,7 +283,7 @@ test("the page a round checked stands at the end of it as it looks now, at each 
   drawn.s1 = drawn.d2!; pictures.push(picture("s1", 1280, "settings"));
   await page.comeBack();
   await page.waitFor(`${views} && ${shots}.length===3`, 30_000);
-  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('b').textContent)`), ["电脑 1280 · 页面 1", "手机 390 · 页面 1", "电脑 1280 · 页面 2"]);
+  assert.deepEqual(await page.evaluate(`${shots}.map(one=>one.querySelector('b').textContent)`), ["桌面端 1280 · 页面 1", "手机 390 · 页面 1", "桌面端 1280 · 页面 2"]);
   // With no thumbnail after them, what stands next is below the words under a page, never over them: the files it changed, and the way to branch off where there are none.
   pictures.splice(pictures.findIndex(one => one.picture_id === "own"), 1);
   for (const [files, next] of [[changes, "coding-reading--after"], [[], "coding-fork-line"]] as const) {

@@ -186,7 +186,7 @@ export async function carryTools(ports: PlacementPorts, object: PlacedObject, fr
   return { source, target, exporter, putter, remover };
 }
 
-export async function carryExport(tools: CarryTools, object: PlacedObject): Promise<PlacementExport> {
+export async function carryExport(tools: Pick<CarryTools, "source" | "exporter">, object: PlacedObject): Promise<PlacementExport> {
   const exported = await tools.source.client.invoke(tools.source.caller, tools.exporter, { subject: { kind: object.kind, id: object.id } }) as PlacementExport;
   if (exported.subject.kind !== object.kind || exported.subject.id !== object.id) throw new ActionError("placement.result_mismatch", "Export returned a different object", { text_key: "workbench.index.plugin-s-move-result-doesn-t-match-request" });
   return exported;

@@ -21,25 +21,35 @@ function walkTs(dir: string): string[] {
   return out;
 }
 
-test("P1-31: every text_key / error key literal in packages/plugin-sdk/src belongs to SHARED_REFUSAL_TEXT_KEYS (never workbench.*)", () => {
+test("P1-31: SDK refusals use SHARED_REFUSAL_TEXT_KEYS and no SDK text key belongs to workbench.*", () => {
   const root = join(process.cwd(), "packages/plugin-sdk/src");
   const offenders: string[] = [];
   const pattern = /\b(?:text_key|key)\s*:\s*"((?:common|workbench)\.[^"]+)"/gu;
   const nonRefusalFiles = new Set([
     "manifest-advisories.ts",
     "action-cards.ts",
-    "declaration-problems.ts",
     "presentation.ts",
     "presentation-form.ts",
     // The words of a directory's own search and state fields.
     "subject-pages.ts",
   ]);
   const hostManifestKeys = new Set(["common.plugin-manifest.unknown-top-level-field"]);
+  // Only details.problems[].text_key. Plugin declaration tests exercise these messages and the outer refusal.
+  const movedDetails = new Set([
+    "common.plugin-declaration.moved-invalid", "common.plugin-declaration.moved-same-table",
+    "common.plugin-declaration.moved-repeated", "common.plugin-declaration.moved-synced",
+    "common.plugin-declaration.moved-table-missing", "common.plugin-declaration.moved-column-missing",
+    "common.plugin-declaration.moved-key-repeats", "common.plugin-declaration.moved-key-type",
+  ]);
   for (const file of walkTs(root)) {
     const source = readFileSync(file, "utf8");
     const base = file.split("/").at(-1) ?? "";
     for (const match of source.matchAll(pattern)) {
       const key = match[1]!;
+      if (match[0].startsWith("text_key") && (
+        (base === "database-declarations.ts" && movedDetails.has(key)) ||
+        (base === "declaration-problems.ts" && key === "common.plugin-declaration.more-problems")
+      )) continue;
       if (key.startsWith("workbench.")) offenders.push(`${file}: ${key}`);
       else if (!nonRefusalFiles.has(base) && !hostManifestKeys.has(key) && !SHARED_REFUSAL_TEXT_KEYS.has(key)) offenders.push(`${file}: ${key}`);
     }

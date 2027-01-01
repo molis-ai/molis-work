@@ -134,6 +134,8 @@ export interface PrologueStreamState {
   capability_words?: CapabilityWords;
   step_subjects?: StepSubjects;
   step_looks?: StepLooks;
+  /** `SessionIndex.heard_answers`. */
+  heard_answers?: import("./prologue-questions.js").HeardAnswers;
   /** Memories a look-up of the round answered with itself (`AgentMemoryRecallFact.answered`). */
   memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   skill_reads: AgentRunSkillRead[];
@@ -264,6 +266,7 @@ export interface RoundDesk {
   readonly capability_words?: CapabilityWords;
   readonly step_subjects?: StepSubjects;
   readonly step_looks?: StepLooks;
+  readonly heard_answers?: import("./prologue-questions.js").HeardAnswers;
   readonly memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   readonly no_browser?: AgentRunView["no_browser"];
   readonly pictures?: AgentRunView["pictures"];
@@ -284,6 +287,7 @@ export function runStreamState(desk: RoundDesk, frozen?: Pick<AgentFrozenStart, 
   if (desk.capability_words) state.capability_words = desk.capability_words;
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;
   if (desk.step_looks) state.step_looks = desk.step_looks;
+  if (desk.heard_answers) state.heard_answers = desk.heard_answers;
   if (desk.memories_answered) state.memories_answered = desk.memories_answered;
   if (desk.no_browser) state.no_browser = desk.no_browser;
   if (desk.pictures?.length) state.pictures = desk.pictures;

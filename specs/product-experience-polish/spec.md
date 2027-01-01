@@ -84,12 +84,14 @@
 
 ## 2026-12-29 Jelly 日历与随手记
 
+> 2027-01-01 起随手记归灵光（[决定 146](../post-anticorruption-roadmap/reference/decisions.md#decision-146) ⑧）。本节凡涉及随手记的条目作废；页首没有日历和随手记切换，改放日期导航。窄窗里日期与搜索、新建、更多同一行，翻月和换视图在下一行。
+
 一骏确认「冬日器物展」样稿。原页面把翻月、新建和分类挤在两行，换视图按旧范围起点定位，从当天的随手记也不能直接进入整篇。只改 Jelly 插件、三语文案及对应测试。沿用现有日历、随手记和分类动作、全局目录、工作台版心、帮助和 SDK 重复设置，不改数据结构、宿主、设置或简报。
 
 - 页首放日历和随手记切换、搜索、新建和更多，日期导航与月、周、未来两周列表保持同一位置。以选中日为切换和新建依据。月历突出标题，窄窗收成日期与标记。周视图保留全天和时间轴，窄窗按日看。列表保留键盘多选与批量操作。
 - 当天的时间、分类线、标题与完成操作分别对齐。宽窗在右侧阅读和编辑，窄窗在日历下看安排、单独编辑。保留当天快速待办、重复次数与截止日期、修改范围、未保存退出保护和删除撤销。
 - 当天可直接写随手记，展开后按来源返回到原日或原列表。支持独立标题、关联日期、Markdown 编辑与预览、列表内翻篇。切换保留编辑选区，自动保存遇到失败可重试，中文输入、合并冲突与刷新不夺走草稿。
-- 验证用 `pnpm --filter @molis-ai/molis-work-plugin-jelly run build`、`pnpm test:run tests/jelly-actions.test.ts tests/jelly-calendar.test.ts tests/jelly-repeat-change.test.ts tests/jelly-directory-list.test.ts`、`pnpm t1` 和 CI 的 Jelly 页面用例。检查宽窗、600px、390px、深浅色、跨期返回、保存失败与重试。截图注明数据来源。
+- 验证用 `pnpm --filter @molis-ai/molis-work-plugin-jelly run build`、`pnpm test:run tests/jelly-actions.test.ts tests/jelly-calendar.test.ts tests/jelly-repeat-change.test.ts`、`pnpm t1` 和 CI 的 Jelly 页面用例。检查宽窗、600px、390px、深浅色、跨期返回、保存失败与重试。截图注明数据来源。
 
 ## 2026-12-30 目标列表、画布、看板与详情
 

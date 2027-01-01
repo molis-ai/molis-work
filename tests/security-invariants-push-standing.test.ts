@@ -136,6 +136,9 @@ test("S-push-standing P1-3 Part A: commit-push does not reuse pure push standing
   const person: ActionCallContext = await host.localPersonContext(reference), as = (caller: Partial<ActionCallContext>) => bindActionClient(host.actionClient(reference), () => ({ ...person, ...caller }));
   const assistant = as({ audience: "agent", principal: { kind: "assistant" } });
   const scheduled = as({ audience: "agent", principal: { kind: "assistant" }, pieces_of_work: askingNobody([]) });
+  f.git("config", "user.name", "Fixture");
+  f.git("config", "user.email", "fixture@example.invalid");
+  f.git("config", "commit.gpgsign", "false");
   f.git("remote", "add", "origin", ours.url);
   let made = 0;
   const push = async (client: typeof assistant, operation: GitRemoteOperation = { action: "push", remote: "origin", set_upstream: false }) => {

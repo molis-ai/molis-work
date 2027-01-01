@@ -250,12 +250,13 @@ test("P1-5: Dispatches.hold awaits stopAll inner waiter and OutsideParts.onNetwo
   outside.close();
 });
 
-test("P1-16: failed first send aborts concurrent titleWork and never auto-files a 0-round draft (both slow and fast titler)", async () => {
+test("P1-16: failed first send cancels placement and never writes goes_on or auto-files a 0-round draft while keeping Decision 91 draft naming", async () => {
   const actorId = "local-person";
   const makeDeps = (options: {
     workTitle: NonNullable<SendDeps["ports"]["workTitle"]>;
     dispatch: () => Promise<unknown>;
     putCalls: string[];
+    onScopeSignal?: (signal: AbortSignal | undefined) => void;
     openMatters?: Array<{ item_id: string; name: string }>;
   }) => {
     const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => ({
@@ -265,24 +266,27 @@ test("P1-16: failed first send aborts concurrent titleWork and never auto-files 
     }) as never);
     const background = new AbortController();
     const openMatters = options.openMatters ?? [{ item_id: "item-1", name: "项目事项" }];
-    const scopeActions = async (_work: unknown, _decision?: unknown, signal?: AbortSignal) => ({
-      discover: async () => [],
-      invoke: async (ref: { capability_id: string }, input: unknown) => {
-        signal?.throwIfAborted();
-        if (ref.capability_id === mainlineItemActions.read.capability_id) {
-          return {
-            mainline: { items: openMatters.map(one => ({ item_id: one.item_id, name: one.name, created_at: new Date().toISOString() })), groups: [{ group_id: "g1", name: "Now", items: openMatters.map(one => ({ item_id: one.item_id, pinned: false })) }], completed: [], completed_total: 0, current: null, recent: [], first: null, orders: [], revision: "1" },
-            sources: [],
-          };
-        }
-        if (ref.capability_id === mainlineItemActions.holdsBind.capability_id) {
-          const target = (input as { target: { id: string } }).target.id;
-          options.putCalls.push(target);
-          return { targets: [{ kind: WORK_ITEM_KIND, id: target }], undo: [{ of: "held" }] };
-        }
-        return {};
-      },
-    });
+    const scopeActions = async (_work: unknown, _decision?: unknown, signal?: AbortSignal) => {
+      options.onScopeSignal?.(signal);
+      return {
+        discover: async () => [],
+        invoke: async (ref: { capability_id: string }, input: unknown) => {
+          signal?.throwIfAborted();
+          if (ref.capability_id === mainlineItemActions.read.capability_id) {
+            return {
+              mainline: { items: openMatters.map(one => ({ item_id: one.item_id, name: one.name, created_at: new Date().toISOString() })), groups: [{ group_id: "g1", name: "Now", items: openMatters.map(one => ({ item_id: one.item_id, pinned: false })) }], completed: [], completed_total: 0, current: null, recent: [], first: null, orders: [], revision: "1" },
+              sources: [],
+            };
+          }
+          if (ref.capability_id === mainlineItemActions.holdsBind.capability_id) {
+            const target = (input as { target: { id: string } }).target.id;
+            options.putCalls.push(target);
+            return { targets: [{ kind: WORK_ITEM_KIND, id: target }], undo: [{ of: "held" }] };
+          }
+          return {};
+        },
+      };
+    };
     const deps: SendDeps = {
       actorId,
       background,
@@ -324,21 +328,20 @@ test("P1-16: failed first send aborts concurrent titleWork and never auto-files 
     return { store, deps };
   };
 
-  // Case A: slow titler is aborted when first send fails before dispatch.
+  // Case A: slow titler resolves AFTER first send fails; placement signal is aborted, goes_on & matter.put never run, while Decision 91 draft naming stays intact.
   {
     const putCalls: string[] = [];
-    let titlerSignal: AbortSignal | undefined;
+    let scopeSignal: AbortSignal | undefined;
     const titlerStarted = Promise.withResolvers<void>();
+    const titlerRelease = Promise.withResolvers<void>();
     let namingPromise: Promise<unknown> | undefined;
     const { store, deps } = makeDeps({
       putCalls,
-      workTitle: async (_req, control) => {
-        titlerSignal = control.signal;
+      onScopeSignal: signal => { scopeSignal = signal; },
+      workTitle: async () => {
         titlerStarted.resolve();
-        await new Promise((_resolve, reject) => {
-          control.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-        });
-        return { title: "Should not commit", goes_on: true, matter: "item-1" };
+        await titlerRelease.promise;
+        return { title: "草稿新标题", goes_on: true, matter: "item-1" };
       },
       dispatch: async () => {
         await titlerStarted.promise;
@@ -352,12 +355,13 @@ test("P1-16: failed first send aborts concurrent titleWork and never auto-files 
       }),
       { code: "assistant.model_unavailable" },
     );
+    assert.equal(scopeSignal?.aborted, true, "per-send placement signal must abort on send failure");
+    titlerRelease.resolve();
     await namingPromise;
-    assert.equal(titlerSignal?.aborted, true, "per-send abort signal must cancel concurrent titler on send failure");
     assert.deepEqual(putCalls, [], "0-round failed draft must never be auto-filed into a work item");
     const [work] = store.list(actorId);
-    assert.equal(work?.goes_on, undefined);
-    assert.equal(work?.title, "帮我处理一下");
+    assert.equal(work?.goes_on, undefined, "0-round failed draft must never be marked goes_on");
+    assert.equal(work?.title, "草稿新标题", "Decision 91 draft naming remains intact when send leaves a founded draft");
   }
 
   // Case B: fast titler resolves BEFORE dispatch fails; must still NOT commit goes_on or auto-file.
@@ -388,8 +392,8 @@ test("P1-16: failed first send aborts concurrent titleWork and never auto-files 
     await namingPromise;
     assert.deepEqual(putCalls, [], "fast titler must be gated on dispatch acceptance and never auto-file on failure");
     const [work] = store.list(actorId);
-    assert.equal(work?.goes_on, undefined);
-    assert.equal(work?.title, "草稿消息");
+    assert.equal(work?.goes_on, undefined, "fast titler must never mark a 0-round failed draft goes_on");
+    assert.equal(work?.title, "快速标题");
   }
 
   // Case C: fast titler + successful dispatch (with recorded round) commits title, goes_on, and auto-files.

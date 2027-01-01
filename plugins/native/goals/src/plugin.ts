@@ -1,3 +1,4 @@
+import { GoalChanges } from "./goal-changes.js";
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import { promptBodies } from "./native-markdown.js";
 import { splitStepsHandler } from "./plugin-ports.js";
@@ -112,10 +113,11 @@ export function createGoalsPlugin(): PluginDefinition {
     const directory = actions.directory;
     const sqlite = new PluginSqlite(), clock = () => new Date();
     bindLibraryPartition(sqlite, projectId);
-    const journal = journalOver(sqlite, projectId), attentionPort = attentionOver(sqlite, attention, projectId, goalsManifest.attention), ledgerApi = ledgerOver(sqlite, ledger, projectId);
+    const changes: GoalChanges = new GoalChanges(goalId => goals.events.state.readWorkStatus(projectId, goalId));
+    const journal = journalOver(sqlite, projectId, changes), attentionPort = attentionOver(sqlite, attention, projectId, goalsManifest.attention), ledgerApi = ledgerOver(sqlite, ledger, projectId);
 
     const governanceModule = projectGovernance(sqlite, projectId, journal, approvalHistory);
-    const inputs = new GoalInputBindings(sqlite);
+    const inputs = new GoalInputBindings(sqlite, goalId => { changes.note({ changed: [goalId] }); });
     const goals: GoalsModule = new GoalsModule(sqlite, journal, { validateRelationGraph: (project, input) => goals.planning.validateRelationAddition(project, input) },
       { now: clock, deliverables: (project, goalId) => confirmedGoalDeliverables(ledgerApi, project, goalId),
         approvalRules: (project, history) => {
@@ -123,7 +125,7 @@ export function createGoalsPlugin(): PluginDefinition {
           return approvalRules.read(history).rules;
         } });
     // The platform's acceptance, read and hung by Goals itself outside its windows; what a write hung goes once it commits (§10.3).
-    const acceptance = goalsAcceptanceWiring({ actions, control: controlOf, sqlite, database, goalIds: () => goals.query.listGoals(projectId).map(goal => goal.goal_id) });
+    const acceptance = goalsAcceptanceWiring({ actions, control: controlOf, sqlite, database, goalIds: () => goals.query.listGoals(projectId).map(goal => goal.goal_id), changes, ui: services.ui });
     const window = acceptance.window;
     const application = createGoalsApplication({ goals: { commands: goals.commands, lifecycle: goals.lifecycle, planning: goals.planning, query: goals.query, events: goals.events },
       governance: governanceModule, attention: attentionPort, clock, requirementsHung: acceptance.requirementsHung });

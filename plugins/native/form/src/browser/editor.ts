@@ -272,6 +272,15 @@ const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
   const payload = await page.request<FormList>("GET", pagePath("", more ? DEFAULT_PAGE_SIZE : directory.depth, more ? directory.next : null), undefined, signal);
   if (signal.aborted) return;
   directory.applyPage(payload, more);
+  // Creation opens the editor before this read. A later version is no longer a disposable blank.
+  const opened = page.sel;
+  if (opened && page.bench.hasAttribute("data-stage-new")) {
+    const newer = directory.records.find(row => row.id === opened.id && row.version > opened.version);
+    if (newer) {
+      page.bench.removeAttribute("data-stage-new");
+      if (!hasUnsaved(page) && !page.savePromise) fillEditor(page, newer);
+    }
+  }
   page.rows.render();
   paintModel(page, payload.ai_available === true, payload.ai_unavailable_reason);
 };

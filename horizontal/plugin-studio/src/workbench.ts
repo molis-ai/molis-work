@@ -144,7 +144,7 @@ ${waysInColumn(".as-work[data-beside]")}
 .as-code nav{display:flex;flex-direction:column;padding:12px 6px;overflow:auto}
 .as-code nav button{padding:4px 10px;border:0;border-radius:var(--r-row,8px);background:none;color:var(--muted);font:12px/1.6 var(--font-mono);text-align:start;overflow-wrap:anywhere;cursor:pointer}.as-code nav button:hover{background:var(--nav-hover)}.as-code nav [aria-current=true]{background:var(--nav-active);color:var(--ink)}
 .as-code pre{margin:0;padding:14px;overflow:auto;font:12px/1.65 var(--font-mono);tab-size:2}
-.as-settings header{display:flex;align-items:center;gap:8px;margin-inline-start:-10px}.as-settings h1{font-size:20px;font-weight:640}.as-settings h2{margin-bottom:4px;font-size:13px;font-weight:600}
+.as-settings header{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-inline-start:-10px;background:var(--paper)}.as-settings [role=status]{margin-inline-start:auto}.as-settings h1{font-size:20px;font-weight:640}.as-settings h2{margin-bottom:4px;font-size:13px;font-weight:600}
 .as-settings section{display:flex;flex-direction:column;gap:6px;padding-top:8px}
 @keyframes as-shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
 @keyframes as-arrive{from{opacity:0;filter:blur(5px);transform:translateY(6px)}to{opacity:1;filter:none;transform:none}}

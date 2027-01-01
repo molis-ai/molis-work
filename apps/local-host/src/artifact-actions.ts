@@ -2,16 +2,16 @@ import { sameArtifactType } from "@molis-ai/molis-work-contracts/platform/plugin
 import { lstatSync } from "node:fs";
 import type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
-  ActionError, isArtifactDocumentAction, LOCAL_PERSON_ACTOR_ID,
+  ActionError, errorCode, isArtifactDocumentAction, LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionProvider,
   type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent, pluginsBehind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginWiringError, portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { hostErrors, logLinkSubjectsFailure, logPreviewFailure } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog, logLinkSubjectsFailure, logPreviewFailure } from "@molis-ai/molis-work-host-base";
 import {
-  ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS,
+  ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS, artifactsErrors,
   createArtifactActionHandlers, openArtifactProjectReference, pluginArtifactErrors,
   type ArtifactActionPorts, type ArtifactLinkKinds, type ArtifactPluginInput,
 } from "@molis-ai/molis-work-module-artifacts";
@@ -172,25 +172,25 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
       if (!(source.artifacts?.links?.length)) continue;
       if (seen.has(source.plugin_id)) continue;
       seen.add(source.plugin_id);
-      let file: string;
+      let db: ReturnType<typeof openHomeSqliteFile> | undefined;
       try {
         const scope = partitionPluginScope(home, runtime.project_id, source.plugin_id, source.plugin_id);
-        file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
-      } catch { continue; }
-      let stat: ReturnType<typeof lstatSync>;
-      try { stat = lstatSync(file); } catch { continue; }
-      if (stat.isSymbolicLink() || !stat.isFile()) continue;
-      let db: ReturnType<typeof openHomeSqliteFile>;
-      try { db = openHomeSqliteFile(file, { readOnly: true }); } catch { continue; }
-      try {
-        if (!sqliteTableExists(db, "context_edges")) continue;
+        const file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
+        if (!lstatSync(file).isFile()) throw new Error("Plugin library is not a file");
+        const library = db = openHomeSqliteFile(file, { readOnly: true });
+        if (!sqliteTableExists(library, "context_edges")) continue;
         const adapter: ContextLedgerDatabase = {
-          exec: sql => db.exec(sql),
-          prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
+          exec: sql => library.exec(sql),
+          prepare: sql => library.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
           transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
         };
         out.push(...read(createContextLedger(adapter, { authorize }).query));
-      } catch { /* unreadable partition library is skipped cleanly */ } finally { db.close(); }
+      } catch (error) {
+        // A plugin that has kept nothing here has no library yet. Any other failure may hide links, so it is never read as "none".
+        if (errorCode(error) === "ENOENT") continue;
+        hostLog.warn("artifacts", "plugin_links_unread", error);
+        throw artifactsErrors.links_unread("Plugin links could not be read", { key: "workbench.browser-ui.reference-links-failed" });
+      } finally { db?.close(); }
     }
     return out;
   };

@@ -77,17 +77,63 @@ fn system_opener() -> &'static str {
     }
 }
 
-/// Hands `target` to the system opener and returns at once; a thread of its own waits for the
-/// opener to finish so no IPC call or window event waits on it (BLIND-05). False only when the
-/// opener could not be started.
-pub(crate) fn open_with_system(target: std::ffi::OsString) -> bool {
-    match std::process::Command::new(system_opener())
+fn spawn_opener(target: std::ffi::OsString) -> std::io::Result<std::process::Child> {
+    std::process::Command::new(system_opener())
         .arg(target)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-    {
+}
+
+/// Only workers call this. A successful spawn alone does not mean the system accepted the target.
+pub(crate) fn confirmed_open(target: std::ffi::OsString) -> bool {
+    spawn_opener(target)
+        .and_then(|mut child| child.wait())
+        .is_ok_and(|status| status.success())
+}
+
+/// macOS `open` only submits a request. Bound that helper, never Finder or a program
+/// launched by xdg-open (which may run for as long as its window is open).
+pub(crate) fn open_folder(target: std::ffi::OsString) -> std::io::Result<()> {
+    let mut child = spawn_opener(target)?;
+    #[cfg(target_os = "macos")]
+    let status = wait_for_folder(&mut child, std::time::Duration::from_secs(10))?;
+    #[cfg(not(target_os = "macos"))]
+    let status = child.wait()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("system folder opener failed"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn wait_for_folder(
+    child: &mut std::process::Child,
+    timeout: std::time::Duration,
+) -> std::io::Result<std::process::ExitStatus> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            // A race with an accepted request is possible. Never retry it automatically.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(remaining.min(std::time::Duration::from_millis(40)));
+    }
+}
+
+/// Hands `target` to the system opener and returns at once; a thread of its own waits for the
+/// opener to finish so no IPC call or window event waits on it (BLIND-05). False only when the
+/// opener could not be started.
+pub(crate) fn open_with_system(target: std::ffi::OsString) -> bool {
+    match spawn_opener(target) {
         Ok(mut child) => {
             let _ = std::thread::Builder::new()
                 .name("molis-open-external".into())
@@ -121,9 +167,12 @@ pub(crate) fn handle_new_window_request(url: &Url) {
 
 /// The main-window capability permits this command only from Molis Work's local host.
 #[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
+pub async fn open_external_url(url: String) -> Result<(), String> {
     let url = validated_external_url(&url)?;
-    if open_with_system(url.as_str().into()) {
+    if tauri::async_runtime::spawn_blocking(move || confirmed_open(url.as_str().into()))
+        .await
+        .unwrap_or(false)
+    {
         Ok(())
     } else {
         Err(text(words::LINKS_COULDNT_OPEN_LINK_PLEASE_TRY).into())
@@ -134,6 +183,26 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 mod tests {
     use super::{new_window_target, validated_external_url};
     use tauri::Url;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn folder_opener_observes_failure_and_reaps_a_stalled_helper() {
+        use std::process::Command;
+        use std::time::Duration;
+
+        for (program, success) in [("/usr/bin/true", true), ("/usr/bin/false", false)] {
+            let mut child = Command::new(program).spawn().unwrap();
+            let status = super::wait_for_folder(&mut child, Duration::from_secs(5)).unwrap();
+            assert_eq!(status.success(), success);
+        }
+        let mut stalled = Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let error = super::wait_for_folder(&mut stalled, Duration::ZERO).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(stalled.try_wait().unwrap().is_some());
+    }
 
     #[test]
     fn web_links_preserve_paths_query_and_fragments() {

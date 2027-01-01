@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ActionReference, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isHostAgentClient } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /**
  * A request the Host's local HTTP interface refused: its status, the stable `code` when the reply carries one, and its own words.
@@ -166,8 +167,6 @@ const body = (scope: McpGrantScope, action: GrantedAction, enabled: boolean) => 
   provider_id: action.provider_id, enabled,
 });
 
-const outside = (clientId: string) => !clientId.startsWith("agent:");
-
 /** Turn an outside client's switch in one space on or off, as the person does on the access page (batch 113 BLIND-14). */
 export function setMcpClientSwitch(client: LocalHostHttpClient, input: { readonly clientId: string; readonly projectId: string; readonly on: boolean }) {
   return client.post<{ client_id: string; project_id: string; client_switch: boolean }>(MCP_ACTION_SETTINGS,
@@ -179,7 +178,7 @@ export function setMcpClientSwitch(client: LocalHostHttpClient, input: { readonl
  * offers it before any action of the space.
  */
 export async function grantMcpAction(client: LocalHostHttpClient, input: McpGrantScope & { readonly action: GrantedAction; readonly with?: readonly GrantedAction[] }): Promise<McpActionGrantRow> {
-  if (input.projectId && outside(input.clientId)) await setMcpClientSwitch(client, { clientId: input.clientId, projectId: input.projectId, on: true });
+  if (input.projectId && !isHostAgentClient(input.clientId)) await setMcpClientSwitch(client, { clientId: input.clientId, projectId: input.projectId, on: true });
   const saved = await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(input, input.action, true));
   for (const peer of input.with ?? []) await client.post<McpActionGrantRow>(MCP_ACTION_SETTINGS, body(input, peer, true));
   return saved;
@@ -196,7 +195,7 @@ export function revokeMcpAction(client: LocalHostHttpClient, input: McpGrantScop
  * refused; nothing after it is sent.
  */
 export async function grantMcpActions(client: LocalHostHttpClient, input: McpGrantScope & { readonly actions: readonly ActionView[] }): Promise<McpActionGrantRow[]> {
-  if (input.projectId && outside(input.clientId)) await setMcpClientSwitch(client, { clientId: input.clientId, projectId: input.projectId, on: true });
+  if (input.projectId && !isHostAgentClient(input.clientId)) await setMcpClientSwitch(client, { clientId: input.clientId, projectId: input.projectId, on: true });
   const saved: McpActionGrantRow[] = [];
   for (const view of orderGrantViews(input.actions)) {
     try {

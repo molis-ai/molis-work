@@ -1,6 +1,6 @@
 {
-  "revision": "aa5d466483a8be932d22c0b86b3d8e7b0c98516f",
-  "generatedAt": "2027-01-01T19:04:17Z",
+  "revision": "5ff91f5928af7746b73723419fa8e1da3297fabc",
+  "generatedAt": "2027-01-01T19:15:34Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9211,7 +9211,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/aa5d466483a8be932d22c0b86b3d8e7b0c98516f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5ff91f5928af7746b73723419fa8e1da3297fabc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10208,10 +10208,6 @@
       "title": "从项目对话直接打开用过的技能，保留未保存的编辑"
     },
     {
-      "number": 5076,
-      "title": "同步中文事项标题和会话附件说明的两处测试预期"
-    },
-    {
       "number": 5077,
       "title": "切换对话时只显示当前步骤的文件和命令"
     },
@@ -10238,6 +10234,10 @@
     {
       "number": 5085,
       "title": "重复把讨论放进同一事项时，保留原关联"
+    },
+    {
+      "number": 5086,
+      "title": "测试 · 工作台和模型设置免建未使用的示例目标"
     }
   ]
 }

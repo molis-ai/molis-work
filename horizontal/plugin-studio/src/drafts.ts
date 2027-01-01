@@ -150,12 +150,17 @@ const beforeWrite = async (call?: WriteCall) => {
 export const studioDraftPlugin = (home: string, buildUuid: string): string | null => (withStudioDatabase(home, db =>
   db.reader.prepare("SELECT plugin_uuid FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) as { plugin_uuid: string } | undefined)?.plugin_uuid ?? null;
 
-/** Whether two folders hold the same files with the same in them. */
+/** Whether two folders hold the same files with the same in them. What is moved away while it is read is not the same. */
 async function sameSource(one: string, other: string): Promise<boolean> {
-  const files = await listDraftFiles(one);
-  if (!isDeepStrictEqual(files, await listDraftFiles(other))) return false;
-  for (const { path } of files) if (!(await readFile(join(one, path))).equals(await readFile(join(other, path)))) return false;
-  return true;
+  try {
+    const files = await listDraftFiles(one);
+    if (!isDeepStrictEqual(files, await listDraftFiles(other))) return false;
+    for (const { path } of files) if (!(await readFile(join(one, path))).equals(await readFile(join(other, path)))) return false;
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
 }
 
 /** The person's drafts: rows only through `home.db`'s one entry, files only under the Studio's owner folder in the personal partition. */

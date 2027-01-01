@@ -20,6 +20,7 @@ import {
 import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, readStudioSettings, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { adds, checksBooks, counts, finds, reopen } from "./fixtures/studio-books.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 import { act, finish, handTo, openStep, saidIn, studioWorld } from "./fixtures/studio-world.js";
@@ -452,4 +453,74 @@ test("S-studio-sandbox-contained: session.continue resuming an autonomous turn n
   await world.send(draft, "Also reset to zero");
   await world.until(async () => (await world.qa(draft)).requirements.some(({ statement }) => statement === "It counts and resets"), 30_000);
   assert.equal((await world.goal(draft))?.description, "Also reset to zero");
+});
+
+test("S-studio-sandbox-contained: bad input counts as refused only by the plugin's own code or by what its action declares, and never by the platform", { timeout: 120_000 }, async t => {
+  const h = await checksBooks(t, [{ statement: "What is wrong is refused", expected: "It is not taken", via: "refused" }, { statement: "A book can be added", expected: "It is taken", via: "action", capability_id: "books.add" }]);
+  await h.put("Middlemarch");
+  for (const [refused, input, result, fields] of [
+    ["books.taken", { title: "Middlemarch" }, "passed"],
+    ["books.year_invalid", { title: "Emma", year: -5 }, "passed"],
+    ["actions.input_invalid", { title: "Emma", price: -5 }, "passed", [{ path: "/price", rule: "minimum" }]],
+    ["actions.input_invalid", { year: 1815 }, "passed", [{ path: "/title", rule: "required" }]],
+    // Thrown by the action, the same code says nothing of what was declared.
+    ["actions.input_invalid", { title: "Emma", how: "as-the-platform" }, "failed"],
+    ["plugin.grant_denied", { title: "Emma", how: "not-granted" }, "failed"],
+    ["action-failed", { title: "Emma", how: "broken" }, "failed"],
+    // Turned down, but for something else than was tried.
+    ["books.taken", { title: "Middlemarch", price: -5 }, "failed", [{ path: "/price", rule: "minimum" }]],
+  ] as const) {
+    const [answer] = await h.record([0, [adds(input, { refused }), ...(refused === "actions.input_invalid" ? [] : [reopen, counts(1)])]]), [step] = answer!.steps;
+    assert.deepEqual([answer!.result, step!.refused, step!.fields], [result, refused, fields], JSON.stringify([input, answer]));
+    assert.equal(answer!.problem === undefined, result === "passed", "what went otherwise is told");
+  }
+  const [taken] = await h.record([0, [adds({ title: "Persuasion" }, { refused: "books.taken" }), reopen, counts(1)]]);
+  assert.deepEqual([taken!.result, taken!.recorded], ["failed", true], "what was to be refused was taken");
+  assert.deepEqual(await h.titles(), ["Middlemarch", "Persuasion"]);
+  const missing = { kind: "invoke", capability_id: "books.gone", refused: "action-missing" };
+  assert.equal((await h.record([0, [missing]]))[0]!.result, "failed", "an action that is not there refuses nothing");
+  // What was to be taken and was refused has failed, and QA cannot call that what it expected.
+  const good = { title: "Emma", year: -5 };
+  assert.equal((await h.record([1, [adds(good, { checks: [{ path: ["ok"], equals: true }] })]]))[0]!.result, "failed");
+  for (const more of [[], [counts(2)]]) {
+    const [turned] = await h.record([1, [adds(good, { refused: "books.year_invalid" }), ...more]]);
+    assert.deepEqual([turned!.result, turned!.recorded], ["failed", false]);
+  }
+});
+
+test("S-studio-sandbox-contained: a write proves itself by what was not there before it, and a refused one by what is still the same", { timeout: 120_000 }, async t => {
+  const lost = { title: "Emma", how: "says-so-and-keeps-nothing" };
+  const h = await checksBooks(t, [{ statement: "A book stays", expected: "It is there after reopening", via: "saved" }, { statement: "Add keeps the book", expected: "It is there after reopening", via: "page_saved", capability_id: "books.add" },
+    { statement: "A book that is there already is refused", expected: "Nothing more is kept", via: "refused" }, { statement: "A careless book stays", expected: "It is there after reopening", via: "saved", capability_id: "books.careless" }, { statement: "A careless book is refused", expected: "Nothing is kept", via: "refused", capability_id: "books.careless" }, { statement: "An added book stays", expected: "It is there after reopening", via: "saved", capability_id: "books.add" }],
+    { calls: { capability_id: "books.add", input: lost } });
+  const [stays] = await h.record([0, [adds({ title: "Middlemarch" }), reopen, finds([["books"], [{ title: "Middlemarch" }]])]]);
+  assert.equal(stays!.result, "passed", stays!.problem);
+  assert.doesNotMatch(JSON.stringify(stays!.steps), /Middlemarch/u, "the record says what was checked, never what was there");
+  const press = { kind: "click", node: "node_add", shows: "Book saved" };
+  // It is said to be written and is not. The same is expected as was there already, so that nothing would have told.
+  for (const [at, write] of [[0, adds(lost)], [1, press]] as const) for (const expected of [counts(1), finds([["books", "0", "title"], "Middlemarch"])]) {
+    const [answer] = await h.record([at, [write, reopen, expected]]);
+    assert.deepEqual([answer!.recorded, answer!.result], [false, at ? null : "passed"], "nothing was run, and what was found before stands");
+  }
+  // One that is not there yet tells the lost write.
+  for (const [at, write] of [[0, adds(lost)], [1, press]] as const) assert.equal((await h.record([at, [write, reopen, counts(2)]]))[0]!.result, "failed");
+  // A plugin that refuses all it is given keeps nothing, whatever QA then says it expected.
+  const again = adds({ title: "Middlemarch" }, { refused: "books.taken" });
+  const [refusing] = await h.record([0, [again, reopen, counts(1)]]);
+  assert.deepEqual([refusing!.result, refusing!.recorded], ["failed", false], "nothing but a write shows that something is kept");
+  // Nor does another action's write stand for the one that the requirement names.
+  assert.equal((await h.record([3, [adds({ title: "Emma" }), reopen, counts(2)]]))[0]!.recorded, false);
+  const [helped] = await h.record([5, [adds(lost), { kind: "invoke", capability_id: "books.careless", input: { title: "Emma" } }, reopen, counts(2)]]);
+  assert.deepEqual([helped!.result, helped!.recorded], [null, false], "what another wrote beside it could be all there is");
+  assert.deepEqual(await h.titles(), ["Middlemarch"]);
+  // Where it is to be refused, the same as before is the very thing to find.
+  assert.equal((await h.record([2, [again, adds({ title: "Emma", price: -5 }, { refused: "actions.input_invalid" }), reopen, counts(1)]]))[0]!.result, "passed");
+  assert.equal((await h.record([2, [again, reopen, counts(5)]]))[0]!.recorded, false, "what is not so beforehand is not for a refusal to bring about");
+  assert.equal((await h.record([4, [again]]))[0]!.recorded, false, "another action refuses");
+  const careless = { kind: "invoke", capability_id: "books.careless", input: { title: "Cranford" }, refused: "books.taken" };
+  const [unread] = await h.record([4, [careless]]);
+  assert.deepEqual([unread!.result, unread!.recorded], [null, false], "it may have kept what it refused");
+  assert.deepEqual(await h.titles(), ["Middlemarch"]);
+  assert.equal((await h.record([4, [careless, reopen, counts(1)]]))[0]!.result, "failed", "refused, and kept all the same");
+  assert.deepEqual(await h.titles(), ["Cranford", "Middlemarch"]);
 });

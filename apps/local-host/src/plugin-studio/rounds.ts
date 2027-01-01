@@ -246,14 +246,18 @@ export class PluginStudioRounds implements StudioAgentPort {
     return view ? await (bound && agentHost.dispatches(bound.owner))?.seen(view) ?? view : null;
   }
 
-  async stopWaiting(build_uuid: string, session_id: string, { beforeEffect, signal }: Pick<StudioCall, "beforeEffect" | "signal">) {
-    const { agentHost } = this.ports, bound = this.#bound.get(build_uuid), rounds = waitingRounds(await this.waits(build_uuid, session_id) ?? undefined);
+  async stopWork(build_uuid: string, session_id: string, { beforeEffect, signal }: Pick<StudioCall, "beforeEffect" | "signal">, run_id?: string) {
+    const { agentHost } = this.ports, bound = this.#bound.get(build_uuid), waiting = waitingRounds(await this.waits(build_uuid, session_id) ?? undefined);
+    // The team may have begun another turn since they saw the one they stop.
+    const turns = run_id === undefined ? [] : [run_id, (await this.#roundsOf(session_id)).on?.run_id ?? run_id];
+    // A step that was handed out waits from then on, so whoever is at work for an earlier turn than the one that is on is among them.
+    const rounds = [...new Set([...turns, ...waiting])];
     signal?.throwIfAborted();
     await beforeEffect?.();
     if (!rounds.length) return;
     // What they stopped is not done, however far it came.
     if (bound) bound.finished = undefined;
-    // Its members with it: giving up the wait alone would leave them at work, and nobody would see it.
+    // Its members with it: ending its own turn or its wait alone would leave them at work, and nobody would see it.
     await endRounds(agentHost.adapter(PROLOGUE_RUNTIME_ID), { project_id: STUDIO.project_id, session_id, actor_id: LOCAL_PERSON_ACTOR_ID }, rounds.map(run_id => ({ runtime_id: PROLOGUE_RUNTIME_ID, session_id, run_id })), bound && agentHost.dispatches(bound.owner));
   }
 
@@ -275,6 +279,8 @@ export class PluginStudioRounds implements StudioAgentPort {
   async takeUp(draft: StudioDraftWork, { session_id, run_id }: { session_id: string; run_id: string }, pending_id: string, call: StudioCall) {
     await this.ports.ready();
     const bound = this.#bind(draft, session_id), scene = this.ports.agentHost.dispatches(bound.owner);
+    // The Home was closed while it asked, and what was to be done at the end of this work went with it.
+    if (call.finished) bound.finished = call.finished;
     if (!scene) throw studioErrors.agent_unavailable("Runtime keeps no answers", { key: "common.error.unavailable" });
     await scene.takeUp(await scene.own(session_id), run_id, pending_id, this.#authority(bound, { call }));
   }

@@ -14,7 +14,7 @@ import { installedManifestMatches, runningInstallationMatches } from "./installe
 import { pluginChanged, readPartitionReachSync } from "./partition-plugin-scope.js";
 import { heldPermissions } from "./plugin-callers.js";
 import type { PluginDataExportPorts } from "./plugin-data-export.js";
-import { pluginInstallRecords } from "./plugin-install-records.js";
+import { pluginInstallRecords, pluginsHeldBack } from "./plugin-install-records.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { assertTrialMayJoin } from "./plugin-trial.js";
 import { projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
@@ -268,6 +268,7 @@ export function homeProjectPlugins(home: string): ProjectPluginRegistry {
     companions: id => projectCompanions(id, catalog(), "all"),
     requires: id => projectCompanions(id, catalog(), "required"),
     assertMayJoin: (id, partitionId) => assertTrialMayJoin(homeInstallationDirectory(home).get(id)?.record?.trial, partitionId),
+    heldBack: partitionId => pluginsHeldBack(home, partitionId),
   };
 }
 

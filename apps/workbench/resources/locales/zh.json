@@ -2072,6 +2072,7 @@
     "workbench.plugin-trial.error.not-back": "无法恢复原有版本。你的数据已保留，请到「设置」中重新启用此插件。",
     "workbench.plugin-trial.error.data-changed": "新版本修改了原有数据，当前版本已无法显示这些内容。请先修复插件后再继续使用。",
     "workbench.plugin-trial.error.data-unseen": "部分原有内容在新版本中无法显示。",
+    "workbench.plugin-trial.off-here": "试用中，转为正式后可用",
     "workbench.prologue.error.text-unreadable": "这段文字未能完整读取，未填入。请重新选择。",
     "workbench.prologue.error.instruction-limit": "本轮指令超过 {limit} 个字符，还未开始。请精简指令或调高上限。",
     "workbench.prologue.error.round-ended": "这一轮已结束，无法继续操作。",

@@ -2082,6 +2082,7 @@
     "workbench.plugin-trial.error.not-back": "以前のバージョンに戻せませんでした。データは保持されています。「設定」でプラグインを再度有効にしてください。",
     "workbench.plugin-trial.error.data-changed": "新しいバージョンが元のデータを変更したため、現在のバージョンでは表示できません。プラグインを修正してから続行してください。",
     "workbench.plugin-trial.error.data-unseen": "以前の内容の一部が、新しいバージョンで見つかりませんでした。",
+    "workbench.plugin-trial.off-here": "試用中です。正式版に切り替えると、ここでも使えます。",
     "workbench.prologue.error.text-unreadable": "テキストを最後まで読み込めなかったため、入力しませんでした。もう一度選択してください。",
     "workbench.prologue.error.instruction-limit": "指示が上限の {limit} 文字を超えたため、まだ開始していません。指示を短くするか、上限を引き上げてください。",
     "workbench.prologue.error.round-ended": "このターンは終了したため、これ以上操作できません。",

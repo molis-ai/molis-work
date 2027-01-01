@@ -2282,6 +2282,7 @@
     "workbench.plugin-trial.error.not-back": "Couldn’t restore the previous version. Your data is safe. Enable this plugin again in Settings.",
     "workbench.plugin-trial.error.data-changed": "The new version modified your existing data, which the current version can no longer show. Fix the plugin before continuing.",
     "workbench.plugin-trial.error.data-unseen": "Some existing content wasn’t found in the new version.",
+    "workbench.plugin-trial.off-here": "On trial. Available here once you make it permanent.",
     "workbench.prologue.error.text-unreadable": "The text couldn’t be read in full, so nothing was entered. Select the text again.",
     "workbench.prologue.error.instruction-limit": "This turn hasn’t started. Shorten the instructions to {limit} characters or fewer, or raise the limit.",
     "workbench.prologue.error.round-ended": "This turn has ended. No further actions are available.",

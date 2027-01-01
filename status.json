@@ -1,6 +1,6 @@
 {
-  "revision": "da1e7b2cf40791f0923f6ec23780ff2568b06e72",
-  "generatedAt": "2027-01-01T03:22:43Z",
+  "revision": "2a728f5f579cb6bc84e4a8cef1e8ab0bd2530464",
+  "generatedAt": "2027-01-01T03:45:35Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9201,7 +9201,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/da1e7b2cf40791f0923f6ec23780ff2568b06e72/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2a728f5f579cb6bc84e4a8cef1e8ab0bd2530464/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10230,10 +10230,6 @@
       "title": "一句话设置重复时间后，保留等待期间手改的日期和规则"
     },
     {
-      "number": 4948,
-      "title": "项目进度只列已开始的编程任务，保留未发送的草稿"
-    },
-    {
       "number": 4949,
       "title": "从首页打开原待办，省去单独查询项目设置"
     },
@@ -10260,6 +10256,26 @@
     {
       "number": 4958,
       "title": "连续添加订阅时保留下一条输入，改拉取频率只重试当前来源"
+    },
+    {
+      "number": 4959,
+      "title": "试筛订阅消息沿用启用后的判断，不替换个人设置里的例子"
+    },
+    {
+      "number": 4960,
+      "title": "全仓文案与三语本地化第四轮审校：84 组词典、原生/外部表面、术语规范与测试同步"
+    },
+    {
+      "number": 4961,
+      "title": "订阅附件点「放进…」后消息正好重画，位置列表照样打开"
+    },
+    {
+      "number": 4962,
+      "title": "Git 拉取请求里的助理工作已完成时直接通知，后续留言不再等下一次变化"
+    },
+    {
+      "number": 4963,
+      "title": "重开项目只读当前视图，复用已读取的事项布局"
     }
   ]
 }

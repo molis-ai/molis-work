@@ -31,7 +31,7 @@ export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type San
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,
   pluginStudioActionProvider, pluginStudioActions,
-  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
+  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaChange, type StudioQaProblem, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
 export { asked, type AskedQuestion, latestRound, type StudioProgress, studioQaVerdict, toPick, tried, working } from './progress.js';

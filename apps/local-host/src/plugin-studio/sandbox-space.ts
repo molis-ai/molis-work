@@ -17,6 +17,7 @@ import { pluginTextOwner, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StudioSandboxKept } from "@molis-ai/molis-work-plugin-studio";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { createPluginUiClient, UiHost } from "@molis-ai/molis-work-ui-host";
+import { watchServices } from "../extension-host/host-adapters.js";
 import type { PluginPlatformHome } from "../home-side.js";
 import { installedLocalePacks } from "../installed-code-definition.js";
 import type { HostActionClient } from "../local-host-project-line.js";
@@ -124,14 +125,18 @@ export class SandboxSpace {
   readonly #actions = new ActionService(undefined, { pluginPermits: actionPermission(() => this.#permissions.service) });
   /** As the Host's own clients find an action: a plugin's availability runs in its worker, so a lookup waits for it. */
   readonly #client: HostActionClient = {
-    discover: caller => this.#actions.discoverAsync(caller), discoverOne: (caller, reference) => this.#actions.discoverOneAsync(caller, reference),
-    resolveForCall: (caller, reference) => this.#actions.lookupOneAsync(caller, reference, "call"), invoke: (caller, reference, input) => this.#actions.invoke(caller, reference, input),
+    // Asked for its own, it is told of all there are. Of what others offer, the list is short.
+    discover: caller => { if (caller.allowed_actions === undefined) this.#lacked.add("actions"); return this.#actions.discoverAsync(caller); }, discoverOne: async (caller, reference) => this.#here(await this.#actions.discoverOneAsync(caller, reference)),
+    resolveForCall: async (caller, reference) => this.#here(await this.#actions.lookupOneAsync(caller, reference, "call")), invoke: (caller, reference, input) => this.#actions.invoke(caller, reference, input),
   };
   readonly #storage: PartitionPrivateStorage;
   readonly #kept: StudioSandboxKept[] = [];
   readonly #beside: PluginManifest[] = [];
+  /** The codes the plugins beside the draft refused with. */
+  readonly #refusedBeside = new Set<string>();
   readonly #releases: Array<() => void> = [];
   #active = true;
+  readonly #lacked = new Set<string>();
 
   constructor(private readonly options: SandboxSpaceOptions) {
     const { copyOf, data } = options;
@@ -185,9 +190,23 @@ export class SandboxSpace {
       // What it needs of others is there or not in the room, which answers for it on the call.
       definitions: (manifest.actions ?? []).map(definition => ({ ...definition, action: { ...definition.action, required_actions: undefined, required_roles: undefined } })),
       handlers: (manifest.actions ?? []).map(({ capability_id, action }) => action.effect === "external_send" ? { capability_id, handle: this.#keepSend(plugin_uuid, capability_id) }
-        : { capability_id, handle: async (caller, input) => { await caller.beforeEffect(); return call(capability_id, input, caller.signal); } }),
+        : { capability_id, handle: async (caller, input) => {
+          await caller.beforeEffect();
+          try { return await call(capability_id, input, caller.signal); }
+          catch (error) { if (error instanceof ActionError) this.#refusedBeside.add(error.code); throw error; }
+        } }),
     }));
   }
+
+  /** Whether a plugin beside the draft refused with this code: the draft that gives it only hands it on. */
+  refusedBeside(code: string): boolean { return this.#refusedBeside.has(code); }
+
+  /**
+   * What a plugin here looked for since this was last asked and did not find, though the person's own space may have it: a service by its name (on a copy
+   * alone), `actions` for what other plugins and the platform offer, `""` for a look at which services there are.
+   */
+  lacked(): readonly string[] { const said = [...this.#lacked]; this.#lacked.clear(); return said; }
+  #here<T>(found: T | undefined): T | undefined { if (found === undefined) this.#lacked.add("actions"); return found; }
 
   /** One action, run as whoever tests the draft: `manifest` is that of the plugin whose action it is. */
   call(manifest: PluginManifest, call: { readonly capability_id: string; readonly input: unknown }, locale: string | null, signal?: AbortSignal): Promise<unknown> {
@@ -310,7 +329,7 @@ export class SandboxSpace {
     const withdraw = issuePluginCaller(caller, heldPermissions(manifest, context.grants), permission => context.grants.includes(permission) && this.#active, true);
     member.releases.push(() => { withdraw(); lifetime.abort(); });
     const actions = pluginHostActions(context, manifest, { client: this.#client, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, assertActive, pluginCaller: caller,
-      dependencyCheck: reference => this.#actions.registry.descriptor(reference, this.#partition, () => true) ? { available: true }
+      dependencyCheck: reference => this.#here(this.#actions.registry.descriptor(reference, this.#partition, () => true)) ? { available: true }
         : { available: false, code: "actions.dependency_missing", reason: "Not in this sandbox", text_key: "common.error.unavailable" } });
     member.page = pluginPageActions(manifest, context, { client: this.#client, actions, caller, provider: context.provider_id });
     const services: Record<string, unknown> = { actions, storage: this.#storage.forPlugin(context, manifest), interaction: pluginInteraction, retrieval: pluginRetrieval(assertActive) };
@@ -344,6 +363,7 @@ export class SandboxSpace {
       services.database = database.client;
       member.releases.push(() => database.close());
     }
+    if (this.options.copyOf) watchServices(services, name => { this.#lacked.add(name); });
     return services;
   }
 

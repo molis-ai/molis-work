@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxDraftRef, StudioQaBrowserPort, StudioSandboxPort } from "./actions.js";
 import type { StudioRequirement } from "./qa.js";
 
 // Only the lead sets the required entry point. The verifier supplies inputs and expectations, never the measured values.
-export const verificationRoute = { enum: ["action", "saved", "table", "page", "page_saved", "layout", "person"],
-  description: "Use action for an API result, saved for a write followed by a read after reopening, table for repeating the supplied import and reopening, page for a control, page_saved for a control followed by reopening and reading back, layout for measurable appearance, person for personal judgment." } as const;
+export const verificationRoute = { enum: ["action", "saved", "refused", "table", "page", "page_saved", "layout", "person"],
+  description: "Use action for an API result, saved for a write followed by a read after reopening, refused for what has to be turned down and leave nothing behind, table for repeating the supplied import and reopening, page for a control, page_saved for a control followed by reopening and reading back, layout for measurable appearance, person for personal judgment." } as const;
 export type VerificationRoute = typeof verificationRoute.enum[number];
 
 const name = { type: "string", minLength: 1 } as const;
@@ -15,11 +16,14 @@ export const exercise = { type: "array", minItems: 1, items: { type: "object", a
   checks: { type: "array", minItems: 1, items: { type: "object", properties: {
     path: { type: "array", items: name, description: "Keys from the output. Use [] for the whole value, or length on a list." }, equals: {},
   }, required: ["path", "equals"] } },
+  refused: { ...name, description: "For an invoke of a requirement checked by refused, in place of checks: the error code the plugin's own action gives, or actions.input_invalid where the input its Manifest declares does not take it." },
   node: name, keys: { type: "array", minItems: 1, items: name },
-  shows: { ...name, description: "A complete visible text label, not a substring. For click or press it must appear as a result of this step." },
+  shows: { ...name, description: "All the words of one element or line as the last look gives them, never a part. For click or press they come with this step, on the page or in what it says outside it." },
+  hides: { ...name, description: "For click or press, in place of shows: the words that are on the page before this step and nowhere on it afterwards." },
 }, required: ["kind"] } } as const;
 
 export type Exercise = InferActionInput<{ type: "object"; properties: { run: typeof exercise }; required: ["run"] }>["run"];
+type Step = Exercise[number];
 export const STUDIO_LAYOUT_WIDTHS = [320, 390, 600, 1024, 1440] as const;
 export interface LayoutSample {
   readonly width: number;
@@ -28,7 +32,7 @@ export interface LayoutSample {
   readonly issues: readonly string[];
 }
 export interface Observation {
-  readonly kind: Exercise[number]["kind"];
+  readonly kind: Step["kind"];
   readonly ok: boolean;
   readonly capability_id?: string;
   readonly plugin_uuid?: string;
@@ -41,8 +45,13 @@ export interface Observation {
   /** Keep cardinality differences and check positions, never the returned rows or personal fields. */
   readonly counts?: readonly { expected: number; actual: number }[];
   readonly mismatches?: readonly number[];
+  /** The code the call was to be turned down with and, where its declared input did that, which fields by which rule. */
+  readonly refused?: string;
+  readonly fields?: readonly { readonly path: string; readonly rule: string }[];
   readonly rows?: number;
   readonly kept?: number;
+  /** Tables the person gave that this build no longer takes. */
+  readonly left_out?: number;
   readonly layout?: readonly LayoutSample[];
 }
 
@@ -50,35 +59,64 @@ export interface Verification {
   readonly instance: string;
   readonly steps: readonly Observation[];
 }
+/** `problem` is told to QA and never kept: what a step ran into or, with `unfit`, why the run settles nothing either way. */
+export interface Verified { readonly steps: readonly Observation[]; readonly problem?: string; readonly unfit?: true }
 
-export function validateExercise(need: StudioRequirement, run: Exercise, reject: (detail: string) => Error): void {
-  const last = run.at(-1);
-  const { via } = need;
-  if (!last || via === "person") throw reject("A direct pass needs a runnable check, and personal judgment stays with the person");
-  if (via === "layout") {
-    if (run.length !== 1 || last.kind !== "layout" || !last.shows?.trim()) throw reject("Identify the content to check on the rendered page");
-    return;
+type Actions = NonNullable<PluginManifest["actions"]>;
+const isOwn = (step: Step): boolean => step.kind === "invoke" && !step.plugin_uuid;
+const does = (actions: Actions, id: string | undefined, operation: "query" | "command"): boolean => actions.some(one => one.capability_id === id && one.operation === operation);
+
+/** What is wrong with a run as it is written, for QA to write another; nothing of it is carried out. `actions`: the build's own. `tables`: there are some to put in. */
+export function wrongWith(need: StudioRequirement, run: Exercise, actions: Actions, tables: boolean): string | undefined {
+  const { via, capability_id: named } = need, first = run[0]!, last = run.at(-1)!;
+  for (const step of run) {
+    if (step.kind === "invoke" && !step.capability_id) return "Name the capability_id of each invoke";
+    if (step.refused && via !== "refused") return "This requirement is not about a refusal: where the call is turned down, it has failed. What has to be refused is a requirement of its own, which the lead sets";
+    if (step.refused && (step.kind !== "invoke" || step.checks)) return "refused stands on an invoke, in place of checks: a call that is turned down answers nothing to check";
+    if (step.kind === "click" && !step.node || step.kind === "press" && !step.keys?.length) return "Give click the node of a control from the last look, and press its keys";
+    if ((step.kind === "click" || step.kind === "press") && !step.shows?.trim() === !step.hides?.trim()) return "Give a control either shows, the words that come, or hides, the words that go";
   }
-  const page = via === "page" || via === "page_saved";
-  const durable = via === "saved" || via === "page_saved" || via === "table";
-  const first = run[0]!;
-  if (page && (first.kind !== "click" && first.kind !== "press" || !first.shows?.trim()
-    || (first.kind === "click" ? !first.node : !first.keys?.length))) throw reject("Use a control from the last look and name a new visible result");
-  if (via === "page" && run.length !== 1) throw reject("A page check must observe the result of the control itself");
-  if (page && need.capability_id && first.capability_id && need.capability_id !== first.capability_id) throw reject("Test the agreed page action");
-  if ((via === "page_saved" || via === "table") && run.length !== 3) throw reject("Reopen and read back immediately without intervening writes");
-  if (via === "table" && first.kind !== "tables") throw reject("Repeat the import in the seeded sandbox first");
-  const start = page || via === "table" ? 1 : 0;
-  if (durable && (run.length < 3 || run.at(-2)?.kind !== "reopen")) throw reject("Write first, reopen on the same data and read the result back");
-  if (via !== "page" && (last.kind !== "invoke" || !last.checks?.length)) throw reject("Check the final action output against an independent expectation");
-  for (let index = start; index < run.length; index++) {
-    if (durable && index === run.length - 2) continue;
-    const step = run[index]!;
-    if (step.kind !== "invoke" || !step.capability_id) throw reject("Name a sandbox action for each invocation");
+  if (named && (via === "saved" || via === "page_saved") && !does(actions, named, "command")) return `This requirement names ${named}, which is no command of this draft and so writes nothing: have the lead name the one that does`;
+  const kinds = run.map(({ kind }) => kind === "press" ? "click" : kind).join(" ");
+  switch (via) {
+    case "person": return "Personal judgment stays with the person: record it as unverifiable and say what they are to look at";
+    case "layout": return kinds !== "layout" || !last.shows?.trim() ? "Checked by layout: one layout step with shows, the words that have to be readable" : undefined;
+    case "page": return kinds !== "click" ? "Checked by page: one click or press, which shows what came of the control itself" : wrongControl(need, first);
+    case "action":
+      if (run.some(({ kind }) => kind !== "invoke") || !last.checks) return "Checked by action: invoke steps, and the last with checks";
+      return run.some(isOwn) ? wrongAction(need, run) : "Test this draft, not only a plugin beside it";
+    case "refused": {
+      const reads = kinds.endsWith(" reopen invoke"), turned = reads ? run.slice(0, -2) : run;
+      if (turned.some(({ kind, refused }) => kind !== "invoke" || !refused)) return "Checked by refused: one or more invokes with refused and then, to show that nothing was kept, reopen and an invoke that reads. Put what they need in place beforehand";
+      if (!turned.some(isOwn)) return "Test this draft, not only a plugin beside it";
+      // What its declared input stops never reaches the plugin's code; whatever that code refuses, it may have kept before.
+      const writes = turned.find(step => isOwn(step) && step.refused !== "actions.input_invalid" && does(actions, step.capability_id, "command"));
+      if (!reads && writes && actions.some(({ operation }) => operation === "query")) return `${writes.capability_id} can write, and may have kept what it then refused: after it reopen, then invoke a query of this draft with checks for exactly what was there before`;
+      return wrongAction(need, turned) ?? (reads ? wrongRead(last, actions) : undefined);
+    }
+    case "table":
+      if (kinds !== "tables reopen invoke") return "Checked by table: tables, reopen, then an invoke that reads, with nothing in between";
+      if (!tables) return "No table was given to this draft that it could put in";
+      return wrongRead(last, actions) ?? wrongAction(need, run);
+    case "page_saved":
+      if (kinds !== "click reopen invoke") return "Checked by page_saved: one click or press, reopen, then an invoke that reads, with nothing in between";
+      if (!does(actions, named ?? first.capability_id, "command")) return "Name on the control the capability_id of the command the page calls to save";
+      return wrongControl(need, first) ?? wrongRead(last, actions);
+    case "saved": {
+      if (run.length < 3 || run.at(-2)!.kind !== "reopen" || run.some(({ kind }, at) => kind !== "invoke" && at !== run.length - 2)) return "Checked by saved: invoke the write, reopen, then an invoke that reads, with nothing after the reopening but that";
+      const writes = run.slice(0, -2).filter(step => isOwn(step) && does(actions, step.capability_id, "command")), other = named && writes.find(step => step.capability_id !== named);
+      if (!writes.some(step => !named || step.capability_id === named)) return `Call ${named ?? "the command of this draft that writes"} before you reopen it`;
+      if (other) return `This requirement is about ${named}, and what ${other.capability_id} writes could stand for what that one lost: leave it out, and put what the run needs in place beforehand`;
+      return wrongRead(last, actions);
+    }
   }
-  if (!page && via !== "table" && !run.some(step => step.kind === "invoke" && !step.plugin_uuid)) throw reject("Test this draft, not only a peer");
-  if (!page && need.capability_id && !run.some(step => step.kind === "invoke" && !step.plugin_uuid && step.capability_id === need.capability_id)) throw reject("Exercise the action agreed for this requirement");
 }
+const wrongControl = (need: StudioRequirement, { capability_id }: Step): string | undefined =>
+  need.capability_id && capability_id && need.capability_id !== capability_id ? `This requirement is about ${need.capability_id}` : undefined;
+const wrongAction = (need: StudioRequirement, run: Exercise): string | undefined =>
+  need.capability_id && !run.some(step => isOwn(step) && step.capability_id === need.capability_id) ? `This requirement is about ${need.capability_id}: call it` : undefined;
+const wrongRead = (last: Step, actions: Actions): string | undefined =>
+  !last.checks || !isOwn(last) || !does(actions, last.capability_id, "query") ? "End with a query of this draft that reads what it keeps, with checks" : undefined;
 
 /** Exact values and ordered lists. No evaluation of model-supplied expressions or access through prototypes. */
 function compare(output: unknown, path: readonly string[], expected: unknown, counts: { expected: number; actual: number }[]): boolean {
@@ -91,56 +129,91 @@ function compare(output: unknown, path: readonly string[], expected: unknown, co
   return value !== undefined && isDeepStrictEqual(value, expected);
 }
 
-export async function verify(need: StudioRequirement, run: Exercise, own: SandboxDraftRef, sandbox: StudioSandboxPort, browser: () => StudioQaBrowserPort,
-  current: () => void, progress: (steps: Observation[]) => void, signal?: AbortSignal): Promise<Observation[]> {
-  const steps: Observation[] = [];
-  for (const step of run) {
+/** What a run is carried out on. `current` throws once the call, the build or the sandbox is another one; `started` false leaves the sandbox out of it. */
+export interface VerificationGround {
+  readonly own: SandboxDraftRef;
+  readonly sandbox: StudioSandboxPort;
+  readonly browser: () => StudioQaBrowserPort;
+  current(started?: boolean): void;
+  progress(steps: readonly Observation[]): void;
+  readonly signal?: AbortSignal | undefined;
+}
+
+export async function verify(need: StudioRequirement, run: Exercise, { own, sandbox, browser, current, progress, signal }: VerificationGround): Promise<Verified> {
+  const steps: Observation[] = [], unfit = (problem: string): Verified => ({ steps, problem, unfit: true });
+  const ask = async ({ capability_id, plugin_uuid, input = {}, checks = [] }: Step) => {
+    const { ok, output, error } = await sandbox.invoke(own, { capability_id: capability_id!, ...(plugin_uuid ? { provider_id: plugin_uuid } : {}), input }, signal);
+    const counts: { expected: number; actual: number }[] = [];
+    return { ok, error, counts, mismatches: ok ? checks.flatMap(({ path, equals }, index) => compare(output, path, equals, counts) ? [] : [index + 1]) : [] };
+  };
+  current();
+  const refusal = need.via === "refused";
+  if (need.via === "saved" || need.via === "page_saved" || refusal && run.at(-2)?.kind === "reopen") {
+    // What is there before is half of what a read afterwards proves: a write has to change it, and what is refused must not.
+    const { ok, mismatches } = await ask(run.at(-1)!), already = ok && !mismatches.length;
     current();
-    const { kind, capability_id, plugin_uuid, checks = [] } = step;
-    let observation: Observation;
+    if (!refusal && already) return unfit("All that the last read expects holds before the write already, so it would pass with nothing written: write something that is not there yet, or expect what the write changes, such as one more");
+    if (refusal && !already) return unfit(`What is refused leaves all as it is, so what the last read expects has to hold before it already, and ${ok ? `expectation ${mismatches.join(", ")} does not hold` : "it does not answer"}: expect what is there now`);
+  }
+  for (const [index, step] of run.entries()) {
+    current();
+    const { kind, capability_id, plugin_uuid, checks } = step, at = `Step ${index + 1}, ${capability_id ?? kind}`;
+    let observation: Observation, problem: string | undefined;
     if (kind === "invoke") {
-      const answer = await sandbox.invoke(own, { capability_id: capability_id!, ...(plugin_uuid ? { provider_id: plugin_uuid } : {}), input: step.input ?? {} }, signal);
-      const counts: { expected: number; actual: number }[] = [], mismatches: number[] = [];
-      if (answer.ok) checks.forEach(({ path, equals }, index) => {
-        if (!compare(answer.output, path, equals, counts)) mismatches.push(index + 1);
-      });
-      observation = { kind, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}), completed: answer.ok,
-        checks: checks.length, matched: answer.ok ? checks.length - mismatches.length : 0, ok: answer.ok && !mismatches.length,
-        ...(counts.length ? { counts } : {}), ...(mismatches.length ? { mismatches } : {}) };
+      const { ok, error, counts, mismatches } = await ask(step), called = { kind, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}), completed: ok };
+      const whose = error?.refused_by === "beside" ? ", a code that a plugin beside this draft refuses with as well, so that the draft may only have handed it on: it needs one of its own" : error?.refused_by ? "" : ", which is no refusal of the plugin's own";
+      const said = error && `${error.code}${whose}${error.fields?.length ? ` (${error.fields.map(({ path, rule }) => `${path} ${rule}`).join(", ")})` : ""}: ${error.stack ?? error.text}`;
+      if (step.refused) {
+        const right = !ok && (error?.refused_by === "plugin" || error?.refused_by === "declaration") && error.code === step.refused;
+        observation = { ...called, refused: step.refused, ...(error?.fields ? { fields: error.fields } : {}), ok: right };
+        if (!right) problem = ok ? `${at} took what it was to refuse with ${step.refused}` : `${at} was to be refused with ${step.refused}, and was with ${said}`;
+      } else {
+        observation = { ...called, checks: checks?.length ?? 0, matched: ok ? (checks?.length ?? 0) - mismatches.length : 0, ok: ok && !mismatches.length,
+          ...(counts.length ? { counts } : {}), ...(mismatches.length ? { mismatches } : {}) };
+        if (!ok) problem = `${at} did not go through: ${said}`;
+      }
     } else if (kind === "tables") {
       const placed = await own.tables?.place((capability_id, input) => {
         current();
         return sandbox.invoke(own, { capability_id, input }, signal);
       }, signal, true) ?? [];
-      const rows = placed.reduce((sum, sheet) => sum + sheet.given, 0);
-      const ok = rows > 0 && placed.every(sheet => !sheet.problem && sheet.kept !== undefined);
-      observation = { kind, rows, ok, ...(ok ? { kept: placed.reduce((sum, sheet) => sum + sheet.kept!, 0) } : {}) };
+      const taken = placed.filter(sheet => !sheet.left_out), out = placed.length - taken.length, rows = taken.reduce((sum, sheet) => sum + sheet.given, 0);
+      const ok = rows > 0 && taken.every(sheet => !sheet.problem && sheet.kept !== undefined);
+      observation = { kind, rows, ok, ...(ok ? { kept: taken.reduce((sum, sheet) => sum + sheet.kept!, 0) } : {}), ...(out ? { left_out: out } : {}) };
+      if (!ok) problem = `${at}: ${placed.flatMap(({ sheet, problem, left_out }) => problem ?? left_out ? [`${sheet}: ${problem ?? left_out}`] : []).join("\n") || "there was not a row to put in"}`;
     } else if (kind === "reopen") {
-      observation = { kind, ok: await sandbox.reopen(own, signal) };
+      const failed = await sandbox.reopen(own, signal);
+      observation = { kind, ok: !failed };
+      if (failed) problem = `${at}: the plugin does not start again on what it kept: ${failed.stack ?? failed.text}`;
     } else {
       const preview = await sandbox.preview(own, signal);
       current();
       const call = { locale: own.locale, ...(signal ? { signal } : {}) };
-      if (!preview.ok || !preview.preview_url || !preview.has_client) observation = { kind, ok: false };
-      else if (kind === "layout") {
+      if (!preview.ok || !preview.preview_url || !preview.has_client) {
+        observation = { kind, ok: false };
+        problem = `${at}: there is no page: ${preview.problems.map(({ stack, text }) => stack ?? text).join("\n") || "src/client.ts is missing"}`;
+      } else if (kind === "layout") {
         const layout = await browser().measure(own, preview.preview_url, step.shows!, call);
+        if (!layout) return unfit(`Nothing a person can read on the page says just "${step.shows}": take all the words of one element or line from the last look`);
         const complete = layout.length === STUDIO_LAYOUT_WIDTHS.length * 2 && STUDIO_LAYOUT_WIDTHS.every(width =>
           ["light", "dark"].every(theme => layout.some(sample => sample.width === width && sample.theme === theme && !sample.issues.length)));
         observation = { kind, layout, ok: complete };
       } else {
         const control = kind === "click" ? { action: kind, node: step.node! } as const : { action: kind, keys: step.keys! } as const;
-        const check = () => browser().check(own, preview.preview_url!, control, step.shows!, call);
-        const action = need.capability_id ?? capability_id;
-        if (action) {
-          const { visible, completed } = await sandbox.observePage(own, action, check);
-          observation = { kind, visible, completed, capability_id: action, ok: visible && completed };
-        } else observation = { kind, ok: await check() };
+        const words = (step.shows ?? step.hides)!, goes = step.hides !== undefined, action = need.capability_id ?? capability_id;
+        let came = "unmet" as Awaited<ReturnType<StudioQaBrowserPort["check"]>>;
+        const check = async () => (came = await browser().check(own, preview.preview_url!, control, { words, ...(goes ? { goes } : {}) }, call)) === "met";
+        const { visible, completed } = action ? await sandbox.observePage(own, action, check) : { visible: await check(), completed: true };
+        if (came === "already") return unfit(`"${words}" ${goes ? "was not on the page" : "was there"} before the control was used, which was therefore left alone: name words that ${goes ? "go" : "come"} with it`);
+        observation = { kind, visible, ...(action ? { completed, capability_id: action } : {}), ok: visible && completed };
+        if (!visible) problem = `${at}: the control was used, and "${words}" ${goes ? "stayed on the page" : "did not come where a person can read it"}`;
+        else if (!completed) problem = `${at}: the control was used, and the page did not get ${action} done with it`;
       }
     }
-    current();
+    current(kind !== "reopen" || observation.ok);
     steps.push(observation);
     progress(steps);
-    if (!observation.ok) break;
+    if (!observation.ok) return { steps, ...(problem ? { problem } : {}) };
   }
-  return steps;
+  return { steps };
 }

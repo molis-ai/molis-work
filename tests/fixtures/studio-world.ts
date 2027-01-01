@@ -101,7 +101,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     running: ref => sandboxes.get(keyOf(ref)) ?? null,
     instance: ref => sandboxes.has(keyOf(ref)) ? keyOf(ref) : null,
     observePage: async () => { throw new Error("Unexpected page check"); },
-    reopen: async ref => sandboxes.has(keyOf(ref)),
+    reopen: async () => null,
     clear: async build_uuid => { for (const key of [...sandboxes.keys()]) if (key.startsWith(build_uuid)) { cleared.push(key); sandboxes.delete(key); } },
   };
   const attachments = pluginStudioAttachments(home);

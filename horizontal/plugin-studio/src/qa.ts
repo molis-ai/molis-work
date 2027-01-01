@@ -108,16 +108,19 @@ export class StudioQa {
     return steps.length > 0 && steps.every(step => step.ok && step.kind === "invoke" && !step.plugin_uuid);
   }
 
-  /** Replace an older pass immediately. An interrupted run leaves its completed steps, never a pass. */
+  /** Replace an older pass immediately. An interrupted run leaves its completed steps, never a pass. One that settled nothing is withdrawn, and what was found before stands. */
   begin(buildUuid: string, version: string, session: string, requirement: string, instance: string) {
     const id = this.db(({ writer }) => writer.prepare(`INSERT INTO plugin_studio_qa_records
       (build_uuid, requirement_id, version, result, evidence, session_id, created_at, verification)
       VALUES (?, ?, ?, 'checking', '', ?, ?, ?)`).run(buildUuid, requirement, version, session, this.now().toISOString(), JSON.stringify({ instance, steps: [] })).lastInsertRowid);
-    return (verification: Verification, final?: { result: "passed" | "failed"; evidence: string }) => this.db(({ writer }) => {
-      writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
-        WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
-        .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
-    });
+    return {
+      keep: (verification: Verification, final?: { result: "passed" | "failed"; evidence: string }) => this.db(({ writer }) => {
+        writer.prepare(`UPDATE plugin_studio_qa_records SET result = ?, evidence = ?, verification = ?
+          WHERE record_id = ? AND build_uuid = ? AND requirement_id = ? AND version = ? AND session_id = ? AND result = 'checking'`)
+          .run(final?.result ?? "checking", final?.evidence ?? "", JSON.stringify(verification), id, buildUuid, requirement, version, session);
+      }),
+      withdraw: () => this.db(({ writer }) => { writer.prepare("DELETE FROM plugin_studio_qa_records WHERE record_id = ? AND build_uuid = ? AND result = 'checking'").run(id, buildUuid); }),
+    };
   }
 
   /** Each build QA checked, in the order it did: the first is what the team handed over by itself, each later one is what came of sending it back. */

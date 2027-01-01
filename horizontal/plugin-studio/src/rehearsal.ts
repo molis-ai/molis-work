@@ -10,9 +10,9 @@ import type { StudioSandboxProblem } from "./actions.js";
 export const STUDIO_REHEARSAL_STOPS = ["start-failed", "rows-left", "row-came-back", "restart-changed", "no-room", "not-tried"] as const;
 /** What is different: for the person to look at, and for the team to change where nobody asked for it. */
 export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-gone", "entry-came-back", "old-table-written", "columns-undone",
-  "row-refused", "reminder-refused", "import-refused", "no-way-back"] as const;
+  "row-refused", "reminder-refused", "import-refused", "import-forgotten", "no-way-back"] as const;
 /** What the platform could not find out, or not whole. */
-export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "installed-unreadable", "installed-does-not-start", "start-untold", "deletion-untold", "files-left-out"] as const;
+export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "import-untold", "installed-unreadable", "installed-does-not-start", "start-untold", "deletion-untold", "files-left-out"] as const;
 /** What is said for whoever wants to know and holds up nothing: a read the installed version does not answer either (S-plugin-trial). */
 export const STUDIO_REHEARSAL_NOTES = ["read-unanswered"] as const;
 export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number] | typeof STUDIO_REHEARSAL_UNTOLD[number] | typeof STUDIO_REHEARSAL_NOTES[number];
@@ -33,17 +33,20 @@ export interface StudioRehearsalFinding {
 /** One of the spaces the plugin keeps something in, by its place among them: its name is the person's. */
 export interface StudioRehearsedSpace {
   readonly place: number;
+  /** The plugin does not run there while the person is only trying it. It will once they keep it, so what is found there is told, and holds up nothing now. */
+  readonly held_back?: true;
   /** How long the new version took to start there, everything it copies included. */
   readonly started_ms?: number;
   readonly findings: readonly StudioRehearsalFinding[];
 }
 
 export interface StudioRehearsal {
-  /** Nothing stands in its way in any space. */
+  /** Nothing stands in its way in any space it runs in. */
   readonly ok: boolean;
   /** And all of it was found to be as it was: only then may it take a trial's place with nobody pressing (S-plugin-trial). */
   readonly alike: boolean;
-  readonly problems: readonly StudioSandboxProblem[];
+  /** The first of what was found where it runs, and the first of what was found where it is held back. */
+  readonly problems: readonly (StudioSandboxProblem & { readonly held_back?: true })[];
   readonly spaces: readonly StudioRehearsedSpace[];
 }
 

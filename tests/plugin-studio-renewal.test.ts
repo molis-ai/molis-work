@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, studioQaVerdict, type StudioSpeaker, type StudioLayoutSample, type PluginStudioPorts, type SandboxDraftRef, type StudioQaState, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioQa, studioQaVerdict, type StudioSpeaker, type StudioLayoutSample, type PluginStudioPorts, type SandboxDraftRef, type StudioQaProblem, type StudioQaState, type StudioRenewal, type StudioRound } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { writeExpenses } from "./fixtures/studio-expenses.js";
@@ -66,6 +66,10 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
       assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
     },
     version: () => drafts.version(build_uuid)!, finish: () => { finished(); }, over: () => over,
+    /** What an outside tool asked for is done: that is read from the files, a moment after the end of the work is told. */
+    theirsDone: async () => { for (const end = Date.now() + 10_000; drafts.elsewhere(build_uuid);) { assert.ok(Date.now() < end, "what the outside tool asked for is done"); await new Promise(resolve => setImmediate(resolve)); } },
+    /** Writes a line that leaves the build as it was. */
+    remark: async () => { const before = drafts.version(build_uuid); await appendFile(join(drafts.folders(build_uuid).draft, "src/index.ts"), "\n// Said for whoever reads it.\n"); assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true); assert.equal(drafts.version(build_uuid), before); },
     installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
 }
 /** Lets what was started after the answer come to where it would have acted. */
@@ -126,9 +130,9 @@ test("the person reads what QA ran by the names of its actions in their language
   } }), { build_uuid, requirement_id } = h;
   const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
   const names = async (audience: "user" | "agent", locale = "en") => (await h.call<StudioQaState>("requirements.get", { build_uuid }, audience, locale)).requirements[0]!.verification?.steps.map(({ action }) => action);
-  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add")] }, { result: "passed", evidence: "" });
+  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add")] }, { result: "passed", evidence: "" });
   assert.deepEqual([await names("user", "zh"), await names("user"), asked], [["记一笔"], ["Add one"], []], "the others are looked up only where one of theirs was called");
-  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
+  h.qa.begin(build_uuid, h.version(), "qa", requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo), step("todo.list", todo), step("expenses.gone"), { kind: "reopen", ok: true }] }, { result: "passed", evidence: "" });
   assert.deepEqual(await names("user"), ["Add one", "Add a to-do", "List to-dos", undefined, undefined]);
   assert.ok((await names("agent"))!.every(name => name === undefined));
 });
@@ -138,7 +142,7 @@ test("where the others' names cannot be looked up, the person reads the record a
   let meanwhile = () => {};
   const h = await studio(t, { names: { made: () => ({ titles: { "expenses.add": "Add one" } }), actions: async () => { meanwhile(); throw new Error("The directory is closing"); }, elsewhere: () => [] } }), input = { build_uuid: h.build_uuid };
   const step = (capability_id: string, plugin_uuid?: string) => ({ kind: "invoke" as const, ok: true, completed: true, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}) });
-  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i")({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
+  h.qa.begin(h.build_uuid, h.version(), "qa", h.requirement_id, "i").keep({ instance: "i", steps: [step("expenses.add"), step("todo.create", todo)] }, { result: "passed", evidence: "" });
   const [one] = (await h.call<StudioQaState>("requirements.get", input)).requirements;
   assert.deepEqual([one!.result, one!.verification!.steps.map(({ action }) => action)], ["passed", ["Add one", undefined]]);
   meanwhile = () => taken.abort();
@@ -156,13 +160,17 @@ test("a version that shows anything otherwise on the copy waits for the person's
 });
 
 test("whoever makes a version hears that it cannot take the other one's place as they test it, once for each version", async t => {
-  const h = await studio(t, { rehearsal: { ok: false, reason: "expenses.list no longer reads" } }), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
+  const given = { trial: true, rehearsal: { ok: false, reason: "expenses.list no longer reads" } }, h = await studio(t, given), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
   assert.partialDeepStrictEqual((await tested()).replaces, { ok: false, problems: [{ text: "expenses.list no longer reads" }] });
   await tested();
   assert.deepEqual(h.done, ["rehearsed"]);
   await h.change();
   await tested();
   assert.deepEqual(h.done, ["rehearsed", "rehearsed"]);
+  // Kept since, it runs in spaces where what was found held up nothing.
+  given.trial = false;
+  await tested();
+  assert.deepEqual(h.done, ["rehearsed", "rehearsed", "rehearsed"]);
 });
 
 test("one that asks for more waits for the person's sheet; another build leaves that behind", async t => {
@@ -182,10 +190,11 @@ test("what the person keeps for good is replaced by nobody but them", async t =>
   assert.deepEqual(h.done, []);
 });
 
-test("what an outside tool asked for is made and checked, and waits for the person to put it in, whatever they say afterwards", async t => {
+test("what an outside tool asked for is made and checked, and waits for the person to put it in, whatever they say afterwards", { timeout: 60_000 }, async t => {
   const h = await studio(t), waits = async (why: string) => {
     h.record("passed");
     h.finish();
+    await h.theirsDone();
     await later();
     assert.deepEqual(h.done, [], why);
     assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: null }, "the page offers it");
@@ -195,7 +204,13 @@ test("what an outside tool asked for is made and checked, and waits for the pers
   await waits("nobody asked for it here");
   await h.call("session.send", { build_uuid: h.build_uuid, text: "How is it going?" });
   await waits("a question of theirs does not make it theirs");
+  // Done is done where a comment more was built into the same version, too: the next work is the person's own.
+  await h.call("session.send", { build_uuid: h.build_uuid, text: "Say what it is for" }, "mcp");
+  await h.change();
+  await h.remark();
+  await waits("it is the outside tool's all the same");
   // What is made for their own words is.
+  await h.call("session.send", { build_uuid: h.build_uuid, text: "Change it again" });
   await h.change();
   h.record("passed");
   h.finish();
@@ -307,7 +322,7 @@ test("a version that would leave the person's rows behind is built and answered 
 
 test("114-2 QA cannot replace a page action with startup or a server call, or certify another sandbox", async t => {
   const h = await studio(t), { build_uuid, qa } = h, version = h.version();
-  let instance = "first", loseOnRestart = false, clicked = false, rows: number[] = [], layout: StudioLayoutSample[] = [];
+  let instance = "first", loseOnRestart = false, clicked = false, writes = false, rows: number[] = [], layout: StudioLayoutSample[] = [];
   const gate = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   const unused = async (): Promise<never> => { throw new Error("Unexpected sandbox action"); };
   h.reviewing({
@@ -321,11 +336,11 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
         if (call.capability_id === "wait") { gate.resolve(); await resume.promise; }
         return { ok: true, output: { rows, private: "not part of the report" }, invalidated: [] };
       },
-      reopen: async () => { if (loseOnRestart) rows = []; return true; },
+      reopen: async () => { if (loseOnRestart) rows = []; return null; },
     }),
     browser: () => ({
       act: unused, look: unused, download: unused, clear: unused, viewOf: () => null, measure: async () => layout,
-      check: async (_own, _address, step, shows) => { assert.equal(step.node, "node_add"); assert.equal(shows, "Recorded"); return clicked; },
+      check: async (_own, _address, step, change) => { assert.equal(step.node, "node_add"); assert.deepEqual(change, { words: "Recorded" }); if (writes) rows.push(2956); return clicked ? "met" : "unmet"; },
     }),
   });
   const needs = qa.save(build_uuid, [
@@ -336,15 +351,21 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
     { via: "person", statement: "I like how it feels", expected: "I confirm it" },
     { via: "page_saved", capability_id: "expenses.add", statement: "Save from the page", expected: "The amount survives reopening" },
   ]);
-  const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState>("qa.record", { build_uuid, version, findings: [
+  const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState & { problems?: StudioQaProblem[] }>("qa.record", { build_uuid, version, findings: [
     { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },
   ] }, "agent");
   const refused = { code: "plugin_builder.qa_unfounded" };
+  /** It is answered why, and what stood before stands. */
+  const unrecorded = async (index: number, run?: object[], extra?: object) => {
+    const before = qa.state(build_uuid, version).requirements[index], { problems } = await record(index, run, extra);
+    assert.deepEqual([problems?.length, problems?.[0]?.requirement_id, problems?.[0]?.recorded], [1, needs[index]!.requirement_id, false]);
+    assert.deepEqual(qa.state(build_uuid, version).requirements[index], before);
+  };
   const read = { kind: "invoke", capability_id: "expenses.list", checks: [{ path: ["rows", "length"], equals: 1 }, { path: ["rows"], equals: [2956] }] };
-  await assert.rejects(record(0), refused);
-  await assert.rejects(record(0, [read]), refused);
-  await assert.rejects(record(4, [read]), refused);
-  await assert.rejects(record(1, [read, { kind: "reopen" }, read]), refused);
+  await unrecorded(0);
+  await unrecorded(0, [read]);
+  await unrecorded(4, [read]);
+  await unrecorded(1, [read, { kind: "reopen" }, read]);
   const press = [{ kind: "click", node: "node_add", shows: "Recorded" }];
   assert.equal((await record(0, press)).requirements[0]!.result, "failed");
   clicked = true;
@@ -354,19 +375,23 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   assert.equal(ok.result, "passed");
   assert.deepEqual(ok.verification?.steps.map(step => step.kind), ["invoke", "reopen", "invoke"]);
   assert.ok(!JSON.stringify(ok).includes("not part of the report"));
-  const duplicated = (await record(1, save)).requirements[1]!;
+  await unrecorded(1, save);
+  rows = [];
+  const duplicated = (await record(1, [save[0]!, ...save])).requirements[1]!;
   assert.equal(duplicated.result, "failed", "duplicating a row cannot pass");
   assert.deepEqual(duplicated.verification?.steps.at(-1)?.counts, [{ expected: 1, actual: 2 }]);
   assert.deepEqual(duplicated.verification?.steps.at(-1)?.mismatches, [1, 2]);
   loseOnRestart = true;
   assert.equal((await record(1, save)).requirements[1]!.result, "failed", "a successful write that disappears cannot pass");
-  await assert.rejects(record(5, [...press, ...save]), refused, "a tester cannot supply a missing write");
+  // A tester cannot supply a missing write.
+  await unrecorded(5, [...press, ...save]);
   const confirm = [...press, { kind: "reopen" }, read];
   const disconnected = (await record(5, confirm)).requirements[5]!;
   assert.equal(disconnected.result, "failed", "the label changed without a page write");
   assert.deepEqual(disconnected.verification?.steps.map(step => [step.visible, step.completed]), [[true, false]]);
   loseOnRestart = false;
-  rows = [2956];
+  writes = true;
+  rows = [];
   assert.equal((await record(5, confirm)).requirements[5]!.result, "passed");
   rows = [];
   const visual = [{ kind: "layout", shows: "Total" }];
@@ -379,7 +404,7 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   const bad = (await record(2, visual)).requirements[2]!;
   assert.equal(bad.result, "failed");
   assert.deepEqual(bad.verification?.steps[0]?.layout, layout);
-  await assert.rejects(record(2, undefined, { result: "unverifiable" }), refused);
+  await unrecorded(2, undefined, { result: "unverifiable" });
   assert.equal(qa.state(build_uuid, version).requirements[2]?.result, "failed");
   const earlier = await record(3, [{ ...read, checks: [{ path: ["rows"], equals: [] }] }]);
   assert.equal(earlier.requirements[3]?.result, "passed");

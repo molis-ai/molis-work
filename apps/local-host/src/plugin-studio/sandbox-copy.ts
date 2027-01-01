@@ -7,14 +7,15 @@ import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { copySqliteInUse, ensureStorageSpace, ownerFilesBase, pluginLibraryFile, readStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionIdsOnDisk } from "../partition-platform-services.js";
 import { partitionPluginScope, readPartitionReachSync } from "../partition-plugin-scope.js";
+import { pluginsHeldBack } from "../plugin-install-records.js";
 import { copyPersonSettings } from "../person-settings/index.js";
 
 // The copy a version is tried on before it takes the installed one's place (S-studio-sandbox-contained): a Home of its own in the sandbox's
 // temporary folder, with what one plugin keeps in one space of the person's and nothing else of theirs. It is laid out as a Home is, so what
 // opens a library, a file, a setting or a due entry of an installed plugin opens it here too, and finds only the copy.
 
-/** A space in which the plugin keeps something. */
-export interface CopiedSpace { readonly partition_id: string; readonly name: string }
+/** A space in which the plugin keeps something. `held_back`: it does not run there for now (`pluginsHeldBack`). */
+export interface CopiedSpace { readonly partition_id: string; readonly name: string; readonly held_back?: true }
 
 /** A plugin installed on this computer is the same in all of a Home's spaces, by its UUID. */
 interface CopiedPlugin { readonly plugin_uuid: string; readonly install_id: string }
@@ -39,7 +40,7 @@ export function spacesKept(home: string, { plugin_uuid, install_id }: CopiedPlug
     const reach = readPartitionReachSync(home, partition_id);
     if (reach === null || reach?.recycled) return [];
     const { root } = partitionPluginScope(home, partition_id, plugin_uuid, install_id);
-    return present(pluginLibraryFile(root, plugin_uuid)) || present(ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, name: reach?.name ?? "" }] : [];
+    return present(pluginLibraryFile(root, plugin_uuid)) || present(ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, name: reach?.name ?? "", ...(pluginsHeldBack(home, partition_id).has(plugin_uuid) ? { held_back: true as const } : {}) }] : [];
   });
 }
 

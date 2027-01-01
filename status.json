@@ -1,6 +1,6 @@
 {
-  "revision": "3bb980cdb650acc3f6f2bc9133264b131ca8846e",
-  "generatedAt": "2027-01-01T08:49:10Z",
+  "revision": "97f412b2b44204778afc8d54d485e520730a94fd",
+  "generatedAt": "2027-01-01T08:51:30Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9200,7 +9200,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3bb980cdb650acc3f6f2bc9133264b131ca8846e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/97f412b2b44204778afc8d54d485e520730a94fd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10179,10 +10179,6 @@
     {
       "number": 4952,
       "title": "测试：数对话框提交次数时，不把主动帮手的后台请求算进去"
-    },
-    {
-      "number": 4953,
-      "title": "成果的引用读不到时说没读全，不再说成没有引用"
     },
     {
       "number": 4955,

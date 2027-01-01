@@ -62,7 +62,7 @@ export function scheduledTellings(homeDirectory: string, store: Pick<AssistantSt
     // One told of again after a thousand others is looked at again by the plugin, and nothing more.
     if (stood.size > 1000) stood.delete(stood.keys().next().value!);
     if (!before && state === "running") return;
-    partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone" });
+    partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone", state });
     await tellPages(whose, workId);
   };
   return changed => {

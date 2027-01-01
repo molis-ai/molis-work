@@ -190,7 +190,8 @@ const outlineInput = { ...object({ ...identity, read_version: version, text: { .
 type OutlineInput = InferActionInput<typeof outlineInput>;
 const deckResult = { result_subject: { id: "presentation.id", revision: "presentation.version" } } as const;
 const takenBack = { undo: { capability_id: "ppt.restore", input: { id: "presentation.id", version: "revision" } } } as const;
-const recordChange = { invalidates: indexedTopics, ...deckResult }, deckChange = { ...afterWrite, ...deckResult, ...takenBack };
+/** A deck that is new with the call. */
+const recordChange = { invalidates: indexedTopics, result_subject: { ...deckResult.result_subject, made: true } } as const, deckChange = { ...afterWrite, ...deckResult, ...takenBack };
 const pageRequest = object(PAGE_REQUEST_PROPERTIES, []);
 /** One table column a chart can use, and the choice of table a chart is drawn from. */
 const tableChoice = { provider_id: id, item_id: id, group_by: id, value: { type: ["string", "null"], minLength: 1 } } as const;

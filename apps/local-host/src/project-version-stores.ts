@@ -1,6 +1,6 @@
 import { isLibraryKeptVersion, normalizeArtifactMetadata, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
 import type { ArtifactVersionResult, ArtifactsApplicationApi, ProcessItemsApplicationApi, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectTypeDeclared } from "./version-bodies.js";
 import { refreshMissedKeptVersion } from "./publishing-record.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -99,17 +99,22 @@ function assertOnlyBrought(artifacts: ArtifactsApplicationApi, projectId: string
   }
 }
 
+/** Which version of the 成果库 was added or moved on, and where it stands now: every write here of this project's own goes through its journal. */
+export interface ArtifactVersionChange { readonly version_uuid: string; readonly made: boolean; readonly state: "available" | "unavailable" | "archived" }
+const VERSION_STATES: Readonly<Record<string, ArtifactVersionChange["state"]>> = { "artifact.published": "available", "artifact.version_registered": "available", "artifact.unavailable": "unavailable", "artifact.archived": "archived" };
+
 /**
  * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions, the
  * plugin platform and the installed plugins all write through that pair, taken from the runtime (D3); a caller that opens a library
  * of its own for a read opens a pair with it. Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
  * `home`: where the owners that keep their own versions are asked when one is not found by its UUID.
  */
-export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string) => void, home?: string): ProjectVersionStores {
+export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string, change: ArtifactVersionChange) => void, home?: string): ProjectVersionStores {
   const appendEvent: typeof store.appendEvent = event => {
     const cursor = store.appendEvent(event);
     // Publication, archive and availability share this journal. Refresh after the synchronous transaction unwinds.
-    if (artifactChanged && event.objectType === "artifact") queueMicrotask(() => artifactChanged(event.projectId));
+    const state = event.objectType === "artifact" ? VERSION_STATES[event.type] : undefined;
+    if (artifactChanged && state) queueMicrotask(() => artifactChanged(event.projectId, { version_uuid: String(actionDotPathValue(event.payload, "version_uuid")), made: state === "available", state }));
     return cursor;
   };
   const journal = { now: () => clock().toISOString(), appendEvent, eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db) };

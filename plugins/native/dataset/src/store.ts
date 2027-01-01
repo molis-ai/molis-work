@@ -561,7 +561,7 @@ export class DatasetStore {
 
   /** The table's own record; its rows are written by `records`. */
   private write(record: Omit<DatasetTable, "row_count">, insert: boolean): void {
-    this.changes.changed("dataset", record.id);
+    this.changes[insert ? "made" : "changed"]("dataset", record.id);
     if (insert) {
       this.db.run("INSERT INTO datasets (id, title, description, status, columns_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [record.id, record.title, record.description, record.status, JSON.stringify(record.columns), record.created_at, record.updated_at, record.version]);

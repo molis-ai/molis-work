@@ -1,6 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -504,4 +505,107 @@ test("R-46 letting go of a hold early brings every time back to where it was", (
     assert.deepEqual([due.missedAt(owner, "hourly", "2026-12-24T10:00:00.000Z"), due.missedAt(owner, "hourly", "2026-12-24T09:00:00.000Z")], [false, true], "only a time that fell into the hold was not missed");
     assert.deepEqual([due.heldUntil("personal"), due.readyAt(owner, "hourly"), due.readyAt(owner, "work")], [null, "2026-12-24T11:00:00.000Z", "2026-12-24T12:00:00.000Z"]);
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+/** A part of the platform that subscribes, with the clock in hand. */
+function changeRegister(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "due-changes-")), owner = { install_id: "system.looker", plugin_id: "system.looker", partition_id: "p1" };
+  let now = Date.parse("2026-12-20T10:00:00.000Z");
+  const registry = openDueRegistry(home, { now: () => new Date(now) });
+  t.after(() => { registry.close(); rmSync(home, { recursive: true, force: true }); });
+  const minutes = 60_000, of = (id: string, kind = "form", plugin_uuid = "forms") => ({ plugin_uuid, kind, id });
+  return { registry, owner, minutes, of, times: { quiet_ms: 2 * minutes, most_ms: 30 * minutes }, later: (ms: number) => { now += ms; }, at: () => new Date(now).toISOString(),
+    due: () => registry.entries().items.map(entry => entry.due_at),
+    /** What one of its entries is handed now, and that it was. */
+    hand: (key: string) => { const entry = registry.dueNow({}, new Date(now)).due.find(one => one.entry_key === key); if (entry) registry.settle(entry); return entry?.change; },
+    said: (change: { changes?: readonly ObjectChange[] } | undefined) => change?.changes?.map(({ subject, what, state }) => [subject.id, what, state ?? null]) };
+}
+
+test("120-4 every change is in the register once: the platform hears of one object, of one kind or of the project, what happened and where it stands now", t => {
+  const { registry, owner, times, of, later, minutes, hand, said, due } = changeRegister(t);
+  registry.subscribe(owner, "one", { to: of("a"), ...times });
+  registry.subscribe(owner, "kind", { to: { plugin_uuid: "forms", kind: "form" }, ...times });
+  registry.subscribe(owner, "all", { to: "project", ...times });
+  registry.subscribe({ ...owner, partition_id: "p2" }, "elsewhere", { to: "project", ...times });
+  registry.changed("p1", of("b"), [], { made: true, state: "draft", revision: "1" });
+  later(minutes); registry.changed("p1", of("b"), [], { state: "published", revision: "2" });
+  registry.changed("p1", of("a"), [], { state: "closed" });
+  registry.changed("p1", of("t", "task", "todos"), [], { state: "done" });
+  registry.changed("p1", of("b", "question"), [], { gone: true });
+  assert.equal(due().length, 3, "another project hears nothing");
+  later(2 * minutes);
+  assert.deepEqual(said(hand("one")), [["a", "changed", "closed"]]);
+  // Each once, as it is now; the one made since is new, whatever was done to it after.
+  assert.deepEqual(said(hand("kind")), [["b", "made", "published"], ["a", "changed", "closed"]]);
+  assert.deepEqual(said(hand("all")), [["b", "made", "published"], ["a", "changed", "closed"], ["t", "changed", "done"], ["b", "gone", null]]);
+  assert.deepEqual(due(), [], "what was handed over is not handed over again");
+  // Where it stood before is not where it stands now that nobody said.
+  registry.changed("p1", of("a"), [], { state: "open" }); registry.changed("p1", of("a")); later(2 * minutes);
+  assert.deepEqual(said(hand("one")), [["a", "changed", null]]);
+});
+
+test("120-4 a subscription begins at a time or at a version that was read: what changed since is handed over, and what the register cannot tell is said", t => {
+  const { registry, owner, times, of, later, minutes, hand, said, at, due } = changeRegister(t);
+  registry.changed("p1", of("a"), [], { revision: "1" });
+  later(minutes); const began = at();
+  registry.changed("p1", of("b"), [], { revision: "1" }); later(5 * minutes);
+  registry.changed("p1", of("a"), [], { revision: "2" }); later(5 * minutes);
+  registry.subscribe(owner, "now", { to: "project", ...times });
+  registry.subscribe(owner, "time", { to: "project", since: { at: began }, ...times });
+  registry.subscribe(owner, "read", { to: of("a"), since: { revision: "1" }, ...times });
+  registry.subscribe(owner, "newest", { to: of("a"), since: { revision: "2" }, ...times });
+  assert.deepEqual([hand("now"), said(hand("time")), said(hand("read")), hand("newest")], [undefined, [["b", "changed", null], ["a", "changed", null]], [["a", "changed", null]], undefined]);
+  // A version nobody told of, and a time before all that is kept: looked up with the owner once, and then it waits like any other.
+  registry.subscribe(owner, "unknown", { to: of("c"), since: { revision: "7" }, ...times });
+  registry.subscribe(owner, "long ago", { to: of("c"), since: { at: "2026-10-01T00:00:00.000Z" }, ...times });
+  for (const key of ["unknown", "long ago"]) { const change = hand(key); assert.deepEqual([change?.missing, said(change), hand(key)], [true, [], undefined], key); }
+  registry.changed("p1", of("c")); later(2 * minutes);
+  const then = hand("unknown");
+  assert.deepEqual([then?.missing, said(then)], [undefined, [["c", "changed", null]]]);
+  // The same again is no new beginning; begun anew while it was being handed over, what it has still to hear stays its own.
+  registry.subscribe(owner, "time", { to: "project", since: { at: began }, ...times });
+  assert.equal(said(hand("time"))?.length, 1);
+  registry.changed("p1", of("a")); later(2 * minutes);
+  const [handed] = registry.dueNow({}, new Date(at())).due.filter(entry => entry.entry_key === "time");
+  registry.subscribe(owner, "time", { to: { plugin_uuid: "forms", kind: "form" }, since: { at: began }, ...times }); registry.settle(handed!);
+  assert.deepEqual(said(hand("time"))?.map(([id]) => id), ["b", "a", "c"]);
+  for (const since of [{ revision: "1" }]) assert.throws(() => registry.subscribe(owner, "x", { to: "project", since, ...times }), { code: "actions.input_invalid" });
+  assert.ok(due().every(time => time <= at()));
+});
+
+test("S-partition-wake-scope only the platform subscribes to a kind or a project, and nothing of what an object says gets into the register", t => {
+  const { registry, owner, times, of, later, minutes, hand, said } = changeRegister(t), plugin = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
+  for (const to of ["project", { plugin_uuid: "forms", kind: "form" }, of("a")] as const) assert.throws(() => registry.subscribe(plugin, "x", { to, ...times }), { code: "actions.forbidden" });
+  for (const subject of [{ plugin_uuid: "forms", kind: "form" }, { plugin_uuid: "forms" }, {}]) assert.throws(() => registry.watch(plugin, "x", { subject: subject as never, ...times }), { code: "actions.input_invalid" });
+  registry.watch(plugin, "mine", { subject: of("a"), ...times });
+  registry.subscribe(owner, "all", { to: "project", ...times });
+  for (const state of ["小王的报价是三万", "the offer is 30 000", "x".repeat(65), ""]) registry.changed("p1", of("a"), [], { state });
+  registry.changed("p1", of("b"), [], { state: "waiting-input" }); later(2 * minutes);
+  assert.deepEqual(said(hand("all")), [["a", "changed", null], ["b", "changed", "waiting-input"]]);
+  const mine = hand("mine");
+  assert.deepEqual([mine?.others, "changes" in mine!, "missing" in mine!], [true, false, false], "a plugin is told that it changed, and no more");
+});
+
+test("120-4 a great many changes come in parts, none left out; each is kept for 30 days, and longer while somebody has still to hear of it", t => {
+  const { registry, owner, times, of, later, minutes, hand, at } = changeRegister(t), day = 86_400_000;
+  registry.subscribe(owner, "all", { to: "project", ...times });
+  registry.report("p1", Array.from({ length: 1_201 }, (_, index) => ({ subject: of(`f${index}`), made: true }))); later(2 * minutes);
+  const parts = [hand("all"), hand("all"), hand("all"), hand("all")].map(change => change?.changes?.map(({ subject }) => subject.id));
+  assert.deepEqual([parts.map(part => part?.length), new Set(parts.flat()).size], [[500, 500, 201, undefined], 1_202]);
+  const since = (key: string, time: string) => { registry.subscribe(owner, key, { to: "project", since: { at: time }, ...times }); const change = hand(key); registry.cancel(owner, key); return [change?.changes?.length, change?.missing]; };
+  const begun = at(); later(-5 * minutes);
+  const start = at(); later(5 * minutes + 29 * day);
+  registry.changed("p1", of("later"));
+  assert.deepEqual(since("month", start), [500, undefined]);
+  // Held back for longer than that: still handed over.
+  registry.hold("p1", new Date(Date.parse(at()) + 60 * day).toISOString()); later(40 * day);
+  registry.changed("p2", of("other"));
+  registry.hold("p1", null); later(1);
+  assert.deepEqual(hand("all")?.changes?.map(({ subject }) => subject.id), ["later"]);
+  registry.changed("p1", of("newest"));
+  assert.deepEqual(since("gone", begun), [1, true], "what is older is let go of, and it says so");
+  registry.forgetObjects("forms", "p1"); registry.subscribe(owner, "after", { to: "project", since: { at: start }, ...times });
+  assert.deepEqual([hand("after")?.changes, registry.changed("p1", of("x"))], [[], true]);
+  registry.clearPartition("p1");
+  assert.deepEqual([registry.changed("p1", of("x")), registry.entries({ partition_id: "p1" }).items], [false, []]);
 });

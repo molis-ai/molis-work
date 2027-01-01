@@ -54,7 +54,7 @@ const listControls: Command = async (page, button) => {
     button.textContent = uiText.text("common.reading.working");
     try {
       await page.load();
-      if (state.selected) await page.openDetail(state.selected.id, true);
+      if (state.selected) await page.refreshDetail(page.host.scope.signal);
       if (button.isConnected) page.showNote(uiText.text("todo.note.refreshed"), { undo });
     } catch (error) {
       if (!isAbort(error) && button.isConnected) page.showNote(uiText.text("todo.note.refresh-failed"), { undo, refresh: true });
@@ -250,7 +250,7 @@ const CHAIN: Command[] = [listControls, reviewControls, reminderControls, detail
 export async function runCommand(page: TodoPage, button: HTMLButtonElement): Promise<void> {
   try {
     if (button.matches("[data-todo-batch-action]")) return await batchControls(page, button);
-    if (!button.matches("[data-todo-reload],[data-todo-reload-here],[data-todo-delete]")) {
+    if (!button.matches("[data-todo-read-back],[data-todo-reload],[data-todo-reload-here],[data-todo-delete]")) {
       try { await page.flush(); } catch { page.closePop(); return; }
     }
     for (const command of CHAIN) if (await command(page, button)) return;

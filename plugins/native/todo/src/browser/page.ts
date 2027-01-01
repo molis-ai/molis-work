@@ -126,13 +126,11 @@ export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.chan
 
 /** A confirmed write keeps its receipt even if the list or the selected detail cannot be read back. */
 export async function showAfterChange(page: TodoPage, result: string, undo: UndoTarget | null, ids: readonly string[] = [], current = () => true) {
-  const { host, state } = page, { detailTicket } = state;
+  const { host, state } = page;
   let refresh = false;
   try {
     await page.load();
-    if (host.scope.alive && state.detailTicket === detailTicket && state.selected && ids.includes(state.selected.id)) {
-      await page.openDetail(state.selected.id, true);
-    }
+    if (host.scope.alive && state.selected && ids.includes(state.selected.id)) await page.refreshDetail(host.scope.signal);
   } catch (error) {
     if (isAbort(error)) return;
     refresh = true;

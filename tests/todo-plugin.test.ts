@@ -549,6 +549,15 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   await todoBrowser.runCommand(page, viewBtn);
   assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "commands.ts must CSS.escape target.id");
 
+  const readBack = new NodeStub();
+  readBack.matchedSelectors.add("[data-todo-read-back]");
+  let flushes = 0;
+  page.flush = async () => { flushes++; };
+  const beforeRead = loads;
+  await todoBrowser.runCommand(page, readBack);
+  assert.equal(flushes, 0, "a refresh must not submit the draft");
+  assert.equal(loads, beforeRead + 1);
+
   // 4. Lifecycle cleanup: window resize (events + detail-pops) and beforeunload bind with scope.signal; scope.own clears noteTimer and searchTimer.
   const resizeBound = winListeners.filter((l) => l.type === "resize");
   assert.equal(resizeBound.length >= 2 && resizeBound.every((l) => l.signal === controller.signal), true,
@@ -616,6 +625,8 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     const failures: unknown[] = [];
     let loads = 0;
     let detailOpens = 0;
+    const readDetail = async () => { detailOpens++; };
+    const statuses: string[] = [];
 
     const page: Record<string, unknown> = {
       host: { scope: { get alive() { return alive; }, signal: controller.signal } },
@@ -632,10 +643,13 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
         picked: new Set<string>(),
         selected: { id: "t1" },
       },
-      request: async () => ({ item: { id: "t1", title: "Task 1", status: "done" }, change_id: "c1" }),
+      request: async (_method: string, _url: string, { status }: { status: string }) => {
+        statuses.push(status);
+        return { item: { id: "t1", title: "Task 1", status }, change_id: "c1" };
+      },
       load: async () => { loads += 1; if (opts.onLoad) await opts.onLoad(); },
       rowOf: (id: string) => (page.state as { items: { id: string }[] }).items.find(item => item.id === id),
-      openDetail: async () => { detailOpens += 1; },
+      openDetail: readDetail, refreshDetail: readDetail,
       showNote: (text: string, options: unknown) => { notes.push({ text, options }); },
       showFailure: (err: unknown) => { failures.push(err); },
       settled: (draw: () => void) => { draw(); },
@@ -668,7 +682,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     mod.installSelect(page);
 
     return {
-      page, rowsEl, row1, row2, batchBar, clearBtn, reflowCalls, notes, failures,
+      page, rowsEl, row1, row2, batchBar, clearBtn, reflowCalls, notes, failures, statuses,
       loads: () => loads,
       detailOpens: () => detailOpens,
       unmount() { alive = false; controller.abort(); },
@@ -745,10 +759,14 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   }
   {
     const s = setup({ still: true, onLoad: async () => { throw new Error("List unavailable"); } });
-    await (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    (s.page.state as { query: string }).query = "Task";
+    const tick = () => (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await tick();
     assert.equal(s.failures.length, 0);
     assert.equal(s.notes.length, 1);
     assert.ok(s.notes[0]!.text.includes(word("todo.note.completed", { title: "Task 1" })));
     assert.deepEqual(structuredClone(s.notes[0]!.options), { undo: { change_id: "c1" }, refresh: true });
+    await tick();
+    assert.deepEqual(s.statuses, ["done", "open"], "the same row in search reopens the completed to-do");
   }
 });

@@ -101,6 +101,11 @@ export function installComplete(page: TodoPage): void {
       // A done todo leaves every view but 已完成 and a search; one opened again leaves 已完成.
       const leaves = !state.query && (finishing ? state.view !== "closed" : state.view === "closed" || row.closest("[data-todo-closed]") !== null);
       if (leaves) await stepOut(id, row);
+      else {
+        // A search keeps the row. Its next click must use the confirmed status even if reloading fails.
+        const index = state.items.indexOf(item);
+        if (index >= 0) state.items[index] = { ...item, status: payload.item.status };
+      }
       if (!page.host.scope.alive) return;
       const result = finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title: payload.item.title });
       // A refused tick on another row must remain visible if this read finishes later.

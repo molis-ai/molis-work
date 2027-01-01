@@ -12844,7 +12844,13 @@
     "workbench.tab-workspace-menus.close-tab": "Close tab",
     "workbench.tab-workspace-menus.close-tab-group": "Close tab group",
     "workbench.tab-workspace-menus.close-working": "“{title}” is still under way",
-    "workbench.tab-workspace-menus.close-working-many": "{count} conversations are still under way",
+    "workbench.tab-workspace-menus.close-working-many": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} conversation is still under way",
+        "other": "{count} conversations are still under way"
+      }
+    },
     "workbench.tab-workspace-menus.close-working-note": "Closing stops what is being done and cancels unfinished steps. You can go on when you open it again.",
     "workbench.tab-workspace-menus.close-working-confirm": "Stop and close",
     "workbench.tab-workspace-menus.didn-t-start": "Failed to start",

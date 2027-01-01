@@ -34,8 +34,8 @@ const node = (dataset: Record<string, string>, children: Node_[] = [], extra: { 
 };
 
 /** The row as the island makes it: every step press goes to its id; what the row did comes back in `jumped`, `other`, `bound`. */
-const row = (records: Node_[]) => {
-  const jumped: Node_[] = [], other: string[] = [], bound: Node_[] = [];
+const row = (records: Node_[], sending?: () => boolean) => {
+  const jumped: Node_[] = [], other: string[] = [], bound: Node_[] = [], html: string[] = [];
   let onStep: ((index: number, button: { dataset: { ixStepId: string } }) => void) | null = null;
   const context = vm.createContext({ CSS: { escape: (value: string) => value.replace(/["\\]/g, "\\$&") } });
   const factory = assistantModule("step-row", context).createStepRow as (input: unknown) => { paint(): void };
@@ -43,15 +43,26 @@ const row = (records: Node_[]) => {
     row: { hidden: false, querySelector: () => null, addEventListener: () => {} },
     thread: node({}, records),
     L: (text: string) => text, el: () => ({}),
-    drawn: (_row: unknown, _html: string, handlers: { onStep: typeof onStep }) => { onStep = handlers.onStep; },
+    drawn: (_row: unknown, drawn: string, handlers: { onStep: typeof onStep }) => { html.push(drawn); onStep = handlers.onStep; },
+    ...(sending ? { sending } : {}),
     settled: (draw: () => void) => draw(), jumpTo: (record: Node_) => { jumped.push(record); }, bindText: (record: Node_) => { bound.push(record); },
     view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true,
     take: () => {}, hints: () => [], other: (id: string) => { other.push(id); },
   });
   made.paint();
   const go = (id: string) => { assert.ok(onStep, "the row draws its steps"); onStep(0, { dataset: { ixStepId: id } }); };
-  return { go, jumped, other, bound, paint: () => made.paint() };
+  return { go, jumped, other, bound, html, paint: () => made.paint() };
 };
+
+test("the steps that followed the last answer go as soon as a new message is on its way, and the Host's next ones are drawn again", () => {
+  let onItsWay = false;
+  const { html, paint } = row([], () => onItsWay);
+  assert.deepEqual(html, ["<steps>"]);
+  onItsWay = true; paint();
+  assert.deepEqual(html, ["<steps>", ""], "nothing of the last answer's steps stays over a message that is being sent");
+  onItsWay = false; paint();
+  assert.deepEqual(html, ["<steps>", "", "<steps>"]);
+});
 
 test("SLOT-02: a record's key alone only brings it into view; key and a name press the control it carries by that name", () => {
   const open = node({ ixPress: "open" }), copy = node({ ixPress: "copy" });

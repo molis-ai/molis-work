@@ -1227,13 +1227,13 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
     close() { this.open = false; }
   }
 
-  const makeHarness = (withInterval: boolean) => {
+  const makeHarness = (fails: boolean) => {
     const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
     const win = Object.assign(new EventTarget(), {
       location: loc,
       history: { replaceState() {}, pushState() {} },
       molisShellStreams: undefined as Map<string, unknown> | undefined,
-      ...(withInterval ? { setInterval: () => 0, clearInterval() {} } : {}),
+      setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {},
     });
     const doc = Object.assign(new EventTarget(), {
       documentElement: { lang: "en" },
@@ -1247,6 +1247,9 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
       createElement: () => new StubEl(doc),
     });
     doc.body = new StubEl(doc);
+    const listen = doc.addEventListener.bind(doc);
+    // What is registered right after the page subscribed to the Host's changes.
+    if (fails) doc.addEventListener = ((type: string, ...rest: [never]) => { if (type === "molis-work:sessions-scope-changed") throw new TypeError("mid-mount failure"); listen(type, ...rest); }) as typeof doc.addEventListener;
     const root = new StubEl(doc), groups = new StubEl(doc), status = new StubEl(doc);
     const margin = new StubEl(doc), version = new StubEl(doc), peek = new StubEl(doc), peekContent = new StubEl(doc);
     peek.querySelector = (sel: string) => sel === "[data-home-peek-content]" ? peekContent : null;
@@ -1293,9 +1296,9 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
     return { win, root, homeView };
   };
 
-  // 1. Mid-mount throw (exact f522dde13d missing-setInterval failure) + a throwing later cleanup during rollback:
+  // 1. Mid-mount throw + a throwing later cleanup during rollback:
   // rollback must isolate the secondary throw, still close molisShellStreams and offers, and rethrow the original TypeError.
-  const failing = makeHarness(false);
+  const failing = makeHarness(true);
   const origRemove = failing.root.removeEventListener.bind(failing.root);
   failing.root.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => {
     origRemove(type, listener, options);
@@ -1316,7 +1319,7 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
     changed() {},
     offerApi: async () => ({}),
     words: async () => {},
-  }), /setInterval/);
+  }), /mid-mount failure/);
 
   // Flush microtasks from the aborted shell-event-stream connect() so any leaked reconnect timer would surface.
   await new Promise(resolve => setImmediate(resolve));
@@ -1327,7 +1330,7 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
   assert.equal(activeTimers.size, 0, "failed mountHome must leave zero pending reconnect timers");
 
   // 2. Normal mount + dispose() tears down each resource at most once (no double offers.clear()).
-  const normal = makeHarness(true);
+  const normal = makeHarness(false);
   let normalOffersCleared = 0;
   const mounted = normal.homeView.mountHome({
     shown: () => false,
@@ -1413,6 +1416,7 @@ test("P1-13 project-home.ts readSessions clears on 401/403, guards stale replies
 
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
   const win = Object.assign(new EventTarget(), {
+    setTimeout: () => 0, clearTimeout() {},
     location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 1, clearInterval() {}, BroadcastChannel: FakeBroadcastChannel,
   });
   const doc = Object.assign(new EventTarget(), {
@@ -1548,7 +1552,7 @@ test("P1-13 project-home.ts readSessions clears on 401/403, guards stale replies
   assert.equal(channels.size, 0, "dispose closes BroadcastChannel");
 });
 
-test("P2-7③ sessions/entry.ts handles offline background poll without toast spam, recovers on online, clears stale banner, and keeps buttons enabled", async t => {
+test("P2-7③ sessions/entry.ts handles offline background reads without toast spam, recovers on online, clears stale banner, and keeps buttons enabled", async t => {
   const sessionsBundle = buildSync({
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/sessions/entry.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife",
@@ -1613,6 +1617,7 @@ test("P2-7③ sessions/entry.ts handles offline background poll without toast sp
     location: loc,
     setInterval(fn: () => void, ms: number) { const id = nextTimer++; intervals.push({ id, ms, fn }); return id; },
     clearInterval(id: number) { const idx = intervals.findIndex(one => one.id === id); if (idx >= 0) intervals.splice(idx, 1); },
+    molisShellStreams: undefined as Map<string, { readers: Set<{ frame(frame: object): void }> }> | undefined,
   });
   const doc = Object.assign(new EventTarget(), {
     hidden: false, visibilityState: "visible", activeElement: null, location: loc, defaultView: win, body: null as SessEl | null,
@@ -1696,25 +1701,27 @@ test("P2-7③ sessions/entry.ts handles offline background poll without toast sp
   const factory = vm.runInContext("molisWorkbenchPluginFactories.sessions", ctx) as (host: Record<string, unknown>) => void;
   const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 
-  // 1. Mount online, verify follow timer is registered.
+  // 1. Mount online: it asks nothing on a timer and waits for the Host to say that the sessions were looked at.
   const s1 = makeSurface(), ac1 = new AbortController();
   t.after(() => ac1.abort());
   factory({ root: s1.root, showToast: (m: string, e?: boolean) => toasts.push({ message: m, isError: e }), mountPluginClient: () => ({ signal: ac1.signal }) });
   await flush();
   assert.equal(s1.root.hasAttribute("data-stale"), false);
-  const followTimer = intervals.find(one => one.ms === 30_000);
-  assert.ok(followTimer, "follow 30s background timer is registered");
+  assert.deepEqual(intervals, []);
+  const looked = (topic = "sessions-checked", partition_id = "proj-1") => { for (const { readers } of win.molisShellStreams!.values()) for (const reader of [...readers]) reader.frame({ seq: 1, kind: "platform", topic, partition_id }); };
+  const lists = async (run: () => void) => { const before = listCalls; run(); await flush(); return listCalls - before; };
+  assert.deepEqual([await lists(() => looked()), await lists(() => looked("sessions")), await lists(() => looked("sessions", "proj-2")), await lists(() => looked("sync"))], [1, 1, 0, 0]);
 
-  // 2. Go offline and fire the 30s background poll twice: stale banner shows once, ZERO toast spam, follow skipped, buttons stay enabled.
+  // 2. Go offline and have the Host say it twice: stale banner shows once, ZERO toast spam, follow skipped, buttons stay enabled.
   offline = true;
   const followBeforeOffline = followCalls;
-  followTimer.fn();
+  looked();
   await flush();
-  followTimer.fn();
+  looked();
   await flush();
-  assert.equal(s1.root.hasAttribute("data-stale"), true, "offline background poll marks surface stale");
+  assert.equal(s1.root.hasAttribute("data-stale"), true, "an offline background read marks the surface stale");
   assert.ok(s1.staleEl.innerHTML.length > 0, "stale banner is rendered");
-  assert.equal(toasts.length, 0, "offline 30s background polls must not spam error toasts");
+  assert.equal(toasts.length, 0, "offline background reads must not spam error toasts");
   assert.equal(followCalls, followBeforeOffline, "failed background list read skips follow.refresh()");
   assert.equal(s1.refreshBtn.disabled, false, "data-stale must not disable surface buttons");
 

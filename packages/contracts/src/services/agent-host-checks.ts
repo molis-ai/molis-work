@@ -58,7 +58,8 @@ export interface AgentCheckRun {
   readonly check_id: string;
   readonly display_name: string;
   readonly when: AgentCheckMoment;
-  readonly origin: AgentCheckOrigin;
+  /** `platform`: no check of the person's but the language server's look at what the round wrote (115-7). It is always there, and nobody turns it on or off. */
+  readonly origin: AgentCheckOrigin | "platform";
   /** After changes only: a run of the whole batch stands for all of it, a run of one file for that file. */
   readonly pace?: AgentCheckPace;
   /** After changes only: the endings it looks at. A file with another one changes nothing about what it found. None: every file. */

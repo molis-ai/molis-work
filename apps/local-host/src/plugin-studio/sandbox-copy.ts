@@ -5,9 +5,9 @@ import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { copySqliteInUse, ensureStorageSpace, ownerFilesBase, pluginLibraryFile, readStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { partitionIdsOnDisk } from "../partition-platform-services.js";
-import { partitionPluginScope, readPartitionReachSync } from "../partition-plugin-scope.js";
+import { partitionPluginScope } from "../partition-plugin-scope.js";
 import { pluginsHeldBack } from "../plugin-install-records.js";
+import { type InstalledPlugin, type SpaceKept, spacesKept } from "../plugin-rows.js";
 import { copyPersonSettings } from "../person-settings/index.js";
 
 // The copy a version is tried on before it takes the installed one's place (S-studio-sandbox-contained): a Home of its own in the sandbox's
@@ -15,10 +15,7 @@ import { copyPersonSettings } from "../person-settings/index.js";
 // opens a library, a file, a setting or a due entry of an installed plugin opens it here too, and finds only the copy.
 
 /** A space in which the plugin keeps something. `held_back`: it does not run there for now (`pluginsHeldBack`). */
-export interface CopiedSpace { readonly partition_id: string; readonly name: string; readonly held_back?: true }
-
-/** A plugin installed on this computer is the same in all of a Home's spaces, by its UUID. */
-export interface CopiedPlugin { readonly plugin_uuid: string; readonly install_id: string }
+export type CopiedSpace = Pick<SpaceKept, "partition_id" | "name"> & { readonly held_back?: true };
 
 export interface PluginCopy {
   readonly home: string;
@@ -34,15 +31,9 @@ export class NoRoomForCopy extends Error { constructor(readonly short: number) {
 
 const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The person's spaces in which this plugin keeps a library or files. One in the recycle bin is left as it is until it is taken out. */
-export function spacesKept(home: string, { plugin_uuid, install_id }: CopiedPlugin): CopiedSpace[] {
-  return partitionIdsOnDisk(home).flatMap(partition_id => {
-    const reach = readPartitionReachSync(home, partition_id);
-    if (reach === null || reach?.recycled) return [];
-    const { root } = partitionPluginScope(home, partition_id, plugin_uuid, install_id);
-    return present(pluginLibraryFile(root, plugin_uuid)) || present(ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, name: reach?.name ?? "", ...(pluginsHeldBack(home, partition_id).has(plugin_uuid) ? { held_back: true as const } : {}) }] : [];
-  });
-}
+/** The spaces a version is tried for. One in the recycle bin is left as it is until it is taken out. */
+export const spacesCopied = (home: string, plugin: InstalledPlugin): CopiedSpace[] => spacesKept(home, plugin).flatMap(({ partition_id, name, recycled }) => recycled ? []
+  : [{ partition_id, name, ...(pluginsHeldBack(home, partition_id).has(plugin.plugin_uuid) ? { held_back: true as const } : {}) }]);
 
 /** Every file of a folder of the plugin's. Only files and folders are taken: a link leads out of what is the plugin's. */
 function* filesUnder(folder: string, below = ""): Generator<string> {
@@ -66,7 +57,7 @@ const bytesOf = (paths: Iterable<string>) => { let sum = 0; for (const path of p
  * What a whole copy takes that the person goes on working in: the library twice, for what a version makes of it is as large again at most times,
  * and every file as if the disk shared none.
  */
-export function copyTakes(home: string, { plugin_uuid, install_id }: CopiedPlugin, { partition_id }: Pick<CopiedSpace, "partition_id">): number {
+export function copyTakes(home: string, { plugin_uuid, install_id }: InstalledPlugin, { partition_id }: Pick<CopiedSpace, "partition_id">): number {
   const scope = partitionPluginScope(home, partition_id, plugin_uuid, install_id), library = scope.assertOwnPath(scope.libraryPath()), files = scope.assertOwnPath(ownerFilesBase(scope.root, plugin_uuid));
   return 2 * bytesOf([library, `${library}-wal`]) + (present(files) ? bytesOf([...filesUnder(files)].map(path => join(files, path))) : 0);
 }
@@ -78,7 +69,7 @@ const COPIES = 3;
  * Copies what the plugin keeps in a space into `into`, an empty folder. The plugin goes on meanwhile, and nothing of its own is written to.
  * What a version makes of its files is not what is tried, so they are left out before the rest is.
  */
-export async function copyPlugin(home: string, plugin: CopiedPlugin, space: CopiedSpace, into: string, signal?: AbortSignal, copies = COPIES): Promise<PluginCopy> {
+export async function copyPlugin(home: string, plugin: InstalledPlugin, space: CopiedSpace, into: string, signal?: AbortSignal, copies = COPIES): Promise<PluginCopy> {
   const { plugin_uuid, install_id } = plugin, { partition_id } = space;
   const scope = partitionPluginScope(home, partition_id, plugin_uuid, install_id), library = scope.assertOwnPath(scope.libraryPath()), files = scope.assertOwnPath(ownerFilesBase(scope.root, plugin_uuid));
   const descriptor = readStorageSpace(home), root = partitionRoot(into, partition_id), copied = pluginLibraryFile(root, plugin_uuid);

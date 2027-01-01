@@ -9,6 +9,7 @@ import { ensureStorageSpace, readStorageSpace } from "@molis-ai/molis-work-stora
 import { copyHomes } from "../copy-homes.js";
 import { type PluginPlatformHome, pluginCatalogFor } from "../home-side.js";
 import { readPartitionReachSync } from "../partition-plugin-scope.js";
+import type { InstalledPlugin } from "../plugin-rows.js";
 import { spaceName } from "../personal-space.js";
 import { readProjectArrival } from "../project-arrival.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
@@ -17,7 +18,7 @@ import { catalogAuthorities, visibleProjects } from "../team-project-scope.js";
 import { pluginPackageText } from "../ui-text-provider.js";
 import { isWebLocale } from "../web-locale.js";
 import { packageWords } from "./package-words.js";
-import { type CopiedPlugin, type CopiedSpace, copyPlugin, copyTakes, NoRoomForCopy, type PluginCopy } from "./sandbox-copy.js";
+import { type CopiedSpace, copyPlugin, copyTakes, NoRoomForCopy, type PluginCopy } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { quietly, sandboxStopped } from "./sandbox-space.js";
 
@@ -25,7 +26,7 @@ import { quietly, sandboxStopped } from "./sandbox-space.js";
 // keeps in that space is in a Home of its own, where the draft runs as on any copy (`SandboxSpace`). What the plugins it declares it works with
 // keep there is in a room of its own (`SandboxRoom`), which has that one project and goes with the copy. `sandbox.ts` holds the one that stands.
 
-const asPlugin = ({ plugin_uuid }: PluginManifest): CopiedPlugin => ({ plugin_uuid, install_id: installIdentity({ plugin_uuid }) });
+const asPlugin = ({ plugin_uuid }: PluginManifest): InstalledPlugin => ({ plugin_uuid, install_id: installIdentity({ plugin_uuid }) });
 export const nameOf = (home: string, manifest: PluginManifest, locale: string | null): string => packageWords(manifest, pluginPackageText(manifest, home), locale)(manifest.name, manifest.name_text);
 
 // ---- whose spaces ------------------------------------------------------------------------------------------------------------------------
@@ -91,13 +92,13 @@ export class SpaceCopy {
   get beside(): readonly RoomPlugin[] { return this.#peers?.plugins ?? []; }
 
   /** Throws `NoRoomForCopy` before anything is made where the disk `at` would not hold all of it. */
-  static assertFits(home: string, space: OpenSpace, own: CopiedPlugin, beside: readonly PluginManifest[], at: string): void {
+  static assertFits(home: string, space: OpenSpace, own: InstalledPlugin, beside: readonly PluginManifest[], at: string): void {
     const taken = [own, ...beside.filter(({ plugin_uuid }) => space.uses.has(plugin_uuid)).map(asPlugin)].reduce((sum, plugin) => sum + copyTakes(home, plugin, space), 0);
     const { bavail, bsize } = statfsSync(at), short = taken - bavail * bsize;
     if (short > 0) throw new NoRoomForCopy(short);
   }
 
-  async take(own: CopiedPlugin, signal: AbortSignal): Promise<void> {
+  async take(own: InstalledPlugin, signal: AbortSignal): Promise<void> {
     this.empty = !existsSync((await this.#copy(this.person.directory, own, this.home, signal)).library);
   }
 
@@ -133,7 +134,7 @@ export class SpaceCopy {
   }
 
   /** What was made sure to fit in and does not any more is not there in part. */
-  async #copy(from: string, plugin: CopiedPlugin, into: string, signal: AbortSignal): Promise<PluginCopy> {
+  async #copy(from: string, plugin: InstalledPlugin, into: string, signal: AbortSignal): Promise<PluginCopy> {
     signal.throwIfAborted();
     const copy = await copyPlugin(from, plugin, this.space, into, signal, 1);
     if (copy.files_left_out) throw new NoRoomForCopy(1);

@@ -10,12 +10,14 @@ import { resolve } from "node:path";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-lookup.js";
 import { copyHomes } from "../copy-homes.js";
 import { hostTimeZone } from "../host-endpoint.js";
+import type { PluginInUse } from "../plugin-in-use.js";
 import {
   EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, quietUiTextBridge, restoredPlatformRefusal,
   type ExtensionHostPlugin,
@@ -172,10 +174,10 @@ export class ExtensionHost {
     return moved;
   }
 
-  /** The worker of this plugin, in any partition, in which a call is under way. */
-  callingIn(pluginUuid: string): { ended(tell: () => void): void } | undefined {
-    const channel = [...this.#plugins.values()].find(one => one.about.plugin_uuid === pluginUuid && one.calling());
-    return channel && { ended: tell => { channel.callEnded.add(tell); } };
+  /** The calls under way in this plugin's workers, whichever space they are of, by who waits for each. `ended` is told once, as one of them is over. */
+  callingIn(pluginUuid: string): { readonly by: readonly PluginInUseBy[]; ended(tell: () => void): void } | undefined {
+    const busy = [...this.#plugins.values()].filter(one => one.about.plugin_uuid === pluginUuid).map(channel => ({ channel, by: channel.calling() })).filter(({ by }) => by.length);
+    return busy.length ? { by: busy.flatMap(({ by }) => by), ended: tell => { for (const { channel } of busy) channel.callEnded.add(tell); } } : undefined;
   }
 
   /** Drop a worker that ended: its channel, and its instance's name for it when it is still the current one. */
@@ -496,13 +498,14 @@ export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: num
   return moved.reduce((sum, count) => sum + count, 0);
 }
 
-/** A call under way in any worker of this plugin's, or none; a copy it is tried on is not the plugin. Asking starts no process and holds nothing back. */
-export async function pluginCallUnderWay(homeDirectory: string, pluginUuid: string): Promise<{ readonly ended: Promise<void> } | undefined> {
+/** The calls under way in this plugin's workers, or none; a copy it is tried on is not the plugin. Asking starts no process and holds nothing back. */
+export async function pluginCallUnderWay(homeDirectory: string, pluginUuid: string): Promise<PluginInUse | undefined> {
   const pool = existingHomeTable(homeDirectory, hosts);
   if (!pool || pool.closing) return undefined;
   const running = await Promise.all([...pool.tiers].flatMap(([tier, host]) => tier === COPIES ? [] : [host.catch(() => undefined)]));
-  const calling = running.map(host => host?.callingIn(pluginUuid)).find(Boolean);
-  return calling && { ended: new Promise<void>(resolve => { calling.ended(resolve); }) };
+  const calling = running.flatMap(host => host?.callingIn(pluginUuid) ?? []);
+  // A call that the Host answers inside another one is the same person's.
+  return calling.length ? { by: [...new Map(calling.flatMap(({ by }) => by).map(one => [JSON.stringify(one), one])).values()], ended: new Promise<void>(resolve => { for (const one of calling) one.ended(resolve); }) } : undefined;
 }
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */

@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -261,7 +262,9 @@ export function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "l
     if (!consumeGesture(message.credential)) return;
     if (url.protocol === "https:" || url.protocol === "http:") {
       const external = globalThis.molisWorkOpenExternalUrl;
-      if (typeof external === "function") void Promise.resolve(external(url.href)).catch(() => undefined);
+      if (typeof external === "function") void (async () => external(url.href))().catch(error => {
+        if (!isAbort(error)) notice(uiText.text("workbench.external.open-failed"));
+      });
       else window.open(url.href, "_blank", "noopener,noreferrer");
     } else if (url.protocol === "mailto:") window.open(url.href, "_blank", "noopener,noreferrer");
     return;

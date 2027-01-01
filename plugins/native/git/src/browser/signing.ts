@@ -170,7 +170,21 @@ export function installSigning(page: GitPage): void {
     if (target.closest("[data-git-signing-close]")) { close(); return; }
     if (target.closest("[data-git-identity-save]")) { saveIdentity(); return; }
     const copy = target.closest<HTMLButtonElement>("[data-git-key-copy]"), key = shown.get(page)?.view.key;
-    if (copy && key) { void navigator.clipboard.writeText(`${key.public_key} ${key.name}`.trim()).then(() => { copy.querySelector("span")!.textContent = uiText.text("git.signing.copied"); }, () => undefined); return; }
+    if (copy && key) {
+      const text = `${key.public_key} ${key.name}`.trim(), say = element.querySelector<HTMLElement>("[data-git-signing-say]")!;
+      if (copy.ariaBusy === "true") return;
+      delete copy.dataset.copy;
+      say.replaceChildren();
+      void (async () => {
+        const ok = await window.molisCopy?.(copy, text, { done: uiText.text("git.signing.copied"), failed: uiText.text("git.signing.copy-failed") });
+        if (ok || !copy.isConnected || shown.get(page)?.view.key !== key) return;
+        const manual = document.createElement("textarea");
+        manual.readOnly = true; manual.value = text; manual.className = "mw-textarea";
+        manual.setAttribute("aria-label", uiText.text("git.signing.copy"));
+        say.replaceChildren(uiText.text("git.signing.manual-copy"), manual);
+      })();
+      return;
+    }
     const link = target.closest<HTMLAnchorElement>("a[href]");
     if (link && globalThis.molisWorkOpenExternalUrl) { event.preventDefault(); void globalThis.molisWorkOpenExternalUrl(link.href); }
   });

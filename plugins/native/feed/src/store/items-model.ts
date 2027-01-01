@@ -350,7 +350,6 @@ const OF_ITEM = { table: "feed_items", column: "item_id", key: "item_id" };
 /** What the person did with a message; the other events only say it was fetched or looked at. */
 const DECIDED = new Set(["saved", "promoted", "archived", "inbox", "restored"].map(type => `feed_item.${type}`));
 const DECISION_COLUMNS = ["disposition", "ignored_from", "ignored_attention_json"] as const;
-const text = (value: unknown) => String(value ?? "");
 const earliest = (...values: ProjectReplicaRow[string][]) => values.filter(value => value !== null).sort()[0] ?? null;
 
 /**
@@ -364,29 +363,29 @@ function mergeFeedRecord(a: ProjectReplicaRows, b: ProjectReplicaRows): ProjectR
   if (left.item_id !== right.item_id) return null;
   const eventsOf = (rows: ProjectReplicaRows) => new Map(rows.feed_item_events!.map(row => [row.event_id, row]));
   const [seenA, seenB] = [eventsOf(a), eventsOf(b)];
-  const decided = (events: typeof seenA, other: typeof seenA) => [...events.values()].some(row => !other.has(row.event_id) && DECIDED.has(text(row.type)));
+  const decided = (events: typeof seenA, other: typeof seenA) => [...events.values()].some(row => !other.has(row.event_id) && DECIDED.has(asText(row.type)));
   const byA = decided(seenA, seenB), byB = decided(seenB, seenA);
   if (left.disposition !== right.disposition && byA === byB) return null;
   // Decided alike, what was there before (`ignored_*`) may still differ: either will do, as long as both devices take the same.
   const before = (row: ProjectReplicaRow) => JSON.stringify(DECISION_COLUMNS.map(column => row[column]));
   const decision = byA === byB ? before(left) <= before(right) ? left : right : byA ? left : right;
   // The words are the latest fetched: the newer signal revision, then the later import or update.
-  const fetched = (row: ProjectReplicaRow, events: typeof seenA) => [text(Number(row.signal_revision ?? 0)).padStart(16, "0"),
-    text([...events.values()].filter(event => event.type === "feed_item.updated" || event.type === "feed_item.created").map(event => event.at).sort().at(-1)),
+  const fetched = (row: ProjectReplicaRow, events: typeof seenA) => [asText(Number(row.signal_revision ?? 0)).padStart(16, "0"),
+    asText([...events.values()].filter(event => event.type === "feed_item.updated" || event.type === "feed_item.created").map(event => event.at).sort().at(-1)),
     JSON.stringify(ITEM_COLUMNS.map(column => row[column]))].join("\u0000");
   const latest = fetched(left, seenA) >= fetched(right, seenB) ? a : b, words = latest.feed_items![0]!;
   const item: ProjectReplicaRow = { ...words, ...Object.fromEntries(DECISION_COLUMNS.map(column => [column, decision[column]!])),
     read_at: earliest(left.read_at!, right.read_at!), revision: Math.max(Number(left.revision), Number(right.revision)),
-    imported_at: earliest(left.imported_at!, right.imported_at!), updated_at: [text(left.updated_at), text(right.updated_at)].sort()[1]! };
+    imported_at: earliest(left.imported_at!, right.imported_at!), updated_at: [asText(left.updated_at), asText(right.updated_at)].sort()[1]! };
   const materials = new Map<unknown, ProjectReplicaRow>();
   for (const row of [...a.feed_materials!, ...b.feed_materials!]) {
     const held = materials.get(row.material_id);
     if (!held) { materials.set(row.material_id, row); continue; }
-    const [older, newer] = [held, row].sort((x, y) => text(x.updated_at).localeCompare(text(y.updated_at)) || JSON.stringify(x).localeCompare(JSON.stringify(y))) as [ProjectReplicaRow, ProjectReplicaRow];
+    const [older, newer] = [held, row].sort((x, y) => asText(x.updated_at).localeCompare(asText(y.updated_at)) || JSON.stringify(x).localeCompare(JSON.stringify(y))) as [ProjectReplicaRow, ProjectReplicaRow];
     // As when a pull refreshes it: an original that was kept once stays.
     materials.set(row.material_id, newer.content_available === 1 || older.content_available !== 1 ? newer : { ...newer, content_available: 1, content_ref: older.content_ref! });
   }
-  const created = [...seenA.values(), ...seenB.values()].filter(row => row.type === "feed_item.created").sort((x, y) => text(x.at).localeCompare(text(y.at)) || text(x.event_id).localeCompare(text(y.event_id)))[0];
+  const created = [...seenA.values(), ...seenB.values()].filter(row => row.type === "feed_item.created").sort((x, y) => asText(x.at).localeCompare(asText(y.at)) || asText(x.event_id).localeCompare(asText(y.event_id)))[0];
   const events = [...new Map([...seenA, ...seenB]).values()].filter(row => row.type !== "feed_item.created" || row.event_id === created!.event_id);
   return { feed_items: [item], feed_materials: [...materials.values()], feed_attachments: latest.feed_attachments!, feed_item_events: events };
 }

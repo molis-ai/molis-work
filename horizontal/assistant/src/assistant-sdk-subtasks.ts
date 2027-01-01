@@ -307,7 +307,7 @@ export class AssistantSdkSubtasks {
     const item = await this.questionForPerson(workId, input.run_id, pending_id, Number(pending_revision));
     const assertCurrent = () => { caller.assertCurrent(); item.checkParent(); };
     await this.deliver(workId, item, { pending_id, pending_revision: Number(pending_revision), text, answers },
-      { assertCurrent, beforeEffect: async () => { await caller.beforeEffect(); assertCurrent(); } });
+      { by_person: true, assertCurrent, beforeEffect: async () => { await caller.beforeEffect(); assertCurrent(); } });
   }
 
   async inform(work: StoredWork, id: string, pendingId: string, facts: readonly string[], guard: () => void) {
@@ -331,7 +331,7 @@ export class AssistantSdkSubtasks {
   }
 
   private async deliver(workId: string, original: { run: AgentRunRef; child: AgentRunRef; id: string; check(): void },
-    answer: Omit<AgentAnswerControl, "kind"> & { pending_revision: number }, caller: { beforeEffect(): Promise<void>; assertCurrent(): void },
+    answer: Omit<AgentAnswerControl, "kind"> & { pending_revision: number }, caller: { by_person?: true; beforeEffect(): Promise<void>; assertCurrent(): void },
     fromParent?: AgentParentAnswer) {
     // The exact attempt must hold through acceptance. A parked answer then advances the
     // attempt atomically in the SDK. Its successor has the same parent and grant, a new Run.

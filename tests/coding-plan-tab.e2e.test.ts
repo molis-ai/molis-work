@@ -131,5 +131,24 @@ test("a step called done with a command that failed says so first, and goes back
   await frame.click(judge("fix"), 1, "center", 30_000);
   await frame.waitFor(`${said}.includes('已交给它')`, 60_000);
   await until(() => asked.some(one => /「Cap the signups」：node -e .*没过，接着修。/.test(one)) || undefined);
+  // In their own words: put away, what they wrote waits for them; Enter hands it over, once.
+  const field = "document.querySelector('[data-coding-record-work] [data-step-say] textarea')", type = (words: string) => page.command("Input.insertText", { text: words });
+  const press = async (key: string, windowsVirtualKeyCode: number) => { for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }); };
+  await shown(judge("say"));
+  await frame.click(judge("say"), 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===${field}`, 30_000);
+  await type("满 50 人后\n还能报");
+  await press("Escape", 27);
+  await frame.waitFor(`!${field}`, 30_000);
+  await frame.click(judge("say"), 1, "center", 30_000);
+  await frame.waitFor(`${field}?.value==='满 50 人后\\n还能报'`, 30_000);
+  await frame.click(judge("back"), 1, "center", 30_000);
+  await frame.waitFor(`!${field}`, 30_000);
+  await frame.click(judge("say"), 1, "center", 30_000);
+  await frame.waitFor(`document.activeElement===${field}`, 30_000);
+  await press("Enter", 13);
+  await frame.waitFor(`!${field}&&${said}.includes('满 50 人后 还能报 已交给它')`, 60_000);
+  await until(() => asked.some(one => one.includes("「Cap the signups」：满 50 人后")) || undefined);
+  assert.equal(asked.filter(one => one.includes("满 50 人后")).length, 1);
   assert.equal(await frame.evaluate(`Boolean(document.querySelector('dialog[open]'))`), false);
 });

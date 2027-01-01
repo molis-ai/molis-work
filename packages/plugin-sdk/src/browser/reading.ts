@@ -182,6 +182,7 @@ export function putRecord(place: HTMLElement, html: string, of: string): void {
   // Nothing drawn yet: what comes first is still to be opened with it.
   if (html) place.dataset.recordOf = of;
   place.innerHTML = html;
-  if (held && !fresh) Array.from(place.querySelectorAll<HTMLElement>(CONTROL)).find(control => control.className === held.className && control.textContent === held.textContent)?.focus({ preventScroll: true });
   for (const button of place.querySelectorAll<HTMLElement>("[data-made-changes]")) if (fresh ? button.dataset.opensAlong !== undefined : open.has(button.dataset.madeChanges)) button.click();
+  // What they were on can be in what was open.
+  if (held && !fresh) Array.from(place.querySelectorAll<HTMLElement>(CONTROL)).find(control => control.className === held.className && control.textContent === held.textContent)?.focus({ preventScroll: true });
 }

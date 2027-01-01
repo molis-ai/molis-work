@@ -1,4 +1,4 @@
-import { helpersRan, roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -330,7 +330,7 @@ test("a saved copy of another device's round has nothing to press, and says the 
   const live = drawRound(run), saved = drawRound(run, { passive: true, goesOn: false });
   assert.match(live.after, /<button/); assert.doesNotMatch(saved.after + saved.process, /<button/);
   const said = (context = {}) => { const { left, line } = ending(run, context); return { left, line }; };
-  assert.deepEqual(said({ passive: true, goesOn: false, newest: false }), said());
+  assert.deepEqual(said({ passive: true, goesOn: false }), said());
 });
 
 test("CUI-25: no internal name, code or runtime wording reaches the line, the rows or a step's detail; a command's output does", () => {
@@ -522,6 +522,10 @@ test("115-7: what it said before it was told of what was left is read among its 
   assert.match(process, /它当时怎么说<\/summary>.*<strong>做好<\/strong>/s);
   assert.equal(originalReply, undefined, "it was told of that command, and its last answer says what became of it");
   assert.notEqual(drawRound(ended(activity)).originalReply, undefined);
+  // Which words are its answer is known once it is over; cut off before it answered anew, what it had said is all there is.
+  const wentOn = { turns: [...turns, turn("way", "assistant", "我再跑一次测试。", 35)] };
+  for (const phase of ["running", "stopped", "failed", "completed"]) assert.deepEqual(shown(round(activity, { ...wentOn, phase })), ["ask", "first", "n", "way"], phase);
+  assert.deepEqual(shown(round(activity, { turns: run.turns })), ["ask", "first", "n", "last"], "nothing moves while it goes on");
   // Words with a step after them were said on the way.
   const onTheWay = ended([...activity.slice(0, 2), step("r", "read", "b.ts", "completed", { sequence: 27 }), activity[2]!], { turns: run.turns });
   assert.deepEqual(shown(onTheWay), ["ask", "first", "last"]);
@@ -531,11 +535,44 @@ test("what a sub-task ran counts for the round, with whose it was; what the roun
   const at = (minute: number) => `2026-09-21T00:0${minute}:00Z`, helpers = (...activity: ReturnType<typeof command>[]) => [{ session_id: "c", run: { activity } }];
   const handed = (...more: ReturnType<typeof command>[]) => ended([wrote("w"), step("s", "subagent", "补测试", "completed", { child_run: { session_id: "c", run_id: "c1" }, at: at(3) } as never), ...more]);
   const failed = helpers(wrote("x", "b.ts"), command("y", "pnpm test signup", 1, { output: "seat is taken" })), { left, act, line: said, html } = ending(handed(), { helpers: failed });
-  assert.deepEqual([left, act, said], [["pnpm test signup 没过 子任务跑的 · 退出码 1"], ["让它接着修"], ["a.ts"]]);
+  assert.deepEqual([left, act, said], [["pnpm test signup 没过 子任务跑的 · 退出码 1"], ["让它接着修"], ["2 个文件"]]);
   assert.match(html, /seat is taken/);
-  assert.equal(inWords("zh", () => fixWords(roundChecks(handed()), [], helpersRan({ run: handed(), children: failed }))), "pnpm test signup 没过，接着修。");
-  assert.deepEqual(ending(handed(command("z", "pnpm test signup", 0, { at: at(5) })), { helpers: failed }), { ...ending(handed(command("z", "pnpm test signup", 0, { at: at(5) }))), left: [], act: [] });
+  assert.equal(inWords("zh", () => fixWords(roundChecks(handed(), failed), [])), "pnpm test signup 没过，接着修。");
+  const again = ending(handed(command("z", "pnpm test signup", 0, { at: at(5) })), { helpers: failed });
+  assert.deepEqual([again.left, again.act, again.line], [[], [], ["2 个文件", "pnpm test signup 通过"]]);
   const passed = ending(handed(), { helpers: helpers(wrote("x", "b.ts"), command("l", "pnpm lint", 0), command("y", "pnpm test signup", 0)) });
-  assert.deepEqual([passed.left, passed.line], [[], ["a.ts", "pnpm test signup 通过"]]);
+  assert.deepEqual([passed.left, passed.line], [[], ["2 个文件", "pnpm test signup 通过"]]);
   assert.deepEqual(ending(handed()).line, ["a.ts"], "with no record of it at hand nothing is said of what it ran");
+
+  // The other way round: what the round saw fail, a sub-task put right and ran again; what it saw pass, a sub-task changed a file after.
+  const sent = (end: number, line = "pnpm test") => ended([wrote("w"), command("t", line, end, { at: at(1) }), step("s", "subagent", "修好", "completed", { child_run: { session_id: "c", run_id: "c1" }, at: at(3) } as never)]);
+  const mended = ending(sent(1), { helpers: helpers(wrote("x", "b.ts"), command("y", "pnpm test", 0)) });
+  assert.deepEqual([mended.left, mended.act, mended.line], [[], [], ["2 个文件", "pnpm test 通过"]]);
+  assert.equal(inWords("zh", () => fixWords(roundChecks(sent(1), helpers(wrote("x", "b.ts"), command("y", "pnpm test", 0))), [])), undefined);
+  assert.deepEqual(ending(sent(0), { helpers: helpers(wrote("x", "b.ts")) }).line, ["2 个文件", "pnpm test 已通过，之后文件有改动"]);
+  assert.deepEqual(ending(sent(1), { helpers: helpers(wrote("x", "b.ts"), command("y", "pnpm test", "cancelled")) }).left, ["pnpm test 没过 退出码 1 · 之后又改了，结果过期了"], "one that came to nothing settles nothing");
+  assert.deepEqual(ending(sent(0), { helpers: helpers(command("y", "pnpm test", 1)) }).left, ["pnpm test 没过 子任务跑的 · 退出码 1"]);
+});
+
+test("a file a sub-task wrote is among the round's, with whose it is, and is read where it was written", () => {
+  const run = ended([wrote("w"), step("s", "subagent", "补测试", "completed", { child_run: { session_id: "c", run_id: "c1" } } as never)]), lines = { added: 3, removed: 1, files: [{ path: "a.ts", added: 3, removed: 1 }] };
+  const context = { lines, children: new Map([["s", "sub-1"]]), helpers: [{ session_id: "c", run: { activity: [wrote("x", "b.test.ts"), wrote("y")] } }] }, { line: said, html } = ending(run, context);
+  assert.deepEqual(said, ["2 个文件"], "how many lines it changed is not said of them together");
+  assert.match(html, /a\.ts<.*\+3 −1/s);
+  assert.match(html, /data-coding-child-conversation="sub-1"[^]*b\.test\.ts[^]*子任务写的/);
+  assert.equal(html.match(/data-coding-file=/g)?.length, 1, "the round's own comparison has the one it wrote");
+  const only = ending(ended([run.activity[1]!]), context);
+  assert.deepEqual([only.line, /data-coding-round-more|data-coding-change-open/.test(only.html)], [["2 个文件"], false]);
+});
+
+test("an earlier round counts only what did not pass; what it says besides keeps its own words, and how to go on is not said of it", () => {
+  const past = { newest: false, goesOn: false }, loosened = ended([wrote("w")], { checks: { runs: [ran("passed", { loosened_by: ["package.json"] })] } });
+  assert.deepEqual(ending(loosened, past).line, ["检查都过了", "a.ts"]);
+  assert.match(ending(loosened, past).html, /package\.json 在这一轮里有改动/);
+  const mixed = ended([wrote("w"), command("t", "pnpm test", 1)], { checks: { runs: [ran("not-run", { reason: "timed-out" })] } }), said = ending(mixed, past);
+  assert.equal(said.line[0], "1 处没过"); assert.ok(said.line.some(one => one.startsWith("「类型检查」")), said.line.join(" | "));
+  const limited = round([wrote("w")], { phase: "failed", stop_category: "model-failed", model_failure: "rate_limited" }), now = ending(limited), then = ending(limited, past);
+  assert.equal(now.left.length, 1); assert.deepEqual(then.left, []);
+  assert.ok(now.left[0]!.startsWith(then.line[0]!) && now.left[0] !== then.line[0], `${now.left[0]} | ${then.line.join(" | ")}`);
+  assert.deepEqual(ending(limited, { ...past, passive: true }).left, [], "nor is an earlier round of a saved copy");
 });

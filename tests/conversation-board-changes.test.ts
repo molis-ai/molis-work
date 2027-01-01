@@ -9,6 +9,7 @@ import test, { type TestContext } from "node:test";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentBoardChange, AgentConversationBoardView, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { stepWorkReader } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -189,6 +190,19 @@ test("a confirmed plan's steps are changed the same way, and the plan keeps coun
   // Its plan is over: a step added now is the conversation's, and opens no finished plan again.
   assert.match((await place.change({ kind: "add", title: "One more thing" })).node, /^user-/);
   assert.equal((await place.adapter.read(ref)).step_board!.terminal, true);
+});
+
+test("a command that failed and was run again only to be stopped still says what it came to, as its round does", async () => {
+  const owner = { project_id: "p", plugin_id: "coding", install_id: "i", actor_id: "user" };
+  const patch = new TextEncoder().encode(JSON.stringify({ kind: "workspace-patch", path: "a.ts", baseExists: false, nextText: "1\n" }));
+  const work = async (...ends: (number | "stopped" | "running")[]) => (await stepWorkReader({
+    runtime: { effects: { get: () => ({ proposal: { reviewRef: { id: "patch" } } }) }, resources: { inspect: (ref: unknown) => ({ ref, byteLength: patch.byteLength }), readChunk: async () => ({ offset: 0, bytes: patch, done: true }) },
+      background: { get: (id: string) => { const end = ends[Number(id)]!; return { summary: "pnpm test", ...(typeof end === "number" ? { state: "exited", exitCode: end } : { state: end }) }; } } },
+    index: { read: async () => ({ owner }) },
+    boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports: [], attempts: [{ session: { id: "s" }, receipts: [{ kind: "file" }, ...ends.map((_, id) => ({ kind: "command", commandId: String(id) }))] }] }] }) },
+  } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix")).commands;
+  const test = { command: "pnpm test" };
+  assert.deepEqual([await work(1, "stopped"), await work(1, 0), await work("stopped"), await work(1, "running")], [[{ ...test, end: 1, unpassed: true }], [{ ...test, end: 0 }], [{ ...test, end: "cancelled" }], [test]]);
 });
 
 test("opening a step shows the files it changed with their lines and the commands it ran with how each ended", { timeout: 60_000 }, async t => {

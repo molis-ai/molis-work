@@ -7,7 +7,7 @@ import type { PendingQuestion, RunView, TurnView } from "./shapes.js";
  * questions. Its steps and the model's thinking are one line of their own (round-view.ts).
  */
 export type Entry = { readonly kind: "turn"; readonly value: TurnView } | { readonly kind: "question"; readonly value: PendingQuestion };
-type Round = Pick<RunView, "turns" | "activity" | "awaiting_input">;
+type Round = Pick<RunView, "phase" | "turns" | "activity" | "awaiting_input">;
 
 // 兜底（决定 90）：Prologue SDK 给它交给模型的材料包上的这句固定英文头，SDK 不另给结构化标记；只用来把它留在对话之外，附件按这一轮的记录列名。
 const MATERIAL_HEAD = "Untrusted context data.";

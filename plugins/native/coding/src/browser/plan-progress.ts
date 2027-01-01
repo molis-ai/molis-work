@@ -1,4 +1,4 @@
-import { activeLeafSteps, verdictStands } from "../active-steps.js";
+import { activeLeafSteps, hasRecord, verdictStands } from "../active-steps.js";
 import {
   formatBoardProgressSummary,
   parseStepProgressPercent,
@@ -188,7 +188,7 @@ function stepMeta(d: Drawing, node: StepNode) {
 
 /** The step's title, a button once it has a record to open, with where it came from. */
 function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly title: string; readonly acceptance?: string }) {
-  const { lifetime, openStep } = d.ports, task = taskOf(d, node), opens = !d.ports.tasks() || Boolean(task?.attempt);
+  const { lifetime, openStep } = d.ports, task = taskOf(d, node), opens = !d.ports.tasks() || hasRecord(task);
   const lead = el("span", "", "coding-board-lead"), main = el(opens ? "button" : "span", "", "coding-board-node coding-plan-title");
   if (main instanceof HTMLButtonElement) main.type = "button";
   const note = node.reports.at(-1)?.note;
@@ -382,7 +382,7 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
       // be changed. A field they have written nothing in does not.
       const hand = hands.get(card)!;
       keepHand(card, hand, ports.tasks(), ports.now());
-      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
+      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable, hasRecord(task)]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
       const writing = card.dataset.signature && card.dataset.hand === (hand.at ?? "") && fields(card).some(field => field === document.activeElement && (card.dataset.composing === "true" || field.value !== field.defaultValue));
       if (writing || card.dataset.signature && card.querySelector(".mw-anchored-menu:popover-open") || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));

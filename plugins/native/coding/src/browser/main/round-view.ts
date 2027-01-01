@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -13,7 +13,7 @@ import { subtaskDescription } from "../subagents.js";
 import { api, lookedPlaces, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
-import { waitsForCommit } from "../../round-checks.js";
+import { helpersIn, waitsForCommit } from "../../round-checks.js";
 import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
 import type { ActivityView, RunView } from "./shapes.js";
@@ -35,12 +35,8 @@ interface RoundParts { readonly process: HTMLElement; readonly after: HTMLElemen
 const QUIET_AFTER_SECONDS = 20;
 const PART = { process: "[data-coding-process]", after: "[data-coding-after]", now: "[data-coding-now]" } as const;
 
-/** What the round's sub-tasks did in its own folder: what was done in another one, or in another plugin, says nothing of this one's files. */
-export function helpersOf({ s }: Page, id: string): NonNullable<ReadContext["helpers"]> {
-  const folder = s.allRuns.find(run => run.ref.run_id === id)?.frozen?.directory?.canonical_path;
-  return (s.subagentGroups.find(found => found.run_id === id)?.children ?? []).flatMap(({ child_run, works_in, workspace_path, activity }) => child_run && activity && !works_in && folder !== undefined && workspace_path === folder
-    ? [{ session_id: child_run.session_id, run: { activity: activity as WorkRound["run"]["activity"] } }] : []);
-}
+/** What the round's sub-tasks did in its own folder, as far as the page has read it. */
+export const helpersOf = ({ s }: Page, id: string) => helpersIn(s.allRuns.find(run => run.ref.run_id === id)?.frozen?.directory?.canonical_path, s.subagentGroups.find(found => found.run_id === id)?.children ?? []);
 
 /** What a page does with the reading of its rounds: draw them again without disturbing the person, and answer what is pressed in them. */
 export function createRoundView(page: Page) {
@@ -100,7 +96,7 @@ export function createRoundView(page: Page) {
     return drawParts(block, run, nodes, stand, prep);
   }
   /** Draws a saved copy of another device's round, with nothing in it to press. */
-  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[]): RoundParts => drawParts(block, run, nodes, { last: false, goesOn: false, planOpen: false, commits: false }, undefined, true);
+  const drawSaved = (block: HTMLElement, run: AgentSavedHistoryRun, nodes: readonly HTMLElement[], last: boolean): RoundParts => drawParts(block, run, nodes, { last, goesOn: false, planOpen: false, commits: false }, undefined, true);
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);

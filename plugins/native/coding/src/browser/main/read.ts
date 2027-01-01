@@ -308,7 +308,7 @@ export interface SavedHistory {
  * One round of a saved copy, read as one of this device is: the words, how it went in one line, the answer, and what is known of what came of
  * it. Nothing in it can be pressed but the folded parts: it is another device's record, and an approval in it is never live again.
  */
-function savedRound(page: Page, saved: CodingSavedRound): HTMLElement {
+function savedRound(page: Page, saved: CodingSavedRound, last: boolean): HTMLElement {
   const block = el("section", "", "coding-saved-round"), entries = roundEntries(saved), opening = openingOf(saved), materials = saved.materials.filter(item => !isRoundDirectory(item));
   block.dataset.savedRun = saved.ref.run_id;
   const nodes = entries.flatMap(entry => {
@@ -319,7 +319,7 @@ function savedRound(page: Page, saved: CodingSavedRound): HTMLElement {
     setContentHtml(node, html);
     return [node];
   });
-  const { process, after } = page.refs.roundView.drawSaved(block, saved, nodes);
+  const { process, after } = page.refs.roundView.drawSaved(block, saved, nodes, last);
   const first = nodes[0]?.dataset.kind === "user" && opening?.text ? 1 : 0, given = materials.length ? el("ul", "", "coding-given") : null;
   if (given) {
     const names = materialLabels(materials);
@@ -400,7 +400,8 @@ export function showSavedHistory(page: Page, history: SavedHistory | undefined, 
     };
     section.append(earlier);
   }
-  section.append(...history.runs.map(run => savedRound(page, run)));
+  // A fork goes on from its earlier rounds: the newest is among its own.
+  section.append(...history.runs.map(run => savedRound(page, run, !from && run === history.runs.at(-1))));
 }
 
 // Merged from browser/main/live.ts

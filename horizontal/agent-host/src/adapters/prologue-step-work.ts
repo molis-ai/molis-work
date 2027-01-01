@@ -29,7 +29,12 @@ export function stepWorkReader({ runtime, index, boards }: { readonly runtime: R
     const files = new Map<string, { before: string; after: string; helper: boolean }>(), commands = new Map<string, AgentBoardStepWork["commands"][number] & { readonly at: number }>();
     // The same order of changes and commands a round is judged by.
     const trail: WriteRun["activity"][number][] = [], did = (kind: "file-change" | "command", target: string, end?: Exclude<AgentBoardStepWork["commands"][number]["end"], undefined>) => trail.push({ call_id: String(trail.length), name: kind === "command" && end === undefined ? "start-command" : kind, activity_kind: kind, target, state: "completed", ...(end === undefined ? {} : { command_end: end }) });
-    const ran = (command: string, more: Omit<AgentBoardStepWork["commands"][number], "command">, helper: boolean) => { commands.delete(command); commands.set(command, { command, ...more, ...(helper ? { helper: true as const } : {}), at: did("command", command, more.end) - 1 }); };
+    const ran = (command: string, more: Omit<AgentBoardStepWork["commands"][number], "command">, helper: boolean) => {
+      const at = did("command", command, more.end) - 1, before = commands.get(command)?.end;
+      // Run again and cancelled, it says nothing new: what it came to before still stands, here as in the round.
+      if (more.end === "cancelled" && before !== undefined && before !== "cancelled") return;
+      commands.delete(command); commands.set(command, { command, ...more, ...(helper ? { helper: true as const } : {}), at });
+    };
     let unreadable = 0, elsewhere = false;
     for (const attempt of node.attempts) {
       // A sub-task without anything to review keeps no index of its own: it is this conversation's.

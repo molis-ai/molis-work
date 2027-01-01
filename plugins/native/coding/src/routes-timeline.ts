@@ -13,7 +13,7 @@ import { codingInFlightCaller, isInvalidInputError, rethrowIfCancelledOrDenied }
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, savedSkills, mcpSources } from "./route-entry.js";
 import { savedConfiguration, text } from "./run-inputs.js";
 import { codingRunForDisplay, codingSessionUsage, SESSION_PAGE, summariesFingerprint } from "./session-window.js";
-import { codingRoundPlans, readStepVerdict, saveStepVerdict } from "./report.js";
+import { codingRoundPlans, readStepVerdict, saidOfLater, saveStepVerdict } from "./report.js";
 import type { PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentRoundOver, type AgentBoardChange, type AgentRunView, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -65,7 +65,7 @@ const ROUTES: RouteMaker[] = [
       const ref = snapshot.runs.find(run => run.run_id === work.run_id), run = ref && await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       if (run && !agentRoundOver(run)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
       if (work.ended !== "succeeded" && work.ended !== "failed") throw codingErrors.invalid("Step has not been done", { key: "coding.server.step-no-report" });
-      if (body.generation !== work.generation) throw codingErrors.invalid("Step was done again before review", { key: "coding.server.step-report-changed" });
+      if (body.generation !== work.generation || saidOfLater(storage, record.session_id, task)) throw codingErrors.invalid("Step was done again before review", { key: "coding.server.step-report-changed" });
       // A command of a plan's step whose end nobody knows leaves the step open until the person has checked it (BL-222).
       const board = run?.step_board, unknown = board?.nodes.some(node => node.unknown_outcome && `plan-${board.plan}.${node.id}` === stepOfTask(task)), { action } = body;
       if (action !== "accepted" && action !== "needs-work" && action !== "none" || action === "accepted" && (work.ended !== "succeeded" || unknown)) throw codingErrors.invalid("Only a step that was done can be accepted", { key: "coding.server.accept-succeeded-only" });

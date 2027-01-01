@@ -8,26 +8,27 @@ import { showFailure } from "../dom.js";
 import { api, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { keepDecision, readPage } from "./read.js";
+import { helpersOf } from "./round-view.js";
 import { uncoverConversation } from "./report.js";
 import type { RunView } from "./shapes.js";
 
 /** The same receipts as the conversation. Missing checks stay missing, including after personal acceptance. */
-function evidence(run: RunView): string {
-  const checks = roundChecks(run);
+function evidence(page: Page, run: RunView): string {
+  const checks = roundChecks(run, helpersOf(page, run.ref.run_id));
   const lines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => {
     const label = `<code translate="no">${escapeHtml(check.command)}</code> ${escapeHtml(checkWords(check))}`;
     const output = checkOutput(run.activity[check.activityIndex]);
     return output ? `<li><details class="mw-disclosure"><summary>${label}</summary>${output}</details></li>` : `<li>${label}</li>`;
-  });
+  }).concat(checks.helped.map(one => `<li><code translate="no">${escapeHtml(one.command)}</code> ${escapeHtml([checkWords(one), t.text("coding.outcome.helper-ran")].join(" · "))}</li>`));
   return (lines.length ? `<ul>${lines.join("")}</ul>` : "") + `<ul data-review-checks>${automaticChecks(run, checks)}</ul>`;
 }
 
-function automaticChecks(run: RunView, checks = roundChecks(run)): string {
+function automaticChecks(run: RunView, checks: ReturnType<typeof roundChecks>): string {
   const lines = checks.own.filter(check => check.state === "running").map(check => `<li>${escapeHtml(ownCheckName(check))}</li>`);
   for (const { name, meta } of [...ownCheckLines(checks), ...uncheckedLines(run.checks)]) {
     lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
   }
-  if (!lines.length && !checks.failed.length && !checks.passed) lines.push(`<li>${escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))}</li>`);
+  if (!lines.length && !checks.failed.length && !checks.passed && !checks.helped.length) lines.push(`<li>${escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))}</li>`);
   return lines.join("");
 }
 
@@ -59,7 +60,7 @@ export function mountFileReview(page: Page) {
     if (!run || run.light || run.checks === current.run.checks) return;
     current.run = { ...current.run, checks: run.checks };
     const list = footer.querySelector("[data-review-checks]");
-    if (list) list.innerHTML = automaticChecks(current.run);
+    if (list) list.innerHTML = automaticChecks(current.run, roundChecks(current.run, helpersOf(page, current.run.ref.run_id)));
   };
 
   function show(view: Reading, revisit = false) {
@@ -74,7 +75,7 @@ export function mountFileReview(page: Page) {
         + renderButton({ variant: "primary", label: t.text("coding.review.accept"), attrs: { "data-review-do": "accepted" } });
     const file = sourceOf(view);
     const source = file ? renderButton({ variant: "link", icon: "code", label: t.text("coding.review.source"), attrs: { "data-review-do": "source", title: file.path } }) : "";
-    footer.innerHTML = `<div class="coding-verdict-evidence">${evidence(run)}</div>
+    footer.innerHTML = `<div class="coding-verdict-evidence">${evidence(page, run)}</div>
       <p role="status">${escapeHtml(note)}</p><div class="coding-verdict-actions">${source}${renderButton({ variant: "link", icon: "globe", label: t.text("coding.review.browser"), attrs: { "data-coding-env-action": "open-browser" } })}
       ${controls}</div>`;
     if (pending.has(data.change.run_id)) busy();

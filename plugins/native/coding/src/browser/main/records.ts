@@ -11,6 +11,7 @@ import { api, controls, focusWhenHere, following, sessionPath, status } from "./
 import type { Page } from "./page.js";
 import { closeReport, uncoverConversation } from "./report.js";
 import { keepSaying, mountVerdict, verdictHtml, type ReadStep } from "./step-verdict.js";
+import { hasRecord } from "../../active-steps.js";
 import { planStepOf } from "../../page/recovery-parts.js";
 
 /** What a record shows: a subtask's own conversation, a round of this one, the plan a round carries out, or the task board itself. */
@@ -73,7 +74,7 @@ function drawPath(page: Page, tab: RecordTab | undefined) {
   }
   const plan = tab?.task && tab.target.kind !== "plan" ? planOf(page, tab.task) : undefined, name = plan?.entry.plan?.content.title;
   const html = tab && tab.target.kind !== "board" ? renderRecordPath({ label: uiText.text("coding.records.path"), steps: [{ label: uiText.text("coding.records.talk"), attrs: { "data-record-tab": "" } }, ...(plan && name ? [{ label: name, attrs: { "data-coding-plan-record": plan.run, "data-title": name } }] : []),
-    ...above.map(task => ({ label: task.title, ...(task.attempt ? { attrs: { "data-coding-record-task": task.id } } : {}) })), { label: tab.title }] }) : "";
+    ...above.map(task => ({ label: task.title, ...(hasRecord(task) ? { attrs: { "data-coding-record-task": task.id } } : {}) })), { label: tab.title }] }) : "";
   if (place.dataset.drawn !== html) { place.dataset.drawn = html; place.innerHTML = html; }
   place.hidden = !html;
 }
@@ -106,7 +107,8 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
     const before = s.stepWork && JSON.parse(s.stepWork.key)[1] === task.id ? s.stepWork : undefined, next: NonNullable<typeof s.stepWork> = { ...before, key };
     s.stepWork = next;
     void api<ReadStep>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; delete next.failure; },
-      error => { if (!isAbort(error)) next.failure = uiText.text("common.board.work.failed"); }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
+      // A page that went out of sight broke the reading off: it is read when the page is drawn again.
+      error => { if (!isAbort(error)) next.failure = uiText.text("common.board.work.failed"); else if (s.stepWork === next) s.stepWork = before ?? null; }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
   const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && planStepOf(plan.entry.plan, plan.node).acceptance;
@@ -134,7 +136,8 @@ export function drawRecords(page: Page) {
   const verified = boardVerified(page);
   const task = tab?.task ? tasksOf(page).find(one => one.id === tab.task) : undefined;
   // What a round did at a step that is over is all in its record; while it is under way it is followed below.
-  root.dataset.codingShowing = target?.kind === "round" && task?.ended_at_ms !== undefined ? "step" : target?.kind ?? "";
+  // With no board to read it from there is no record, and the round is all there is to show.
+  root.dataset.codingShowing = target?.kind === "round" && task?.ended_at_ms !== undefined && s.board?.state.kind === "board" ? "step" : target?.kind ?? "";
   drawWork(page, target?.kind === "board" ? undefined : task);
   const blocked = Boolean(tab?.task && !verified);
   const missing = Boolean(tab?.task && verified && !task);
@@ -221,6 +224,7 @@ export function forgetRecords(page: Page) {
   page.q("[data-coding-record]").replaceChildren();
   s.records = [];
   s.record = "";
+  s.stepSaying = "";
   s.talkPlace = null;
   drawRecords(page);
 }

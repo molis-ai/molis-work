@@ -1,4 +1,4 @@
-import { helpersRan, roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { roundChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -203,7 +203,7 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
 
 /** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
 function fixLeft(page: Page, target: HTMLButtonElement) {
-  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(roundChecks(run), run.checks?.runs ?? [], helpersRan({ run, children: helpersOf(page, run.ref.run_id) })) : undefined;
+  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(roundChecks(run, helpersOf(page, run.ref.run_id)), run.checks?.runs ?? []) : undefined;
   if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
 }
 

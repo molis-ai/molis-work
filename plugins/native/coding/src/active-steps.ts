@@ -1,5 +1,5 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import type { AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardTask, AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingErrors } from "./words.js";
@@ -15,6 +15,14 @@ export function stepOfTask(task: string): string {
   const [, plan, local = ""] = /^(plan-\d+)\.(.+)$/u.exec(task) ?? [];
   return plan ? `${plan}.${/^rerun--(.+)--\d+$/u.exec(local)?.[1] ?? local}` : task;
 }
+
+/** Which doing of its step a task is: none of the plan's own, and counted from there. */
+const timesAgain = (task: string): number => stepOfTask(task) === task ? 0 : Number(task.slice(task.lastIndexOf("--") + 2));
+/** Another task has the step since: what is made of this one is history. */
+export const doneAgain = (task: string, others: readonly string[]): boolean => others.some(other => stepOfTask(other) === stepOfTask(task) && timesAgain(other) > timesAgain(task));
+
+/** A step somebody has worked on has a record to open; one a sub-task handed back has no try of the conversation's own. */
+export const hasRecord = (task: Pick<AgentBoardTask, "attempt" | "returned_by"> | undefined): boolean => Boolean(task?.attempt || task?.returned_by);
 
 /**
  * What the person made of a step: kept beside what was reported of it, and never changing it. It is of one handling of the step (`task`, `generation`):

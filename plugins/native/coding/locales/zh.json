@@ -41,6 +41,7 @@
     "coding.outcome.checks": "{count} 项检查",
     "coding.outcome.all-passed": "都通过",
     "coding.outcome.helper-ran": "子任务跑的",
+    "coding.outcome.helper-wrote": "子任务写的",
     "coding.outcome.yours": "你设的检查",
     "coding.outcome.errors": "{file} 有 {count} 处代码错误",
     "coding.outcome.errors-in-files": "{files}里有 {count} 处代码错误",

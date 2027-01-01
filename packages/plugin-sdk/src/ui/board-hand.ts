@@ -145,15 +145,19 @@ const toWords = (place: HTMLElement) => typeof matchMedia === "function" && matc
   ? place.querySelector<HTMLElement>("[data-step-close]")?.focus({ preventScroll: true }) : toEnd(place.querySelector<HTMLTextAreaElement>("[data-step-words] textarea"));
 
 // Several conversations can take turns in the same pane. Only read back the one that owns this field.
-const displayed = new WeakMap<HTMLElement, BoardHand>();
-function keepSelection(place: HTMLElement, hand: BoardHand, area: HTMLTextAreaElement) {
-  if (area !== document.activeElement) return;
-  const { selectionStart, selectionEnd, selectionDirection } = area;
+const displayed = new WeakMap<HTMLElement, { hand: BoardHand; pending?: ReturnType<typeof selectionOf> }>();
+const selectionOf = (area: HTMLTextAreaElement) => [area.selectionStart, area.selectionEnd, area.selectionDirection] as const;
+function keepSelection(place: HTMLElement, hand: BoardHand, area: HTMLTextAreaElement | null | undefined) {
+  const shown = displayed.get(place);
+  if (shown?.hand !== hand) return;
+  const selection = area ? area === document.activeElement && selectionOf(area) : shown.pending;
+  delete shown.pending;
+  if (!selection || hand.words === undefined) return;
   queueMicrotask(() => {
     const next = place.querySelector<HTMLTextAreaElement>(FIELD);
-    if (!next || next === area || displayed.get(place) !== hand || (document.activeElement !== document.body && document.activeElement !== next)) return;
+    if (!next || next === area || displayed.get(place) !== shown || (document.activeElement !== document.body && document.activeElement !== next)) return;
     next.focus({ preventScroll: true });
-    next.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    next.setSelectionRange(...selection);
   });
 }
 
@@ -163,8 +167,8 @@ function keepSelection(place: HTMLElement, hand: BoardHand, area: HTMLTextAreaEl
  * `tasks`: the board as it is now, left out while it takes no changes. Any other round under way than the one that is over took the change along.
  */
 export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly AgentBoardTask[] | undefined, now: BoardNow): void {
-  const same = displayed.get(place) === hand;
-  displayed.set(place, hand);
+  const shown = displayed.get(place), same = shown?.hand === hand;
+  if (!same) displayed.set(place, { hand });
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
   if (hand.at === undefined) return;
@@ -176,7 +180,9 @@ export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly Ag
   }
   if (tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
   const area = same && place.querySelector<HTMLTextAreaElement>(FIELD);
-  if (area && (hand.busy || hand.words !== undefined || hand.at === NEW_STEP || (area.value.trim() && area.value !== area.defaultValue))) hand.words = area.value;
+  // The board can replace a row before its rename reply arrives. Its focused field is about to disappear.
+  if (area && hand.busy && area === document.activeElement) shown.pending = selectionOf(area);
+  if (area && (hand.words !== undefined || hand.at === NEW_STEP || (area.value !== area.defaultValue && (hand.busy || area.value.trim())))) hand.words = area.value;
   if (!tasks || hand.busy) return;
   if (hand.words === undefined) { delete hand.at; return; }
   delete hand.renamed;
@@ -235,7 +241,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     // As the person made it: another round may be under way by the time the answer is here.
     const shown = hand.now?.round ?? "", at = hand.at;
     // On closing the pane keepHand took the latest words. The form that sent the request can be an older one.
-    const current = () => field && ((displayed.get(place) === hand && place.querySelector<HTMLTextAreaElement>(FIELD))
+    const current = () => field && ((displayed.get(place)?.hand === hand && place.querySelector<HTMLTextAreaElement>(FIELD))
       || (field.isConnected || hand.words === undefined ? field.querySelector("textarea") : null));
     hand.busy = true;
     delete hand.said;
@@ -268,12 +274,12 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       if ((error as { code?: unknown }).code === "agent.board_step_started") { delete hand.renamed; hand.at = NEW_STEP; about(NEW_STEP); }
     } finally {
       delete hand.busy;
-      const held = displayed.get(place) === hand && place.contains(document.activeElement);
+      const held = displayed.get(place)?.hand === hand && place.contains(document.activeElement);
       const was = stood(), area = current(), editing = area && area === document.activeElement && hand.words !== undefined;
-      if (editing) keepSelection(place, hand, area);
+      keepSelection(place, hand, area);
       does.redraw();
       carry(was);
-      if (held && !editing && displayed.get(place) === hand) {
+      if (held && !editing && displayed.get(place)?.hand === hand) {
         if (hand.at === NEW_STEP && (at === NEW_STEP || hand.words !== undefined)) toNewStep(place);
         else if (hand.at === undefined) land();
         // The choice was drawn anew with what holds now: the keyboard stays on it.

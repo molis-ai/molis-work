@@ -130,10 +130,10 @@ function take(hand: BoardHand, answer: (change: AgentBoardChange) => Promise<{ n
   return { sent, goneOn: () => goneOn,
     click: (target: Part) => part.click(event(target)),
     press: async (name: string, stepChange = "") => { const heard = part.click(event(new Part([name], { dataset: { task: "write", step: "write", stepChange } }))); await setImmediate(); return heard; },
-    write: async (names: string[], value: string, next?: string | ((field: Part) => void)) => {
+    write: async (names: string[], value: string, next?: (field: Part) => void) => {
       const field = new Part([...names, "textarea"], { value, dataset: { step: hand.at ?? "write" } });
       part.submit(event(field));
-      if (typeof next === "function") next(field); else if (next !== undefined) field.value = next;
+      next?.(field);
       await setImmediate();
       return field.value;
     },
@@ -185,7 +185,7 @@ test("words the board would not take, for whatever reason, are still in the step
 test("a reply only clears the words sent, leaving the next edit ready to submit", async () => {
   const hand: BoardHand = { at: "write" }, at = take(hand, async () => ({ node: "revised", told: true }));
   const first = "写说明", next = "写说明，附上图";
-  assert.equal(await at.write(["[data-step-words]"], first, next), next);
+  assert.equal(await at.write(["[data-step-words]"], first, field => { field.value = next; }), next);
   const area = { value: next }, place = { querySelector: () => area } as unknown as HTMLElement;
   keepHand(place, hand, tasks, {});
   area.value += "  周五";
@@ -287,6 +287,8 @@ test("words being written are kept when their step begins or the connection is c
   // Nothing written, nothing to keep; and while the person's own change is on its way, its answer says what happened.
   const idle: BoardHand = { at: "write" }, sending: BoardHand = { at: "write", busy: true };
   keepHand({ querySelector: () => ({ value: "write", defaultValue: "write" }) } as never, idle, begun, { round: "r" });
+  area.value = area.defaultValue;
+  keepHand(place, sending, tasks, { round: "r" });
   keepHand(place, sending, begun, { round: "r" });
   assert.deepEqual([idle, sending], [{ now: { round: "r" } }, { at: "write", busy: true, now: { round: "r" } }]);
 });

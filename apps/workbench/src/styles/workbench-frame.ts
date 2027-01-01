@@ -299,7 +299,7 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility
 const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) [data-directory]:not([data-directory=over]) :is(.workbench-header.immersive-titlebar,.workbench-directory:not([data-lent-to-line]),.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
-.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:16px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left}
+.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);max-height:calc(100dvh - var(--bar-h) - 24px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:16px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left}
 .bar-panel[hidden]{display:none}
 /* What rises from the bar goes back the way it came, on the short clock, and takes no press while it goes (DESIGN「Motion」).
    Both ways are one transition (the keyframes craft-rise-from-bar, as a starting style), so closing a panel that is still rising turns it round where it is. */
@@ -326,7 +326,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint:not([hidden]){display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;padding:10px 10px 0}
+.bar-panel[data-project-panel=matters]{width:584px;height:382px;max-height:calc(100dvh - var(--bar-h) - 24px);display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;padding:10px 10px 0}
 .bar-panel[data-project-panel=matters][hidden],.bar-panel--projects [hidden]{display:none!important}
 .bar-panel[data-project-panel=matters] .project-panel-list,.project-picker{display:flex;flex:1;flex-direction:column;min-height:0}
 .project-strip{display:grid;flex:none;grid-template-columns:minmax(0,1fr) fit-content(58%) minmax(0,1fr);align-items:stretch;min-height:46px;padding:5px;box-sizing:border-box;border-radius:12px;background:var(--surface-soft);touch-action:pan-y;user-select:none;-webkit-user-select:none}

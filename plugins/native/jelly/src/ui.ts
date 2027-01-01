@@ -212,7 +212,7 @@ export const JELLY_STYLES = `
   /* The shared save indicator replaces its own classes. Keep the recovery action inside even the narrowest rail. */
   [data-jelly-note-status][data-mw-state="failed"] {
     order: 1; display: flex; flex: 0 0 100%; flex-wrap: wrap; justify-content: flex-start; align-items: center;
-    gap: 6px; font-size: 13px; white-space: normal; line-height: 1.5;
+    gap: 6px; font-size: 13px; white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
     [data-save-retry] { min-height: var(--compact-h); }
   }
   [data-jelly-act="delete-note"], [data-jelly-act="delete-item"] { color: var(--red); }

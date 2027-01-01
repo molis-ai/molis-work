@@ -5,7 +5,7 @@ import {
   type Linkable, type MatterGroupView, type MatterRowView, type MatterThingView, type PathNowView, type PathRowView, type PathView,
   renderMatterDay, renderMatterThings,
 } from "../../matters-parts.js";
-import { dayWords, leadOf, otherMatter, ownReason, placeOf, titleOf, whyWords } from "../../matters-words.js";
+import { dayWords, leadOf, otherMatter, ownReason, placeOf, sentences, titleOf, whyWords } from "../../matters-words.js";
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
 import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline-ui.js";
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -89,8 +89,8 @@ export function aheadRow(step: WorkPathAhead, view: MainlineViewResponse): PathR
 export function clearWords(path: WorkPath, view: MainlineViewResponse): string {
   const name = (step: WorkPathAhead) => step.item_id && itemName(view, step.item_id) || step.title;
   const running = path.ahead.find(step => step.way.code === "running"), dated = path.ahead.find(step => "at" in step.way && step.way.at !== null);
-  return [running && t.text("workbench.matters.clear-running", { title: name(running) }),
-    dated && "at" in dated.way && t.text("workbench.matters.clear-next", { when: dayWords(dated.way.at!), title: name(dated) })].filter(Boolean).join("");
+  return sentences([running && t.text("workbench.matters.clear-running", { title: name(running) }),
+    dated && "at" in dated.way && t.text("workbench.matters.clear-next", { when: dayWords(dated.way.at!), title: name(dated) })].filter((part): part is string => Boolean(part)));
 }
 
 export type Arranged = "group" | "who" | "state";

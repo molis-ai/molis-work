@@ -41,7 +41,7 @@ test("a reminder that fell due in a partition is told once, where to open it; on
   // The same item at a new time is a new reminder; one reached while the Host was off says it was missed and opens in the personal space.
   assert.equal(tell(store, reminder({ partition_id: "personal", entry_key: "task:t2", due_at: "2026-09-29T09:30:00Z", late: true, title: "交报销单", open: { surface: builtinPluginUuid("todo"), id: "t2" } })), true);
   notices = toldNow(store.notices);
-  assert.deepEqual(notices.map(notice => [noticeText(notice), notice.open?.project_id]), [["交报销单\n错过了，原定 17:30", "personal"]]);
+  assert.deepEqual(notices.map(notice => [noticeText(notice), notice.open?.project_id]), [["交报销单\n已错过，原定 17:30", "personal"]]);
 
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
   for (const late of [false, true]) {
@@ -52,7 +52,7 @@ test("a reminder that fell due in a partition is told once, where to open it; on
     const saved = toldNow(store.notices).find(n => n.open?.id === "poster");
     assert.ok(saved);
     assert.equal(saved.open?.title, "🌃 海报");
-    assert.match(noticeText(saved, "zh"), late ? /🌃 海报\n中断了，原定/u : /🌃 海报\n原定 .* 的提醒中断了/u);
+    assert.match(noticeText(saved, "zh"), late ? /🌃 海报\n已中断，原定/u : /🌃 海报\n原定 .* 的提醒中断了/u);
     assert.match(noticeText(saved, "en"), late ? /🌃 海报\nInterrupted\. It was due/u : /🌃 海报\nReminder interrupted \(due at .*\)/u);
     assert.match(noticeText(saved, "ja"), late ? /🌃 海报\n中断しました（予定/u : /🌃 海报\n.* に予定していたリマインダーが中断されました/u);
     assert.equal(store.notices.settle({ notice_id: saved.notification_id }, "seen"), 1);

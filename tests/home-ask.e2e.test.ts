@@ -51,7 +51,7 @@ test("a suggestion stands on the page before it is saved, one change can be left
   await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, b.sessionId);
   await b.click(`${BAR} .mw-composer__next [data-ix-step-id="1"]`);
   await b.waitFor(`document.querySelector('[data-home-control="ask:agree"]')`);
-  assert.equal(await b.evaluate("globalThis.asked.request"), "「待办」放最前");
+  assert.equal(await b.evaluate("globalThis.asked.request"), "将「待办」移到最前");
   await b.click('[data-home-control="ask:drop"]');
   await b.waitFor(`!document.querySelector('[data-home-control="ask:agree"]')`);
   await sayBelow(b, "自定义首页", "待办放最前");
@@ -86,7 +86,7 @@ test("a suggestion stands on the page before it is saved, one change can be left
   await b.waitFor(`!document.querySelector('[data-home-control="ask:agree"]')`);
 
   await b.click('[data-home-control="add:page"]');
-  await sayBelow(b, "这一块", "一个看板");
+  await sayBelow(b, "此自定义模块", "一个看板");
   await sendBelow(b);
   await b.waitFor("document.querySelector('.home-custom-block__frame')", 15_000);
   await b.click('[data-home-control="layout:done"]');

@@ -4,10 +4,10 @@
   "locale": "en",
   "messages": {
     "usual-three.title": "Docs, tasks, and schedule",
-    "usual-three.audience": "Anyone who wants to start with everyday tools before customizing their workspace",
+    "usual-three.audience": "Anyone who wants to start with everyday tools before customizing their space",
     "usual-three.work": "Enables Pages, Todo, and Jelly for writing documents, tracking tasks, and planning your schedule.",
     "usual-three.inputs": "No preparation needed",
-    "usual-three.outputs": "A workspace ready with document, task, and schedule plugins",
+    "usual-three.outputs": "A space ready with document, task, and schedule plugins",
     "usual-three.first-result": "A document organizing today’s tasks, ready to edit",
     "usual-three.plugin.pages": "Pages",
     "usual-three.plugin.todo": "Todo",

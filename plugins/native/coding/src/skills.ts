@@ -48,7 +48,7 @@ export const codingMethods: readonly PluginMethodDefinition[] = [
     summary: "Run long commands in the background and wait on them, or on an outside result, without model calls.",
     description: "Start a long test run, build or service in the background, wait for it without polling, and wait on a result file or a query's state with a checker. Use it when a command or an outside result takes long enough to end the round.",
     when_to_use: "A test run, build or service takes long, or the step depends on a file or state another program produces.",
-    when_not_to_use: "A command that finishes quickly; waiting on a person's decision or a subjective judgement.",
+    when_not_to_use: "A command that finishes quickly; waiting on a person's decision or a subjective judgment.",
     applies_to: "coding", tools: [], body: methodBody("background-commands") },
   { skill_id: "commit-messages", name: "Commit messages",
     summary: "Write a Git commit message: a concise title and bullets on what changed and why.",
@@ -84,7 +84,7 @@ export const codingPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "coding.session-title", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-session-title.title" }, purpose: { key: "coding.agent-prompt.coding-session-title.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }],
-    memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like", reason_text: { key: "coding.agent-prompt.coding-session-title.naming-reason" } }] },
+    memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Follows your naming preferences when titling conversations", reason_text: { key: "coding.agent-prompt.coding-session-title.naming-reason" } }] },
 ];
 
 // Merged from ui.ts

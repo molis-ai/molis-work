@@ -7,7 +7,7 @@ import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, H
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, undoesHere, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, requireSynchronous, ActionError, exactBoundActionView, bindActionClient, exactActionView, undoesHere, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { openHomeSqliteDatabase, homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -244,6 +244,16 @@ const REUSE_MS = 2_000;
 const scopeKey = (reference: LocalHostProjectReference | undefined) =>
   JSON.stringify([reference?.project_id ?? "", activeLocale()]);
 
+/** Keep an initiating operation's check on this invocation alone, including the final check before writing. */
+function forInvocation(context: ActionCallContext, as: Parameters<PersonActions["invoke"]>[2]): ActionCallContext {
+  const { assertCurrent, ...origin } = as ?? {};
+  if (!assertCurrent) return { ...context, ...origin };
+  return { ...context, ...origin, assert_authority_current(reference, permissions) {
+    requireSynchronous(context.assert_authority_current?.(reference, permissions));
+    requireSynchronous(assertCurrent());
+  } };
+}
+
 /** Several reads can share the person's directory snapshot. A confirmed operation binds only its own current request. */
 export function assistantPersonActions(localHost: HostActionClients,
   makeContext: (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision, signal?: AbortSignal) => Promise<ActionCallContext>) {
@@ -266,8 +276,9 @@ export function assistantPersonActions(localHost: HostActionClients,
         discover: async select => select ? matchingActions(client, await context, select) : client.discover(await context),
         discoverOne: async action => client.discoverOne(await context, action),
         invoke: async (action, input, as) => {
-          if (!decision) return client.invoke({ ...await context, ...as }, action, input);
-          const caller = { ...await context, ...as, user_action: decision.entry };
+          const person = forInvocation(await context, as);
+          if (!decision) return client.invoke(person, action, input);
+          const caller = { ...person, user_action: decision.entry };
           await decision.beforeEffect();
           if (action.provider_id !== AUTOMATION_ADOPTION_PROVIDER_ID) return client.invoke(caller, action, input);
           assertPersonDecisionProject(caller.project_id, decision);
@@ -288,7 +299,7 @@ export function assistantPersonActions(localHost: HostActionClients,
         return views;
       },
       discoverOne: async action => client.discoverOne(await personContext(reference), action),
-      invoke: async (action, input, as) => client.invoke({ ...await personContext(reference), ...as }, action, input),
+      invoke: async (action, input, as) => client.invoke(forInvocation(await personContext(reference), as), action, input),
     };
   };
   const personBound = (reference: LocalHostProjectReference): BoundActionClient => {

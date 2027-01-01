@@ -251,12 +251,21 @@ test("C-09 S-18 trying a draft with a plugin the person uses, which may reach le
   await h.install((await h.drafts.package(peer.build_uuid)).bundle);
   const user = await h.built("User", "export default { start() { return { actions: [{ capability_id: 'user.a', handle() { return {}; } }] }; } };\n", { permissions: [],
     requires: [{ capability_id: "peer.wait", optional: true, reason: "to work with" }], actions: [declaredAction("user.a")] });
-  const call = h.installed(peer.plugin_uuid, "peer.wait").catch((error: { code?: string }) => ({ ended: error.code }));
-  while ((await h.installed(peer.plugin_uuid, "peer.waiting") as { calls: number }).calls === 0) await new Promise(resolve => setTimeout(resolve, 20));
+  const begin = async (nth: number) => {
+    const call = h.installed(peer.plugin_uuid, "peer.wait").catch((error: { code?: string }) => ({ ended: error.code }));
+    while ((await h.installed(peer.plugin_uuid, "peer.waiting") as { calls: number }).calls < nth) await new Promise(resolve => setTimeout(resolve, 20));
+    return { call };
+  };
+  const { call } = await begin(1);
   const report = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid: user.build_uuid });
   assert.deepEqual(report.beside?.map(({ ok }) => ok), [true], JSON.stringify(report.beside));
   await h.installed(peer.plugin_uuid, "peer.end");
   assert.deepEqual(await call, { ended: "by itself" });
+  // What they revoke themself, in their own Home, still ends it there.
+  const again = await begin(2), me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const, { service } = h.f.host.permissions!;
+  await service.revoke(me, (await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${peer.plugin_uuid}`, capability: "action:peer.end", origin: "explicit_grant" })).grantId);
+  await h.installed(peer.plugin_uuid, "peer.end").catch(() => undefined);
+  assert.deepEqual(await again.call, { ended: "plugin.grant_denied" });
 });
 
 test("113 N C-09 S-18 switching off a plugin that delegated a call through its action directory ends the nested call it is waiting on at once", { timeout: 60_000 }, async t => {

@@ -23,13 +23,18 @@ export const checkWords = (check: CommandCheck): string => check.end === 0 ? uiT
   : [uiText.text(check.stale ? "coding.reading.check-failed-stale" : "coding.reading.check-failed", { end: endWords(check.end) }), ...(check.failed_before ? [uiText.text("coding.reading.check-failed-before")] : [])].join(" · ");
 
 const FAILED = { running: "coding.checks.running", passed: "coding.checks.passed", failed: "coding.checks.failed", "not-run": "coding.checks.not-run" } as const;
-/** One check of the person's and what it came to, in one phrase. */
-export const ownCheckName = ({ state, name, run }: Pick<OwnCheck, "state" | "name"> & { readonly run?: Pick<AgentCheckRun, "waiting"> }): string => uiText.text(state === "running" && run?.waiting ? "coding.checks.waiting" : FAILED[state], { name });
+/** What a check goes by: the name the person knows it by, or what the language server's look at the changed files is called here. */
+export const checkTitle = ({ origin, display_name }: Pick<AgentCheckRun, "origin" | "display_name">) => origin === "platform" ? uiText.text("coding.checks.language-server") : display_name;
+/** One check and what it came to, in one phrase. */
+export const ownCheckName = ({ state, run }: { readonly state: OwnCheck["state"]; readonly run: Pick<AgentCheckRun, "origin" | "display_name" | "waiting"> }): string => uiText.text(state === "running" && run.waiting ? "coding.checks.waiting" : FAILED[state], { name: checkTitle(run) });
 
-/** What the person's own checks came to, as the rows under the answer and the saved report both say it: each that did not pass by itself, the rest in one. */
+/**
+ * What the person's own checks came to, as the rows under the answer and the saved report both say it: each that did not pass by itself, the rest in one.
+ * The language server's look is among them only while it found something: that it found nothing is no check of what the change does.
+ */
 export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "broke" | "clear">): readonly { readonly key: string; readonly kind: "failed" | "not-run" | "stale" | "passed"; readonly name: string; readonly meta: string; readonly check?: Pick<OwnCheck, "state" | "run"> }[] {
-  const amiss = own.filter(one => one.state === "failed" || one.state === "not-run"), good = own.filter(one => one.state === "passed"), fresh = good.filter(one => !one.stale), stale = good.filter(one => one.stale);
-  const names = (checks: readonly OwnCheck[]) => format.list.text(checks.map(one => one.name)), loosened = [...new Set(fresh.flatMap(one => one.run.loosened_by ?? []))];
+  const amiss = own.filter(one => one.state === "failed" || one.state === "not-run"), good = own.filter(one => one.state === "passed" && one.run.origin !== "platform"), fresh = good.filter(one => !one.stale), stale = good.filter(one => one.stale);
+  const names = (checks: readonly OwnCheck[]) => format.list.text(checks.map(one => checkTitle(one.run))), loosened = [...new Set(fresh.flatMap(one => one.run.loosened_by ?? []))];
   const facts = (one: OwnCheck) => [one.state === "not-run" ? checkReasonText(one.run.reason) : one.run.exit_code === undefined ? "" : endWords(one.run.exit_code), one.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ");
   return [...amiss.map(one => ({ key: one.check_id, kind: one.state as "failed" | "not-run", name: ownCheckName(one), meta: facts(one), check: one })),
     ...broke.map(one => ({ key: one.check_id, kind: "not-run" as const, name: uiText.text("coding.checks.let-by", { name: one.display_name }), meta: one.exit_code === undefined ? "" : endWords(one.exit_code), check: { state: "not-run" as const, run: one } })),
@@ -42,7 +47,7 @@ export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "
 export function fixWords(runs: readonly AgentCheckRun[], checkId: string): string | undefined {
   const found = standingCheckRuns(runs, "after-changes").get(checkId)?.filter(one => one.state === "failed") ?? [];
   if (!found.length) return undefined;
-  const name = found[0]!.display_name, said = [...new Set(found.flatMap(one => one.output?.trim() ? [one.output.trim()] : []))].join("\n\n");
+  const name = checkTitle(found[0]!), said = [...new Set(found.flatMap(one => one.output?.trim() ? [one.output.trim()] : []))].join("\n\n");
   return said ? uiText.text("coding.checks.fix-prompt", { name, said }) : uiText.text("coding.checks.fix-prompt-bare", { name });
 }
 

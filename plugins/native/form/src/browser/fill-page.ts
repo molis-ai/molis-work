@@ -1,7 +1,7 @@
 import type { FormRecord } from "../contract.js";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formPath, formTitle, make, type FormPage } from "./status.js";
-import { answerSheet, collectAnswers, loadResults, missingRequired, type Results } from "./results.js";
+import { answerProgress, answerSheet, collectAnswers, focusAnswer, loadResults, missingRequired, type Results } from "./results.js";
 
 const uiText = globalThis.t;
 
@@ -42,6 +42,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     void leave();
   });
   const thanks = async () => {
+    stage.scrollTop = 0;
     fields = null;
     sheet.onsubmit = null;
     const total = make("p", "form-fill-lede");
@@ -61,30 +62,60 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   };
   const draw = () => {
     sheet.replaceChildren();
-    sheet.append(make("p", "form-fill-kicker", uiText.text("form.fill.kicker")), make("h1", "", displayTitle));
-    if (record.description) sheet.append(make("p", "form-fill-lede", record.description));
+    stage.scrollTop = 0;
+    const head = make("div", "form-fill-actions");
+    const exit = make("button", "mw-btn mw-btn--link");
+    exit.type = "button";
+    exit.innerHTML = svgIcon("chevron-left") + uiText("form.fill.exit");
+    exit.onclick = () => void leave();
+    const progress = make("span", "form-fill-kicker");
+    progress.setAttribute("aria-live", "polite");
+    head.append(exit, progress);
+    const intro = make("div", "form-identity");
+    intro.append(make("h1", "", displayTitle));
+    if (record.description) intro.append(make("p", "form-description", record.description));
+    sheet.append(head, intro);
     const asked = fields = make("div", "form-fill-fields");
     const response = answerSheet(page, record, asked, "fill");
     const status = make("p", "form-fill-lede"); status.setAttribute("role", "status"); status.hidden = true;
     const error = make("p", "form-fill-error"); error.setAttribute("role", "alert");
+    const update = () => {
+      const answers = collectAnswers(asked);
+      answerProgress(progress, answers);
+      if (error.dataset.required && !missingRequired(response.questions, answers)) {
+        delete error.dataset.required;
+        error.textContent = "";
+      }
+    };
+    asked.addEventListener("input", update);
+    asked.addEventListener("change", update);
+    update();
     const actions = make("div", "form-fill-actions");
-    const exit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); exit.type = "button"; exit.onclick = () => void leave();
     const submit = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.submit")); submit.type = "submit";
-    actions.append(exit, submit);
-    sheet.append(asked, status, error, actions);
+    actions.append(make("p", "form-fill-kicker", uiText.text("form.fill.kicker")), submit);
+    sheet.append(error, asked, status, actions);
     sheet.onsubmit = async (event) => {
       event.preventDefault();
       if (closed || submit.disabled || !page.host.scope.alive) return;
       status.hidden = true;
       const answers = collectAnswers(asked);
       const missing = missingRequired(response.questions, answers);
-      if (missing) { error.textContent = uiText.text("form.fill.missing-required-title", { title: missing.title }); return; }
+      if (missing) {
+        error.dataset.required = "true";
+        error.textContent = uiText.text("form.fill.missing-required-title", { title: missing.title });
+        focusAnswer(asked, missing);
+        return;
+      }
+      delete error.dataset.required;
       submit.disabled = true; error.textContent = "";
       let edited: boolean;
       try {
         edited = await response.submit(answers);
       } catch (failure) {
-        if (!closed && page.host.scope.alive && !isAbort(failure)) molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
+        if (!closed && page.host.scope.alive && !isAbort(failure)) {
+          molisWorkRequest.show(error, failure, uiText.text("form.fill.failed"));
+          error.scrollIntoView({ block: "nearest" });
+        }
         return;
       } finally {
         submit.disabled = false;
@@ -94,7 +125,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
       status.textContent = uiText.text("form.fill.edits-unsubmitted");
       status.hidden = false;
     };
-    requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus());
+    requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true }));
   };
   draw();
   stage.append(sheet);

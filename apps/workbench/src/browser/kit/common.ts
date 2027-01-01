@@ -63,10 +63,10 @@ export interface Kit { catalog: KitCatalog; byKey: Map<string, KitEntry> }
 export const kitOf = (catalog: KitCatalog): Kit => ({ catalog, byKey: new Map(catalog.entries.map(entry => [entry.key, entry])) });
 /** A Skill link names the installation and the Skill as they are now; a role link names the Plugin (its `plugin_uuid`) and the role. */
 export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams): KitEntry | undefined {
-  const install = link.get("install");
-  return catalog.entries.find(entry => entry.source.kind === "plugin"
-    && (entry.kind === "skill" && entry.source.install_id === install && entry.skill.ref.skill_id === link.get("skill")
-      || entry.kind === "role" && entry.ref.kind === "plugin" && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role")));
+  return catalog.entries.find(entry => entry.kind === "skill"
+    ? entry.skill.ref.install_id === link.get("install") && entry.skill.ref.skill_id === link.get("skill")
+    : entry.kind === "role" && entry.source.kind === "plugin" && entry.ref.kind === "plugin"
+      && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role"));
 }
 
 export const entriesOf = (kit: Kit, keys: readonly string[]) => keys.map(key => kit.byKey.get(key)).filter((entry): entry is KitEntry => Boolean(entry));

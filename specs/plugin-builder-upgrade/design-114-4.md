@@ -168,12 +168,25 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 没打开的项目，下次打开或被定时任务叫醒时，先抄完再做事。不为它把所有项目叫醒。
 
+**③ 做成什么样**（`plugin-in-use.ts`、`plugin-earlier.ts`、`plugin-rows.ts`、`plugin-answers.ts`）。界面都在 ④，③ 只有下面这些入口：
+
+- 等：`onceFree` 是两边共用的那段循环，试用中的自动换新已经走它；`plugins.install.confirm` 多一个 `unless_in_use`，有人在用就答 `in_use`（是谁、在哪个项目、哪段对话），单子还能再按。本人按的换上先不传它，照旧当场换，等 ④ 有了说明再打开。停在等本人批准的那种，答里有是哪段对话，卡的位置由 ④ 去找。
+- 核对：不在启动时数，要看时再数，因为抄过哪些已经登记在库里，什么时候数都一样（`plugins.installed.earlier.read`，一个空间一行：抄完了、还差第几条、还没打开过、读不出来）。试换和真换上用的是同一段代码。
+- 补权限：行里的 `unagreed_permissions`，和 `plugins.installed.permissions` 的 `agree`。换新版时多要的，碰本机的也只记在按下的这个空间。停用着的也列出来，因为重新启用本来就等于同意（`S-84`）。
+
 ### 3.7 换回去，和清掉旧的
 
 - **换回原来那版**：拿 `previous` 的包再做一次 3.6，同样由本人按。不管从哪里按，都先写同一句：「三个地方一起换回。换上以后新记的看不到，改过、删掉的会变回原来的样子。这些都留着，再换上就回来。」从文件装的、别人发的新版同样有这个入口；没在副本上试过换回的，写明「没试过」。
 - **再换上**：换回去期间新添的会补抄过来。改过和删掉的，以新的那版为准，单子上写明。旧表的编号是 1、2、3 往上数的例外：换回之前就写明「这段时间新添的，再换上时带不过来」，换回过的这种插件不能清旧表，只能导出。不去猜哪边更新，免得把后来的改动盖掉。
 - **清掉旧的那份**：本人在新的里删掉的，旧表里还有；旧表不清，这段内容就一直在。插件的菜单里给「清掉旧的那份」。三样都满足才能清：所有空间都抄完（没抄完的列出名字）；现在用的是新的那版（换回去以后不给这个入口）；没有别的表还连着旧表，平台清之前当场查，有就不给清，免得连带删掉别的。清之前先写「你正在用的不受影响」，再写明不能恢复、不能再换回。清空旧表、删掉旧包，登记留着，所以不会再抄。
 - 旧包只留一份，下次换上时换成更近的那版。
+
+**③ 做成什么样**：换回是 `plugins.install.preview` 里写 `previous`，包从平台自己的存放处取，后面和换上是同一张单子、同一次确认。反复起不来、已经停住的新版，也只有换回这一条能替换它。清掉旧的是 `plugins.installed.earlier.clear`，照上面三样查，查完就清。
+
+新版会不会其实还在用旧表，平台不去猜：新版的声明里写了从哪张表抄，平台就不让它再碰那张表，从它启动起就不行，只有抄的那一步（`moveRows`）能读。SQLite 为外键自己去查的不算，所以旧表引用着的那张表照样能删。写错了的版本，小队第一次在沙箱里跑就报错，不会等到本人清掉以后才发现。试过另一种做法：在副本上把旧表清空，把动作挨个叫一遍，看它还去不去旧表。三轮评审每轮都找出漏的，还让没问题的插件清不掉，所以不用了。
+
+新表没带的列，新版本来就看不到，清掉以后就真没有了；④ 在清之前写明这一句。只有声明、没有代码的包（技能包）不留上一版，照 `S-content-package`。在留着的数据上装另一个包，分不清谁先谁后，编号是自动数的就当换回过。
+
 
 ### 3.8 导出
 
@@ -228,6 +241,78 @@ await moveRows(services.database, moved[0], (row, tx) => {
 **白话**：换新版之前，平台把这个插件在每个空间里存的东西各拷一份，新旧两版都在副本上跑一遍，原来的不改。副本在单独的进程里跑，里面没有模型、联网、账号和别的插件。小队只知道哪一步错了、第几条、几条、新版起来用了多久、哪个声明过的名字，看不到内容，报错的原话也看不到。内容只有本人自己的页面能看。用完就删，断电剩下的，下次启动时删。有一处堵不死，照实写进条款：故意写坏的草稿，可以用「错了几条」「起来用了多久」这样的数字带出一点点信息。
 
 **守着它的用例**（`tests/security-invariants-plugin-studio-sandbox-copy.test.ts`，12 个）：副本试完，本人的库一个字没变；两个空间各拷各的，试完临时目录是空的；草稿在副本里调模型、派 AI、联网、读写磁盘、起程序、调别的插件，全被拒；副本和小队的沙箱、和在用的插件不在一个进程，最后一份副本没了进程也结束；把内容写进报错、错误码、字段名、日志、找不到的词条名，小队的结果和宿主日志里都搜不到；停着的插件不因为副本在跑就算开着；没有本人会话的请求读不到，QA 的监听答「没有」；换了构建、删了草稿、断过电，副本都没了；空间不够就不开始。
+
+#### ③ 要改的条文（2027-01-01 本人同意）
+
+放宽的只有 A 一处，B、C 收紧，D 是新加的一条。下面只列要换的句子，同一条里别的字不动。
+
+**A. `S-closed-permissions`、`S-94`：换了新版以后，还没同意过的权限可以在插件行里补给（放宽）**
+
+现在写的：
+
+> (`S-94`) … and afterwards no audience and no entry point can switch them item by item, except that the person turns on again what they themselves had taken back ([S-closed-permissions](S-closed-permissions.md), user decision, 2026-12-24)
+>
+> (`S-94` ②) … and the plugins page offers no switch but the one that turns those on again …
+
+改成：
+
+> (`S-94`) … except that the person turns on again what they themselves had taken back, and agrees to what a version that took the installed one's place asks for where they have not agreed to it yet (both in [S-closed-permissions](S-closed-permissions.md))
+>
+> (`S-94` ②) … and the plugins page offers no switch but those two …
+
+`S-closed-permissions` 加一段：
+
+> **What was never agreed to here.** When a version takes the installed one's place, what it asks for besides is agreed to in the space where the person pressed. In every other space, and where the version did not start or the Host stopped before the agreement was written, it is still refused, and the plugin's row names it (`unagreed_permissions`). `plugins.installed.permissions` with `agree` gives it, under the conditions of ①: the credential of the project settings entry, and the installation the row named, which is that very version. It gives only what was named, what that version's Manifest declares and what nothing is decided about yet, and only in this space, this computer's files and network included. What the person took back is not among them and stays off. No round asks for it, and nothing gives it while the person is not there.
+
+**B. `S-closed-permissions`、`S-package-install-sheet`：换新版的单子不再顺带打开收回过的权限（收紧）**
+
+现在写的：
+
+> (`S-closed-permissions`) ② Agreeing on an install sheet that marked them (`reopen_permissions`); an entry that shows no mark, such as the command line, leaves them off, and so does the sheet that only adds what is installed elsewhere.
+>
+> (`S-package-install-sheet`) … one the person had taken back carries a mark saying so, and only a sheet that showed the mark turns it on again …
+
+改成：
+
+> (`S-closed-permissions`) ② Agreeing on an install sheet that marked them (`reopen_permissions`), for a plugin that is not installed; an entry that shows no mark, such as the command line, leaves them off, and so do the sheet that only adds what is installed elsewhere and the sheet of a version that takes the installed one's place, which says that they stay off.
+>
+> (`S-package-install-sheet`) … one the person had taken back carries a mark saying so, and only a sheet that showed the mark turns it on again; on the sheet of a version that takes the installed one's place the mark says that it stays off, and agreeing leaves it so …
+
+**C. `S-plugin-trial`：试用中自动换新，改成逐条比（收紧）**
+
+现在写的：
+
+> … are made as the person right before the change and right after it, for at most thirty seconds in all while the installation is held, and a list that had entries may not stand empty while most of them are in none of the answers.
+
+改成：
+
+> … are made as the person right before the change and right after it, for at most thirty seconds in all while the installation is held. Every entry that was there is to be there still and to say what it said, and every row of an old table that a declared step (`moved`) copies is to be recorded as copied. What the version before says otherwise when it is asked twice is not held against the new one, and an entry that came besides is no loss. Before any of this the version was tried on copies of what the plugin keeps ([S-studio-sandbox-contained](S-studio-sandbox-contained.md)), and it goes in with nobody pressing only when all of it was found there as it was.
+
+**D. 新加 `S-plugin-earlier-version`：留着上一版，换回去，清掉旧的**
+
+现在没有这一条。换新版成功后，上一版的包当场就删。
+
+> When another package takes an installed plugin's place, the package before it is kept, one and no more, and the installation's record names it (`previous`), written in the same commit as the new one. A replacement that is undone leaves the record as it was.
+>
+> **Going back** is a replacement like any other ([S-84](S-84.md)): the person's own press on the sheet, for the installation they saw. The platform does it by itself only where [S-plugin-trial](S-plugin-trial.md) says so. The package comes from the platform's own store and is checked against the digest in the record; nobody hands it in. Going back gives no permission that was not agreed to, turns on none that was taken back, and changes no table.
+>
+> **Clearing what is left of the earlier version** cannot be undone. It is the person's own act with the credential of the project settings entry; agents, plugins, a plugin's page, workflows and MCP are refused. It is for exactly the installation they saw. It ends the way back first, and then empties, in every space, the old tables that the installed version's declared steps copy from. The record of what was copied stays, so that none of it comes back. Nothing is cleared where the rows of any space, one in the recycle bin among them, are not all recorded as copied or cannot be read; where the installed version is one the person went back to; where a table that stays refers to an old one or a trigger stands on one; and where the old rows have numbers that SQLite gives and the person has gone back since, as one number may then be two entries. All spaces are looked at before the first is cleared, and each once more in the transaction that clears it.
+
+**写进去时多出来的几句**（评审查出来的，合入前另给本人看）
+
+- D 放宽一处：反复起不来、已经停住的版本，可以换回上一版。原来停住以后什么都换不上。
+- D 收紧：新版从启动起就碰不到旧表，只有抄的那一步能读；在留着的数据上装过另一个包的，编号自动数的旧行不清；清的时候多核对一样，留着的上一版还是本人看到的那份；各空间有什么、哪些行没抄过来，只告诉本人，只说数量和位置。只声明、没有代码的包不留上一版。
+- `S-84` 补一句：新版多要的权限，连同读写本机、联网，只记在按下的那个空间，不再记到所有空间（收紧，A 的另一半）。
+- C 补半句：原来有内容的列表整个空了，即使旧版自己每次答得都不一样，也算少了（收紧）。
+
+**守着它们的用例**
+
+| 条文 | 用例（故意违反，要被拒） |
+| --- | --- |
+| A | 助理、工作流、MCP、插件页面、没有设置凭证的请求来补，都被拒，权限一样没多；拿上一版的行来补，被拒；没列出来的、包里没写的、本人收回过的，补不上；在甲项目补了，乙项目仍然没有；没人在场时不补 |
+| B | 收回过一样，换上新版，即使请求里写了 `reopen_permissions`，它还关着；换回旧版也一样；没装着时从单子装，照旧能打开 |
+| C | 新版少显示一条、改了一条里的一个数、有一行没登记：都换回原来那版；旧版自己两次答得不一样的，不误判 |
+| D | 写记录前后各断一次电，`previous` 和装着的那版总是对得上；别人来换回、清掉，都被拒；包的内容和记录对不上，不换；有一个项目没抄完（含回收站里的）、正用着换回来的那版、别的表连着旧表、旧表上有触发器、号码是自动编的又换回过（卸载后装回第一版也算）：都不清，一条不少；新版启动时或之后自己去读、去写旧表，都被拒；清完重启，删掉的不回来 |
 
 ## 4. 边界情况
 
@@ -439,7 +524,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 定案 | 决定 150、批次页、总规范、审查 Skill 的几句、这份方案和样稿第三版 | 只有文档 | 已定 | 7 |
 | ① 谁在用它 | 按插件问、首页和导航的回答、工作流补全。界面在 ④ | `action-words.ts`、首页和导航的主人、工作流的 `usages` | 不等 | 1、2、5、7 |
 | ② 副本试换 | 抄数据一批一趟、`moved`、副本沙箱和它的画面、逐条比、关出口、`S-studio-sandbox-contained` | `plugin-data-specs.ts`、`plugin-studio/sandbox*.ts`、`preview.ts`、`plugin-holdings.ts`、`host-relay.ts` | 定案、⓪ | 1～5、7 |
-| ③ 换上和换回 | 共用的等待、在等谁、`previous`、每个空间的核对、还没同意的权限、清掉旧的、试用中的自动换新改用副本试。等待先不对本人的换上打开，等 ④ 有了说明再打开 | `plugin-trial.ts`、`plugin-install-service.ts`、`installed-plugin-lifecycle.ts`、`extension-host.ts` | ② | 1、3、5、7 |
+| ③ 换上和换回 | 已做（2027-01-01）。共用的等待、在等谁、`previous`、每个空间的核对、还没同意的权限、清掉旧的、试用中的自动换新改用副本试。等待先不对本人的换上打开，等 ④ 有了说明再打开 | `plugin-trial.ts`、`plugin-install-service.ts`、`installed-plugin-lifecycle.ts`、`extension-host.ts` | ② | 1、3、5、7 |
 | ④ 各屏 | 「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③ | 全部 |
 | ⑤a 导出和两类修复 | 流式导出、应用自带的和选文件的修复、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts` | 不等 | 1、3、5、7 |
 | ⑤b 剩下的 | 要不要带旧表、本人做的从构建装回、导出和修复的界面 | 同上 | ②④ | 1、3、5、6、7 |

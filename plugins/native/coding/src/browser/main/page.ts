@@ -1,3 +1,4 @@
+import type { StepWorkRead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -145,7 +146,7 @@ export interface State {
   records: import("./records.js").RecordTab[];
   record: string;
   /** What was done at the step whose record is on show, as last read for that handling of it. */
-  stepWork: { readonly key: string; work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBoardStepWork; failure?: string } | null;
+  stepWork: StepWorkRead | null;
   /** Where the conversation was being read when a record took its place; null while it followed the newest line. */
   talkPlace: number | null;
   recovery: boolean;

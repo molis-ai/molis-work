@@ -36,6 +36,7 @@ export function insertGoalSystemEvent(
     reason: title,
     payload,
     at,
+    goals: { changed: [goal.goal_id] },
   });
   const stored: StoredWorkEvent = {
     event_id: eventId,

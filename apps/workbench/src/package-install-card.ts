@@ -361,7 +361,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const tile = (entry: PackageInstallTile) => {
     const row = entry.row, w = words(t, sheet, row, Boolean(entry.addresses)), note = entry.account ?? [row.closed?.scopes.includes("home") ? t("workbench.closed-permissions.every-project") : "", w.note].filter(Boolean).join(" · "), tags = (w.tag ? `<em class="install-tile__tag" data-tint="amber">${escape(w.tag)}</em>` : "")
       + (row.fresh ? `<em class="install-tile__tag" data-tint="accent">${isNew}</em>` : "")
-      + (row.closed ? `<em class="install-tile__tag" data-tint="amber" title="${escape(t("workbench.closed-permissions.agreeing-reopens"))}">${escape(t("workbench.closed-permissions.you-took-it-back"))}</em>` : "");
+      + (row.closed ? `<em class="install-tile__tag" data-tint="amber" title="${escape(t(sheet.replacing ? "workbench.closed-permissions.stays-off" : "workbench.closed-permissions.agreeing-reopens"))}">${escape(t("workbench.closed-permissions.you-took-it-back"))}</em>` : "");
     const copy = `${mark(w.icon, w.tint)}<span class="install-tile__copy"><strong><span title="${escape(w.name)}">${escape(w.name)}</span>${tags}</strong><span title="${escape(note)}">${escape(note)}</span></span>`;
     // A tile takes keyboard focus, so a cut name or note is shown whole by the shared tooltip there too (VUX-05).
     return `<li class="install-tile" tabindex="0"${entry.addresses ? ` data-addresses="${addressLines(entry)}"` : ""}>${copy}${entry.addresses ? addresses(entry, entry.account ?? w.name, note) : ""}</li>`;

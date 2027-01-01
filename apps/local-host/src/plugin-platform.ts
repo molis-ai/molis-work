@@ -11,7 +11,7 @@ import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterTransaction, onVersionStoreWrite } from "@molis-ai/molis-work-module-artifacts";
 import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition, type InProcessAdmission, ledBy, onPluginActivationRevoked, outsidePluginAction, platformRefusal, pluginActivationOpen, type PluginConsentLedger, PluginEventBus, type PluginEventsDatabase, pluginHoldsNow, PluginHostEvents, PluginInputGraph, type PluginLocaleReader, pluginRefusalDoor, PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginSupervisorEntry, type PluginSupervisorReport, type PluginUpgradeCandidate, type PluginWiringDatabase, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { homeKey, type LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { bindProjectArtifacts } from "./version-bodies.js";
 import { capabilityOffered, pluginChanged, supervisedPluginManifests, watchPluginManifests } from "./effective-plugin-manifests.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
@@ -382,7 +382,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const registerIntegrations = (definition: PluginDefinition, activation: PluginStartContext) => attachPlatformIntegrations(
     { directoryHome, projectId: options.project_id, closed: () => closed, identity, records, supervisor: () => supervisor, integrations }, definition, activation);
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
+    { registerIntegrations, installationChanged: changed, inProcess: options.inProcess, owners: HOST_CODE_OWNERS, ...options.home ? { home: homeKey(options.home.directory), notice: pluginStartNotices(options.home.directory, options.project_id) } : {}, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory)), ...consents ? { consents } : {},
       assertPresentation: manifest => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }),
       actions: { ...options.actions, answers: (_manifest, { install_id }) => executor.answers(install_id) }, ...options.servicePermits ? { servicePermits: options.servicePermits } : {} });
   const supervisor = new PluginSupervisor(runtime, { changed,
@@ -488,6 +488,7 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || stored.retain_private_data !== next.retain_private_data
     || (stored.holds_owner_files === true) !== (next.holds_owner_files === true)
     || stored.package_source !== next.package_source
+    || stored.went_back !== next.went_back || stored.previous?.package_digest !== next.previous?.package_digest || stored.previous?.replaced_at !== next.previous?.replaced_at
     || stored.trial?.since !== next.trial?.since || stored.trial?.source.plugin_id !== next.trial?.source.plugin_id || stored.trial?.source.ref !== next.trial?.source.ref
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);

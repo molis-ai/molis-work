@@ -8,12 +8,12 @@ import { usesOptions } from "../pagination.js";
 import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
-  addOptionRow, bringIn, clearCopyMark, closeEditor, fillEditor, fillOptions, formList, listFailed,
+  addOptionRow, assist, bringIn, clearCopyMark, closeEditor, editQuestion, fillEditor, fillOptions, formList, listFailed,
   loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
-import { collectAnswers, importAnswers, loadResults, missingRequired, renderPreview, submitPreview } from "./results.js";
+import { answerProgress, collectAnswers, importAnswers, loadResults, missingRequired, moveResponse, renderPreview, showReport, submitPreview } from "./results.js";
 import {
   ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, markTrial, placed, setTab,
   showFailure, showNote, type FormAnswer, type FormClientHost, type FormFailure, type FormPage,
@@ -118,13 +118,17 @@ const removeQuestion = (page: FormPage, row: HTMLElement) => {
   const { questionsEl } = page, id = row.dataset.questionId!, formId = open(page).id;
   const rowsNow = () => [...questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map(node => ({ id: node.dataset.questionId, node }));
   const all = questionsFromDom(page), at = all.findIndex(question => question.id === id), question = all[at]!, before = all.slice(0, at).map(({ id: earlier }) => earlier!);
+  const neighbor = row.nextElementSibling ?? row.previousElementSibling;
   reflow(questionsEl, () => row.remove());
+  editQuestion(page, neighbor, true);
+  if (!neighbor) page.one<HTMLElement>("[data-form-add-row] summary")?.focus();
   queueSave(page);
   const putBack = async () => {
     if (page.sel?.id === formId) {
       const next = withItemBack(rowsNow(), { id, node: row }, before), place = next.findIndex(entry => entry.node === row);
       if (place < 0) return;
       reflow(questionsEl, () => questionsEl.insertBefore(row, next[place + 1]?.node ?? null));
+      editQuestion(page);
       land(row);
       queueSave(page);
       return;
@@ -192,15 +196,24 @@ const COMMANDS: readonly Command[] = [
   { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
   { find: on("[data-form-results-retry]"), run: page => loadResults(page) },
+  { when: "here", find: on("[data-form-report]"), run(page, found) { showReport(page, found.dataset.formReport === "each"); } },
+  { when: "here", find: on("[data-form-previous]"), run: page => moveResponse(page, -1) },
+  { when: "here", find: on("[data-form-next]"), run: page => moveResponse(page, 1) },
   { find: on("[data-form-tab]"), run: (page, found) => { const panel = found.dataset.formTab!; if (panel !== page.tab) return selectForm(page, open(page).id, panel); } },
+  { when: "here", find: on("[data-question-edit]"), run(page, found) { editQuestion(page, found.closest("[data-form-question]"), true); } },
+  { when: "here", find: on("[data-form-assist-toggle]"), run(page, found) {
+    const show = found.getAttribute("aria-expanded") !== "true";
+    assist(page, show);
+    if (show) page.aiPrompt.focus();
+  } },
   {
     when: "here", find: on("[data-form-add-question]"),
     run(page, found) {
       const type = found.dataset.formAddQuestion as FormQuestionType;
       const row = renderQuestion(page, { id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
       page.questionsEl.append(row);
+      editQuestion(page, row, true);
       land(row);
-      row.querySelector<HTMLElement>("[data-question-title]")?.focus();
       queueSave(page);
     },
   },
@@ -225,7 +238,7 @@ const COMMANDS: readonly Command[] = [
         if (delta < 0) questionsEl.insertBefore(rowEl, siblings[next]!);
         else questionsEl.insertBefore(siblings[next]!, rowEl);
       });
-      found.focus();
+      rowEl.querySelector("summary")?.focus();
       queueSave(page);
     },
   },
@@ -331,13 +344,14 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
 function mountFormWorkbench(root: HTMLElement): void {
   const addType = (type: FormQuestionType, label: string) =>
     renderButton({ label, variant: "ghost", className: "form-add-type", attrs: { "data-form-add-question": type } });
-  const edit = uiText("form.tab.edit"), preview = uiText("form.try.label"), results = uiText("form.tab.result");
+  const edit = uiText("form.tab.edit"), preview = uiText("form.tab.preview"), results = uiText("form.tab.result");
   mountPluginStage(root, {
     label: uiText.text("form.directory.name"),
     dataset: "form",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
-      ${renderPageHead({ directory: true, title: uiText.text("form.directory.name"), actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
+      ${renderPageHead({ directory: true, title: uiText.text("form.directory.name"), countAttrs: { "data-form-list-count": true },
+        actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
       <p class="mw-alert mw-alert--danger" role="alert" data-form-open-error hidden></p>
       <div class="mw-empty" data-form-empty hidden>
         <span class="mw-empty__mark">${stageIcon("clipboard")}</span>
@@ -351,49 +365,60 @@ function mountFormWorkbench(root: HTMLElement): void {
     </div>
     <div class="plugin-stage-workspace" data-form-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">
-        <button class="plugin-stage-back" type="button" data-form-back aria-label="${uiText("form.editor.back")}" title="${uiText("form.editor.back")}">${stageIcon("chevron-right")}</button>
-        <div class="plugin-stage-about">
-          <h1 data-form-editor-title>${uiText("form.page.title")}</h1>
-          <span class="form-collect-state" data-form-collect-state hidden></span>
-          <span data-form-editor-status role="status" aria-live="polite"></span>
-          <span data-placement-slot data-placement-saved="off"></span>
-        </div>
+        <button class="plugin-stage-back" type="button" data-form-back aria-label="${uiText("form.editor.back")}">${stageIcon("chevron-right")}<span>${uiText("form.editor.list")}</span></button>
         <div class="mw-toggle-group form-tabs mw-stage-tabs" data-slot="toggle-group" data-view-switch role="tablist" aria-label="${uiText("form.tab.label")}">
           <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-form-tab="editor" aria-label="${edit}">${edit}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="preview" aria-label="${preview}" title="${uiText("form.try.hint")}">${preview}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="results" aria-label="${results}">${results}</button>
         </div>
-        <button class="mw-btn mw-btn--primary" type="button" data-form-publish title="${uiText("form.collect.hint")}">${uiText("form.collect.start")}</button>
-        <button class="mw-btn mw-btn--primary" type="button" data-form-fill hidden title="${uiText("form.fill.open-hint")}">${uiText("form.fill.open")}</button>
-        <details class="plugin-stage-more">
-          <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("form.more.aria")}" title="${uiText("form.more.aria")}">${stageIcon("more")}</summary>
-          <div class="plugin-stage-more-actions">
-            <button class="mw-btn mw-btn--ghost" type="button" data-form-export-fill>${uiText("form.export.fill-file")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-form-artifact data-form-artifact-bar title="${uiText("form.fixed.hint")}">${uiText("form.fixed.save")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-form-reload>${uiText("form.action.reload")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-form-close hidden>${uiText("form.collect.stop")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-form-delete data-stage-danger>${uiText("form.action.delete")}</button>
-          </div>
-        </details>
+        <div class="form-tools">
+          <span data-form-progress role="status"></span>
+          <button class="mw-btn mw-btn--primary" type="button" data-form-publish title="${uiText("form.collect.hint")}">${uiText("form.collect.start")}</button>
+          <button class="mw-btn mw-btn--primary" type="button" data-form-fill hidden aria-label="${uiText("form.fill.open")}" title="${uiText("form.fill.open-hint")}">${stageIcon("maximize")}<span>${uiText("form.fill.open")}</span><span>${uiText("form.fill.title")}</span></button>
+          <details class="plugin-stage-more">
+            <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("form.more.aria")}" title="${uiText("form.more.aria")}">${stageIcon("more")}</summary>
+            <div class="plugin-stage-more-actions">
+              <span data-placement-slot data-placement-saved="off"></span>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-import>${uiText("form.import.action")}</button>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-export-csv hidden>${uiText("form.export.csv-button")}</button>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-export-fill>${uiText("form.export.fill-file")}</button>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-artifact data-form-artifact-bar title="${uiText("form.fixed.hint")}">${uiText("form.fixed.save")}</button>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-reload>${uiText("form.action.reload")}</button>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-close hidden>${uiText("form.collect.stop")}</button>
+              <button class="mw-btn mw-btn--ghost" type="button" data-form-delete data-stage-danger>${uiText("form.action.delete")}</button>
+            </div>
+          </details>
+        </div>
         <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-form-delete data-stage-discard-new>${uiText("form.action.discard-new")}</button>
       </div>
       <p class="form-status-note" data-form-note role="status" aria-live="polite" hidden></p>
+      <input type="file" data-form-import-files accept=".json,application/json" multiple hidden>
       <div class="form-workspace" data-form-pane="editor" data-form-kept data-draft-kept>
         <div class="form-identity">
           <textarea class="mw-textarea form-title" rows="1" data-fit data-form-title autocomplete="off" aria-label="${uiText("form.field.title")}" placeholder="${uiText("form.untitled")}"></textarea>
           <textarea class="mw-textarea form-description" rows="1" data-fit data-form-description aria-label="${uiText("form.field.description")}" placeholder="${uiText("form.field.description-placeholder")}"></textarea>
+          <div class="form-facts">
+            <span class="form-collect-state" data-form-collect-state hidden></span>
+            <span data-form-question-count></span>
+            <span data-form-editor-status role="status" aria-live="polite"></span>
+          </div>
         </div>
         <div data-form-questions></div>
-        <div class="form-add-row" data-form-add-row role="group" aria-label="${uiText("form.question.add-type")}">
-          <strong>${uiText("form.question.add")}</strong>
-          ${addType("text", uiText.text("form.type.text"))}
-          ${addType("singleChoice", uiText.text("form.type.single"))}
-          ${addType("multiChoice", uiText.text("form.type.multi"))}
-          ${addType("dropdown", uiText.text("form.type.dropdown"))}
-          ${addType("rating", uiText.text("form.type.rating"))}
-          ${addType("date", uiText.text("form.type.date"))}
+        <div class="form-add-row" data-form-add-row>
+          <details class="plugin-stage-more">
+            <summary class="mw-btn mw-btn--link">${stageIcon("plus")}${uiText("form.question.add")}</summary>
+            <div class="plugin-stage-more-actions" role="group" aria-label="${uiText("form.question.add-type")}">
+              ${addType("text", uiText.text("form.type.text"))}
+              ${addType("singleChoice", uiText.text("form.type.single"))}
+              ${addType("multiChoice", uiText.text("form.type.multi"))}
+              ${addType("dropdown", uiText.text("form.type.dropdown"))}
+              ${addType("rating", uiText.text("form.type.rating"))}
+              ${addType("date", uiText.text("form.type.date"))}
+            </div>
+          </details>
+          <button type="button" class="mw-btn mw-btn--link" data-form-assist-toggle aria-expanded="false" aria-controls="form-assist">${stageIcon("sparkles")}${uiText("form.ai.draft")}</button>
         </div>
-        <section class="form-assist">
+        <section id="form-assist" class="form-assist" data-form-assist hidden>
           <div class="form-prompt">
             <label class="form-field">${uiText("form.ai.prompt-label")}<textarea class="mw-textarea" rows="1" data-fit data-form-ai-prompt autocomplete="off" placeholder="${uiText("form.ai.prompt-placeholder")}"></textarea></label>
             <button class="mw-btn mw-btn--secondary" type="button" data-form-generate>${uiText("form.ai.add-this")}</button>
@@ -404,24 +429,37 @@ function mountFormWorkbench(root: HTMLElement): void {
         </section>
       </div>
       <form class="form-workspace" data-form-pane="preview" hidden>
+        <div class="form-identity">
+          <h1 data-form-preview-title></h1>
+          <p class="form-description" data-form-preview-description></p>
+          <p class="form-facts">${uiText("form.try.hint")}</p>
+        </div>
         <div data-form-preview></div>
         <div class="form-actions">
-          <button class="mw-btn mw-btn--primary" type="submit" data-form-submit>${uiText("form.fill.submit")}</button>
+          <button class="mw-btn mw-btn--primary" type="submit" data-form-submit>${stageIcon("check")}${uiText("form.try.submit")}</button>
         </div>
       </form>
       <div class="form-workspace" data-form-pane="results" hidden>
-        <div class="form-results-head">
-          <p data-form-result-summary></p>
-          <div class="form-results-actions">
+        <div class="form-identity">
+          <h1 data-form-editor-title>${uiText("form.page.title")}</h1>
+          <div class="form-facts">
+            <strong data-form-result-summary></strong>
+            <span data-form-sources></span>
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-results-retry hidden>${uiText("form.result.retry")}</button>
-            <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-import>${uiText("form.import.action")}</button>
-            <input type="file" data-form-import-files accept=".json,application/json" multiple hidden>
-            <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-export-csv hidden>${uiText("form.export.csv-button")}</button>
+          </div>
+          <div class="form-facts" data-form-table-summary hidden>
+            ${stageIcon("grid")}<span data-form-linked-table></span><span data-form-table-progress></span><span data-form-appending>${uiText("form.table.appending")}</span>
           </div>
         </div>
         <p class="form-status-note is-error" data-form-results-error role="alert" hidden></p>
-        <section class="form-table" data-form-table hidden>
-          <h2>${uiText("form.table.title")}</h2>
+        <div class="form-results-head">
+          <div class="mw-toggle-group" data-view-switch data-form-result-each role="group" aria-label="${results}" hidden>
+            <button class="mw-toggle is-current" type="button" data-form-report="stats" aria-pressed="true">${uiText("form.result.stats")}</button>
+            <button class="mw-toggle" type="button" data-form-report="each" aria-pressed="false">${uiText("form.result.each")}</button>
+          </div>
+          <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-table-toggle aria-controls="form-table" aria-expanded="false" hidden>${stageIcon("grid")}<span data-form-table-label>${uiText("form.table.title")}</span></button>
+        </div>
+        <section class="form-table" id="form-table" data-form-table hidden>
           <div class="form-table-row">
             <label>${uiText("form.table.target")}<select class="mw-select" data-form-table-target></select></label>
             <button class="mw-btn mw-btn--secondary" type="button" data-form-table-new hidden>${uiText("form.table.make")}</button>
@@ -431,11 +469,16 @@ function mountFormWorkbench(root: HTMLElement): void {
         </section>
         <p class="form-results-empty" data-form-result-empty hidden>${uiText("form.result.empty-hint")}</p>
         <div class="form-result-stats" data-form-result-stats></div>
-        <details class="form-result-details" data-form-result-each open hidden>
-          <summary>${stageIcon("chevron-down")}<span>${uiText("form.result.each")}</span></summary>
+        <div class="form-result-details" data-form-individual hidden>
+          <div class="form-pager">
+            ${renderButton({ label: uiText.text("form.result.prev"), icon: "chevron-left", iconOnly: true, variant: "ghost", attrs: { "data-form-previous": "" } })}
+            <span data-form-position role="status"></span>
+            ${renderButton({ label: uiText.text("form.result.next"), icon: "chevron-right", iconOnly: true, variant: "ghost", attrs: { "data-form-next": "" } })}
+            <span data-form-submitted></span>
+          </div>
           <div data-form-result-list></div>
-          <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-results-more hidden>${uiText("form.list.more")}</button>
-        </details>
+        </div>
+        <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-results-more hidden>${uiText("form.list.more")}</button>
       </div>
     </div>
     <dialog class="mw-dialog creative-confirm" data-form-confirm>
@@ -454,7 +497,9 @@ function mountFormWorkbench(root: HTMLElement): void {
 const markAnswersChanged = (page: FormPage) => {
   if (!page.trial) return;
   markTrial(page);
-  if (page.noteScope === "required" && !missingRequired(page.trial.questions, collectAnswers(page.previewEl))) showNote(page, "", false);
+  const answers = collectAnswers(page.previewEl);
+  answerProgress(page.one("[data-form-progress]")!, answers);
+  if (page.noteScope === "required" && !missingRequired(page.trial.questions, answers)) showNote(page, "", false);
 };
 
 const listen = (page: FormPage) => {
@@ -478,7 +523,7 @@ const listen = (page: FormPage) => {
       const existing = [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((input) => ({
         id: input.dataset.optionId || "", label: input.value,
       }));
-      fillOptions(page, row, target.value, existing);
+      fillOptions(page, row, target.value, existing.length ? existing : undefined);
     }
   });
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });

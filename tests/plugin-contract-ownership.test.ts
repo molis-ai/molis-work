@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import ts from "typescript";
+import { EXACT, typeErrors } from "./contract-types.js";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
@@ -193,25 +193,11 @@ test("RAC-1751: the platform no longer exports Feed's, Sources', Signals' or the
   }
 });
 
-/** Type errors a small caller gets from the built declarations; the test runner strips types, so they are checked here. */
-function typeErrors(source: string): string[] {
-  const file = fileURLToPath(new URL("./feed-contract-types.virtual.ts", import.meta.url));
-  const options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, types: ["node"],
-    typeRoots: [fileURLToPath(new URL("../node_modules/@types", import.meta.url))] };
-  const host = ts.createCompilerHost(options);
-  const read = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, ...rest) => name === file ? ts.createSourceFile(file, source, rest[0], true) : read(name, ...rest);
-  return ts.getPreEmitDiagnostics(ts.createProgram([file], options, host))
-    .filter(diagnostic => !diagnostic.file || diagnostic.file.fileName === file)
-    .map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
-}
-
 test("RAC-1752: an integration's adapter and the platform's source response are the platform's: the draft is exactly the six fields an adapter fills", async () => {
-  assert.deepEqual(typeErrors(`
+  assert.deepEqual(typeErrors("feed-contract-types", `
     import type { ConnectorSignalDraft, RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
-    type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+    ${EXACT}
     type Draft = { kind: string; occurred_at: string | null; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
     import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
     type Response = { readonly status: number; readonly body: string; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly content_type?: string };

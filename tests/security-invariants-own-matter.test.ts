@@ -4,7 +4,8 @@ import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionDefinition, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
+import { ALL_AGENTS_SUBJECT_KEY, capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { MAINLINE_PROVIDER_ID, mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { assistantPersonActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { actionKey } from "../horizontal/assistant/dist/change-undos.js";
@@ -23,7 +24,8 @@ type Joined = { item_id: string };
 const conversation = (work: { work_id: string }) => ({ kind: "assistant_work", id: work.work_id });
 
 async function rigged(t: import("node:test").TestContext) {
-  const notes = notesPlugin(), rig = await mainlineRig(t, { notes }, ["A"]), project = rig.project("A").project_id, store = new AssistantStore(new DatabaseSync(":memory:"));
+  const notes = notesPlugin(), rig = await mainlineRig(t, { notes }, ["A"]), project = rig.project("A").project_id;
+  const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => rig.host.permissions!.service);
   const caller = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: PERSON, project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mainline:read", "mainline:arrange", "notes:read"], ...more });
   const client = rig.host.actionClient(rig.project("A"));
   const person = { invoke: (action: ActionDefinition | { capability_id: string; provider_id: string }, input: unknown) => client.invoke(caller(), action as never, input as never) as Promise<unknown> };
@@ -162,7 +164,9 @@ test("122-4 the last word still belongs to the person while the owner is reporti
     }
     return result;
   });
-  for (const change of ["private", "ask", "off and on", "undo"] as const) {
+  const service = f.rig.host.permissions!.service, project = f.rig.project("A").project_id;
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project };
+  for (const change of ["private", "ask", "off and on", "undo", "project read", "project join", "default write"] as const) await t.test(change, async () => {
     const work = f.work("场地"), subject = conversation(work);
     let incognito = false;
     const placement = ownMatter(work.work_id, { store: f.store, actorId: PERSON, now: () => new Date(),
@@ -182,7 +186,17 @@ test("122-4 the last word still belongs to the person while the owner is reporti
       await outcomes.undo(work.work_id, f.store.undos(PERSON, work.work_id)[0]!.undo_id);
     } else if (change === "private") incognito = true;
     else if (change === "ask") f.store.policies.setConfirmAlways(key, true);
-    else { f.store.policies.setEnabled(key, false); f.store.policies.setEnabled(key, true); }
+    else if (change === "off and on") { f.store.policies.setEnabled(key, false); f.store.policies.setEnabled(key, true); }
+    else if (change === "default write") {
+      const grant = { scope: { kind: "home" }, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: capability.byDefault("local_write") } as const;
+      await service.setAnswer(me, { ...grant, answer: "ask" });
+      await service.setAnswer(me, { ...grant, answer: null });
+    } else {
+      const action = change === "project read" ? capability.actionOf(MAINLINE_PROVIDER_ID, A.read.capability_id) : capability.actionOf("system.assistant.rules", join.capability_id);
+      const grant = { scope: { kind: "partition", partitionId: project }, subjectKey: "assistant", capability: action } as const;
+      await service.setAnswer(me, { ...grant, answer: "deny" });
+      await service.setAnswer(me, { ...grant, answer: null });
+    }
     current = 0;
     release.resolve();
     await assert.rejects(pending, { code: "assistant.action_revoked" }, change);
@@ -190,7 +204,17 @@ test("122-4 the last word still belongs to the person while the owner is reporti
     assert.deepEqual((await f.person.invoke(A.holdsList, { subject }) as { targets: ActionSubject[] }).targets, [], change);
     assert.deepEqual(f.store.undos(PERSON, work.work_id).map(one => one.state), joined ? ["undone"] : [], change);
     if (change === "ask") f.store.policies.setConfirmAlways(key, false);
-  }
+  });
+  // The restored settings apply to the next request.
+  const next = f.work("再约场地");
+  const placement = ownMatter(next.work_id, { store: f.store, actorId: PERSON, now: () => new Date(),
+    remembering: () => ({ incognito: false }), runsUnasked: (_work, view) => f.store.policies.runsUnasked(view, { kind: "assistant" }, project),
+    refused: () => false, keptFromAi: () => false, person: async () => client });
+  const offered = (await placement.open()).find(item => item.item_id === item_id);
+  assert.ok(offered);
+  await placement.put(offered);
+  assert.deepEqual((await f.person.invoke(A.holdsList, { subject: conversation(next) }) as { targets: ActionSubject[] }).targets, [{ kind: WORK_ITEM_KIND, id: item_id }]);
+  assert.deepEqual(f.store.undos(PERSON, next.work_id).map(one => one.state), ["available"]);
 });
 
 test("a work item that takes too long to say its name holds up no naming", async () => {

@@ -50,8 +50,9 @@ const NAMES_WITHIN_MS = 5_000;
 
 export function ownMatter(workId: string, ports: OwnMatterPorts): OwnMatter {
   const { store, actorId } = ports;
-  const reading = store.policies.hold(actorId, actionKey(actionReferenceOf(READS)));
-  const putting = store.policies.hold(actorId, actionKey(actionReferenceOf(PUTS)), true);
+  const projectId = workPartition(store.get(actorId, workId));
+  const reading = store.policies.hold(actorId, actionKey(actionReferenceOf(READS)), false, { projectId, effect: READS.action.effect });
+  const putting = store.policies.hold(actorId, actionKey(actionReferenceOf(PUTS)), true, { projectId, effect: PUTS.action.effect });
   /** In a project, in no item yet, never in 无痕, and with nothing the person said against putting it somewhere unasked. */
   const free = (): StoredWork | undefined => {
     const work = store.get(actorId, workId), memory = ports.remembering(work);

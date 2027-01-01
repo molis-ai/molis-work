@@ -135,7 +135,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     // What the toolbar program reads from the page it is drawn in.
     innerWidth: 1440, innerHeight: 900, matchMedia: () => ({ matches: false }), getSelection: () => null, addEventListener() {},
     // It watches the panels that can cover a passage (none on this page).
-    MutationObserver: class { observe() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
     window: windowStub,
     document: {
       // A project's workbench page: the shell stamps the open project on the body (shell-page-renderer's data-project-id), and the

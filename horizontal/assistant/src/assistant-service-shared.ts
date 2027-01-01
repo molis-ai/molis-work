@@ -91,7 +91,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   /** Whether that plugin runs in that project just now; it is not started to answer. */
   pluginRuns?(projectId: string, plugin_uuid: string): boolean;
   /** Told as the person takes a permission back, whosever it was; answers how to stop. */
-  onRevoked?(listener: () => void): () => void;
+  onRevoked?(listener: (event: import("./assistant-wait-rights.js").TakenBack) => void): () => void;
+  /** Which of the project's folders is at that place now. */
+  folderAt?(projectId: string, canonicalPath: string): string | undefined;
   /** What of the side panel the person lets their AI use now. */
   surfaces?(): readonly import("./assistant-given.js").Surface[];
   /** One short judgment on the person's default text model, told apart from any round. Refused with `actions.model_required` while none is set up. */

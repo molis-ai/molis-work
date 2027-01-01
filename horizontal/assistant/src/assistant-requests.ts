@@ -276,6 +276,20 @@ export class AssistantActionPolicies {
     }).verdict === "allow";
   }
 
+  /** Whether the Assistant is refused this action there as things stand. To be asked each time is no refusal, nor is one for a single object. */
+  refused(projectId: string, key: string): boolean {
+    const reference = actionReferenceOfGrant(permissionOf(key));
+    return !!reference && this.service().check({
+      scope: { kind: "partition", partitionId: projectId }, subject: permissionSubjectOf({ kind: "assistant" }), caller: { principal: { kind: "assistant" }, project_id: projectId },
+      capability: capability.action(reference.capability_id), provider_id: reference.provider_id, effect: "read", by_agent: { undoable: true },
+    }).verdict === "deny";
+  }
+  /** Whether what was taken back can be this action's: its own grant, or one that is no single action's. */
+  concerns(taken: string, key: string): boolean {
+    const name = permissionOf(key), reference = actionReferenceOfGrant(name);
+    return !taken.startsWith(ACTION_PREFIX) ? !taken.startsWith(capability.dirWrite("")) : taken === name || !!reference && taken === capability.action(reference.capability_id);
+  }
+
   /** For one round of the Assistant in a project. */
   forRound(projectId: string | null): RoundAnswers {
     return {

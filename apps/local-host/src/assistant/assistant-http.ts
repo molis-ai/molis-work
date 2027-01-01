@@ -214,6 +214,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     waitedThings: assistantWaitedThings(ports.localHost),
     pluginRuns: (project, plugin) => plugin.startsWith("system.") || existingPartitionPluginHost(ports.homeDirectory)?.platform(plugin, project) !== undefined,
     onRevoked: listener => onHomePermissionRevoked(ports.homeDirectory, listener),
+    folderAt: (project, path) => ports.localHost.projectFolderAt(project, path),
     changeDue: { ...platformDueEntries(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, CHANGE_WAITS_DUE_OWNER, owner) },
     judge: work => hostJudgment(ports.homeDirectory, undefined, hostTextOrigin({ actor_id: WEB_ACTOR, project_id: workPartition(work), entry: "agent" })),
     onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),

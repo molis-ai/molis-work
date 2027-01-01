@@ -106,6 +106,8 @@ export type WaitLook = { readonly action: ExactActionReference } | { readonly fo
 export interface KeptRound {
   /** Whether that round was given this and it was not taken back since. */
   may(look: WaitLook): boolean;
+  /** Whether anybody there offers that action now, whoever may call it: a plugin that is off or being updated has taken nothing back. */
+  offered(action: ExactActionReference): Promise<boolean>;
   /** The conversation's own action client as it is now; none when it may call nothing. */
   readonly actions?: { readonly client: AgentActionClient };
   /** The person holds back what runs by itself there: nothing is looked at meanwhile, and nothing has come. */
@@ -192,6 +194,7 @@ interface Remembered extends RoundCheckAuthority {
   online(): boolean;
   /** What it was given and was not taken back since, where the conversation's owner keeps that. */
   may?(look: WaitLook): boolean;
+  offered?: KeptRound["offered"];
   /** A job the work follows: its owner declares only what done and failed are, so any other state is not yet. */
   readonly anyOtherPending?: true;
 }
@@ -337,25 +340,36 @@ export function changeArrivedChecker(ports: {
   };
 }
 
+/** Its plugin does not run just now: what it would say has not come yet. */
+const NOT_THERE: CheckerResult = { status: "pending", note: "unavailable" };
+
+/** Which action one of the round's tool names is, where the round has such a tool. A gateway round has one for every read: the action is in its input, as the model calls it. */
+async function namedAction(round: Remembered, { tool, input = {} }: { tool: string; input?: unknown }): Promise<{ readonly ref: ExactActionReference; readonly through?: Record<string, unknown> } | undefined> {
+  const through = tool === GATEWAY_TOOLS.read && object(input) && typeof input.capability_id === "string" && typeof input.provider_id === "string" ? input : undefined;
+  if (through) return round.gateway ? { ref: { capability_id: through.capability_id as string, provider_id: through.provider_id as string }, through } : undefined;
+  const ref = (await round.tools?.catch(() => undefined))?.get(tool);
+  return ref && { ref };
+}
+
 /** The action behind one of the round's tool names, as the round may call it now: found through the action service, a read-only query. */
 async function readableAction(round: Remembered, { tool, input = {} }: { tool: string; input?: unknown }): Promise<{ view: ActionView; ref: ExactActionReference; input: unknown } | { refused: string; reason: OwnedPrompt } | { answer: CheckerResult; reason?: OwnedPrompt }> {
   if (!round.actions) return { refused: REFUSED, reason: TOOL_PROMPTS.waitUnknown };
-  // A gateway round has one tool for every read: the action is in its input, as the model calls it.
-  const through = tool === GATEWAY_TOOLS.read && object(input) && typeof input.capability_id === "string" && typeof input.provider_id === "string" ? input : undefined;
-  const named = through ? undefined : (await round.tools?.catch(() => undefined))?.get(tool);
-  const ref = through ? { capability_id: through.capability_id as string, provider_id: through.provider_id as string } : named;
-  if (!ref || through && !round.gateway) return { refused: REFUSED, reason: TOOL_PROMPTS.waitUnknown };
+  const named = await namedAction(round, { tool, input });
+  if (!named) return { refused: REFUSED, reason: TOOL_PROMPTS.waitUnknown };
+  const { ref, through } = named;
   let view: ActionView | undefined;
   try { view = await exactBoundActionView(round.actions.client, ref); }
   catch (error) { if (notAllowed(error)) return { refused: codeOf(error, REFUSED), reason: TOOL_PROMPTS.waitAuthority }; throw error; }
-  if (!view || !view.action.audiences.includes("agent") || round.may?.({ action: ref }) === false) return { refused: REFUSED, reason: TOOL_PROMPTS.waitAuthority };
+  const kept = round.may?.({ action: ref });
+  if (!view && kept && !await round.offered!(ref)) return { answer: NOT_THERE, reason: TOOL_PROMPTS.waitAuthority };
+  if (!view || !view.action.audiences.includes("agent") || kept === false) return { refused: REFUSED, reason: TOOL_PROMPTS.waitAuthority };
   // A judgment asks a model (it is a command), a navigation opens something: only a plain query that reads is looked at again and again.
   if (view.operation !== "query" || view.action.kind !== "query" || view.action.effect !== "read") {
     return { refused: NOT_READ, reason: TOOL_PROMPTS.waitNotRead };
   }
   // Looked at again and again, a query that asks a model (it declares model:invoke) would spend on every look (coordinator 2026-10-16).
   if (view.action.permissions.includes("model:invoke")) return { refused: NOT_READ, reason: TOOL_PROMPTS.waitModel };
-  if (!view.availability.available) return { answer: { status: "unknown", note: "unavailable" } };
+  if (!view.availability.available) return { answer: kept ? NOT_THERE : { status: "unknown", note: "unavailable" } };
   // The person may turn the network off and on again while it waits: nothing goes out meanwhile, and the wait goes on. Not "unknown": the
   // SDK stops looking, and calls the condition failed, after a few of those in a row.
   if (!round.online() && await actionReaches(round.actions.client, view)) return { answer: { status: "pending", note: "network_off" }, reason: GATEWAY_FEEDBACK.networkOff };
@@ -461,20 +475,18 @@ export function createPrologueConditionCheckers(deps: {
     if (stop) return TOOL_PROMPTS.waitAuthority;
     if (owned.entries.has(checker)) return await owned.authorized(checker, sessionId, params) ? undefined : TOOL_PROMPTS.waitOwner;
     if (checker === ACTION_QUERY_CHECKER.id) {
-      const found = await readableAction(round!, params as { tool: string; input?: unknown }).catch(() => undefined);
-      if (found && "ref" in found) keep({ action: found.ref });
-      return found && "reason" in found ? found.reason : undefined;
+      const query = params as { tool: string; input?: unknown }, found = await readableAction(round!, query).catch(() => undefined);
+      if (found && "reason" in found) return found.reason;
+      // Also where its plugin does not run just now: the wait stands, and is looked at once it does.
+      const named = await namedAction(round!, query);
+      if (named) keep({ action: named.ref });
+      return undefined;
     }
     const projectId = await deps.project(sessionId);
     if (!round!.root_path || !projectId || !ports.directoryAuthorized || !await ports.directoryAuthorized(projectId, round!.root_path)) return TOOL_PROMPTS.waitDirectory;
     keep({ folder: round!.root_path });
     return undefined;
   };
-  /**
-   * A Host wait on a job a work follows (§6.0o): no round registered it, so every look is checked against the work's
-   * authority now, and its query is the one the wait names exactly. A work that is gone is refused; one that cannot be
-   * read just now is not known yet (the SDK looks again).
-   */
   /** A round of before the Host was started again, from what is stored of it and what its conversation may do now. */
   const storedRound = async (sessionId: string, runId: string, kept: KeptRound): Promise<Remembered | undefined> => {
     const stored = await deps.round(sessionId, runId);
@@ -487,6 +499,11 @@ export function createPrologueConditionCheckers(deps: {
         if (character && !(projectId && kept.readCharacter && currentCharacterMatches(character, kept.readCharacter(character.ref), projectId, kept.actor_id))) throw agentErrors.capability_unavailable("Character source differs from the frozen selection", { key: "workbench.agent-host.error.character-changed" });
       } };
   };
+  /**
+   * A Host wait on a job a work follows (§6.0o): no round registered it, so every look is checked against the work's
+   * authority now, and its query is the one the wait names exactly. A work that is gone is refused; one that cannot be
+   * read just now is not known yet (the SDK looks again).
+   */
   const workRound = async (wait: HeldWait): Promise<Remembered | CheckerResult> => {
     if (wait.scope.kind !== "board-step") return refused(REFUSED);
     let authority: WorkCheckAuthority | undefined;
@@ -520,7 +537,7 @@ export function createPrologueConditionCheckers(deps: {
       catch (error) { return notAllowed(error) ? refused(codeOf(error, REFUSED)) : { status: "unknown" }; }
       if (kept?.paused) return { status: "pending" };
       const own = wait.run ? round ?? (kept && await storedRound(wait.session.id, wait.run.id, kept)) : undefined;
-      const found = wait.run ? own && { ...own, ...(kept ? { may: kept.may.bind(kept) } : {}) } : wait.by === "app" && wait.afterwards === "end-step" ? await workRound(wait) : undefined;
+      const found = wait.run ? own && { ...own, ...(kept ? { may: kept.may.bind(kept), offered: kept.offered.bind(kept) } : {}) } : wait.by === "app" && wait.afterwards === "end-step" ? await workRound(wait) : undefined;
       if (found && "status" in found) return found;
       const stop = await roundRefusal(found, wait.session.id);
       if (stop) return stop;

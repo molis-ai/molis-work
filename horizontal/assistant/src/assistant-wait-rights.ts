@@ -1,8 +1,8 @@
 import { ActionError, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentStartAuthority, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import type { ChangeWaitRecords } from "./assistant-change-waits.js";
 import { limited } from "./assistant-given.js";
 import type { AssistantActionPolicies } from "./assistant-requests.js";
 import { workPartition } from "./assistant-service-shared.js";
@@ -11,85 +11,74 @@ import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { actionKey } from "./change-undos.js";
 
 /**
- * What a turn that waits was given of the looks at something outside, kept with the conversation so that these go on after the Host was started again (S-27): the
- * exact query it waits on, and the folder. What the person takes back is out of it for good, and with it out of what every wait of theirs was given: a wait that
- * rested on that is over, and giving it again brings none back.
+ * What each wait of the Assistant's rests on, kept with the conversation (S-27): of a look at something outside the exact query or the folder, by the round that
+ * registered it, so that it goes on after the Host was started again; of a wait for a change what the round that began it reads such things with, by its own id. What
+ * the person refuses meanwhile is struck for good: giving it again brings nothing back. Being asked each time is no refusal, nor is a plugin that does not run.
  */
 type GivenPort = NonNullable<NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["given"]>>;
 type Look = Parameters<GivenPort["keep"]>[1];
-const nameOf = (look: Look): string => "folder" in look ? JSON.stringify(["folder", look.folder]) : actionKey(look.action);
 
 export type WaitCheckRecords = ReturnType<typeof createWaitCheckRecords>;
 export function createWaitCheckRecords(db: ReturnType<typeof openHomeSqliteDatabase>) {
   return {
-    keep: (run_id: string, work: StoredWork, look: string): void => { db.prepare("INSERT OR IGNORE INTO assistant_wait_checks VALUES (?,?,?,?)").run(run_id, work.work_id, workPartition(work), look); },
-    has: (run_id: string, look: string): boolean => db.prepare("SELECT 1 FROM assistant_wait_checks WHERE run_id=? AND look=?").get(run_id, look) !== undefined,
+    keep: (holder: string, work: StoredWork, look: string): void => { db.prepare("INSERT OR IGNORE INTO assistant_wait_checks VALUES (?,?,?,?)").run(holder, work.work_id, workPartition(work), look); },
+    of: (holder: string): readonly string[] => db.prepare("SELECT look FROM assistant_wait_checks WHERE run_id=?").all(holder).map(row => String(row.look)),
     all: (): readonly { readonly project_id: string; readonly look: string }[] => db.prepare("SELECT DISTINCT project_id, look FROM assistant_wait_checks").all() as never,
-    take: (project_id: string, look: string): void => { db.prepare("DELETE FROM assistant_wait_checks WHERE project_id=? AND look=?").run(project_id, look); },
-    /** Only these rounds of the work still wait for something. */
-    keepOnly: (work_id: string, run_ids: readonly string[]): void => { db.prepare("DELETE FROM assistant_wait_checks WHERE work_id=? AND run_id NOT IN (SELECT value FROM json_each(?))").run(work_id, JSON.stringify(run_ids)); },
+    /** Answers the works that had it. */
+    strike: (project_id: string, look: string): readonly string[] => db.prepare("DELETE FROM assistant_wait_checks WHERE project_id=? AND look=? RETURNING work_id").all(project_id, look).map(row => String(row.work_id)),
+    drop: (holder: string): void => { db.prepare("DELETE FROM assistant_wait_checks WHERE run_id=?").run(holder); },
+    /** Only these still wait for something there. */
+    keepOnly: (work_id: string, holders: readonly string[]): void => { db.prepare("DELETE FROM assistant_wait_checks WHERE work_id=? AND run_id NOT IN (SELECT value FROM json_each(?))").run(work_id, JSON.stringify(holders)); },
   };
 }
 
+/** As the permission service tells of it: what was taken back from whom. */
+export interface TakenBack { readonly capability: string }
 export interface WaitRights extends GivenPort {
-  /** From here on it is noticed when the person takes this one back. */
-  hold(projectId: string, name: string): void;
-  /** What was given to waits of before the Host was started again. */
-  began(): void;
-  /** The person took something back. Answers the works whose waits for a change had it. */
-  takenBack(): readonly string[];
+  /** What was refused while no Host ran. Answers the works that had something of it. */
+  began(): readonly string[];
+  /** The person took something back. Answers the works that had something of it. */
+  takenBack(event: TakenBack): readonly string[];
 }
 export function createWaitRights(ports: {
   readonly actorId: string;
-  readonly store: Pick<AssistantStore, "round"> & { readonly waitChecks: WaitCheckRecords; readonly changeWaits: ChangeWaitRecords; readonly policies: Pick<AssistantActionPolicies, "hold"> };
+  readonly store: Pick<AssistantStore, "round"> & { readonly waitChecks: WaitCheckRecords; readonly policies: Pick<AssistantActionPolicies, "refused" | "concerns"> };
   /** The conversation of that session, while it may wait; throws where it may not. None: no conversation of the Assistant's. */
   workOf(sessionId: string): StoredWork | undefined;
   authority(work: StoredWork, runId: string): Promise<AgentStartAuthority>;
   /** Whether the person holds back what runs by itself where the work is. */
   paused(work: StoredWork): boolean;
+  /** Which of the project's folders is at that place now: one that was let go and added again is another. */
+  folderAt(projectId: string, canonicalPath: string): string | undefined;
+  /** Whether anybody there offers that action now, whoever may call it. */
+  offered(work: StoredWork, action: ExactActionReference): Promise<boolean>;
   readonly runtime: string;
 }): WaitRights {
-  const { store: { waitChecks: records, changeWaits, policies } } = ports, held = new Map<string, { readonly project_id: string; readonly name: string; check(): void }>();
-  /** From here on it is noticed when the person takes this one back. */
-  const hold = (project_id: string, name: string): void => {
-    const key = JSON.stringify([project_id, name]);
-    // What is no action of the space (a folder, remembering, the side panel) has its own word each time.
-    if (!held.has(key) && Array.isArray(partsOf(name))) held.set(key, { project_id, name, check: policies.hold(ports.actorId, name, false, { projectId: project_id }) });
-  };
-  const holdAll = (): void => {
-    for (const { project_id, look } of records.all()) hold(project_id, look);
-    for (const wait of changeWaits.all()) if (!wait.answer) for (const name of wait.given) hold(wait.project_id, name);
-  };
+  const { store: { waitChecks: records, policies } } = ports;
+  const folderKey = (path: string, id: string | undefined) => JSON.stringify(["folder", path, id ?? null]);
+  const keyOf = (project: string, look: Look): string => "folder" in look ? folderKey(look.folder, ports.folderAt(project, look.folder)) : actionKey(look.action);
+  const folderOf = (key: string): readonly [path: string, id: string | null] | undefined => { const [kind, path, id] = JSON.parse(key) as [string, string, string | null]; return kind === "folder" ? [path, id] : undefined; };
+  const strike = (gone: (project: string, key: string) => boolean): readonly string[] => [...new Set(records.all().flatMap(({ project_id, look }) => gone(project_id, look) ? records.strike(project_id, look) : []))];
   return {
     keep({ session_id, run_id }, look) {
       const work = ports.workOf(session_id);
-      if (!work) return;
-      records.keep(run_id, work, nameOf(look));
-      hold(workPartition(work), nameOf(look));
+      if (work) records.keep(run_id, work, keyOf(workPartition(work), look));
     },
     async of({ session_id, run_id }) {
       const work = ports.workOf(session_id);
       if (!work) return undefined;
-      if (ports.paused(work)) return { paused: true, may: () => false, actor_id: ports.actorId, assertCurrent: () => undefined };
+      if (ports.paused(work)) return { paused: true, may: () => false, offered: async () => true, actor_id: ports.actorId, assertCurrent: () => undefined };
       const authority = limited(await ports.authority(work, run_id), work.limited_to), as_given = ports.store.round(work.work_id, run_id)?.report_only ? reportOnlyAuthority(authority) : authority;
       const client: AgentActionClient | undefined = await as_given.actions?.(ports.runtime);
-      return { may: look => records.has(run_id, nameOf(look)), ...(client ? { actions: { client } } : {}), ...(as_given.readCharacter ? { readCharacter: ref => as_given.readCharacter!(ref, ports.actorId) } : {}), actor_id: ports.actorId,
-        assertCurrent: () => { if (ports.workOf(session_id)?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation waits no more", { text_key: "common.error.forbidden" }); } };
+      return { may: look => records.of(run_id).includes(keyOf(workPartition(work), look)), offered: action => ports.offered(work, action),
+        ...(client ? { actions: { client } } : {}), ...(as_given.readCharacter ? { readCharacter: ref => as_given.readCharacter!(ref, ports.actorId) } : {}), actor_id: ports.actorId,
+        assertCurrent: () => {
+          if (ports.workOf(session_id)?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation waits no more", { text_key: "common.error.forbidden" });
+          as_given.assertBeforeDispatch?.();
+        } };
     },
-    began: holdAll,
-    hold,
-    takenBack() {
-      const gone = [...held].filter(([, { check }]) => { try { check(); return false; } catch { return true; } }), works = new Set<string>();
-      for (const [key, { project_id, name }] of gone) {
-        held.delete(key);
-        records.take(project_id, name);
-        for (const wait of changeWaits.all()) if (!wait.answer && wait.project_id === project_id && wait.given.includes(name)) {
-          changeWaits.change(wait.change_id, row => ({ ...row, given: row.given.filter(one => one !== name) }));
-          works.add(wait.work_id);
-        }
-      }
-      return [...works];
-    },
+    // A folder that was taken out meanwhile is another at the next look, by its id.
+    began: () => strike((project, key) => !folderOf(key) && policies.refused(project, key)),
+    takenBack: event => strike((project, key) => { const folder = folderOf(key); return folder ? folder[1] !== null && event.capability === capability.dirWrite(folder[1]) : policies.concerns(event.capability, key) && policies.refused(project, key); }),
   };
 }
-const partsOf = (name: string): ExactActionReference[] | undefined => { try { const parts = JSON.parse(name) as unknown; return Array.isArray(parts) && parts[0] !== "folder" ? parts as never : undefined; } catch { return undefined; } };

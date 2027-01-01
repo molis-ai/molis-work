@@ -102,14 +102,15 @@ test("a fixed plan is read, changed, judged and carried on from its own tab, wha
 test("a step called done with a command that failed says so first, and goes back to the AI by one press or in the person's own words", { timeout: 240_000 }, async t => {
   const failing = { name: "run-command", input: { executable: "node", argv: ["-e", "console.log('seat is taken');process.exit(3)"] } };
   const steps: (object | string)[] = [{ name: "board-plan", input: { nodes: [{ id: "cap", title: "Cap the signups" }] } }, { name: "board-open", input: { node: "cap" } },
-    { name: "write", input: { path: "cap.ts", text: "export const cap = 50;\n" } }, failing, "report", "Capped at 50.", "The check still fails."], asked: string[] = [];
-  const { home, page, frame, start } = await openConversation(t, async request => {
-    const last = JSON.stringify(request.messages.at(-1)), step = steps.shift() ?? "Looked again.";
-    if (last.includes("Cap the signups")) asked.push(last);
+    { name: "write", input: { path: "cap.ts", text: "export const cap = 50;\n" } }, failing, "report", "Capped at 50.", "The check still fails."];
+  const { home, page, frame, start, read } = await openConversation(t, async request => {
+    const step = steps.shift() ?? "Looked again.";
     if (step !== "report") return typeof step === "string" ? cogniaModelResponse(step) : cogniaScriptedResponse(step as never);
     return cogniaScriptedResponse(boardReport(JSON.stringify(request), "cap", "succeeded", "The cap is 50 now."));
   });
   decide(t, { home });
+  /** What the conversation has as said by the person, as it was said. */
+  const told = async () => ((await read()).body.runs as { turns: { kind: string; text: string }[] }[]).flatMap(({ turns }) => turns.flatMap(({ kind, text }) => kind === "user" ? [text] : []));
   const ref = await start("Cap the signups.", "execute");
   const ended = await home.ended(ref);
   assert.equal(ended.phase, "completed", JSON.stringify(ended.activity.map(item => [item.name, item.target, item.state, item.error_code])));
@@ -132,7 +133,7 @@ test("a step called done with a command that failed says so first, and goes back
   await shown(judge("fix"));
   await frame.click(judge("fix"), 1, "center", 30_000);
   await frame.waitFor(`${said}.includes('已交给它')`, 60_000);
-  await until(() => asked.some(one => /「Cap the signups」：node -e .*未通过，接着修。/.test(one)) || undefined);
+  await until(async () => (await told()).some(one => /「Cap the signups」：node -e [^]*未通过，接着修。/u.test(one)) || undefined);
   // In their own words: put away, what they wrote waits for them; Enter hands it over, once.
   const field = "document.querySelector('[data-coding-record-work] [data-step-say] textarea')", type = (words: string) => page.command("Input.insertText", { text: words });
   const press = async (key: string, windowsVirtualKeyCode: number) => { for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }); };
@@ -150,7 +151,7 @@ test("a step called done with a command that failed says so first, and goes back
   await frame.waitFor(`document.activeElement===${field}`, 30_000);
   await press("Enter", 13);
   await frame.waitFor(`!${field}&&${said}.includes('满 50 人后 还能报 已交给它')`, 60_000);
-  await until(() => asked.some(one => one.includes("「Cap the signups」：满 50 人后")) || undefined);
-  assert.equal(asked.filter(one => one.includes("满 50 人后")).length, 1);
+  await until(async () => (await told()).some(one => one.includes("「Cap the signups」：满 50 人后\n还能报")) || undefined);
+  assert.equal((await told()).filter(one => one.includes("满 50 人后")).length, 1);
   assert.equal(await frame.evaluate(`Boolean(document.querySelector('dialog[open]'))`), false);
 });

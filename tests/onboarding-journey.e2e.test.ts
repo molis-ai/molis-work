@@ -484,6 +484,8 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
   assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}]`), ["整理采购单", "检查交货日期"]);
 });
 
+const emptyFirstMessage = `!sessionStorage.getItem("molis-work:first-task") && document.querySelector("[data-assistant-composer] textarea")?.value === ""`;
+
 test("118-3 skipping the field in Industry Watch leaves the first message to the person", { timeout: 120_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;
@@ -498,7 +500,7 @@ test("118-3 skipping the field in Industry Watch leaves the first message to the
   assert.ok(await evaluate("document.querySelector('#ob-first-word').getBoundingClientRect().width >= 44"));
   await click("#ob-first-word"); assert.equal(await evaluate("document.activeElement?.id"), "ob-first-word");
   await click("[data-action=adopt]"); await enter(page);
-  await waitFor(`!sessionStorage.getItem("molis-work:first-task") && document.querySelector("[data-assistant-composer] textarea")?.value === ""`, 20_000);
+  await waitFor(emptyFirstMessage, 20_000);
   assert.equal(page.model.requests.length, 0);
 });
 
@@ -813,16 +815,25 @@ test("118-2 a reload while a space is being set up goes on with it: one project,
   assert.equal((await page.projects()).filter(project => project.name === "刷新也不丢").length, 1);
 });
 
-test("a round that stopped while its materials went in says so on the way back, and goes on from there", { timeout: 60_000 }, async t => {
+test("retrying an empty project opens it without the suggested first message", { timeout: 60_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;
-  const id = page.seed(journey => { journey.phase = "failed"; journey.adoption = { title: "接着放", body: "", blank: true, keep: [] }; journey.failure = { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" }; });
+  const id = page.seed(journey => {
+    journey.phase = "failed";
+    journey.arrangement = { target: "new_project", wish: WISH, proposal: { source: { kind: "draft", draft_id: "d", revision: 1 },
+      title: "河岸放映会", understanding: "周五晚放映", first_task: "订场地", plugins: [], put_away: [], unknown_plugins: [], gaps: [] } };
+    journey.adoption = { title: "接着放", body: "", blank: true, keep: [] };
+    journey.failure = { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" };
+  });
   await page.go(`${NEW}&journey=${id}`);
   await page.waitFor(on("adopting"));
-  assert.equal(await page.evaluate(text("#ob-title")), "工作台设置完成，资料未能全部导入");
+  assert.equal(await page.evaluate(text("#ob-title")), "保存未完成，请重试。");
   await page.everyWidth("stopped");
   await page.navigate(() => page.press("Enter"));
-  assert.ok((await page.projects()).some(project => project.name === "接着放"));
+  const made = (await page.projects()).filter(project => project.name === "接着放");
+  assert.equal(made.length, 1);
+  assert.equal(await page.evaluate("location.pathname"), `/projects/${made[0]!.id}/`);
+  await page.waitFor(emptyFirstMessage, 20_000);
 });
 
 test("118-2 writing is never interrupted: the field stays the same one through an input method, an answer and what is drawn around it", { timeout: 90_000 }, async t => {

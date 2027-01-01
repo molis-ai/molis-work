@@ -28,7 +28,7 @@ type Runner = (work: () => Promise<unknown> | void, focus?: string) => Promise<v
 type Changer = (work: () => Promise<unknown> | void) => Promise<void>;
 
 function createSourceActions(host: ActionHost, change: Changer) {
-  const { selection, page, flow, directories, uploads, saves } = host;
+  const { selection, page, flow, directories, uploads } = host;
   const source = (kind: string) => selection.source(kind)!;
 
   async function removeSource(kind: SourceKind) {
@@ -80,18 +80,7 @@ function createSourceActions(host: ActionHost, change: Changer) {
     }
     if (asProject) { page.opened = true; await flow.toMaterials(); }
   }
-  // File checkboxes stay editable while earlier ticks are saving. Reading waits for the last snapshot.
-  let choosing = 0;
-  async function saveChoice(edit: () => void, focus?: string) {
-    if (page.at !== "materials" || page.busy && !choosing) return;
-    edit();
-    page.busy = true; page.error = ""; choosing++;
-    host.render();
-    try { await saves.save(); }
-    catch (error) { if (choosing === 1) page.error = keepFailure(error); }
-    finally { if (!--choosing) { page.busy = false; host.render(focus); } }
-  }
-  return { source, removeSource, bringing, take, saveChoice };
+  return { source, removeSource, bringing, take };
 }
 type SourceActions = ReturnType<typeof createSourceActions>;
 
@@ -159,11 +148,11 @@ function handleDatasetPress(
   host: ActionHost,
   run: Runner,
   change: Changer,
-  { source, removeSource, bringing, saveChoice }: SourceActions,
+  { source, removeSource, bringing }: SourceActions,
   setOpening: (on: boolean) => void,
   button: HTMLButtonElement,
 ): boolean {
-  const { selection, choices, render, flow, directories, saves, sources } = host, { dataset: data } = button;
+  const { selection, choices, render, flow, sources } = host, { dataset: data } = button;
   if (data.part || data.draft || "documentsNext" in data || "takeNext" in data) host.page.planEdits++;
   if (data.choose) { setOpening("openFolder" in data); document.getElementById("ob-pick-" + data.choose)?.click(); }
   else if (data.bring) {
@@ -186,15 +175,9 @@ function handleDatasetPress(
       return flow.begin();
     });
   }
-  else if (data.group) void saveChoice(() => toggleGroup(host, data.group!));
   else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
   else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
   else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
-  else if ("folderDays" in data) void run(async () => {
-    const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
-    for (const place of places) { place.days = next; invalidateSource(place); delete place.metadata; await directories.metadata(place); }
-    await saves.save();
-  });
   else if (data.option) {
     const question = host.asking()!.questions.find(one => one.index === Number(data.question))!, at = Number(data.option), reply = host.replies.get(question.index) ?? { indexes: new Set<number>(), words: "" }, had = reply.indexes.has(at);
     if (!question.multiple) { reply.indexes.clear(); reply.words = ""; reply.own = false; }
@@ -258,11 +241,24 @@ function bindOnboardingKeys({ page, flow, welcome }: Pick<ActionHost, "page" | "
 export function bindActions(host: ActionHost) {
   const { selection, page, progress, choices, render, flow, welcome, saves } = host;
 
-  /** One thing at a time: what is pressed runs, its failure is said where the person is, and the page is drawn once it is over. */
-  async function run(work: () => Promise<unknown> | void, focus?: string) {
+  // File and group picks stay editable during a scan or write. Persist the latest selection
+  // before allowing the person to start reading, without copying the whole list per click.
+  let choicesChanged = false;
+  function saveChoices(focus?: string) {
+    choicesChanged = true;
+    if (!page.busy) void run();
+    render(focus);
+  }
+  async function run(work?: () => Promise<unknown> | void, focus?: string) {
     if (page.busy) return;
     page.busy = true; page.error = "";
-    try { await work(); } catch (error) { page.error = keepFailure(error); } finally { page.busy = false; progress.counting = null; render(focus); }
+    try { if (work) await work(); } catch (error) { page.error = keepFailure(error); }
+    while (choicesChanged) {
+      choicesChanged = false;
+      try { await saves.save(); }
+      catch (error) { if (!choicesChanged) page.error = keepFailure(error); }
+    }
+    page.busy = false; progress.counting = null; render(focus);
   }
   const change = async (work: () => Promise<unknown> | void) => { if (!await flow.reopen()) return; await work(); await saves.save(); };
   const sourceOps = createSourceActions(host, change);
@@ -278,6 +274,12 @@ export function bindActions(host: ActionHost) {
     if (button?.closest("#ob-sources") && !button.disabled) document.getElementById("ob-sources")?.hidePopover();
     if (!button || button.disabled) return;
     if (button.dataset.action) void actions[button.dataset.action]?.(button);
+    else if (button.dataset.group && page.at === "materials") { toggleGroup(host, button.dataset.group); saveChoices(); }
+    else if ("folderDays" in button.dataset) void run(async () => {
+      const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
+      for (const place of places) { place.days = next; invalidateSource(place); await host.directories.metadata(place); }
+      saveChoices();
+    });
     else handleDatasetPress(host, run, change, sourceOps, on => { opening = on; }, button);
   });
 
@@ -324,9 +326,7 @@ export function bindActions(host: ActionHost) {
       opening = false;
       if (files.length) void run(() => change(() => sourceOps.take(kind, files, asProject)), "ob-wish");
     }
-    else if (field.dataset.file) void sourceOps.saveChoice(() => {
-      setPaths(sourceOps.source(field.dataset.file!), [field.dataset.path!], field.checked);
-    }, field.id);
+    else if (field.dataset.file && page.at === "materials") { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); saveChoices(field.id); }
   });
   host.frame.addEventListener("toggle", event => {
     const list = event.target as HTMLDetailsElement;

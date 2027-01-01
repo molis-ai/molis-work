@@ -186,7 +186,7 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
       { handedSession: async (work_id, { material_id, handed_over }) => { asked.push([work_id, material_id, handed_over!.plugin_id]); return SAID; } });
     const id = await b.send("接着做", {}, brought(TAKER));
     const card = await b.card(id);
-    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    assert.ok(card.some(([label, value]) => label === "你附加的内容" && value === "登录页的会话"), JSON.stringify(card));
     assert.doesNotMatch(JSON.stringify(card), new RegExp(SAID, "u"));
     // The person can read it from the card before they answer, as it would go: from its owner, and no card holds it.
     const { review_id } = (await b.read(id)).reviews[0]!, { document } = b.queue.get(review_id)!, at = document.kind === "tool-operation" && document.fields.find(field => field.reads)?.reads;
@@ -216,7 +216,7 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     await b.ended(id, 1);
     await b.say("8px，交给它吧", id);
     const card = await b.card(id);
-    assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
+    assert.ok(card.some(([label, value]) => label === "你附加的内容" && value === "登录页的会话"), JSON.stringify(card));
     await b.allow(id);
     await b.ended(id, 3);
     await b.say("再做一件别的", id);

@@ -11,7 +11,7 @@ import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, t
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
 import { drawFirstStep, drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, reviewKey, sameSteps } from "./draw.js";
-import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, isUnsaved, mountWorkflows, withHeld, type Menu, type Patch, type WorkflowsHost, type WorkflowsPage } from "./page.js";
+import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, isUnsaved, mountWorkflows, withHeld, type Held, type Menu, type Patch, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
 import { answersLeft, heldBy, listFor } from "./words.js";
@@ -131,6 +131,7 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   if (nav !== page.nav) return;
   // Everything is read, and the page turns to it at once. Until now the person could still type in what was shown: that is saved where it belongs.
   flush(page);
+  if (saving === page.saving && page.held.get(id)?.read) page.held.delete(id);
   const workflow = withHeld(page, asStored);
   // Answers still on their way to that one are not shown here (`nav`).
   // Its title and words go with it: one that holds the cursor would otherwise be kept as the same field of the next.
@@ -216,28 +217,59 @@ function closeFlow(page: WorkflowsPage): void {
 
 /** Saves what is on the page. The last thing typed wins; what comes back is only used while nothing newer was typed meanwhile. What does not go through is held, and the page says so until it does. */
 function save(page: WorkflowsPage, id: string, patch: Patch): void {
+  const gen = page.saveGen.get(id) ?? 0;
   const before = page.held.get(id);
-  page.held.set(id, { ...before, patch: { ...before?.patch, ...patch }, again: before?.error !== undefined });
+  const keepRead = before?.read === true && !Object.keys(patch).length;
+  const { read: _wasRead, ...restBefore } = before ?? {};
+  page.held.set(id, { ...restBefore, patch: { ...before?.patch, ...patch }, ...(keepRead ? { read: true } : {}), again: before?.error !== undefined });
   page.saving = page.saving.catch(() => undefined).then(async () => {
+    if ((page.saveGen.get(id) ?? 0) !== gen) return;
     const sent = page.held.get(id);
     // It went out with the save before this one.
     if (!sent) return;
-    let workflow: Workflow;
-    try { ({ workflow } = await page.api<{ workflow: Workflow }>("/" + encodeURIComponent(id), { ...sent.patch })); }
+    let reading: Held = sent;
+    if (!sent.read) {
+      let workflow: Workflow;
+      try { ({ workflow } = await page.api<{ workflow: Workflow }>("/" + encodeURIComponent(id), { ...sent.patch })); }
+      catch (error) {
+        if (isAbort(error) && page.host.scope.signal.aborted) return;
+        if ((page.saveGen.get(id) ?? 0) !== gen) return;
+        const current = page.held.get(id);
+        if (!current || current !== sent) return;
+        page.held.set(id, { patch: sent.patch, error });
+        draw(page);
+        return;
+      }
+      if ((page.saveGen.get(id) ?? 0) !== gen) return;
+      const { ui } = page;
+      ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, ...workflow } : row);
+      if (ui.flow?.workflow_id === id) ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at };
+      const current = page.held.get(id);
+      // Something newer goes out with the save that follows.
+      if (current !== sent) {
+        if (current) page.held.set(id, { patch: current.patch });
+        return;
+      }
+      reading = { patch: {}, read: true };
+      page.held.set(id, reading);
+    }
+    let read: Read;
+    try { read = await page.api<Read>("/" + encodeURIComponent(id)); }
     catch (error) {
-      if (isAbort(error)) return;
-      page.held.set(id, { patch: page.held.get(id)?.patch ?? sent.patch, error });
+      if (isAbort(error) && page.host.scope.signal.aborted) return;
+      if ((page.saveGen.get(id) ?? 0) !== gen) return;
+      if (page.held.get(id) !== reading) return;
+      page.held.set(id, { patch: {}, read: true, error });
       draw(page);
       return;
     }
-    // Something newer goes out with the save that follows.
-    if (page.held.get(id) === sent) page.held.delete(id);
-    else page.held.set(id, { patch: page.held.get(id)!.patch });
-    const { gaps, auto } = await page.api<Read>("/" + encodeURIComponent(id));
+    if ((page.saveGen.get(id) ?? 0) !== gen) return;
+    if (page.held.get(id) !== reading) return;
+    page.held.delete(id);
     const { ui } = page;
-    ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, ...workflow, on: auto?.on ?? false } : row);
+    ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, ...read.workflow, on: read.auto?.on ?? false } : row);
     if (ui.flow?.workflow_id !== id) { drawList(page); tell(page); return; }
-    ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at }; Object.assign(ui, { gaps, auto });
+    ui.flow = { ...ui.flow, revision: read.workflow.revision, updated_at: read.workflow.updated_at }; Object.assign(ui, { gaps: read.gaps, auto: read.auto });
     draw(page);
   });
   page.saving.catch(page.failure);
@@ -245,13 +277,30 @@ function save(page: WorkflowsPage, id: string, patch: Patch): void {
 
 /** Whether all that was changed here is stored, after one more try at what is not. Otherwise the page says so, and what was asked for would be done with the workflow as it was before. */
 async function stored(page: WorkflowsPage): Promise<boolean> {
-  flush(page);
-  const id = page.ui.flow!.workflow_id;
-  if (isUnsaved(page, id) && !page.held.get(id)!.again) save(page, id, {});
-  await page.saving.catch(() => undefined);
-  if (!isUnsaved(page, id)) return true;
-  page.settled(() => page.view.querySelector("[data-wf-unsaved]")?.scrollIntoView({ block: "center", behavior: isCraftStill() ? "auto" : "smooth" }));
-  return false;
+  const id = page.ui.flow?.workflow_id;
+  if (!id) return false;
+  let retried = false;
+  for (;;) {
+    flush(page);
+    if (page.host.scope.signal.aborted || page.ui.flow?.workflow_id !== id) return false;
+    if (isUnsaved(page, id) && !page.held.get(id)!.again) {
+      if (retried) {
+        page.settled(() => page.view.querySelector("[data-wf-unsaved]")?.scrollIntoView({ block: "center", behavior: isCraftStill() ? "auto" : "smooth" }));
+        return false;
+      }
+      retried = true;
+      save(page, id, {});
+    }
+    if (!page.held.has(id) && !page.typed) return true;
+    retried = true;
+    const { saving } = page;
+    await saving.catch(() => undefined);
+    if (page.host.scope.signal.aborted || page.ui.flow?.workflow_id !== id) return false;
+    if (saving === page.saving && page.held.has(id) && !page.typed) {
+      if (isUnsaved(page, id)) page.settled(() => page.view.querySelector("[data-wf-unsaved]")?.scrollIntoView({ block: "center", behavior: isCraftStill() ? "auto" : "smooth" }));
+      return false;
+    }
+  }
 }
 async function saveAgain(page: WorkflowsPage): Promise<void> {
   const held = page.view.contains(document.activeElement), saved = stored(page);
@@ -261,16 +310,28 @@ async function saveAgain(page: WorkflowsPage): Promise<void> {
 }
 /** Gives up what was refused, for the workflow as it is stored; one that is no longer there is left. */
 async function useStored(page: WorkflowsPage): Promise<void> {
-  const id = page.ui.flow!.workflow_id, held = page.held.get(id)!;
+  const id = page.ui.flow?.workflow_id, held = id ? page.held.get(id) : undefined;
+  if (!id || !held) return;
+  cancelTyped(page);
+  const gen = (page.saveGen.get(id) ?? 0) + 1;
+  page.saveGen.set(id, gen);
   page.held.delete(id);
   try { await openFlow(page, id); }
-  catch (error) { if (statusOf(error) === 404) closeFlow(page); else { page.held.set(id, held); draw(page); } throw error; }
+  catch (error) {
+    if (statusOf(error) === 404) closeFlow(page);
+    else if (page.saveGen.get(id) === gen && !page.held.has(id)) { page.held.set(id, held); draw(page); }
+    throw error;
+  }
 }
 
 /** Typing is saved once it pauses, and at once when the person goes elsewhere. */
 function later(page: WorkflowsPage, run: () => void): void {
   if (page.typed) clearTimeout(page.typed.timer);
   page.typed = { run, timer: setTimeout(() => { page.typed = null; run(); }, 500) };
+}
+function cancelTyped(page: WorkflowsPage): void {
+  if (!page.typed) return;
+  clearTimeout(page.typed.timer); page.typed = null;
 }
 function flush(page: WorkflowsPage): void {
   const typed = page.typed;

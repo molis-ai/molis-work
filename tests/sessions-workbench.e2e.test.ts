@@ -1459,7 +1459,7 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   await waitFor("(document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || '').includes('切回原账号')");
   const actions = await evaluate<string>("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || ''");
   assert.match(actions, /我已在终端切回原账号，重新核对/u);
-  assert.match(actions, /去读取范围改用新账号的连接/u);
+  assert.match(actions, /前往读取范围切换为新账号的连接/u);
   assert.ok(scope.scope_revision >= 0);
 });
 
@@ -1573,7 +1573,7 @@ test("115-12: following is turned on once for the project; what is new is counte
   await waitFor("document.querySelector('[data-sessions-detail] .sessions-menu')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-detail] .sessions-menu').open = true");
   await click("[data-session-skip]");
-  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('不跟')");
+  await waitFor("document.querySelector('.sessions-detail-meta')?.textContent.includes('未跟进')");
   assert.equal((await follow()).skipped, 1);
   await click("[data-sessions-back]");
   await click("[data-follow-open]");

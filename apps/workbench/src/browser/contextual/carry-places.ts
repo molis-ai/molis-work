@@ -132,7 +132,10 @@ interface FilePlace { readonly action: { readonly capability_id: string; readonl
 export const filePlaces = (ports: CarryPorts, boxes: readonly LightPlace[]): LightPlace[] => [...boxes, ...onShelf(async (_at, given = []) => {
   const { done, failed } = await each(given.map(named), one => shelved(one));
   if (done.length) { fly("shelf"); ports.said(globalThis.t.text("workbench.carry.on-shelf"), () => void Promise.all(done.map(takeBack)).catch(ports.failed), "[data-assistant-island]"); }
-  if (failed.length) ports.refused(failed.map(one => one.name).join(" · "), failed[0]!.error);
+  if (failed.length) {
+    const names = failed.map(one => one.name);
+    ports.refused(globalThis.format?.list ? globalThis.format.list.text(names) : names.join(" · "), failed[0]!.error);
+  }
 })];
 
 const entriesOf = (folder: FileSystemDirectoryEntry) => new Promise<FileSystemEntry[]>((resolve, reject) => {
@@ -206,7 +209,10 @@ export const pluginFilePlaces = async (ports: CarryPorts, lying?: readonly { rea
       });
       if (done.length) ports.said([text("workbench.carry.files-in", { place: title }), ...notices].join(" "), () => void Promise.all(done.map(undo => undo())).catch(ports.failed), "[data-assistant-island]");
       // What the plugin would not take is still on the Shelf; what could not be read is nowhere.
-      const here = lying ? [] : failed.filter(({ one }) => kept.includes(one)), nowhere = failed.filter(one => !here.includes(one)), names = (those: typeof failed) => those.map(one => one.name).join(" · ");
+      const here = lying ? [] : failed.filter(({ one }) => kept.includes(one)), nowhere = failed.filter(one => !here.includes(one)), names = (those: typeof failed) => {
+        const items = those.map(one => one.name);
+        return globalThis.format?.list ? globalThis.format.list.text(items) : items.join(" · ");
+      };
       if (here.length) ports.refused(text("workbench.carry.files-kept", { place: title, files: names(here) }), here[0]!.error);
       if (nowhere.length) ports.refused(text("workbench.carry.files-out", { place: title, files: names(nowhere) }), nowhere[0]!.error);
     },

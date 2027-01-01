@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, checkAll } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, type PluginPackagePayload, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   assertCodeRoots, codePackageDefinition, createHostPermissions, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
@@ -24,7 +24,7 @@ import { caller, installedPackageHost, sandboxTimeout } from "./fixtures/install
 import { versionsAction, versionsBundle } from "./fixtures/code-package-fixed-versions.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { assertContributionMatchesManifest, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginFixedVersionsFor } from "../apps/local-host/dist/plugin-fixed-versions.js";
 import { encode } from "../apps/local-host/dist/extension-host/marshal.js";
 import { Peer, type PeerSide } from "../apps/local-host/dist/extension-host/peer.js";
@@ -928,4 +928,98 @@ test("marshalled fixed versions read on demand, stop on cancellation or revocati
     for await (const chunk of versions.open(id).stream()) read += chunk.byteLength;
   }), { code: "storage.asset.damaged" });
   assert.equal(read, bytes.length);
+});
+
+test("P2-3④ assertContributionMatchesManifest validates availability_asks shape, bounds, duplicates, self-refs and cycles", () => {
+  const actionDef = (capability_id: string) => ({
+    capability_id,
+    operation: "query" as const,
+    action: {
+      title: capability_id, description: capability_id, kind: "query" as const, effect: "read" as const,
+      scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
+      input_schema: { type: "object" as const }, output_schema: { type: "null" as const },
+    },
+  });
+  const declared = manifest({ actions: [actionDef("example.one"), actionDef("example.two")] });
+  const ok = (asksOne?: unknown, asksTwo?: unknown): PluginContribution => ({
+    actions: [
+      { capability_id: "example.one", handle: () => null, ...(asksOne !== undefined ? { availability_asks: asksOne as never } : {}) },
+      { capability_id: "example.two", handle: () => null, ...(asksTwo !== undefined ? { availability_asks: asksTwo as never } : {}) },
+    ],
+  });
+
+  // Valid shapes: omitted, empty, distinct dependencies (including distinct provider_id on same capability_id), and acyclic same-plugin ref.
+  assertContributionMatchesManifest(declared, ok());
+  assertContributionMatchesManifest(declared, ok([]));
+  assertContributionMatchesManifest(declared, ok([
+    { capability_id: "other.read" },
+    { capability_id: "other.read", provider_id: "provider-a" },
+    { capability_id: "example.two" },
+  ]));
+
+  const badCases: Array<[string, PluginContribution]> = [
+    ["non-array string", ok("other.read")],
+    ["non-array object", ok({ capability_id: "other.read" })],
+    ["exceeds length cap", ok(Array.from({ length: 33 }, (_, i) => ({ capability_id: `dep.cap_${i}` })))],
+    ["raw string element", ok(["other.read"])],
+    ["empty capability_id", ok([{ capability_id: "" }])],
+    ["invalid capability_id", ok([{ capability_id: "bad id!" }])],
+    ["oversized capability_id", ok([{ capability_id: `a${"b".repeat(256)}` }])],
+    ["empty provider_id", ok([{ capability_id: "other.read", provider_id: "" }])],
+    ["control char provider_id", ok([{ capability_id: "other.read", provider_id: "bad\nid" }])],
+    ["non-string provider_id", ok([{ capability_id: "other.read", provider_id: 42 }])],
+    ["duplicate entry", ok([{ capability_id: "other.read" }, { capability_id: "other.read" }])],
+    ["duplicate with provider_id", ok([{ capability_id: "other.read", provider_id: "p1" }, { capability_id: "other.read", provider_id: "p1" }])],
+    ["self-reference", ok([{ capability_id: "example.one" }])],
+    ["mutual cycle", ok([{ capability_id: "example.two" }], [{ capability_id: "example.one" }])],
+  ];
+  for (const [label, contribution] of badCases) {
+    assert.throws(
+      () => assertContributionMatchesManifest(declared, contribution),
+      { code: "plugin.contribution_unredeemed" },
+      `must reject malformed availability_asks: ${label}`,
+    );
+  }
+});
+
+test("P2-3④ real worker returning malformed or self-referencing availability_asks is refused at install", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  for (const asks of ['"not-an-array"', '[{ capability_id: "fixture.notes.list" }]']) {
+    const bad = codeBundle(packageAuthor(), files => {
+      files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { actions: [
+        { capability_id: "fixture.notes.add", handle() { return true; } },
+        { capability_id: "fixture.notes.list", availability_asks: ${asks}, handle() { return []; } },
+      ] }; } };`;
+    });
+    await assert.rejects(h.install(bad), { code: "actions.execution_failed" });
+    assert.deepEqual(await h.plugins(), []);
+  }
+});
+
+test("P2-3⑤ Peer.#checkStub throws the recorded fail() error even when asks is empty or has a live signal", () => {
+  const answers: CallMessage[] = [];
+  const baseSide: Omit<PeerSide<string>, "send"> = {
+    scope: () => ({ token: "call", binding: "read" }),
+    next: () => answers.shift()!,
+    accept(_call, entry) {
+      assert.ok(entry);
+      return { ...entry, run: body => body() };
+    },
+    servesWhileWaiting: () => true,
+    adapt: () => assert.fail("Unexpected adapter"),
+  };
+  const worker: Peer<string> = new Peer({ ...baseSide, saysWhatChecksAsk: true, send: message => hostPeer.dispatch(structuredClone(message)) });
+  const hostPeer: Peer<string> = new Peer({ ...baseSide, send: message => worker.dispatch(structuredClone(message)) });
+  const signal = new AbortController().signal;
+  const emptyCheck = hostPeer.receive(structuredClone(encode(checkAll(), worker.table, "read"))) as () => void;
+  const signalCheck = hostPeer.receive(structuredClone(encode(checkAll(signal), worker.table, "read"))) as () => void;
+  // Both checks succeed while the worker peer is live.
+  assert.doesNotThrow(() => emptyCheck());
+  assert.doesNotThrow(() => signalCheck());
+  // Once the peer fails (worker stopped/crashed), both checks must throw the recorded failure instead of passing silently.
+  const stopped = new ActionError("extension_host.plugin_stopped", "Worker stopped", { text_key: "common.error.unavailable" });
+  hostPeer.fail(stopped);
+  assert.throws(() => emptyCheck(), error => error === stopped);
+  assert.throws(() => signalCheck(), error => error === stopped);
 });

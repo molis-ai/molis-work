@@ -244,9 +244,9 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       root.querySelector("[data-review-load-error]")?.remove();
       const drawn = root.dataset.reviewHtml, stood = placesOf(root);
       if (drawn !== reply.html) redrawList(root, reply.html, memory, decks.hydrate);
+      else all(root, "[data-agent-review-deck]").forEach(decks.hydrate);
       root.dataset.reviewHtml = reply.html;
       all(root, "[data-agent-review-item]").forEach(syncActions);
-      all(root, "[data-agent-review-deck]").forEach(decks.hydrate);
       offerOlder(root, query.limit === 0 ? 0 : reply.omitted);
       const ids = drawn === reply.html || !stood.size ? [] : [...placesOf(root)].filter(([id, top]) => stood.get(id) !== top).map(([id]) => id);
       if (ids.length) shown.slid = { at: performance.now(), ids: new Set(ids) };

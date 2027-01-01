@@ -205,7 +205,7 @@ export function formatOrigin(caller: MemoryCaller, spaces: readonly string[], so
       return workTitle
         ? tryUiText("workbench.memory.origin.said-work", { title: workTitle, date, said: input.said ?? "" }) ?? `Work "${workTitle}" · ${date} · You said: "${input.said ?? ""}"`
         : tryUiText("workbench.memory.origin.said", { date, said: input.said ?? "" }) ?? `${date} · You said: "${input.said ?? ""}"`;
-    case "manual": return tryUiText("workbench.memory.origin.manual", { date }) ?? `${date} · Added in settings`;
+    case "manual": return tryUiText("workbench.memory.origin.manual", { date }) ?? `${date} · Added manually`;
     case "imported": return tryUiText("workbench.memory.origin.imported", { date }) ?? `${date} · Imported`;
     case "auto":
       return workTitle

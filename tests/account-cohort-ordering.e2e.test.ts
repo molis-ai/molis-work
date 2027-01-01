@@ -92,7 +92,7 @@ test('ASR-04 a current start failure still reports its original error and does n
   await waitFor("(b => b && !b.hidden && !b.disabled)(document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=switch]'))");
   await click('[data-personal-action=switch]');
   // The existing request owner turns a failed POST delivery into this outcome-unknown error; begin must propagate it unchanged.
-  await waitFor("document.querySelector('#mw-account-menu [role=alert]')?.textContent==='无法确认操作是否完成，请刷新页面后核对。' && !document.querySelector('[data-personal-action=switch]').disabled");
+  await waitFor("document.querySelector('#mw-account-menu [role=alert]')?.textContent==='操作结果未确认，系统不会自动重试。请先刷新页面核对结果。' && !document.querySelector('[data-personal-action=switch]').disabled");
   assert.equal(await evaluate('window.currentStartFailure.logins'),0);
   assert.equal(await evaluate('window.currentStartFailure.popupClosed'),true);
   assert.equal(await evaluate('molisWorkAccountTransition.preparing'),false,'an unchanged failed start keeps the original error and leaves editing available');

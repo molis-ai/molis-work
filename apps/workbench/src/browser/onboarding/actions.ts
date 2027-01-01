@@ -28,7 +28,7 @@ type Runner = (work: () => Promise<unknown> | void, focus?: string) => Promise<v
 type Changer = (work: () => Promise<unknown> | void) => Promise<void>;
 
 function createSourceActions(host: ActionHost, change: Changer) {
-  const { selection, page, flow, directories, uploads, saves, sources } = host;
+  const { selection, page, flow, directories, uploads, saves } = host;
   const source = (kind: string) => selection.source(kind)!;
 
   async function removeSource(kind: SourceKind) {
@@ -50,17 +50,13 @@ function createSourceActions(host: ActionHost, change: Changer) {
         return;
       }
     }
+    if (kind === "mail") { await flow.reopen(); return flow.bringMail(); }
     await change(() => bring(kind, asProject));
   };
   /** What a row of the plus menu brings in, once the system or the person has answered. */
   async function bring(kind: SourceKind, asProject: boolean) {
     const one = source(kind);
     if (kind === "browser") { page.adding = "browser"; one.selected = true; return; }
-    if (kind === "mail") {
-      if (!sources.mailConnections(one).length) return flow.connectMail();
-      one.selected = true; one.service_id ||= sources.mailProvider(one)?.service_id; one.connection_id ||= sources.mailConnections(one)[0]!.connection_id;
-      return;
-    }
     if (kind === "sessions") { one.selected = !one.selected; return; }
     page.folder = null;
     const others = selection.picked().filter(item => item !== one);

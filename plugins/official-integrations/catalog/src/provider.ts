@@ -213,9 +213,12 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
     },
     async sync({ cursor, mode }, control) {
       control.current();
-      if (spec.source_available === false) return integrationLiveFailure("configuration", "Catalog service has no REST feed", {
-        action: catalogFallback("catalog.error.no-feed", { service: spec.title }, activeUiLocale()),
-      });
+      if (spec.source_available === false) {
+        const locale = activeUiLocale();
+        return integrationLiveFailure("configuration", "Catalog service has no REST feed", {
+          action: catalogFallback("catalog.error.no-feed", { service: spec.display_title?.(locale) ?? spec.title }, locale),
+        });
+      }
       const previous = catalogCursor(cursor, spec.id);
       const syncAt = now();
       if (previous && mode !== "rebuild_cursor" && !previous.more && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
@@ -297,7 +300,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
   };
 }
 
-export function catalogAccountPresentation(cursor: unknown, currentAccountLabel: string | null, locale: string | null = activeUiLocale()) {
+export function catalogAccountPresentation(cursor: unknown, currentAccountLabel: string | null, locale: string | null = activeUiLocale(), providerTitle?: string) {
   if (!isRecord(cursor)) return null;
   const record = cursor as Record<string, unknown>;
   if (record.mode !== "live" || typeof record.provider !== "string") return null;
@@ -306,6 +309,6 @@ export function catalogAccountPresentation(cursor: unknown, currentAccountLabel:
     : currentAccountLabel;
   return {
     account_label: accountLabel,
-    scope: catalogFallback("catalog.account.readonly-scope", { provider: record.provider }, locale),
+    scope: catalogFallback("catalog.account.readonly-scope", { provider: providerTitle ?? record.provider }, locale),
   };
 }

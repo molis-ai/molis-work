@@ -413,8 +413,8 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     method: "POST", body: { title: "must not be created" }, headers: { "x-molis-plugin-page": page_id },
   })).status, 403, "a page granted before stop cannot write through its stale authority");
   for (const [locale, title, reason, hint] of [
-    ["zh", "「问卷」暂不可用", "插件没有在运行", "请检查插件状态后重新打开。"],
-    ["en", "Forms is unavailable", "The plugin is not running", "Check the plugin status, then reopen it."],
+    ["zh", "「问卷」暂不可用", "插件未在运行", "请检查插件状态后重新打开。"],
+    ["en", "Forms is unavailable", "The plugin isn’t running", "Check the plugin status, then reopen it."],
   ]) {
     const unavailable = await page(locale);
     assert.match(unavailable, formUnavailable);
@@ -428,7 +428,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
   await host.withProject(one.reference, async ({ store }) => {
     const state = await runningProjectPluginState(store, one.project_id);
     assert.ok(state);
-    for (const [locale, reason] of [["zh", "插件页面读取失败"], ["en", "The plugin page could not be loaded"]] as const) {
+    for (const [locale, reason] of [["zh", "插件页面读取失败"], ["en", "The plugin page couldn’t be loaded"]] as const) {
       const rendered = runWithLocale(locale, (): ReturnType<typeof renderPartitionPluginStages> => renderPartitionPluginStages(state, store, prepared.entries, {
         drawn: [], views: prepared.views,
       }));
@@ -442,10 +442,10 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
   assert.ok(form);
   // Inject failures at the Runtime's public contribution port; each assertion still requests the production project page.
   for (const [contribution, zh, en] of [
-    [null, "插件正在运行，但未提供页面", "The plugin is running but has not provided a page"],
-    [{ ...form, views: [] }, "插件页面未注册", "The plugin page is not registered"],
+    [null, "插件正在运行，但未提供页面", "The plugin is running, but hasn’t provided a page"],
+    [{ ...form, views: [] }, "插件页面未注册", "The plugin page isn’t registered"],
     [{ ...form, views: form.views?.map(view => ({ ...view, descriptor: { ...view.descriptor, surfaces: [] } })) },
-      "插件页面未注册", "The plugin page is not registered"],
+      "插件页面未注册", "The plugin page isn’t registered"],
   ] as const) {
     const fault = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? contribution : original(id));
     try {
@@ -454,7 +454,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
         const unavailable = await page(locale);
         assert.match(unavailable, formUnavailable);
         assert.ok(unavailable.includes(reason), `${locale}: ${reason}`);
-        assert.doesNotMatch(unavailable, /插件没有在运行|The plugin is not running|data-plugin-initial/u);
+        assert.doesNotMatch(unavailable, /插件未在运行|The plugin isn’t running|data-plugin-initial/u);
       }
     } finally { fault.mock.restore(); }
   }
@@ -671,7 +671,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
     "a forged unavailable marker does not escape the actual opaque frame");
   await platform.runtime.stop(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!);
   await reloadPage();
-  await browser.waitFor("(()=>{const alert=document.querySelector('[data-project-plugin-unavailable] [role=alert]');return alert?.checkVisibility() && alert.textContent.includes('插件没有在运行')})()");
+  await browser.waitFor("(()=>{const alert=document.querySelector('[data-project-plugin-unavailable] [role=alert]');return alert?.checkVisibility() && alert.textContent.includes('插件未在运行')})()");
   assert.equal(await browser.evaluate(`document.querySelectorAll('[data-form-new], iframe[data-plugin-frame="${FORM_PLUGIN_ID}"], [data-work-surface="${FORM_PLUGIN_ID}"][data-deferred-surface]').length`), 0,
     "the Host's visible placeholder neither mounts nor executes the stopped Form client");
   assert.equal(await browser.evaluate(`document.querySelectorAll('[data-work-surface="${FORM_PLUGIN_ID}"]').length`), 1);

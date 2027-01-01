@@ -801,9 +801,20 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
 
   // 5. Start the trial on the page -> the real install sheet of the workbench -> trusted press. It opens as well where the ways to choose from
   //    still stand: the assistant has built one to try something out, and the person tries that.
-  new StudioPlans(homeDirectory).save(draft.build_uuid, { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" }], options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }], pages: [], rules: [], uses: [] });
+  const plans = new StudioPlans(homeDirectory), id = draft.build_uuid;
+  const outline = { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" as const }], uses: [],
+    pages: [{ title: "Tasks", why: "Track progress" }, { title: "Report", why: "Share progress" }],
+    rules: [{ text: "Remind me on the {day}", choices: ["25th", "last day"] }] };
+  const { plan } = plans.save(id, { ...outline, options: [{ title: "By date", why: "Today first" }] });
+  plans.choose(id, { option: plan!.options[0]!.id, later: [plan!.pages[1]!.id], rules: { [plan!.rules[0]!.id]: "last day" } });
+  plans.save(id, { ...outline, pages: outline.pages.slice(1), options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }] });
   await browser.reloadPage();
   await studioFrame.waitFor("document.querySelector('[data-studio-work]')?.dataset.stage === 'pick' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
+  const pageSelected = () => studioFrame.evaluate("document.querySelector('[data-act=later]').getAttribute('aria-pressed')");
+  assert.equal(await pageSelected(), "false", "Report was put off even though it is now the only page");
+  await studioFrame.click("[data-act=later]");
+  assert.equal(await pageSelected(), "true");
+  assert.equal(await studioFrame.evaluate("document.querySelector('[data-act=word]').textContent.trim()"), "last day");
   assert.deepEqual(await studioFrame.evaluate("[...document.querySelectorAll('[data-act=pick]')].map(one => [one.querySelector('.as-name').getAttribute('aria-label') ?? one.querySelector('.as-name').textContent, one.getAttribute('aria-pressed'), ...['mark', 'why'].map(part => one.querySelector(`.as-credit__${part}`).checkVisibility())])"),
     [["A list", "true", true, true], ["A board", "false", true, true]], "beside a tool the ways are a list to choose from: which is chosen and why each, in sight");
   await studioFrame.click("[data-act=draw]");
@@ -853,7 +864,7 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   assert.deepEqual(afterInstallWrite, ["from installed plugin"]);
 
   // The person's answer is bound to this opened trial. A build waiting to be put in must not take its place.
-  const qa = new StudioQa(homeDirectory), id = draft.build_uuid;
+  const qa = new StudioQa(homeDirectory);
   const [need] = qa.save(id, [{ via: "person", statement: "Read a real note", expected: "The note I added is visible" }]);
   const record = (version: string) => qa.record(id, version, "qa", [{ requirement_id: need!.requirement_id, result: "unverifiable", evidence: "Only available on trial" }]);
   const first = drafts.version(id)!;
@@ -926,9 +937,9 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
   const { draft } = await actions.invoke(studio.create, { title: "Units" });
   const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
-  // Only what the tool does is added: the page is the one the draft started with.
+  // Only what the tool does is added: the page is the one the draft started with. None says who may call it, so all of them are on it (decision 155).
   const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
-  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
+  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project",
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
   const measurements = ["Name", "Symbol", "System", "Quantity", "Country", "Plural", "Meters per unit"];
   const columns = Object.fromEntries(measurements.map((title, i) => [`field${i}`, { title, type: "string" }]));
@@ -1223,10 +1234,10 @@ test("Studio preview says why a page could not open, in the person's language", 
     return evaluate<string>("document.querySelector('[data-studio-sandbox-error]').innerText");
   };
   const mounting = await shown("export default function mount() { throw new Error('No rows for the chart'); }", "zh");
-  assert.match(mounting, /这个页面没能在预览里打开/u);
+  assert.match(mounting, /无法在预览中打开此页面/u);
   assert.match(mounting, /No rows for the chart/u);
   // A module that fails while it loads never reaches its mount function; the reason is still its own.
   const loading = await shown("throw new Error('Top level failure');\nexport default function mount() {}", "en");
-  assert.match(loading, /couldn’t open in the preview/u);
+  assert.match(loading, /Could not open this page in the preview/u);
   assert.match(loading, /Top level failure/u);
 });

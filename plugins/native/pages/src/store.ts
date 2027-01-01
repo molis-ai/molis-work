@@ -241,7 +241,7 @@ export class PagesStore extends PagesGenerationStore {
         record.created_at, record.updated_at, record.version],
     );
     if (input.template_key) this.keepTemplate(record.id, input.template_key);
-    this.changed?.("document", record.id);
+    this.changed?.("made", record.id);
     return record;
   }
 
@@ -360,7 +360,7 @@ export class PagesStore extends PagesGenerationStore {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
           [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), new Date().toISOString()]);
       }
-      this.changed?.("document", targetId);
+      this.changed?.("made", targetId);
       return this.get(targetId);
     });
   }
@@ -373,7 +373,7 @@ export class PagesStore extends PagesGenerationStore {
       if (String(row.version) !== revision) throw pagesErrors.conflict("Document changed before move", { key: "pages.error.move-conflict" });
       clearPageLedgers(this.db, id, true);
       const removed = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
-      if (removed) this.changed?.("document", id);
+      if (removed) this.changed?.("gone", id);
       return removed;
     });
   }
@@ -388,7 +388,7 @@ export class PagesStore extends PagesGenerationStore {
           JSON.stringify(this.db.all("SELECT thread_id, body, created_at FROM page_comments WHERE page_id = ?", [id])), template_key ?? null, new Date().toISOString()]);
       clearPageLedgers(this.db, id, false);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
-      this.changed?.("document", id);
+      this.changed?.("gone", id);
       return removalId;
     });
   }
@@ -406,7 +406,7 @@ export class PagesStore extends PagesGenerationStore {
       for (const thread of JSON.parse(String(removed.comments_json)) as { thread_id: string; body: string; created_at: string }[])
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)", [id, thread.thread_id, thread.body, thread.created_at]);
       this.db.run("DELETE FROM page_removals WHERE removal_id = ?", [removalId]);
-      this.changed?.("document", id);
+      this.changed?.("made", id);
       return this.get(id);
     });
   }
@@ -457,7 +457,7 @@ export class PagesStore extends PagesGenerationStore {
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
       if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
-      this.changed?.("document", id);
+      this.changed?.("gone", id);
     });
   }
 
@@ -467,7 +467,7 @@ export class PagesStore extends PagesGenerationStore {
       this.untouched(id, 1);
       clearPageLedgers(this.db, id, false);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
-      this.changed?.("document", id);
+      this.changed?.("gone", id);
     });
   }
 

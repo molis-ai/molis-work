@@ -50,7 +50,7 @@ import {
   type ResolvedDerivedSnapshot,
   type SessionsCaller,
 } from "./runtime-view.js";
-import { readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
+import { readFollowCounts, readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 export interface ActiveSessionOperationTarget {
   readonly entry_id: ExternalToolId | null;
@@ -177,11 +177,16 @@ function readableSources(store: SessionsStore, ports: SessionsPorts, { dirMap, w
   return { sources, linkedDirectories };
 }
 
-/** Every session that may be read and is filed in the project; those in none for `null`. */
-export function filedSessions(project_id: string | null, store: SessionsStore, ports: SessionsPorts): Promise<StoredExternalSessionRow[]> {
+export function followCounts(project_id: string, store: SessionsStore, ports: SessionsPorts) {
+  return ports.projects.read(snapshot => readFollowCounts(store.db, snapshot,
+    readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), project_id));
+}
+
+/** Every session that may be read and is filed in the project. */
+export function filedSessions(project_id: string, store: SessionsStore, ports: SessionsPorts): Promise<StoredExternalSessionRow[]> {
   return ports.projects.read(snapshot => readSessionPage(store.db, snapshot, {
-    ...readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), person: true, project: project_id,
-    view: project_id === null ? "unfiled" : "project", entries: [], needle: "", position: null, limit: Number.MAX_SAFE_INTEGER - 1,
+    ...readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), project: project_id,
+    view: "project", entries: [], needle: "", position: null, limit: Number.MAX_SAFE_INTEGER - 1,
   }).sessions);
 }
 
@@ -226,7 +231,7 @@ export async function runSessionList(
     const freshSourceRows = isPerson ? store.sources() : sourceRows;
     const { sources: allowed, linkedDirectories } = readableSources(store, ports, { dirMap, workspaces }, needle);
     const result = readSessionPage(store.db, snapshot, {
-      sources: allowed, linkedDirectories, person: isPerson, project: caller.project_id,
+      sources: allowed, linkedDirectories, project: caller.project_id,
       view: input.view, entries: [...entryFilter ?? []], needle: needle ?? "", position, limit,
     });
     const decisions = { get: (key: string) => store.decisions.getAttributionDecision(key) ?? undefined };

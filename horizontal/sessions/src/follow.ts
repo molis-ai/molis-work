@@ -15,7 +15,7 @@ import type { AddedEntry, SessionsPorts } from "./ports.js";
 import {
   assertPersonalCaller, filedProject, findTopLevelTool, isPersonalCaller, isSourceCurrentlyAllowed, nowDate, nowIso, sourceKey, type SessionsCaller,
 } from "./runtime-view.js";
-import { filedSessions, requireProjectAiRead, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
+import { filedSessions, followCounts, requireProjectAiRead, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow, StoredNews } from "./store.js";
 
 /** A source that is a program to start or a service to ask is looked at less often than files on this computer. */
@@ -280,11 +280,11 @@ export class SessionFollows {
   }
 
   private async view(project_id: string): Promise<ExternalSessionFollowView> {
-    const follow = this.store.follow(project_id), sessions = await filedSessions(project_id, this.store, this.ports);
-    const skipped = sessions.filter(({ session_key }) => this.store.news(session_key)?.skipped).length;
+    const counts = await followCounts(project_id, this.store, this.ports);
+    const follow = this.store.follow(project_id);
     return {
       following: follow?.following ?? false, since: follow?.since ?? null, checked_at: follow?.checked_at ?? null,
-      sessions: sessions.length - skipped, skipped, unfiled: (await filedSessions(null, this.store, this.ports)).length,
+      ...counts,
       project_ai_read: this.store.decisions.getProjectAiRead(project_id)?.allowed === true,
     };
   }

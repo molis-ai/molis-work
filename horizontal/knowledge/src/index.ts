@@ -20,6 +20,7 @@ import {
   KNOWLEDGE_CATALOG_WHOLE_PIECES,
   KNOWLEDGE_PROVIDER_ID,
   KNOWLEDGE_READ_DEFAULT_CHARS,
+  KNOWLEDGE_STANDING_WAIT_MS,
   knowledgeActions,
   knowledgeCatalogWhole,
   knowledgeStandingAction,
@@ -46,6 +47,7 @@ import {
   type KnowledgeSearchRequest,
   type KnowledgeSearchResponse,
   type KnowledgeStanding,
+  type KnowledgeStandingResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchSourceKey, type SearchQueryRequest, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import {
@@ -116,6 +118,7 @@ const HINT_CHARS = 160;
 const DEFAULT_GREP_LIMIT = 30;
 const DEFAULT_LIST = 30;
 const GREP_BATCH_SIZE = 20;
+const STANDING_AT_ONCE = 8;
 const UNKNOWN_SUBJECT_CODES = new Set(["actions.subject_unavailable", "actions.input_invalid", "actions.subject_mismatch"]);
 const projectOf = (access: KnowledgeAccess) => requireProject(access.caller, "Knowledge read requires a project");
 
@@ -264,19 +267,33 @@ export class KnowledgeService {
 
   /**
    * Which of these pieces this caller can still read. Each is asked of its owner as before a read: active, readable, and active still. Only its
-   * heading is read, and one look at the directory serves them all; every call to an owner checks the caller's authority anew.
+   * heading is read, and one look at the directory serves them all; every call to an owner checks the caller's authority anew. Of several, those
+   * not answered for in time are let go of and named `waiting`. They are taken a few at a time, so that a busy computer answers for some of them
+   * rather than for none.
    */
-  async standing(access: KnowledgeAccess, subjects: readonly ActionSubject[]): Promise<KnowledgeStanding[]> {
+  async standing(access: KnowledgeAccess, subjects: readonly ActionSubject[]): Promise<KnowledgeStandingResponse> {
     projectOf(access);
     const views = await discoverViewsFor(this.options, { ...access, reader: readingCaller(access, knowledgeStandingAction) });
-    return Promise.all(subjects.map(async (subject): Promise<KnowledgeStanding> => {
-      try { await readSubject(this.options, access, subject, knowledgeStandingAction, views); return { subject, refused: null }; }
+    const said = new Map<ActionSubject, KnowledgeStanding>(), over = new AbortController(), asking = subjects.length > 1 ? stoppedBy(access, over.signal) : access;
+    const look = async (subject: ActionSubject) => {
+      try { await readSubject(this.options, asking, subject, knowledgeStandingAction, views); said.set(subject, { subject, refused: null }); }
       catch (error) {
-        throwIfAborted(access, error);
         const { code, kind, details } = error instanceof ActionError ? error : new ActionError("knowledge.unreadable", "Knowledge source read failed", { kind: "internal", text_key: "workbench.knowledge.error.unreadable" });
-        return { subject, refused: { code, kind: kind ?? null, state: typeof details?.state === "string" ? details.state : null } };
+        said.set(subject, { subject, refused: { code, kind: kind ?? null, state: typeof details?.state === "string" ? details.state : null } });
       }
+    };
+    const next = subjects.values(), all = Promise.all(Array.from({ length: Math.min(STANDING_AT_ONCE, subjects.length) }, async () => {
+      for (let one = next.next(); !one.done && !over.signal.aborted; one = next.next()) await look(one.value);
     }));
+    if (subjects.length > 1) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([all, new Promise(held => { timer = setTimeout(held, KNOWLEDGE_STANDING_WAIT_MS); })]);
+      clearTimeout(timer);
+    } else await all;
+    throwIfAborted(access);
+    const answer = { standing: subjects.flatMap(subject => said.get(subject) ?? []), waiting: subjects.filter(subject => !said.has(subject)) };
+    over.abort();
+    return answer;
   }
 
   async read(access: KnowledgeAccess, input: KnowledgeReadRequest): Promise<KnowledgeReadResponse> {
@@ -497,6 +514,11 @@ async function isKindReadable(deps: Pick<SourceReaderDeps, "discoverViews">, cal
   }
 }
 
+/** The same access, whose calls also stop with `signal`. */
+const stoppedBy = (access: KnowledgeAccess, signal: AbortSignal): KnowledgeAccess => {
+  const by = (caller: ActionCallContext): ActionCallContext => ({ ...caller, signal: caller.signal ? AbortSignal.any([caller.signal, signal]) : signal });
+  return { ...access, caller: by(access.caller), ...(access.reader ? { reader: by(access.reader) } : {}), ...(access.workspace ? { workspace: by(access.workspace) } : {}) };
+};
 const readingCaller = (access: KnowledgeAccess, { capability_id }: { capability_id: string }): ActionCallContext =>
   retainActionAuthority(knowledgeReader(access), { capability_id, provider_id: KNOWLEDGE_PROVIDER_ID });
 

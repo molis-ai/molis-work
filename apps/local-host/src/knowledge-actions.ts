@@ -235,7 +235,7 @@ function createKnowledgeHandlers(
       return { ...found, cards: await service.activeResults(await access(caller, knowledgeActions.search), found.cards) };
     }),
     bindActionHandler(knowledgeActions.outline, async (input, caller) => service.outline(await access(caller, knowledgeActions.outline), input)),
-    bindActionHandler(knowledgeStandingAction, async (input, caller) => ({ standing: await service.standing(await access(caller, knowledgeStandingAction), input.subjects) })),
+    bindActionHandler(knowledgeStandingAction, async (input, caller) => service.standing(await access(caller, knowledgeStandingAction), input.subjects)),
     bindActionHandler(knowledgeActions.read, async (input, caller) => service.read(await access(caller, knowledgeActions.read), input)),
     bindActionHandler(knowledgeActions.grep, async (input, caller) => {
       const found = await service.grep(await access(caller, knowledgeActions.grep), input);

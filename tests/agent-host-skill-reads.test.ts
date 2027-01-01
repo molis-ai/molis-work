@@ -241,17 +241,19 @@ test("sources asked about at once go to the knowledge service in one call for ea
     calls.push(subjects);
     if (subjects[0]!.kind === "slow") await slow.promise;
     if (subjects[0]!.kind === "broken") throw new ActionError("actions.service_unavailable", "No", { kind: "unavailable", text_key: "common.error.unavailable" });
-    return { standing: subjects.filter(({ id }) => id !== "kept").map(subject => ({ subject, refused: subject.id === "archived" ? { code: "knowledge.unreadable", kind: "unavailable" as const, state: "archived" } : null })) };
+    if (subjects.some(({ id }) => id === "late")) { if (subjects.length === 1) { await slow.promise; return { standing: [{ subject: subjects[0]!, refused: null }], waiting: [] }; } }
+    return { waiting: subjects.filter(({ id }) => id === "late"), standing: subjects.filter(({ id }) => id !== "kept" && id !== "late").map(subject => ({ subject, refused: subject.id === "archived" ? { code: "knowledge.unreadable", kind: "unavailable" as const, state: "archived" } : null })) };
   });
   const said = (kind: string, id: string) => stands({ kind, id }).then(() => "stands", (error: unknown) => error as ActionError);
-  const late = said("slow", "1"), [first, again, archived, kept, broken] = await Promise.all([said("page", "1"), said("page", "1"), said("page", "archived"), said("page", "kept"), said("broken", "1")]);
-  assert.deepEqual(calls.map(call => call.map(({ kind, id }) => `${kind} ${id}`)), [["slow 1"], ["page 1", "page archived", "page kept"], ["broken 1"]], "one slow owner holds up none of the others");
+  const other = said("slow", "1"), late = said("page", "late"), [first, again, archived, kept, broken] = await Promise.all([said("page", "1"), said("page", "1"), said("page", "archived"), said("page", "kept"), said("broken", "1")]);
+  assert.deepEqual(calls.map(call => call.map(({ kind, id }) => `${kind} ${id}`).join()).sort(), ["broken 1", "page late", "page late,page 1,page archived,page kept", "slow 1"],
+    "one that takes long holds up neither another kind nor its own: it is asked about again alone");
   assert.deepEqual([first, again], ["stands", "stands"]);
   assert.ok(saysArchived(archived) && !saysNothing(archived));
   assert.equal((kept as ActionError).code, "knowledge.excluded", "one left out of the answer is kept from AI");
   assert.ok(!saysNothing(kept) && saysNothing(broken));
   slow.resolve();
-  assert.equal(await late, "stands");
+  assert.deepEqual([await other, await late], ["stands", "stands"]);
   await stands({ kind: "page", id: "2" });
   assert.deepEqual(calls.at(-1), [{ kind: "page", id: "2" }], "what is asked later is asked anew");
 });

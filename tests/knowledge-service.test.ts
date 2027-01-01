@@ -4,7 +4,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ActionError, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions, knowledgeCatalogText, knowledgeStandingAction, type KnowledgeListEntry, type KnowledgeListRequest, type KnowledgeListResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -15,6 +15,7 @@ import { KnowledgeOrganizer, KnowledgeService, PLAIN_SECTION_CHARS, RoundBudget,
 import { searchSourceKey } from "@molis-ai/molis-work-contracts/services/search";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
+import { slowDocuments } from "./fixtures/slow-documents.js";
 
 // The card tables in home.db as the Host's list registers them (apps/local-host/src/home-stores.ts); this test opens no Host.
 registerHomeTables(KNOWLEDGE_HOME_TABLES);
@@ -60,26 +61,56 @@ test("asked about together, pieces share one look at the directory and only thei
   for (const id of ["archived", "unsure", "kept"]) f.pages.set(id, { id, title: id, body: "正文", version: 1 });
   const subject = (kind: string, id: string) => ({ kind, id }), read: string[] = [];
   let discoveries = 0;
-  const client: ActionClient = { ...f.actions, discover: caller => { discoveries += 1; return f.actions.discover(caller); },
-    invoke: async (caller, reference, input) => {
+  const client: ActionClient = { ...f.actions, discover: (caller: ActionCallContext) => { discoveries += 1; return f.actions.discover(caller); },
+    invoke: async (caller: ActionCallContext, reference: ActionReference, input: unknown) => {
       const answer = await f.actions.invoke(caller, reference, input) as { content: string };
       read.push(answer.content); return answer;
-    } } as ActionClient;
+    } } as unknown as ActionClient;
   f.cards.put({ project_id: "a", subject: subject("page", "kept"), source_key: "pages", provider_id: "pages", plugin_id: builtinPluginUuid("pages"), plugin_title: "Pages", content_policy: "context", revision: "1",
     organized_revision: null, state: "listed", title: "kept", brief: "", keywords: [], outline: [], edited: [], suggestion: null, excluded: true, error: null, updated_at: null, organized_at: null, open: null });
   const asked: string[] = [];
   const knowledge = new KnowledgeService({ search: (access, input) => f.search.query(access, input), cards: f.cards,
     sourceState: async (_access, { id }) => { asked.push(id); return id === "archived" ? "archived" : id === "unsure" ? "unknown" : "active"; } });
   const subjects = [subject("page", "long"), subject("goal", "g1"), subject("goal", "g3"), subject("page", "gone"), subject("page", "archived"), subject("page", "unsure"), subject("page", "kept")];
-  const standing = await knowledge.standing({ ...f.access(reader()), client }, subjects);
+  const { standing, waiting } = await knowledge.standing({ ...f.access(reader()), client }, subjects);
+  assert.deepEqual(waiting, []);
   assert.deepEqual(standing.map(one => one.subject), subjects);
   assert.deepEqual(standing.map(({ refused }) => refused && [refused.code, refused.state]), [null, null, ["goals.locked", null], ["knowledge.unknown", null],
     ["knowledge.unreadable", "archived"], ["knowledge.unreadable", "unknown"], ["knowledge.excluded", null]]);
   assert.equal(discoveries, 1);
   assert.deepEqual(read.map(content => content.length).sort(), [1, 6].sort(), "one character of a text its owner gives in pages, and what an owner without pages gives");
   assert.deepEqual(asked.filter(id => id === "long"), ["long", "long"], "its owner says it is active before and after the read");
-  const [unread] = await knowledge.standing({ ...f.access(reader([])), client }, [subject("page", "long")]);
+  const { standing: [unread] } = await knowledge.standing({ ...f.access(reader([])), client }, [subject("page", "long")]);
   assert.ok(unread!.refused, "it does not stand for who may not read it");
+});
+
+test("one piece whose owner never answers takes none of its kind with it: it is let go of, asked about alone, and goes alone", async () => {
+  for (const during of ["any", undefined] as const) {
+    const docs = slowDocuments(); docs.takes.set("HUNG", null); docs.archived.add("OLD");
+    const began = Date.now();
+    assert.deepEqual(await docs.gone(["A", "HUNG", "B", "OLD"], 1_500, during), ["HUNG", "OLD"]);
+    assert.ok(Date.now() - began < 4_000);
+    assert.deepEqual(docs.calls.slice(0, 2), [["A", "HUNG", "B", "OLD"], ["HUNG"]]);
+    assert.deepEqual(docs.stopped.slice(0, 1), ["HUNG"], "what was asked of its owner for the others' answer is stopped");
+    assert.equal(docs.asked.filter(id => id === "A").length, 2, "the others are not asked again");
+  }
+});
+
+test("more pieces than one answer has time for are answered for in a few, never each in a call of its own", async () => {
+  const docs = slowDocuments(), ids = Array.from({ length: 100 }, (_, n) => `D${n}`);
+  for (const id of ids) docs.takes.set(id, 30);
+  docs.archived.add("D99");
+  assert.deepEqual(await docs.gone(ids, 30_000, "any"), ["D99"]);
+  assert.ok(docs.calls.length > 1 && docs.calls.length < 15, String(docs.calls.length));
+});
+
+test("an owner that gives up by itself says nothing of its piece, and ends nothing for the others", async () => {
+  const docs = slowDocuments(), knowledge = new KnowledgeService({ cards: { get: () => null } as never, search: async () => { throw new Error("Not searched"); },
+    discoverViews: async () => [], sourceState: async (_access, { id }) => { if (id === "GAVE_UP") throw Object.assign(new Error("aborted"), { name: "AbortError" }); return "archived"; } });
+  const { standing } = await knowledge.standing({ client: {} as ActionClient, caller: reader([]) }, [docs.source("GAVE_UP").subject, docs.source("OLD").subject]);
+  assert.deepEqual(standing.map(({ refused }) => [refused!.kind, refused!.state]), [["internal", null], ["unavailable", "archived"]]);
+  const stop = AbortSignal.abort(new Error("The person stopped it"));
+  await assert.rejects(knowledge.standing({ client: {} as ActionClient, caller: { ...reader([]), signal: stop } }, [docs.source("A").subject, docs.source("B").subject]), { message: "The person stopped it" });
 });
 
 test("PMAT-09 search answers with cards from the caller's project only, never a quotable passage", async t => {

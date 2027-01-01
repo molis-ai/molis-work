@@ -9,7 +9,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { materialsActions, type MaterialRef, type MaterialsCaptureResult, type MaterialsPinnedResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { knowledgeActions, knowledgeManageActions, knowledgeStandingAction, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { knowledgeActions, knowledgeManageActions, knowledgeStandingAction, type KnowledgeReceiptsResponse, type KnowledgeStandingResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { homeIntegrationRegistry, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -1104,7 +1104,7 @@ test("P1-3 (1226): plugin materialReaders/sourceStands, assistant sourceStands, 
             ...readerAction,
             handle: async (_caller: ActionExecutionContext, rawInput: unknown): Promise<ActionSubjectContext> => {
               const id = (rawInput as { subject_id: string }).subject_id;
-              if (id !== "series-1" && !id.startsWith("series-1@")) throw new ActionError("actions.not_found", "Missing series note", { text_key: "common.error.not-found" });
+              if (id !== "series-1" && id !== "series-2" && !id.startsWith("series-1@")) throw new ActionError("actions.not_found", "Missing series note", { text_key: "common.error.not-found" });
               return { subject: { kind: "series_note", id }, revision: "r1", title: "每周保密例会", content: `SERIES_SECRET ${SECRET}`, truncated: false, next_cursor: null };
             },
           },
@@ -1149,8 +1149,8 @@ test("P1-3 (1226): plugin materialReaders/sourceStands, assistant sourceStands, 
   assert.ok((await client.invoke(person, knowledgeActions.outline, { subject: seriesOccurrence }) as { title: string }).title === "每周保密例会");
   await assert.rejects(client.invoke({ ...person, for_model: true }, knowledgeActions.outline, { subject: seriesOccurrence }), kept,
     "knowledge.outline with for_model: true must refuse series occurrence whose base series is excluded");
-  const standing = async (caller: ActionCallContext) => (await client.invoke(caller, knowledgeStandingAction, { subjects: [seriesOccurrence] })).standing.filter(({ refused }) => !refused).length;
-  assert.deepEqual([await standing(person), await standing({ ...person, for_model: true })], [1, 0], "nor does it stand for a model");
+  const standing = async (caller: ActionCallContext) => (await client.invoke(caller, knowledgeStandingAction, { subjects: [seriesOccurrence, { kind: "series_note", id: "series-2" }] }) as KnowledgeStandingResponse).standing.filter(({ refused }) => !refused).map(({ subject }) => subject.id);
+  assert.deepEqual([await standing(person), await standing({ ...person, for_model: true })], [[seriesOccurrence.id, "series-2"], ["series-2"]], "nor does it stand for a model, and another asked about with it does");
 
   // Round 2 in the same Assistant work must withdraw the earlier series occurrence opening before calling the model.
   const countBeforeRound2 = model.allRequests.length;

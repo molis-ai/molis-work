@@ -132,8 +132,13 @@ export interface KnowledgeOutlineRequest { subject: KnowledgePieceName }
 export interface KnowledgeStandingRequest { subjects: ActionSubject[] }
 /** Whether a piece can still be read by who asks. `refused`: what its refusal said, which tells an archived piece (`state`) from one nobody can vouch for just now. */
 export interface KnowledgeStanding { subject: ActionSubject; refused: { code: string; kind: ActionErrorKind | null; state: string | null } | null }
-/** A piece kept from AI is left out of an answer to a model, as from any list. */
-export interface KnowledgeStandingResponse { standing: KnowledgeStanding[] }
+/**
+ * A piece kept from AI is left out of an answer to a model, as from any list. `waiting`: of several asked about, those not answered for within
+ * `KNOWLEDGE_STANDING_WAIT_MS`. Nothing is known of them yet; one asked about alone is waited for.
+ */
+export interface KnowledgeStandingResponse { standing: KnowledgeStanding[]; waiting: ActionSubject[] }
+/** How long an answer about several pieces is held for the slowest of them: so no piece goes by another's owner, and no answer is older than this when it comes. */
+export const KNOWLEDGE_STANDING_WAIT_MS = 500;
 export interface KnowledgeOutline {
   subject: ActionSubject;
   revision: string;
@@ -473,11 +478,11 @@ export const knowledgeManageActions = {
  * It is made with the caller's own authority, and says no more than a read of the piece refused or answered.
  */
 export const knowledgeStandingAction = { capability_id: "knowledge.standing", operation: "query", action: { ...metadata, audiences: ["user", "plugin"], reads_project: true,
-  title: "Check that materials still stand", description: "For each material a conversation was told of, report whether it can still be read: its owner says it is active and answers a read of its heading. No text is returned.",
+  title: "Check that earlier materials are still readable", description: "For each material a conversation was told of, report whether it can still be read: its owner says it is active and answers a read of its heading. No text is returned.",
   input_schema: inputSchemaFor<KnowledgeStandingRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, items: ACTION_SUBJECT_SCHEMA } }, required: ["subjects"] }),
   output_schema: { type: "object", properties: { standing: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA,
-    refused: { type: ["object", "null"], properties: { code: text, kind: nullableText, state: nullableText }, required: ["code", "kind", "state"] } }, required: ["subject", "refused"] } } },
-    required: ["standing"] } } } as ActionDefinition<KnowledgeStandingRequest, KnowledgeStandingResponse>;
+    refused: { type: ["object", "null"], properties: { code: text, kind: nullableText, state: nullableText }, required: ["code", "kind", "state"] } }, required: ["subject", "refused"] } },
+    waiting: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["standing", "waiting"] } } } as ActionDefinition<KnowledgeStandingRequest, KnowledgeStandingResponse>;
 
 /** What holds the pieces a round was given still current until it leaves. */
 export interface KnowledgeDispatchControl {

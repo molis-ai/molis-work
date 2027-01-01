@@ -312,16 +312,20 @@ export async function goneSources({ sourceStands, skillCatalog, revocationSignal
 
 /**
  * Asks the knowledge service whether a source still stands, for `AgentStartAuthority.sourceStands`. What is asked about at the same moment goes in
- * one call for each kind: what can be read here is looked up once, not again for every source a long conversation was told of, and an owner that
- * takes long holds up its own alone. An answer without the source is that of one kept from AI.
+ * one call for each kind: what can be read here is looked up once, not again for every source a long conversation was told of. Those not answered for
+ * in time are asked about again together; once that answers for none of them, each is asked about alone, and waited for alone. An answer without the
+ * source is that of one kept from AI.
  */
 export function standsInKnowledge(ask: (input: KnowledgeStandingRequest) => Promise<KnowledgeStandingResponse>): (subject: ActionSubject) => Promise<void> {
   type Asked = Map<string, { subject: ActionSubject; answers: { resolve(): void; reject(error: unknown): void }[] }>;
   const keyOf = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]), waiting = new Map<string, Asked>();
   const send = async (asked: Asked) => {
     try {
-      const { standing } = await ask({ subjects: [...asked.values()].map(({ subject: { kind, id } }) => ({ kind, id })) }), said = new Map(standing.map(one => [keyOf(one.subject), one.refused]));
+      const { standing, waiting: late } = await ask({ subjects: [...asked.values()].map(({ subject: { kind, id } }) => ({ kind, id })) });
+      const said = new Map(standing.map(one => [keyOf(one.subject), one.refused])), left: Asked = new Map(late.flatMap(subject => { const key = keyOf(subject), one = asked.get(key); return one ? [[key, one]] : []; }));
+      for (const again of left.size < asked.size ? [left] : [...left].map(one => new Map([one]))) if (again.size) void send(again);
       for (const [key, { answers }] of asked) {
+        if (left.has(key)) continue;
         const refused = said.has(key) ? said.get(key) : { code: "knowledge.excluded", kind: "forbidden" as const, state: null };
         for (const { resolve, reject } of answers) if (!refused) resolve();
           else reject(new ActionError(refused.code, "The source cannot be read any more", { text_key: "common.error.subject-unavailable",

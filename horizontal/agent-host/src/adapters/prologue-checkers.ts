@@ -108,6 +108,8 @@ export interface KeptRound {
   may(look: WaitLook): boolean;
   /** Whether anybody there offers that action now, whoever may call it: a plugin that is off or being updated has taken nothing back. */
   offered(action: ExactActionReference): Promise<boolean>;
+  /** Whether that folder of the round's was the project's own default location and made way for another default: nothing was taken back, and it is still looked in. */
+  madeWay?(folder: string): boolean;
   /** The conversation's own action client as it is now; none when it may call nothing. */
   readonly actions?: { readonly client: AgentActionClient };
   /** The person holds back what runs by itself there: nothing is looked at meanwhile, and nothing has come. */
@@ -195,6 +197,7 @@ interface Remembered extends RoundCheckAuthority {
   /** What it was given and was not taken back since, where the conversation's owner keeps that. */
   may?(look: WaitLook): boolean;
   offered?: KeptRound["offered"];
+  madeWay?: KeptRound["madeWay"];
   /** A job the work follows: its owner declares only what done and failed are, so any other state is not yet. */
   readonly anyOtherPending?: true;
 }
@@ -421,7 +424,7 @@ function filePresentLook(ports: PrologueCheckPorts, project: (sessionId: string)
     const file = params as { path: string; marker?: string; failed_marker?: string; non_empty?: boolean };
     const root = round.root_path, projectId = await project(round.session_id);
     if (!root || !projectId || round.may?.({ folder: root }) === false) return refused(REFUSED);
-    if (!ports.directoryAuthorized || !await ports.directoryAuthorized(projectId, root)) return refused(REFUSED);
+    if (!round.madeWay?.(root) && !await ports.directoryAuthorized?.(projectId, root)) return refused(REFUSED);
     const since = round.started_at_ms;
     const failed = file.failed_marker ? await freshFile(root, file.failed_marker, since, false) : undefined;
     if (failed === "outside") return refused(REFUSED);
@@ -541,7 +544,7 @@ export function createPrologueConditionCheckers(deps: {
       catch (error) { return notAllowed(error) ? refused(codeOf(error, REFUSED)) : { status: "unknown" }; }
       if (kept?.paused) return { status: "pending" };
       const own = wait.run ? round ?? (kept && await storedRound(wait.session.id, wait.run.id, kept)) : undefined;
-      const found = wait.run ? own && { ...own, ...(kept ? { may: kept.may.bind(kept), offered: kept.offered.bind(kept) } : {}) } : wait.by === "app" && wait.afterwards === "end-step" ? await workRound(wait) : undefined;
+      const found = wait.run ? own && { ...own, ...(kept ? { may: kept.may.bind(kept), offered: kept.offered.bind(kept), madeWay: kept.madeWay?.bind(kept) } : {}) } : wait.by === "app" && wait.afterwards === "end-step" ? await workRound(wait) : undefined;
       if (found && "status" in found) return found;
       const stop = await roundRefusal(found, wait.session.id);
       if (stop) return stop;

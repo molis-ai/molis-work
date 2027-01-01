@@ -65,7 +65,7 @@ export class AssistantNotices {
     // What a wait left for them to bring about is told and over by itself (`#askedByWaits`): it stands while they talk of something else.
     this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : undefined);
     // Nothing is left to wait for because that was called off: no round ended.
-    if (state === "completed" && this.#callingOff.has(work.work_id) && this.#callingOff.get(work.work_id) === rounds.at(-1)?.run_id) return;
+    if (state === "completed" && before !== "running" && this.#callingOff.has(work.work_id) && this.#callingOff.get(work.work_id) === rounds.at(-1)?.run_id) return;
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";

@@ -787,6 +787,11 @@ test("120-4 while something a conversation waits for is called off only that it 
   assert.deepEqual(await calledOff("completed"), ["stuck:waited-revoked"]);
   assert.deepEqual(await calledOff("waiting-input"), ["confirm:waiting-input", "stuck:waited-revoked"]);
   assert.deepEqual(await calledOff("failed"), ["stuck:waited-revoked", "unfinished"].map(one => one === "unfinished" ? "stuck:failed" : one).sort());
+  // The round that was under way as it began is done meanwhile.
+  observed.set("w", "running"); raised.length = 0;
+  await notices.calledOff(work as never, async () => { state = "completed"; notices.notice(work as never, state as never); return true; }, text as never);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([...raised].sort(), ["done:completed", "stuck:waited-revoked"]);
   // Another round began meanwhile, and that one is done.
   observed.set("w", "running"); raised.length = 0;
   await notices.calledOff(work as never, async () => { run_id = "r2"; state = "completed"; return true; }, text as never);

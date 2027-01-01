@@ -64,7 +64,8 @@ export function createWaitRights(ports: {
     return at && JSON.stringify({ folder: look.folder, ...at } satisfies Folder);
   };
   const folderOf = (key: string): Folder | undefined => { const said = JSON.parse(key) as Folder | readonly string[]; return "folder" in said ? said : undefined; };
-  const stands = (project: string, { folder, id, workspace_id }: Folder): boolean => { const at = ports.folderAt(project, folder); return at ? at.id === id : ports.letGo(project, { workspace_id, canonical_path: folder }); };
+  const madeWay = (project: string, { folder, workspace_id }: Folder): boolean => !ports.folderAt(project, folder) && ports.letGo(project, { workspace_id, canonical_path: folder });
+  const stands = (project: string, kept: Folder): boolean => { const at = ports.folderAt(project, kept.folder); return at ? at.id === kept.id : madeWay(project, kept); };
   const strike = (gone: (project: string, key: string) => boolean): readonly string[] => [...new Set(records.all().flatMap(({ project_id, look }) => gone(project_id, look) ? records.strike(project_id, look) : []))];
   return {
     keep({ session_id, run_id }, look) {
@@ -81,7 +82,7 @@ export function createWaitRights(ports: {
       return { may: look => records.of(run_id).some(key => {
         const kept = folderOf(key);
         return "folder" in look ? !!kept && kept.folder === look.folder && stands(workPartition(work), kept) : key === actionKey(look.action);
-      }), offered: action => ports.offered(work, action),
+      }), offered: action => ports.offered(work, action), madeWay: folder => records.of(run_id).some(key => { const kept = folderOf(key); return kept?.folder === folder && madeWay(workPartition(work), kept); }),
         ...(client ? { actions: { client } } : {}), ...(as_given.readCharacter ? { readCharacter: ref => as_given.readCharacter!(ref, ports.actorId) } : {}), actor_id: ports.actorId,
         assertCurrent: () => {
           if (ports.workOf(session_id)?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation waits no more", { text_key: "common.error.forbidden" });

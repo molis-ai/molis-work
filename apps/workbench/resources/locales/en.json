@@ -7257,7 +7257,7 @@
     "workbench.project-navigation.choose-molis-work-project-first": "Choose a Molis Work project first",
     "workbench.project-navigation.page-not-found": "Page not found",
     "workbench.characters.actions-empty": "No capabilities are enabled yet. Turn on the capabilities you need in Settings › Assistant, then refresh.",
-    "workbench.characters.actions-failed": "Couldn’t load capabilities. Your selection is unchanged.",
+    "workbench.characters.actions-failed": "Couldn’t load capabilities. Your selection is unchanged. ",
     "workbench.characters.actions-inherit-task": "Use capabilities enabled in this space",
     "workbench.characters.actions-kept-unavailable": "This capability or its permission is unavailable. Your selection stays until you remove it.",
     "workbench.characters.actions-none": "Don’t use actions",

@@ -180,18 +180,20 @@ async function writeNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
   editor.saving = true;
   editor.dirty = false;
   editor.failed = false;
-  const { body, title, day } = editor, previousDay = editor.note?.day ?? null;
-  // On the calendar, day identifies the open rail. Only the full editor can change a note's date.
-  const setDay = !editor.note || (editor === state.note && day !== previousDay);
+  const { body, title, day, dayEdited } = editor, previousDay = editor.note?.day ?? null;
   const read = editor.base ?? (editor.note ? { revision: editor.note.revision, body: editor.note.body, title: editor.note.title } : null);
   try {
     const { note } = await call<{ note: JellyNote }>(
       host, "jelly.note.save",
-      { body, ...(setDay ? { day } : {}), ...(editor.note ? { id: editor.note.id, read_revision: read!.revision, read_body: read!.body } : {}),
+      { body, ...(dayEdited || !editor.note ? { day } : {}), ...(editor.note ? { id: editor.note.id, read_revision: read!.revision, read_body: read!.body } : {}),
         ...(title === undefined ? {} : { title, ...(read ? { read_title: read.title } : {}) }) },
     );
     editor.note = note;
-    if (editor === state.note && editor.day === day) editor.day = note.day;
+    // A choice made during the save still counts even if it matches the date we had read.
+    if (editor === state.note && editor.dayEdited === dayEdited && editor.day === day) {
+      editor.day = note.day;
+      editor.dayEdited = false;
+    }
     // A body-only change must not clear another writer's title or its conflict marker.
     if (editor.title === title) delete editor.title;
     if (editor.body === body && editor.title === undefined) {
@@ -221,10 +223,14 @@ async function writeNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
   } finally {
     editor.saving = false;
   }
-  if (editor === state.dayNote && !editor.dirty && editor.note?.day !== day) {
-    await loadDayNote(ctx).catch(ctx.fail);
-    ctx.paint(true);
-  }
+  refreshMovedDay(ctx, editor);
+}
+
+function refreshMovedDay(ctx: NotesCtx, editor: NoteEditor): void {
+  if (editor !== ctx.state.dayNote || !editor.note || editor.note.day === editor.day || editor.dirty || editor.saving) return;
+  void loadDayNote(ctx).then(() => {
+    if (ctx.state.dayNote !== editor && !ctx.host.scope.signal.aborted) ctx.paint(true);
+  }, ctx.fail);
 }
 
 async function saveNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
@@ -294,6 +300,7 @@ export function createNotesController(deps: NotesDeps) {
         else paintNoteStatus(ctx);
       } else if (ctx.deferredMerge.delete(editor) && area.value === startValue) paintNoteText(ctx, editor);
       else if (area.value !== editor.body) { editor.body = area.value; queueNoteSave(ctx, editor); }
+      if (area.value === startValue) refreshMovedDay(ctx, editor);
     },
     queueSave: (editor: NoteEditor) => queueNoteSave(ctx, editor),
     saveNote: (editor: NoteEditor) => saveNote(ctx, editor),

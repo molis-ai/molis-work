@@ -163,7 +163,7 @@ test("P1-12 molis:assistant-open includes files in hasBrought and checks new-dra
   assert.equal(blockedFile.defaultPrevented, false);
   assert.deepEqual(started, []);
   assert.equal(session.curId, "work-A");
-  assert.deepEqual(attached, []);
+  assert.equal(attached.length, 0);
 
   // 3. Pending receipt on "new" slot also refuses before startNew.
   delete newDraft.sending;
@@ -265,7 +265,7 @@ test("P1-24② send.ts records materials.includedSelection() so ordinary send do
 // ---------------------------------------------------------------------------
 test("P1-22 Part A contextual/make.ts keeps move state on 0-success split and releases non-split aborted per-row errors", async () => {
   const en = pageText("en");
-  const t = Object.assign((key: string, args?: Record<string, unknown>) => en(key, args), { text: en });
+  const t = Object.assign((key: string, args?: Parameters<typeof en>[1]) => en(key, args), { text: en });
 
   class FakeMakeEl extends EventTarget {
     tagName: string;
@@ -293,7 +293,7 @@ test("P1-22 Part A contextual/make.ts keeps move state on 0-success split and re
     set innerHTML(next: string) { this.html = next; }
     append(...nodes: FakeMakeEl[]) { for (const n of nodes) { n.parentElement = this; this.children.push(n); } }
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(c => c !== this); this.parentElement = null; }
-    contains(node: unknown) { return node === this || this.children.some(c => c.contains(node)); }
+    contains(node: unknown): boolean { return node === this || this.children.some(c => c.contains(node)); }
     focus() {}
     matches(sel: string) {
       if (sel.startsWith("[data-make=")) return this.attrs.get("data-make") === sel.slice(11, -1);

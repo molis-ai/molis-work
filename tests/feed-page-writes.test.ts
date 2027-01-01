@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /**
  * The Feed page's writes, driven through the page's own entry (`browser/factory.ts`). A write is the person's and not the view's:
@@ -332,7 +331,7 @@ test("preview and enable use the person's condition alone and reuse one rule", a
   await page.click(save);
   assert.equal(calls[0]?.[0], "functions.authoring.create");
   assert.deepEqual(calls.slice(1), [
-    ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: builtinPluginUuid("feed"),
+    ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
       subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" } } }],
     ["functions.authoring.preview", { id: "r1", input: "退款申请已办完" }],
   ]);

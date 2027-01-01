@@ -33,11 +33,12 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
   const instructions: string[] = []; let began = START;
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], may: ["a", "b"], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], may: ["a", "b"], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
     s.calls += 1;
+    if (!s.model) throw Object.assign(new Error("none set up"), { code: "actions.model_required" });
     if (s.fails) throw new Error("no connection");
     if (s.unusable) return { kept: "no answer" };
     if (s.refuses && (material + Object.values(questions).map(one => one.instructions).join("")).includes(s.refused)) throw Object.assign(new Error("refused"), { code: s.refuses });
@@ -54,8 +55,8 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     let platform: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void };
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
-      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject) => due.lastOf(partition, subject), attach: one => { platform = one; return () => undefined; } },
-      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, given: async () => s.may,
+      due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; } },
+      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { for (const id of ids) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } }, given: async () => s.may,
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
         invoke: async (_reference, input) => {
           s.reads += 1;
@@ -319,7 +320,7 @@ test("120-4 where the one object stands is told as it is by now, also where the 
   r.write("job", "印刷", { state: "done" }, "task"); await r.pass(3);
   assert.equal(r.records.get(done)!.answer?.outcome, "arrived");
   r.remove("other", "task", true); r.waits.soon("w"); await r.quiet();
-  assert.equal(r.records.get(gone)!.answer?.outcome, "gone", "its own wait hears nothing of it, and would stand for ever");
+  assert.deepEqual([r.s.ended, r.records.get(gone)?.answer], [[gone], undefined], "what it did itself is not told to it, and the wait does not stand for ever");
 });
 
 test("S-continuation-start 120-4 what goes on from two things may do what both rounds that waited could", async t => {

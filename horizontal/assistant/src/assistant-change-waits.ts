@@ -126,7 +126,7 @@ export interface ChangeWaitsPorts {
    * way that may come to wait for one. Throws when it cannot be told now.
    */
   standing(work: StoredWork): Promise<{ readonly open: ReadonlySet<string>; readonly waiting: ReadonlySet<string>; readonly under_way: boolean }>;
-  /** The person's default text model, for one short judgment. None: none is set up. */
+  /** The person's default text model, for one short judgment; `actions.model_required` where none is set up. None: nothing can be judged here. */
   judge(work: StoredWork): AgentJudgment | undefined;
   /** Whether the person holds back all that runs by itself where the work is: nothing is judged meanwhile. */
   paused(work: StoredWork): boolean;
@@ -347,7 +347,10 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     } catch (error) {
       if (stopped.signal.aborted) return;
       // Given up or taken back meanwhile: looked at anew as it stands now.
-      if ((error as { code?: unknown }).code === "assistant.action_revoked") { soon(workId); return; }
+      const { code } = error as { code?: unknown };
+      if (code === "assistant.action_revoked") { soon(workId); return; }
+      // None is set up: that is for the person, and no failure.
+      if (code === "actions.model_required") { later_on("no_model"); return; }
       failures.failed(workId, error);
       later_on("failed");
     }

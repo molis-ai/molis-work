@@ -25,6 +25,8 @@ const CONTROL_TOKEN = "goals-risk-test-control-token-0123456789";
 const COMMAND_TIMEOUT_MS = 15_000;
 /** How long one cleanup step may take before the fixture reports it and goes on. */
 const CLEANUP_LIMIT_MS = 5_000;
+/** A shared Home closes every project its cases opened, a dozen or more, where a case's own Home closes one. */
+const SHARED_CLEANUP_LIMIT_MS = 30_000;
 /** Browser-level commands that take a `browserContextId` and otherwise act on Chrome's default context. */
 const CONTEXT_COMMANDS = new Set(["Target.createTarget", "Browser.setDownloadBehavior", "Browser.grantPermissions", "Browser.resetPermissions"]);
 
@@ -132,12 +134,12 @@ export function sharedGoalHome(): SharedGoalHome {
   return home;
 }
 
-/** Runs one cleanup step, recording a failure or a step that takes longer than `CLEANUP_LIMIT_MS` instead of throwing. */
-async function boundedCleanup(failures: unknown[], name: string, directory: string, action: () => Promise<unknown>): Promise<void> {
+/** Runs one cleanup step, recording a failure or a step that takes longer than its limit instead of throwing. */
+async function boundedCleanup(failures: unknown[], name: string, directory: string, action: () => Promise<unknown>, limitMs = CLEANUP_LIMIT_MS): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([action(), new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`Browser fixture cleanup timed out: ${name}; ${directory}`)), CLEANUP_LIMIT_MS);
+      timer = setTimeout(() => reject(new Error(`Browser fixture cleanup timed out: ${name}; ${directory}`)), limitMs);
     })]);
   } catch (error) { failures.push(error); }
   finally { clearTimeout(timer); }
@@ -187,7 +189,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   let server = served?.server;
   const connections = new Set<Socket>();
   const closeHome = async (failures: unknown[]) => {
-    const cleanup = (name: string, action: () => Promise<unknown>) => boundedCleanup(failures, name, directory, action);
+    const cleanup = (name: string, action: () => Promise<unknown>) => boundedCleanup(failures, name, directory, action, sharedHome ? SHARED_CLEANUP_LIMIT_MS : CLEANUP_LIMIT_MS);
     await cleanup("HTTP server", async () => {
       // The factory owns resources before listen(), including when Chrome startup fails.
       if (!server) return;

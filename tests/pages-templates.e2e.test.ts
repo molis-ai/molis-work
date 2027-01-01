@@ -233,6 +233,6 @@ test("a personal template kept from a project is published back to it, and start
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");
   // The workbench says it once the move is done; the page closes its own dialog before that.
-  await b.waitFor("document.body.innerText.includes('《Slow》 · ')", 20_000);
+  await b.waitFor("document.body.innerText.includes('「Slow」 · ')", 20_000);
   assert.deepEqual([(await templates(personal)).toSorted(), await templates(river)], [["Guide", "Slow"], []]);
 });

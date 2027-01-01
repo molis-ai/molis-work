@@ -118,7 +118,7 @@ test("what a person made on the home outlives a save that fails, a page that is 
 
   // A block the assistant finishes while the person looks elsewhere is there when they come back; what they wrote for it survives a new width.
   await b.click('[data-home-control="add:page"]');
-  await sayBelow(b, "这一块", "倒数三天");
+  await sayBelow(b, "此自定义模块", "倒数三天");
   const drawn = await b.evaluate("document.querySelector('.home-draw').closest('[data-home-cell]').dataset.homeCell") as string;
   await b.click(`[data-home-control="cell:set:${drawn}:width:3"]`);
   await b.waitFor(`document.querySelector('[data-home-cell="${drawn}"]').dataset.homeWidth === "3"`);

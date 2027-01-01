@@ -15,6 +15,7 @@ import { declaredAction } from "./fixtures/studio-manifest.js";
 import { every, found, library, money, type Money, moves, ONCE, rowsIn, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
+const BOAT = `db.get("SELECT 1 FROM entries WHERE title = 'Boat'")`, NO_BOATS = `if (${BOAT}) throw new Error("No boats");`;
 
 test("what a version does wrong to what is there is told by its kind and its place", { timeout: 300_000 }, async t => {
   const h = await using(t), wrong = async (change: Money) => found(await h.next(change)), read = "money.list";
@@ -90,7 +91,7 @@ test("what a version would meet in a project once the plugin is kept is told whi
   const h = await using(t), id = h.draft.plugin_uuid, trip = await h.f.project("River night", [id]);
   await h.installed(id, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
   // Taken off with its data kept and made again, it is on trial: the version the person tries would not start on what the project has either.
-  const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!, sinks = { start: `if (db.get("SELECT 1 FROM entries WHERE title = 'Boat'")) throw new Error("No boats");` };
+  const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!, sinks = { start: NO_BOATS };
   assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: id, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);
   await h.built("Money", money(sinks).code, money(sinks).manifest, {}, h.draft);
   await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
@@ -102,10 +103,34 @@ test("what a version would meet in a project once the plugin is kept is told whi
   // What is wrong where it runs comes first, and that alone keeps it out.
   const worse = await h.next({ ...more, shown: "id, title, amount * 2 AS amount, note" });
   assert.deepEqual([worse.ok, worse.alike, worse.problems.map(({ held_back }) => held_back)], [true, false, [undefined, true]]);
+  const wants = await h.next({ permissions: ["agent:run"], start: `if (${BOAT} && !services.agents) throw new Error("Nobody to ask");` });
+  assert.deepEqual([wants.ok, wants.alike, wants.spaces.find(({ held_back }) => held_back)!.findings.map(({ code }) => code)], [true, true, ["installed-does-not-start", "start-untold"]], "nobody is sent to mend what may start there");
+});
+
+test("a version is not said to fail where the copy may be why it did not start, and the person decides", { timeout: 300_000 }, async t => {
+  const h = await using(t), THERE = `db.get("SELECT 1 FROM entries")`, FAILS = `if (${THERE}) throw new Error("Not with these");`, said = async (change: Money) => { const tried = await h.next(change); return [tried.ok, tried.alike, ...found(tried).map(({ code }) => code)]; };
+  const untold = [true, false, "start-untold"], agents = (where: string) => ({ permissions: ["agent:run"], start: `if (${where} && !services.agents) throw new Error("Nobody to ask");` });
+  assert.deepEqual(await said(agents(THERE)), untold, "the assistant, wanted for what is in there alone");
+  assert.deepEqual(await said(agents("true")), untold, "or at every start");
+  assert.deepEqual(await said({ permissions: ["actions:invoke"], declared: { requires: [{ capability_id: "todo.items.list", optional: true, reason: "the rest" }] },
+    start: `if (${THERE} && !services.actions.availability({ capability_id: "todo.items.list" }).available) throw new Error("No list");` }), untold, "another plugin");
+  assert.deepEqual(await said({ declared: { local_access: { files: true, reason_text: { literal: "Reads receipts" } } }, start: FAILS }), untold, "nothing says whether its own code wanted a file");
+  // It takes the model up at every start and starts without it where there is nothing: what is in there is why.
+  assert.deepEqual(await said({ permissions: ["model:invoke"], start: `const { model } = services; void model; ${FAILS}` }), [false, false, "start-failed"]);
+  const files = ownerFilesBase(join(h.f.home, "projects", PERSONAL_SPACE_PROJECT_ID), h.draft.plugin_uuid), real = fs.statfsSync;
+  fs.mkdirSync(files, { recursive: true });
+  fs.writeFileSync(join(files, "map.png"), Buffer.alloc(8_000_000));
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  t.mock.method(fs, "statfsSync", ((path: string) => ({ ...real(path), bavail: 5_000, bsize: 4_096 })) as never);
+  syncBuiltinESMExports();
+  assert.deepEqual(await said({ start: FAILS }), [true, false, "files-left-out", "start-untold"], "its files had no room on the copy");
 });
 
 /** What they only try, with projects that hold something from before they did: the title of the one entry in each, by its name. */
 async function trying(t: TestContext, projects: Readonly<Record<string, string>>) {
+  // What is found is not to hang on how busy this computer is: nothing of the sheet's own time runs out here.
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms * 20));
   const h = await using(t), id = h.draft.plugin_uuid, spaces: Awaited<ReturnType<typeof h.f.project>>[] = [];
   for (const [name, title] of Object.entries(projects)) {
     const space = await h.f.project(name, [id]);
@@ -121,7 +146,6 @@ async function trying(t: TestContext, projects: Readonly<Record<string, string>>
       await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
     } };
 }
-const BOAT = `db.get("SELECT 1 FROM entries WHERE title = 'Boat'")`, NO_BOATS = `if (${BOAT}) throw new Error("No boats");`;
 
 test("before the person keeps what they try, its sheet names the projects whose earlier content it does not start on, and no other", { timeout: 300_000 }, async t => {
   const { h, id, spaces: [trip, camp, left], asks, again } = await trying(t, { "River night": "Boat", Camp: "Tent", Left: "Boat" });

@@ -42,6 +42,8 @@ for (const press of presses) test(`a process killed anywhere in a ${press} leave
   assert.ok(moments >= 1, `${moments} moments`);
   const look = async (at: number) => {
     const home = await copy(`at-${at}`), where = `killed before write ${at} of ${moments}`, killed = await run(home, id, press, String(at), file);
+    // What the Host notes beside it is not the same number of writes each time: one that came to its end had fewer.
+    if (killed.signal === null) { assert.ok((JSON.parse(killed.stdout || "{}") as { moments?: number }).moments! < at, `${where}: ${killed.stderr}`); return; }
     assert.equal(killed.signal, "SIGKILL", `${where}: ${killed.stderr}`);
     const f = await serveHomeRuntime(t, { homeDirectory: home }), personal = await f.personal(), client = f.host.actionClient(personal.reference), caller = { ...person(PERSONAL_SPACE_PROJECT_ID), permissions: ["money:read", "money:write"] };
     const packages = new PluginPackageStore(home), record = packages.record(id)!, rows = (table: string) => readSqliteStore(library(home, id), db => db.prepare(`SELECT id FROM ${table} ORDER BY id`).all().map(row => row.id));

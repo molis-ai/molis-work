@@ -146,7 +146,7 @@ export const DATASET_STYLES = `${RECORD_LIST_STYLES}
     }
     .mw-input[type=number] { appearance: textfield; &::-webkit-outer-spin-button, &::-webkit-inner-spin-button { appearance: none; margin: 0; } }
     .dataset-number { position: absolute; inset: 0 var(--pad); overflow: hidden; overflow-wrap: normal; white-space: nowrap; text-overflow: ellipsis; align-content: center; pointer-events: none; }
-    td:not(:focus-within):has(.dataset-number:not(:empty)) > input { color: transparent; }
+    td:not(:focus-within):has(.dataset-number:not(:empty)) > [data-cell] { color: transparent; }
     td:focus-within .dataset-number { display: none; }
     @media (pointer: coarse) { [data-column-name] { min-height: 44px; } .dataset-date { width: 134px; } }
   }

@@ -275,8 +275,8 @@ export function platformDueEntries(home: string, ownerId: string) {
       if (services) { services.subscribeDue(owner(partitionId), entryKey, subscription); return; }
       read(due => { due.subscribe(owner(partitionId), entryKey, subscription); });
     },
-    /** Tells how a thing stands that nobody else reports: what this part of the platform looked at itself. */
-    report: (partitionId: string, { subject, ...what }: ReportedChange): void => partitionObjectsChanged(home, partitionId, subject.plugin_uuid, [{ kind: subject.kind, id: subject.id }], undefined, what),
+    /** Tells how a thing stands that nobody else reports: what this part of the platform looked at itself. That it is not there now takes nothing of it along: its owner never said so. */
+    report: (partitionId: string, { subject, ...what }: ReportedChange): void => { runningPartitionPlatformServices(home)?.objectsChanged(partitionId, subject.plugin_uuid, [{ kind: subject.kind, id: subject.id }], [], what); },
     /** What was told last of one object there, whoever did that (`DueRegistry.lastOf`); `work`: a piece of this owner's own. */
     last: (partitionId: string, subject: ObjectChange["subject"], work: string) => read(due => due.lastOf(partitionId, subject, { plugin_uuid: ownerId, work })),
     cancel(partitionId: string, entryKey: string): void {

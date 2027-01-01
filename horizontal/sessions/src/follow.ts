@@ -30,8 +30,6 @@ const QUIET_MS = 5 * 60_000;
 /** Some tools write the time of an activity in whole seconds: one read this soon after it may not have had all of it. */
 const SAME_MOMENT_MS = 2_000;
 
-/** How much was said in a session so far, and whether it had stopped when it was last looked at. Never what was said. */
-export interface SessionStanding { readonly session_key: string; readonly project_id: string; readonly total: number; readonly stopped: boolean }
 /** Heard once news of a session was read, or what is new in it changed otherwise: it was seen, left out or is no longer followed (`added` 0). Counts and places, never what was said. */
 export interface SessionNewsRead {
   readonly session: StoredExternalSessionRow;
@@ -59,9 +57,6 @@ export class SessionFollows {
   private readonly listeners = new Set<(read: SessionNewsRead) => void>();
   private readonly checkedListeners = new Set<(project_id: string) => void>();
   private readonly changedListeners = new Set<(project_id: string) => void>();
-  private readonly standingListeners = new Set<(stands: SessionStanding, first: boolean) => void>();
-  /** How each session stood when that was last said. */
-  private readonly stood = new Map<string, string>();
   /** What the last round saw of each project's sessions, and the projects that are about to be told of. */
   private readonly shown = new Map<string, string>();
   private readonly telling = new Set<string>();
@@ -94,28 +89,12 @@ export class SessionFollows {
     return () => { this.changedListeners.delete(listener); };
   }
 
-  /** Heard for each session of a followed project once a round has looked at it, and again only once it stands otherwise. `first`: it was not looked at before since the Host started. */
-  onStands(listener: (stands: SessionStanding, first: boolean) => void): () => void {
-    this.standingListeners.add(listener);
-    return () => { this.standingListeners.delete(listener); };
-  }
-  /** How a session stands that the project's AI may wait for (`assertAwaitable`), as it was last looked at. */
-  async stands(session_key: string, project_id: string): Promise<SessionStanding & { readonly title: string }> {
+  /** How much was said in a session so far, and whether it had stopped when it was last looked at; only of one the project's AI may wait for (`assertAwaitable`), and never what was said. */
+  async stands(session_key: string, project_id: string): Promise<{ readonly title: string; readonly total: number; readonly stopped: boolean }> {
     await this.assertAwaitable(session_key, project_id);
     const session = this.store.getSession(session_key)!;
-    return { ...this.standing(session, project_id), title: redactSecrets(session.title ?? "") };
-  }
-  private standing(session: StoredExternalSessionRow, project_id: string): SessionStanding {
-    return { session_key: session.session_key, project_id, total: this.store.news(session.session_key)?.total ?? 0, stopped: this.hasStopped(session) };
-  }
-  private sayStanding(session_key: string, project_id: string): void {
-    const session = this.store.getSession(session_key);
-    if (!session) return;
-    const stands = this.standing(session, project_id), said = JSON.stringify(stands);
-    const before = this.stood.get(session_key);
-    if (before === said) return;
-    this.stood.set(session_key, said);
-    for (const listener of this.standingListeners) listener(stands, before === undefined);
+    if (this.awaited(session_key, 0).status === "unknown") throw errors.source_unsupported("The tool of this session cannot be read now", { key: "common.error.unavailable" });
+    return { title: redactSecrets(session.title ?? ""), total: this.store.news(session_key)?.total ?? 0, stopped: this.hasStopped(session) };
   }
 
   private tell(project_id: string): void {
@@ -360,7 +339,6 @@ export class SessionFollows {
     try {
       await this.readOne(session, project_id, signal, { passed });
       this.retryAt.delete(key);
-      if (!signal.aborted && !this.store.news(key)?.skipped && this.store.follow(project_id)?.following) this.sayStanding(key, project_id);
     } catch {
       // The source's own state says what is wrong with it. This session is tried again a little later, and what it missed comes with that.
       if (!signal.aborted) this.retryAt.set(key, now + ASK_EVERY_MS);

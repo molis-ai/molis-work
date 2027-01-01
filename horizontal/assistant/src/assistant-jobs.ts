@@ -31,8 +31,8 @@ interface JobPorts {
   host(): Promise<AgentHost>;
   /** The work's own action client, as its rounds get it: the looks at its jobs call the status query through it. */
   actions(work: StoredWork): Promise<AgentActionClient | undefined>;
-  /** One has come to an end, however it did: told to the platform's change register. */
-  ended?(work: StoredWork, stands: Standing): void;
+  /** One has come to an end, however it did: whoever waits for it there is told. */
+  ended?(work: StoredWork): void;
 }
 
 /** What a background task can come to. */
@@ -226,7 +226,7 @@ export class AssistantJobs {
     if (!work || this.ports.store.notices.told(workPartition(work), told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
     const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
     if (this.#listening === null || !step?.job.ended) return;
-    this.ports.ended?.(work, standingOf(step));
+    this.ports.ended?.(work);
     if (step.ended_by_person) {
       this.#settleCards(work.work_id, step);
       return;

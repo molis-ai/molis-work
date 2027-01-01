@@ -118,7 +118,7 @@ test("120-4 a file that is not there yet is waited for by its path: the platform
     said => { resumed = said; return "报表到了。"; }], said => { judged.push(said); return { w1: keyOf(said, "已盖章") ?? "none" }; });
   await c.say("报表导出来了就告诉我。");
   await c.stands(1, "waiting");
-  assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /not_found|not found/iu, "a path that leads out of the folder names nothing");
+  assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /subject_unavailable/u, "a path that leads out of the folder names nothing");
   const f = await c.restarts(), look = async () => { await assistantServiceFor({ localHost: f.host, homeDirectory: f.home } as never).service.changeWaits.lookAfter(); await runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 120_000)); };
   await c.read();
   await look();
@@ -130,20 +130,41 @@ test("120-4 a file that is not there yet is waited for by its path: the platform
   assert.match(resumed, /workspace_file[\s\S]*out\/report\.txt/u);
 });
 
+test("120-4 a file the conversation writes itself while it waits for that file has nobody judge it, and one that somebody else changes after that does", { timeout: 240_000 }, async t => {
+  const judged: string[] = [], c = await world(t, [watch({ waits_for: "定稿", kind: "workspace_file", id: "draft.md" }), waits("定稿"), "等着。", { name: "write", input: { path: "draft.md", text: "草稿，改过一个字" } }, "改好了。", "定稿了。"],
+    said => { judged.push(said); return { w1: keyOf(said, "这是定稿") ?? "none" }; });
+  const { service, store } = assistantServiceFor({ localHost: c.f.host, homeDirectory: c.f.home } as never), look = async () => { await service.changeWaits.lookAfter(); await c.quiet(); };
+  await c.arrives("draft.md", "草稿");
+  await c.say("等张三把 draft.md 定稿。");
+  await c.stands(1, "waiting");
+  await c.say("先改一个错字。");
+  const asked = await until("the write or its question", async () => { const view = await c.read(); return view.reviews.length || view.rounds[1]?.phase === "completed" ? view : undefined; }, c.look);
+  for (const { review_id, version } of asked.reviews) await service.outcomes.decide(asked.work.work_id, { review_id, version, decision: "approve" });
+  await c.stands(2, "waiting");
+  const told = () => { const { to, pending } = store.changeWaits.of(asked.work.work_id)[0]!; return [runningPartitionPlatformServices(c.f.home)!.due.lastOf(c.project.project_id, to as never)?.what, pending.length]; };
+  await look();
+  assert.deepEqual(told(), [undefined, 0], "its own change is no news to it");
+  await c.arrives("draft.md", "这是定稿");
+  await look();
+  await c.stands(3, "completed");
+  assert.equal(judged.length, 1);
+});
+
 test("120-4 another AI tool's session is waited for until it says more and stops, and one the project's AI may not read is not", { timeout: 240_000 }, async t => {
   let refused = "", resumed = "";
   const session = "codex:one", reads = (id: string) => watch({ waits_for: "那边有了新进展", kind: "external_session", id });
   const c = await world(t, [reads("codex:another"), said => { refused = said; return reads(session); }, waits("Codex 那边"), "等着。", said => { resumed = said; return "那边停下了。"; }], () => assert.fail("where it stands needs no model"));
-  const { follows } = c.f.host.sessions!.service, known = follows.stands.bind(follows);
+  const { follows } = c.f.host.sessions!.service, known = follows.stands.bind(follows), { changeWaits } = assistantServiceFor({ localHost: c.f.host, homeDirectory: c.f.home } as never).service;
   // No other tool runs here: only how the one session stands is written.
-  t.mock.method(follows, "stands", async (session_key: string, project_id: string) => session_key === session ? { session_key, project_id, total: 4, stopped: true, title: "修登录" } : await known(session_key, project_id));
+  let stands = { total: 4, stopped: true };
+  t.mock.method(follows, "stands", async (session_key: string, project_id: string) => session_key === session ? { ...stands, title: "修登录" } : await known(session_key, project_id));
   await c.say("Codex 那边有新进展就告诉我。");
   await c.stands(1, "waiting");
   assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /not_found|not followed/iu);
-  const told = (total: number, state: string) => { runningPartitionPlatformServices(c.f.home)!.due.report(c.project.project_id, [{ subject: { plugin_uuid: "system.sessions", kind: "external_session", id: session }, state, revision: `${total}:${state}` }]); };
-  told(6, "working"); await c.quiet();
+  const now = async (total: number, stopped: boolean) => { stands = { total, stopped }; await changeWaits.lookAfter(); await c.quiet(); };
+  await now(6, false);
   assert.equal((await c.waits()).length, 1);
-  told(6, "stopped"); await c.quiet();
+  await now(6, true);
   await c.stands(2, "completed");
   assert.match(resumed, /external_session[\s\S]*codex:one[\s\S]*修登录/u);
 });

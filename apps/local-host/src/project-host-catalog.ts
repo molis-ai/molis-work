@@ -16,7 +16,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { spaceName } from "./personal-space.js";
 import { visibleProjects } from "./team-project-scope.js";
 import { catalogCallGate } from "./home-storage-lifetime.js";
-import type { WorkspacePathCheck } from "./project-capabilities.js";
+import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 
 /** What the Home catalog reads of the Host it belongs to. */
 export interface HostCatalogPorts {
@@ -118,6 +118,14 @@ export class HostHomeCatalog {
       const put = folder && folder.workspace_id !== current.defaultOutputDirectoryId(projectId) ? current.listWorkspaceMemberships().find(one => one.project_id === projectId && one.workspace_id === folder.workspace_id) : undefined;
       return folder && { id: put?.membership_id ?? folder.workspace_id, workspace_id: folder.workspace_id };
     });
+  }
+
+  /** The project's folders as they are now and what of them the Assistant may read (C-03), for a look at a file that opens neither the project nor a plugin. */
+  assistantFileAccess(projectId: string) {
+    const catalog = this.web;
+    if (!catalog) throw new ActionError("actions.service_unavailable", "Project catalog unavailable", { text_key: "common.error.unavailable" });
+    const folders = catalog.access.read(current => { assertPassiveProjectAvailable(catalog.home, projectId); return current.projectDirectories(projectId).directories; });
+    return { folders, authorizePath: workspacePathAuthorizer(this.ports.checkWorkspacePath, projectId, folders, { project_id: projectId, principal: { kind: "assistant" } }) };
   }
 
   /** The default folder of a project or of the personal space, when the Assistant may read it now. */

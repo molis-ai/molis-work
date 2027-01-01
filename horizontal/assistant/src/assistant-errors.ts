@@ -124,6 +124,8 @@ export const handoffBlocked = (title: string, failure: SavedFailure, waited?: bo
   ({ ...assistantWords(waited ? "workbench.assistant-notice.waited-blocked" : "workbench.assistant-notice.handoff-blocked", { title }), failure });
 /** The person took back what something it waited for was to be read with. */
 export const waitTakenBack = (title: string) => assistantWords("workbench.assistant-notice.waited-revoked", { title });
+/** What it waited for is not the conversation's to know of any more: no longer followed, out of the project, or not to be read by AI. */
+export const waitOutOfReach = (title: string) => assistantWords("workbench.assistant-notice.waited-out-of-reach", { title });
 /** What it waited for is here, and the person has said something since that nobody has read: that may be just what changes it. */
 export const unreadFirst = (title: string) => assistantWords("workbench.assistant-notice.waited-unread", { title });
 

@@ -103,7 +103,7 @@ test("S-continuation-start 120-4 a pause that begins while the next turn is bein
   assert.equal((await c.read()).rounds.length, 1);
 });
 
-test("S-continuation-start 120-4 that pause holds back a wait on a file as well: what comes meanwhile has not come yet, and the conversation goes on once it is over", { timeout: 240_000 }, async t => {
+test("120-4 that pause holds back a wait on a file as well: what comes meanwhile has not come yet, and the conversation goes on once it is over", { timeout: 240_000 }, async t => {
   const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), hold = async (until: string | null) => { await c.f.host.actionClient(c.project.reference).invoke(await c.f.host.localPersonContext(c.project.reference), { capability_id: automaticActions.hold.capability_id, provider_id: MAINLINE }, { until }); };
   await c.say("report.txt 到了就读一下。");
   await c.stands(1, "waiting");

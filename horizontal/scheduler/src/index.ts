@@ -141,7 +141,11 @@ export const isPlatformPart = (id: string): boolean => id.startsWith("system.");
 
 type Subject = DueWatch["subject"];
 /** What became of one object, as it is reported. */
-export interface ReportedChange { readonly subject: Subject; readonly gone?: boolean; readonly made?: boolean; readonly state?: string; readonly revision?: string }
+export interface ReportedChange {
+  readonly subject: Subject; readonly gone?: boolean; readonly made?: boolean; readonly state?: string; readonly revision?: string;
+  /** Whoever tells compared it with how it stood then: it did change, unless the same was told since. What was told of it before says nothing of that. */
+  readonly since?: string;
+}
 interface WatchRow {
   readonly id: number; readonly install_id: string; readonly plugin_id: string; readonly partition_id: string; readonly entry_key: string;
   readonly subject_plugin: string | null; readonly subject_kind: string | null; readonly subject_id: string | null;
@@ -374,10 +378,11 @@ export class DueRegistry {
     if (!partitionId || !changes.every(({ subject }) => isSubject(subject))) throw new ActionError("actions.input_invalid", "A change names its object", { text_key: "common.error.invalid" });
     return this.write(() => {
       const at = this.now().toISOString(), waiting = new Map<number, WatchRow>();
-      for (const { subject, gone, made, state: said, revision: version } of changes) {
+      for (const { subject, gone, made, state: said, revision: version, since } of changes) {
         const revision = version === undefined ? null : versionToken(version);
         const key = [partitionId, subject.plugin_uuid, subject.kind, subject.id] as const, state = said !== undefined && OBJECT_STATE_WORD.test(said) ? said : null;
-        const last = this.db.prepare(`SELECT seq, what, state, revision FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).get(...key) as Pick<ChangeRow, "seq" | "what" | "state" | "revision"> | undefined;
+        const last = this.db.prepare(`SELECT seq, what, state, revision FROM due_changes WHERE ${ONE_OBJECT}${since === undefined ? "" : " AND at >= ?"} ORDER BY seq DESC LIMIT 1`).get(...key, ...since === undefined ? [] : [iso(since)]) as Pick<ChangeRow, "seq" | "what" | "state" | "revision"> | undefined;
+        if (gone && since !== undefined && last?.what === "gone") continue;
         if (!gone && revision !== null && last && last.what !== "gone" && last.revision === revision && (state === null || last.state === null || last.state === state)) {
           if (last.state === null && state !== null) this.db.prepare("UPDATE due_changes SET state = ? WHERE seq = ?").run(state, last.seq);
           continue;

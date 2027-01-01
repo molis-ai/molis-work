@@ -60,7 +60,7 @@ test("assistant web shutdown while the schedule loads leaves no job subscribers"
     attached.resolve(pending);
     return pending;
   });
-  attachWebAssistant(listenerAttachments(server).closed, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en");
+  attachWebAssistant(listenerAttachments(server).closed, f.home, () => f.service, { started: Promise.resolve(), ready: Promise.resolve() }, () => "en", { every: () => () => undefined } as never);
   await f.entered;
   server.emit("close");
   f.release();

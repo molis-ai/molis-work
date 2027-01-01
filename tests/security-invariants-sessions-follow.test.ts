@@ -321,30 +321,23 @@ test("a round waits for what comes after it read, until the session stops; what 
   assert.equal(follows.awaited(session_key, seen + 2).status, "satisfied");
 });
 
-test("120-4 how a session stands is said after each look and only when it is otherwise: how much was said in it, and whether it has stopped, never what was said; to the project's AI only what it may read", async t => {
-  const s = await setup(t), said: unknown[] = [];
-  const hear = () => s.service().follows.onStands(({ session_key: _key, ...stands }, first) => { said.push([stands.project_id, stands.total, stands.stopped, first]); });
-  const busy = (status: string) => writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: "one", status }]));
-  hear();
+test("120-4 how a session stands that a conversation waits for: how much was said in it and whether it has stopped, never what was said, and only while the project's AI may read it and it is followed there", async t => {
+  const s = await setup(t), busy = (status: string) => writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: "one", status }]));
   await s.follow();
   s.later(60_000);
   await busy("busy");
   await s.said("one", "First");
   await s.round(); await s.round();
+  const { session_key } = await s.row("one"), stands = async (project = "web") => { const { title: _title, ...rest } = await s.service().follows.stands(session_key, project); return rest; };
+  await assert.rejects(stands(), { code: "sessions.not_found", kind: "not_found" });
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  assert.deepEqual(await stands(), { total: 1, stopped: false });
   await busy("idle");
   await s.round(); await s.round();
-  assert.deepEqual(said, [["web", 1, false, true], ["web", 1, true, false]]);
-  const { session_key } = await s.row("one");
-  await assert.rejects(s.service().follows.stands(session_key, "web"), { code: "sessions.not_found" });
-  await s.service().projectAiReadSet({ allowed: true }, PERSON);
-  const { title: _title, ...stands } = await s.service().follows.stands(session_key, "web");
-  assert.deepEqual(stands, { session_key, project_id: "web", total: 1, stopped: true });
-  await assert.rejects(s.service().follows.stands(session_key, "other"), { code: "sessions.not_found" });
-  said.length = 0;
-  await s.restart(); hear();
-  await s.said("one", "Second");
-  await s.round();
-  assert.deepEqual(said, [["web", 2, true, true]], "what was said meanwhile is there at the first look");
+  assert.deepEqual(await stands(), { total: 1, stopped: true });
+  await assert.rejects(stands("other"), { code: "sessions.not_found", kind: "not_found" });
+  await s.service().projectAiReadSet({ allowed: false }, PERSON);
+  await assert.rejects(stands(), { code: "sessions.not_found", kind: "not_found" });
 });
 
 test("a tool that does not answer holds up neither the others nor the Host's stop", async t => {

@@ -3,6 +3,8 @@ import type { StoredWork } from "./assistant-store.js";
 
 /** Background work of a plugin that a conversation follows (`AssistantJobs`), by the id its plugin gave it. */
 export const BACKGROUND_JOB_KIND = "background_job";
+/** The one word there is for where a thing stands that only comes to be, such as a file. */
+export const PRESENT = "present";
 
 /** How one thing stands as it was just looked at. */
 export interface Standing {
@@ -13,23 +15,27 @@ export interface Standing {
   /** One plain word, as the register keeps it. */
   readonly state?: string;
   readonly revision?: string;
+  /** When it last changed or came to where it is, where that is known. */
+  readonly changed_at?: string;
+  /** What is in it as its digest: what this conversation wrote there itself is no news to it (`AgentTurnChanges`). */
+  digest?(): Promise<string | undefined>;
 }
 /**
  * What can be waited for though it is in no plugin's list of things that tell of their changes: a file of the project's folders, a background task the conversation
- * follows, another AI tool's session. What a task or a session comes to is reported to the platform's change register as it happens. Nobody reports a file, so the
- * platform looks at it while one is waited for (`ChangeWaits.lookAfter`), and reports what it finds there like everybody else.
+ * follows, another AI tool's session. The platform looks at it once a minute while one is waited for (`ChangeWaits.lookAfter`), and tells the change register what
+ * became of it like everybody else. Looking opens no project and starts no plugin.
  */
 export interface WaitedThing {
   readonly kind: string;
-  /** In English, as a list names its kinds: a model reads it. */
-  readonly title: string;
-  readonly looked_after?: true;
-  /** Where it has to stand when the round that waits names nothing else; none: what is in it is judged. */
-  readonly until?: readonly string[];
-  /** Each time it comes to stand there is waited for, also where it stands there now. */
+  /** What it can come to, each of which ends the wait, whatever the round names. None: what is waited for is that it is there, or what it says. */
+  readonly ends?: readonly string[];
+  /** It comes there again and again: waited for is the next time, also where it stands there now. */
   readonly again?: true;
   /** Nobody reads it beside this: that it may be told to the conversation is settled by `stands`. */
   readonly unread?: true;
-  /** As it stands now, by the id the round has of it; nothing where this conversation may not know. */
-  stands(work: StoredWork, id: string, plugin_id?: string): Promise<Standing | undefined>;
+  /**
+   * As it stands now; nothing where that cannot be told just now. Throws `forbidden` or `not_found` where this conversation may not know of it, or may no longer.
+   * `asked`: a round begins to wait, and may name it as it has it, such as a path in the folder it works in (`folder`). Otherwise `id` is the one it was told by.
+   */
+  stands(work: StoredWork, id: string, asked?: { readonly plugin_id?: string; readonly folder?: string }): Promise<Standing | undefined>;
 }

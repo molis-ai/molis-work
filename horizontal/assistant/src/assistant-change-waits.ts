@@ -33,7 +33,7 @@ const GATHER_MS = 1_000;
 const AT_ONCE = 20;
 /** How many that were not it are kept for the person to look through. */
 const DECLINED_KEPT = 50;
-const AGAIN = "again:";
+const AGAIN = "again:", AFTER_PAUSE = "after-pause:";
 
 type Subject = ObjectChange["subject"];
 export interface ChangeWaitObject { readonly subject: Subject; readonly title?: string; readonly what: ObjectChange["what"]; readonly state?: string; readonly at: string }
@@ -52,6 +52,8 @@ export interface ChangeWait {
   readonly title?: string;
   /** The owner's words for where the one object stands that end the wait, without a model. */
   readonly states?: readonly string[];
+  /** What the round that waits could do, by `actionKey`: the one that goes on from it can do nothing else, whatever was let since. */
+  readonly given: readonly string[];
   /** What changed and has not been looked at. */
   readonly pending: readonly ObjectChange[];
   /** Nothing is asked of a model for it before then. */
@@ -105,6 +107,8 @@ export interface ChangeWaitsPorts {
   };
   /** The project's own objects, as the person has them: which kinds tell of their changes. */
   kinds(work: StoredWork): Promise<readonly ActionView[]>;
+  /** What the Assistant may do there now (`actionKey`). */
+  given(work: StoredWork): Promise<readonly string[]>;
   /** The Assistant's own reads there, with what it may read now; none when it may read nothing. */
   reads(work: StoredWork): Promise<LookReads | undefined>;
   keptFromAi(work: StoredWork, subject: Subject): boolean;
@@ -115,6 +119,10 @@ export interface ChangeWaitsPorts {
   standing(work: StoredWork): Promise<{ readonly open: ReadonlySet<string>; readonly waiting: ReadonlySet<string>; readonly under_way: boolean }>;
   /** The person's default text model, for one short judgment. None: none is set up. */
   judge(work: StoredWork): AgentJudgment | undefined;
+  /** Whether the person holds back all that runs by itself where the work is: nothing is judged meanwhile. */
+  paused(work: StoredWork): boolean;
+  /** Has the work asked about once more whether it may go on from what is here. */
+  goOn(work: StoredWork): void;
   /** How long changes that come together are gathered. */
   readonly gather_ms?: number;
 }
@@ -207,13 +215,15 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const work = workOf(workId);
     // A work that is gone took its rows along; one put away or stopped has none of its waits left.
     if (!work) return;
-    const partition = workPartition(work), came = kept.some(({ answer, pending }) => !answer && pending.length), reads = came ? await ports.reads(work) : undefined, now_read = await reads?.discover() ?? [];
+    const partition = workPartition(work), paused = ports.paused(work), came = !paused && kept.some(({ answer, pending }) => !answer && pending.length), reads = came ? await ports.reads(work) : undefined, now_read = await reads?.discover() ?? [];
     const readable = (subject: Subject) => !ports.keptFromAi(work, subject) && findSubjectReaders(now_read, subject.kind).some(view => view.availability.available);
     const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [];
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
       if (!open.has(wait.change_id)) { if (!under_way) letGo(wait, partition); continue; }
       if (!waiting.has(wait.change_id) || wait.answer || !wait.pending.length) continue;
+      // An entry of a work's own is held back until the pause is over, and falls due then.
+      if (paused) { remind(wait, partition, at); continue; }
       // Where the one object stands is told only to who may read it.
       if (isOne(wait.to) && !readable(wait.to)) { again(wait, partition, TRY_AGAIN_MS, "unreadable"); continue; }
       const left = plain(wait, partition);
@@ -245,6 +255,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         // Asked before it goes to the model and again before the answer is kept: what was given up or may not be read any more meanwhile is neither asked nor kept (C-09).
         const assertMay = async () => {
           stopped.signal.throwIfAborted();
+          if (ports.paused(work)) throw assistantErrors.action_revoked("What runs by itself is held back now", { key: "common.error.forbidden" });
           const still = (await ports.standing(work)).waiting, may = await (await ports.reads(work))?.discover() ?? [];
           if (!judged.every(({ change_id }) => still.has(change_id) && records.get(change_id)) || things.some(({ change: { subject } }) => ports.keptFromAi(work, subject) || !findSubjectReaders(may, subject.kind).some(view => view.availability.available)))
             throw assistantErrors.action_revoked("What is waited for or what may be read changed meanwhile", { key: "common.error.forbidden" });
@@ -283,6 +294,11 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   }
 
   const onDue = async ({ entry_key, partition_id, change }: DueEntryRecord): Promise<void> => {
+    if (entry_key.startsWith(AFTER_PAUSE)) {
+      const work = workOf(entry_key.slice(AFTER_PAUSE.length));
+      if (work) ports.goOn(work);
+      return;
+    }
     const wait = records.get(entry_key.startsWith(AGAIN) ? entry_key.slice(AGAIN.length) : entry_key);
     if (!wait || wait.answer) { due.cancel(partition_id, entry_key); return; }
     // The register does not reach back to the version that was read: the object is looked at as it stands now.
@@ -313,19 +329,28 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
           if (revision !== undefined && found.revision === revision) since = undefined;
         }
       }
+      // A round that goes on from something itself has what the one before it had, and hands on no more.
+      const { open } = await ports.standing(work), taken = records.of(work.work_id).filter(({ change_id, answer }) => answer && !open.has(change_id)).map(one => new Set(one.given));
+      const given = (await ports.given(work)).filter(key => taken.every(one => one.has(key)));
       await beforeEffect();
       const to: DueSubscription["to"] = owner ? { plugin_uuid: owner.plugin_uuid, kind: owner.kind, ...(id === undefined ? {} : { id }) } : "project";
       const change_id = randomUUID();
-      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(title ? { title } : {}), ...(states?.length ? { states: [...states] } : {}), pending: [], declined: [] });
+      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(title ? { title } : {}), ...(states?.length ? { states: [...states] } : {}), given, pending: [], declined: [] });
       due.subscribe(partition, change_id, { to, ...(since ? { since } : {}), not_of: work.work_id, ...QUIET });
       return { change_id };
     },
+
+    /** What a round that goes on from these may do at most: what every round that began one of them could. */
+    givenTo: (changeIds: readonly string[]): ReadonlySet<string> => changeIds.map(id => new Set(records.get(id)?.given)).reduce((both, one) => new Set([...both].filter(key => one.has(key)))),
 
     /** What has come of what this conversation waits for, for the round that begins: which object it is, and never what is in it. */
     arrivedMaterial(work: StoredWork): AgentTextMaterial | undefined {
       const here = records.of(work.work_id).flatMap(({ waits_for, answer }) => answer ? [{ waited_for: waits_for, outcome: answer.outcome === "arrived" ? "here" : "deleted", kind: answer.object.subject.kind, id: answer.object.subject.id, ...(answer.object.title ? { title: answer.object.title } : {}), at: answer.object.at }] : []);
       return here.length ? { material_id: "waits-here", title: "What came of what this conversation waited for", text: JSON.stringify(here) } : undefined;
     },
+
+    /** What it waited for is here and the person holds back what runs by itself: asked about once more when that is over. */
+    afterPause(work: StoredWork): void { due.register(workPartition(work), { entry_key: `${AFTER_PAUSE}${work.work_id}`, due_at: now().toISOString(), work: true }); },
 
     /** Its waits may stand otherwise: a round of it is over, or the person or the round gave one up. */
     soon,

@@ -32,7 +32,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   db.exec(ASSISTANT_TABLES_SCHEMA);
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, unknown: false, off: new Set<string>(), kept: new Set<string>(), reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], may: ["a", "b"], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -50,7 +50,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(START).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, attach: one => { platform = one; return () => undefined; } },
-      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined,
+      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, given: async () => s.may,
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].filter(([kind]) => !s.off.has(kind!)).map(([kind, plugin]) => reader(plugin!, kind!)),
         invoke: async (_reference, input) => {
           s.reads += 1;

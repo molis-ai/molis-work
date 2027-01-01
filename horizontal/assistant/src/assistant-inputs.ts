@@ -102,6 +102,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   only_after?: string;
   /** Whom the person named for it. */
   hand_to?: readonly AssistantNamed[];
+  /** What the round may call of the space at most (`givenAuthority`): it goes on by itself from something that appeared or changed. */
+  given?: ReadonlySet<string>;
   /** The rounds that waited for what the Host goes on with here. */
   goes_on_from?: readonly string[];
   folderAnswerRun?: string;

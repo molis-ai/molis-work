@@ -719,6 +719,8 @@ test("a helper's approval card is the conversation's own, is given the room to s
 const TALK = "document.querySelector('[data-assistant-thread]')", CARD = "[data-assistant-thread] .assistant-card--review[data-review]", APPROVE = `${CARD} [data-assistant-decision=approve]`;
 const WHOLE = `(() => { const card=document.querySelector("${CARD}")?.getBoundingClientRect(), own=${TALK}.getBoundingClientRect(); return card?.height > 0 && card.top >= own.top - 1 && card.bottom <= own.bottom; })()`;
 const STEP = "[data-ix-step-id^='review:']", LONG_NOTE = "要点一条，写得很长。".repeat(60);
+const NOTE_REPLY = "我来帮你写这条笔记。";
+const AT_REPLY = `${TALK}.innerText.includes("${NOTE_REPLY}") && ${TALK}.scrollHeight - ${TALK}.clientHeight - ${TALK}.scrollTop < 2`;
 const talkWheel = async (page: NonNullable<Awaited<ReturnType<typeof openNotes>>>, deltaY: number) => {
   const at = await page.evaluate<{ x: number; y: number }>(`(() => { const box=${TALK}.getBoundingClientRect(); return {x:box.x+8,y:box.y+box.height/2}; })()`);
   await page.command("Input.dispatchMouseEvent", { type: "mouseWheel", ...at, deltaX: 0, deltaY }, page.sessionId);
@@ -727,7 +729,7 @@ const talkWheel = async (page: NonNullable<Awaited<ReturnType<typeof openNotes>>
 
 test("a card waiting in the conversation itself stands whole, the next one comes to whoever stayed, and a reader is left alone", { timeout: 150_000 }, async t => {
   // The words of the whole round stand under its card: a few with the first note, more than the window holds from the second on.
-  const said = ["我来帮你写这条笔记。", "", "", "", "", ""], notes = said.map(() => Promise.withResolvers<void>());
+  const said = [NOTE_REPLY, "", "", "", "", ""], notes = said.map(() => Promise.withResolvers<void>());
   t.after(() => { for (const note of notes) note.resolve(); });
   let turns = 0;
   const page = await openNotes(t, async (body, write) => {
@@ -749,7 +751,7 @@ test("a card waiting in the conversation itself stands whole, the next one comes
   await waitFor(WHOLE, 20_000);
   const tall = await height();
   assert.ok(tall > usual, `${tall} > ${usual}`);
-  await waitFor(`${TALK}.innerText.includes("${said[0]}") && ${TALK}.scrollHeight - ${TALK}.clientHeight - ${TALK}.scrollTop < 2`, 15_000);
+  await waitFor(AT_REPLY, 15_000);
   // Nothing waits in the task's own conversation: it is as high as ever, and the room is there again on the way back.
   await click(row);
   await waitFor(`document.querySelector(".assistant-task-record [data-subtask-thread]")?.innerText.includes("都看过了。")`, 15_000);
@@ -826,11 +828,15 @@ test("a card waiting in the conversation itself stands whole, the next one comes
 
 test("without a task beside it, a low window gives the card its room too, and keeps it under a reader", { timeout: 90_000 }, async t => {
   const page = await openNotes(t, (body, write) => userTexts(body).join().includes("NOTES_PARENT") && !JSON.stringify(body.messages).includes("tool_result")
-    ? reply([undefined, write(LONG_NOTE)], "我来帮你写这条笔记。") : reply(undefined, "写好了。"));
+    ? reply([undefined, write(LONG_NOTE)], NOTE_REPLY) : reply(undefined, "写好了。"));
   if (!page) return;
   const { evaluate, waitFor, click, command, sessionId, height } = page;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 740, deviceScaleFactor: 1, mobile: false }, sessionId);
   await waitFor(WHOLE, 30_000);
+  // Following the short reply below the card must not scroll the card's top out of view.
+  await waitFor(AT_REPLY, 15_000);
+  assert.equal(await evaluate(WHOLE), true, "the entire card stays visible at the latest reply");
+  assert.ok(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= document.querySelector('.immersive-titlebar').getBoundingClientRect().bottom"));
   assert.equal(await evaluate("document.querySelector('[data-with-board]')"), null);
   const tall = await height(), above = await evaluate<number>("innerHeight * .62");
   assert.ok(tall > above, `${tall} > ${above}`);

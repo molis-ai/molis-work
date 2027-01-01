@@ -106,14 +106,15 @@ const CRAFT_BAR_STYLES = `
      front, or one of the three lists. Its height follows what it holds, between a floor and the work surface's top; how wide
      each may be is measured (assistant/layout.ts). */
   ${ASSIST} .assistant-panel {
-    --assistant-room-y: calc(100dvh - var(--desktop-titlebar-height, 0px) - var(--dock-h, 76px) - 20px);
+    --assistant-available: calc(100dvh - var(--desktop-titlebar-height, 0px) - var(--dock-h, 76px));
+    --assistant-room-y: calc(var(--assistant-available) - 20px);
     --assistant-foot: calc(100% + 10px);
     --assistant-min-height: min(280px, var(--assistant-room-y), var(--reading-content, 100dvh));
     --reading-height: max(var(--assistant-min-height), var(--reading-extent) - var(--assistant-foot));
     position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
     /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text.
-       A card that waits for approval is given its own height over all of these (assistant/card-room.ts). */
-    min-height: max(var(--assistant-min-height), min(var(--assistant-card-room, 0px), var(--assistant-room-y))); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center;
+       A pending card can use the gap below the titlebar to stay in view (assistant/card-room.ts). */
+    min-height: max(var(--assistant-min-height), min(var(--assistant-card-room, 0px), var(--assistant-available))); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center;
     /* It comes up out of the input and goes back into it the way it came, quicker (DESIGN.md Motion: one rule for what opens from the bar). */
     transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-quint), display var(--dur-hover) allow-discrete;
     @starting-style { opacity: 0; transform: translateY(5px); }

@@ -6,7 +6,7 @@
 
 2026-09-08 清理补充：已删除 10 个无实现、无消费者的占位包。Inbox Native Plugin 落地后实际 workspace 为 39 包；未来设计见 SSOT 的 absent 条目。根 src 仅保留 6 个启动/SDK 文件。历史记录中的 48 包是当时口径。
 
-2026-09-08 Cutover：原混合实现 caller 已退出。当前运行结果以 [统一验收](../../specs/molis-work-architecture-reorganization/cutover-validation.md) 为准，下面表格为最终实现位置。
+2026-09-08 Cutover：原混合实现 caller 已退出。当前运行结果以 [统一验收](../../specs/archive/molis-work-architecture-reorganization/cutover-validation.md) 为准，下面表格为最终实现位置。
 
 | 原路径 | 当前实现 | 旧路径状态 |
 | --- | --- | --- |
@@ -22,21 +22,21 @@
 
 ## 历史迁移阶段（下列数字和待办不表示当前状态）
 
-DV4 最终状态（2026-09-06 09:24 UTC）：安装、分发与文档迁移已通过完整 Review，Molis Work completed。公开 owner/caller、旧实现退出、当前 npm 独立消费、真实 App 升级/卸载保留/重装及供应链资产均见 [完整验收](../../specs/molis-work-architecture-reorganization/dv4-validation.md)。最终检查额外修复旧编译输出混入包的问题：根构建统一执行 workspace clean/build，新 npm 和 App 已复验。下方 DV4 未完成文字为阶段历史；Apple 公证/公开发布、总数据安全恢复、全产品 E2E 和最终清理不在该完成结论内。
+DV4 最终状态（2026-09-06 09:24 UTC）：安装、分发与文档迁移已通过完整 Review，Molis Work completed。公开 owner/caller、旧实现退出、当前 npm 独立消费、真实 App 升级/卸载保留/重装及供应链资产均见 [完整验收](../../specs/archive/molis-work-architecture-reorganization/dv4-validation.md)。最终检查额外修复旧编译输出混入包的问题：根构建统一执行 workspace clean/build，新 npm 和 App 已复验。下方 DV4 未完成文字为阶段历史；Apple 公证/公开发布、总数据安全恢复、全产品 E2E 和最终清理不在该完成结论内。
 
-GW6（2026-09-06）：Goals 基础 schema、15/25/26 与 migration 30 的 Goals revision/coverage 回填已由 Goals 接管。V3 importer 与 Web 覆盖账 caller 改用公开 Command/Query，Host 保留同连接跨 owner 顺序及事务。193 项定向前后端回归通过，补强历史升级对账 6 项通过，详情见 [GW6 验收](../../specs/molis-work-architecture-reorganization/gw6-validation.md)。旧 Store 仍非整体 retired；最终清理与全产品 E2E 义务不变。
+GW6（2026-09-06）：Goals 基础 schema、15/25/26 与 migration 30 的 Goals revision/coverage 回填已由 Goals 接管。V3 importer 与 Web 覆盖账 caller 改用公开 Command/Query，Host 保留同连接跨 owner 顺序及事务。193 项定向前后端回归通过，补强历史升级对账 6 项通过，详情见 [GW6 验收](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/gw6-validation.md)。旧 Store 仍非整体 retired；最终清理与全产品 E2E 义务不变。
 
 DD2 工程状态（2026-09-06）：原生/历史提案应用与决定 UI/copy/client 已按 owner 迁移，209 项串行回归和 12 项边界反证通过。当前 Coordinator / root renderer / server 为 2,771 / 2,240 / 3,243 行；它们仍未整体退出。真实 caller 与验收见 `specs/molis-work-architecture-reorganization/dd2-caller-audit.md`、`dd2-validation.md`。下文旧阶段记录只保留当时边界；canonical 完成状态以 Molis Work 为准。
 
 DD1（2026-09-06）：草稿 start/turn/resume 的真实应用已迁入 Goals Native Plugin；Governance clarification API 接管原记录、事件、幂等与事务，Goals/Execution 保持原事实 owner。Host 三个 capability 改绑新应用，CLI/MCP 契约不变；旧 Coordinator 三方法/独占 helper 和 root Store 澄清读取映射已删除。无 schema 改动，无新 Web 表单。DD2 的提案/决定、决定后关闭会话与最终 Host 清理仍未完成，详情见 `specs/molis-work-architecture-reorganization/dd1-validation.md`。
 
-DV4 分发切片：release tooling 已归 Desktop / Local Host，Desktop payload 复用唯一 installer release 创建能力并保留 vendor provenance/SBOM。干净锁文件安装、全部 48 包构建、Node 下载校验、App/DMG 与 npm 独立 consumer 已验证。真实旧 DMG 0.1.13→0.1.14 升级发现 Listener 初始化遗漏，已通过 owner API 修复并重跑；普通项目正文/历史、普通卸载保留及实际 App 重装恢复通过。见 [旧版升级验收](../../specs/molis-work-architecture-reorganization/dv4-upgrade-validation.md)。Apple 公证、完整 DV4 Review 和全产品 E2E/最终审计仍不能从这些局部证据推断。
+DV4 分发切片：release tooling 已归 Desktop / Local Host，Desktop payload 复用唯一 installer release 创建能力并保留 vendor provenance/SBOM。干净锁文件安装、全部 48 包构建、Node 下载校验、App/DMG 与 npm 独立 consumer 已验证。真实旧 DMG 0.1.13→0.1.14 升级发现 Listener 初始化遗漏，已通过 owner API 修复并重跑；普通项目正文/历史、普通卸载保留及实际 App 重装恢复通过。见 [旧版升级验收](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/dv4-upgrade-validation.md)。Apple 公证、完整 DV4 Review 和全产品 E2E/最终审计仍不能从这些局部证据推断。
 
-DV4 安装代码切片：旧 `src/install/` 实现已清零。Home、Runtime integration、常驻服务和卸载归 Local Host 的具名公开 API，均按职责拆分；卸载 catalog 只读事实检查归 Projects，根装配只注入连接生命周期和 Demo 删除。构建指纹已包含 workspace 源码，CLI 不传 `--source` 时仍安装根产品。当前验证见 [DV4 进展](../../specs/molis-work-architecture-reorganization/dv4-progress.md)；release/Tauri/provenance/SBOM 与整体用户 E2E 尚未完成。
+DV4 安装代码切片：旧 `src/install/` 实现已清零。Home、Runtime integration、常驻服务和卸载归 Local Host 的具名公开 API，均按职责拆分；卸载 catalog 只读事实检查归 Projects，根装配只注入连接生命周期和 Demo 删除。构建指纹已包含 workspace 源码，CLI 不传 `--source` 时仍安装根产品。当前验证见 [DV4 进展](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/dv4-progress.md)；release/Tauri/provenance/SBOM 与整体用户 E2E 尚未完成。
 
-DV2 已完成：Skill 与中英文 MCP/Runtime 说明对应正式协议；真实 launcher handshake 归 MCP App 公开 validator，原安装 caller 已切换。66 项定向回归和边界检查通过，见 [DV2 验收报告](../../specs/molis-work-architecture-reorganization/dv2-validation.md)。DV3 已于 2026-09-05 07:42 UTC 通过正式 Review：真实本地开发 CLI、私有存储/Artifact/UI、公共 fixture、打包签名与外部安装 SDK 样例均已验证，见 [DV3 验收报告](../../specs/molis-work-architecture-reorganization/dv3-validation.md)。DV4 已开始，正在迁移安装与分发；整体前后端用户 E2E 未完成。
+DV2 已完成：Skill 与中英文 MCP/Runtime 说明对应正式协议；真实 launcher handshake 归 MCP App 公开 validator，原安装 caller 已切换。66 项定向回归和边界检查通过，见 [DV2 验收报告](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/dv2-validation.md)。DV3 已于 2026-09-05 07:42 UTC 通过正式 Review：真实本地开发 CLI、私有存储/Artifact/UI、公共 fixture、打包签名与外部安装 SDK 样例均已验证，见 [DV3 验收报告](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/dv3-validation.md)。DV4 已开始，正在迁移安装与分发；整体前后端用户 E2E 未完成。
 
-DV1 当前验收：CLI/MCP 全部 Goal caller 已走公开 Host Client，Board/import 等声明与完整类型已归官方 Goals Plugin。实际旧入口无 Store/Coordinator 直访；入口权限检查与 executable 装配保留，安装分发归 DV4。构建、601 项全量自动回归（0 失败/跳过）、边界检查通过。逐项证据见 [DV1 验收报告](../../specs/molis-work-architecture-reorganization/dv1-validation.md)。以下 DV1 切片是历史进展；不代表最终用户 E2E 或整体重组已完成。
+DV1 当前验收：CLI/MCP 全部 Goal caller 已走公开 Host Client，Board/import 等声明与完整类型已归官方 Goals Plugin。实际旧入口无 Store/Coordinator 直访；入口权限检查与 executable 装配保留，安装分发归 DV4。构建、601 项全量自动回归（0 失败/跳过）、边界检查通过。逐项证据见 [DV1 验收报告](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/dv1-validation.md)。以下 DV1 切片是历史进展；不代表最终用户 E2E 或整体重组已完成。
 
 DV1 第十一切片：CLI/MCP 的 Goals/Execution/Available 已全面改走 typed Host Client；旧 application scope caller 清零。Host 把 Available+projection、trash+状态、planning composition 保持在一次具名调用内；Client `withScope` 保留打开/响应/关闭顺序，不暴露 Runtime。46 项受影响入口回归、125 项 V1/adapter/一致性回归通过，包含真实排队写入不能拆开结果的验证。仍有旧 Board/import 等 capability 声明公开收口和最终 DV1 验收；整体用户 E2E 未开始。
 
@@ -53,7 +53,7 @@ DV1 第九切片：完整 Goal Contract 唯一类型归官方 Goals Plugin，CLI
 - Session 内容/恢复、创建/发现、Handoff、TUI 记录和工作目录补偿恢复已归 `plugins/native/work`，事实仍通过 Projects / Private Work Context / Runtime Host / Desktop Panel 公共端口访问。
 - Session/Terminal 页面通过 Workbench 的 UI Host 挂载；终端按连接、面板生命周期、自动填入、xterm 显示和页面事件拆开。浏览器入口、xterm 依赖和终端英文文案跟随 Work，Web Server/renderer 仅留 Host 装配。
 - 旧 Session 应用、终端/Session 大文件、工作目录 action adapter 和无生产用途的 Registry/Adapter re-export 已清零后删除。535 项全量回归、最后 90 项定向回归通过；工作区类型、构建、边界通过。
-- 见 [WK3 验收与边界](../../specs/molis-work-architecture-reorganization/wk3-validation.md)。这不替代全部开发结束后的模拟用户 E2E、清理和最终规范审计。
+- 见 [WK3 验收与边界](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/wk3-validation.md)。这不替代全部开发结束后的模拟用户 E2E、清理和最终规范审计。
 
 ## 1. 总体顺序
 
@@ -160,7 +160,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - Evidence Module 接受已经由 Goals/Execution application layer 授权的 `goal_id + contract_revision + criterion_ids + optional run_id`，不读取 Goal Store、不写 Goal 状态，也不拥有 Review verdict。Coordinator 继续负责 action token、幂等 Receipt、Run/Goal 授权和跨 owner lifecycle reconciliation。
 - `src/v1/store.ts` 不再维护 Evidence/Correction schema、migration、mapping 或 snapshot SQL；`src/v1/action-projection.ts` 改调公开纯 coverage 函数；Web 项目引用通过 Evidence Query 和 locator public entrypoint 打开。旧 `src/evidence/locator.ts` 已删除。
 - `tests/evidence-verification-module.test.ts` 直接验证 public Module 的 locator preflight、Evidence、Correction、criterion coverage、rework freshness、Review link、owner 与 cycle 规则；原 V1 测试继续固定历史 migration、Human Review、revalidation、错误和兼容入口。
-- 完整命令、边界扫描、回归和未完成项见 [`EX2 Evidence 与 Verification 迁移验收记录`](../../specs/molis-work-architecture-reorganization/ex2-validation.md)。
+- 完整命令、边界扫描、回归和未完成项见 [`EX2 Evidence 与 Verification 迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ex2-validation.md)。
 
 ### EX3 已落地的 Governance 与 Collaboration 事实迁移
 
@@ -170,7 +170,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - `src/v1/coordinator.ts` 不再持有 Governance 表 SQL 或具体 Repository；它只通过 `GovernanceApplicationApi` 提交已授权 Review、保存正式 Proposal/Decision，并调用目标 owner Command。Web/CLI/MCP/Action Projection 的最终应用入口切换仍归 EX4。
 - Planning 仍只负责分析和校验，不保存 Proposal/Decision；被接受的 Goal/Relation 继续由 Goals owner 写入。Decision 与目标 owner 写入在同一 SQLite 事务中执行，失败时整体回滚。
 - `tests/governance-collaboration-module.test.ts` 直接验证不同 reviewer、obligation 满足/重开、确认 provenance、非法状态转换和原子回滚；V1 回归固定历史 migration、冲突、部分/整案决定与旧入口行为。
-- 完整命令、边界扫描、回归和未完成项见 [`EX3 Governance 与 Collaboration 迁移验收记录`](../../specs/molis-work-architecture-reorganization/ex3-validation.md)。
+- 完整命令、边界扫描、回归和未完成项见 [`EX3 Governance 与 Collaboration 迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ex3-validation.md)。
 
 ### EX4 已落地的执行验收入口与 Action Projection
 
@@ -180,7 +180,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - Workbench 的 Claim、Run、Evidence、Review renderer 已迁到 `apps/workbench/src/execution-validation-ui.ts`；旧 `render.ts` 只注入翻译、图标、日期和引用显示能力。
 - `tests/execution-validation-app-adapters.test.ts` 固定 CLI 领取 → MCP 报告 → Workbench Evidence/Review → Goal 完成的跨入口链，并覆盖错误 actor、stale token 和 UI contribution。
 - `boundary:check` 会阻止 Coordinator facade、旧 projection 文件、App 绕过 adapter、render 规则回流和新 execution owner 超过 1,000 行。
-- 完整对账见 [`EX4 执行验收入口迁移验收记录`](../../specs/molis-work-architecture-reorganization/ex4-validation.md)。
+- 完整对账见 [`EX4 执行验收入口迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ex4-validation.md)。
 
 ### AR1 已落地的 Artifact Core、版本与 Repository
 
@@ -201,7 +201,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - Project 创建、选择、重命名、workspace 关联/修复/解除、Demo 重建、旧数据库迁移、删除收据和回滚保持旧公开行为。文件 staging 仍由兼容 Catalog 编排；WK1 已把 Runtime Session binding schema、mapping 和 SQL 移入 Private Work Context，AP4 已把 Desktop Panel 规则与 SQL 移出 Catalog。
 - `tooling/migrations/audit-project-identity.mjs` 只读检查 Catalog owner/version、身份唯一性、`board_id` 兼容映射和 membership 引用；`tests/projects-module.test.ts` 直接验证 public module 与 schema migration，原 `tests/project-catalog.test.ts` 固定端到端兼容。
 - `src/projects/catalog.ts` 在 AP1 从 2,955 行降至 2,392 行；AP4 移出 Desktop Panel 后进一步降至 2,104 行，没有把 Runtime 或 Desktop 职责错误吸收到 Projects Module。
-- 完整命令、caller 清单、迁移审计与全量回归结果见 [`AP1 Projects Module 迁移验收记录`](../../specs/molis-work-architecture-reorganization/ap1-validation.md)。
+- 完整命令、caller 清单、迁移审计与全量回归结果见 [`AP1 Projects Module 迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap1-validation.md)。
 
 ### AP2 已落地的 Local Host composition
 
@@ -210,7 +210,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - `src/local-host/composition.ts` 是迁移期唯一 `Store + Coordinator` 构造点；`src/web/server.ts`、`src/mcp/server.ts`、`src/v1/cli.ts` 已删除自己的构造代码。
 - Web Feed scheduler 复用 Host Store，不再为同一 Project 打开第二个 writer。个人规划方法更新后由 Host 统一重开已发现 Runtime。
 - CLI、MCP 与 Workbench 风格 Client 的同 Host fixture 固定相同事实、幂等结果、单次 runtime open 和重启恢复。当前 transport 是 embedded/in-process，未把未来 daemon/IPC 伪装成完成。
-- 详细边界见 [`Local Host 与 Host Client`](../platform/LOCAL-HOST.md)；命令、caller 清单和全量回归见 [`AP2 Local Host Composition 迁移验收记录`](../../specs/molis-work-architecture-reorganization/ap2-validation.md)。
+- 详细边界见 [`Local Host 与 Host Client`](../platform/LOCAL-HOST.md)；命令、caller 清单和全量回归见 [`AP2 Local Host Composition 迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap2-validation.md)。
 
 ### AP3 已落地的 Workbench / UI Host / Design System
 
@@ -219,7 +219,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - `packages/design-system` 已接管主题/密度偏好、browser bootstrap 和分层视觉样式。`src/web/visual-foundation.ts` 从 7,979 行降为 15 行兼容 re-export，原 CSS、client 和 bootstrap 输出逐字节一致。
 - Workbench browser CSS/JS 已从 `src/web/render.ts` 迁入按样式层和客户端职责拆分的文件；15 个静态资产常量与迁移前逐字节一致。全局 `src/web/i18n.ts` 从 3,710 行降为 140 行语言 runtime，当前 EN 产品文案暂存于 Workbench compatibility catalog，等待各 Native Plugin UI Goal 就近接管。
 - `src/web/render.ts` 从 14,028 行降为 6,129 行，已退出 Shell、Design System、UI Host、browser asset 以及 EX4 Claim/Run/Evidence/Review renderer 职责。剩余 Goals/Artifact/Work/App Shell 页面分别由 GW5/AR3/WK3/AP4 迁移。
-- 详细分工见 [`UI Platform`](../platform/UI-PLATFORM.md)；命令、caller 清单和回归结果见 [`AP3 Workbench / UI Host / Design System 迁移验收记录`](../../specs/molis-work-architecture-reorganization/ap3-validation.md)。
+- 详细分工见 [`UI Platform`](../platform/UI-PLATFORM.md)；命令、caller 清单和回归结果见 [`AP3 Workbench / UI Host / Design System 迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap3-validation.md)。
 
 ### AP4 已落地的 Desktop / Tauri Shell
 
@@ -228,7 +228,7 @@ DV1 第八切片：七个项目 context 工具的转换归 MCP App；公开 cata
 - `src/web/capsule.ts` 从 1,044 行降为 496 行，只保留状态 read model 与兼容环境注入；576 行 Capsule CSS/client/HTML shell 由 Desktop App 拥有。
 - 原 1,473 行 `desktop/src-tauri/src/main.rs` 已删除并迁到 `apps/desktop/adapters/tauri/src/`，按窗口/Capsule composition、PTY、本地 Web service、Runtime environment 拆成 812/327/327/36 行。`desktop/src-tauri/` 只保存 Cargo/Tauri 发布配置并指向新 adapter。
 - 当前真实能力包括窗口/菜单栏/Capsule、PTY、本地服务恢复、内置 Runtime 升级修复和显式 Tauri permissions。系统通知按钮在基线中就是禁用占位，Desktop Keychain 也未实现；AP4 不注册假能力，未来实现仍放在 Desktop adapter。
-- 详细边界见 [`Desktop App 与 Tauri`](../platform/DESKTOP.md)；caller、Huge Class 与回归证据见 [`AP4 Desktop / Tauri Shell 迁移验收记录`](../../specs/molis-work-architecture-reorganization/ap4-validation.md)。
+- 详细边界见 [`Desktop App 与 Tauri`](../platform/DESKTOP.md)；caller、Huge Class 与回归证据见 [`AP4 Desktop / Tauri Shell 迁移验收记录`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap4-validation.md)。
 
 ## 2. 当前路径
 

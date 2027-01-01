@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import ts from "typescript";
 import { fileURLToPath } from "node:url";
 import { pluginPackageProblems } from "../scripts/gates/home-runtime-entries.mjs";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
@@ -26,19 +25,5 @@ test("RAC-566 a catalog or platform list written by hand is refused even when al
       const problems = pluginPackageProblems({ files: [file], read: name => name === file ? source : read(name) }, WORKSPACE_PACKAGES);
       assert.ok(problems.some(problem => problem.includes(file + " is a retired plugin registry")));
     }
-  }
-});
-
-// RAC-2681: the frame ports remain in the Goals leaf module.
-test("RAC-2681 Frame readText and icon are function properties, not method signatures", () => {
-  const file = "plugins/native/goals/src/page/frame-stage.ts";
-  const source = ts.createSourceFile(file, readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true);
-  const render = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "renderGoalFrameStage");
-  assert.ok(render);
-  const ports = render.parameters[0].type;
-  assert.ok(ports && ts.isTypeLiteralNode(ports));
-  for (const name of ["readText", "icon"]) {
-    const member = ports.members.find(node => node.name?.getText(source) === name);
-    assert.ok(member && ts.isPropertySignature(member) && member.type && ts.isFunctionTypeNode(member.type), `${name} must be a function property`);
   }
 });

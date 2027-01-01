@@ -1,16 +1,10 @@
 # 12 · Coding 执行定样（目录、规则和模式、恢复、计划卡与任务板）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/coding-execution-states)保留当时的演示与操作说明。下文记录定样时的选择。
+
 **状态**：用户已选定（2026-11-04）：目录 C，规则和模式、恢复、计划卡与任务板都是 A；记在 [Coding 与 Agent 工作流优化需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。第 12 批已按此实现（2026-11-14，`bd3e22358a`）；里面全是示例数据。
 
 这是路线书[第 12 批](../../../../specs/post-anticorruption-roadmap/reference/batches/12.md)「先定样：目录／规则／恢复；复用 03、04」的样张。核账见 `specs/coding-harness-optimization/audit-2026-11-batch12.md`（PR #1759）。
-
-## 怎么打开
-
-```bash
-python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
-```
-
-然后打开 <http://127.0.0.1:4416/coding-execution-states/>（要从 `docs/design` 起服务，因为组件板的实件在旁边的 `../kit/`）。顶上的斜纹条是原型控制，不是产品界面：先选「块」，再切「方案」A／B／C 和「状态」，中英文、浅深色都能换；「重置」回到初始。
 
 ## 用组件板的实件画
 
@@ -22,16 +16,10 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 - **动效与曲线**：按下 130ms、移动 250ms、进场 420ms、落定 640ms；曲线 `--ease-quint`、`--ease-spring`；只动 transform 和 opacity。切换块、方案、状态时整屏只升起一次，列表逐行错开 32ms、最多 12 行；弹层从触发按钮那边长出来；抽屉从两侧滑入；减少动态效果时全部关掉。
 - **反馈**：「先核对」「核对」按下后按钮原地转圈、宽度不变，0.9 秒后那一行带落定底色出现「核对过」，底部出提示条；换模式、发送、撤销都有带状态环的提示条，提示条停在输入框上方，不盖住输入框的按钮。
 
-组件板改了以后，先 `pnpm build`，再重新生成：
-
-```bash
-node docs/design/kit/build.mjs
-```
-
 ## 复用了什么
 
 - **03 资料与目录（D 轨 `docs/design/workbench-shared-paths`，方案 A 已定）**：「项目输出」「本轮在」「正在看 …（只读参考），Coding 仍在工作目录里做」「回到工作目录」「本轮仍在 …（开始时的设置），下一轮起用 …」「本轮在临时副本里做，完成后经你审查交回」和「输入与输出」的说法与样子照搬；临时查看是独立概念，不改执行位置。
-- **04 Onboarding（[onboarding-full-journey](../onboarding-full-journey/README.md)，已批准）**：失败与恢复都用它的框架——一句话说发生了什么、一句话说为什么和怎么办、列出已经保留的东西、主次按钮加「先往下走」、「技术细节」折叠。项目没设输出时的「用引导设置」走 04 的「从 Coding 的缺项进入，再回去」。
+- **04 Onboarding（[onboarding-full-journey](../../onboarding-full-journey/README.md)，已批准）**：失败与恢复都用它的框架——一句话说发生了什么、一句话说为什么和怎么办、列出已经保留的东西、主次按钮加「先往下走」、「技术细节」折叠。项目没设输出时的「用引导设置」走 04 的「从 Coding 的缺项进入，再回去」。
 
 ## 统筹已定、样张照做的
 

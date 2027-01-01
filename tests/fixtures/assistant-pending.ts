@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
-import { sharedGoalChrome } from "./goal-browser.js";
-import { putInput, type SendBrowser } from "./assistant-send-journey.js";
+import { putInput, sharedSendHome, type SendBrowser } from "./assistant-send-journey.js";
 
 /** What the three `assistant-pending*` files share: the message box, its two drafts A and B, and a second window. */
-export const chrome = sharedGoalChrome();
+export const home = sharedSendHome();
+/** For a case that needs a Home of its own: a scripted or missing model, or a server it interrupts. */
+export const { chrome } = home.home;
 export const field = "document.querySelector('[data-assistant-composer] textarea')";
 export const fileRows = "[data-assistant-composer] .mw-upload";
 export const send = "[data-assistant-composer] [data-composer-send]";

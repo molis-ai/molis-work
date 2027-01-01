@@ -75,6 +75,53 @@ test("quitting waits for the pending write, keeps a refused save visible and doe
   await reading;
 });
 
+test("quitting ignores AbortError on tracked writes, including inside the serialized UI_REQUEST_CLIENT_SCRIPT", async () => {
+  const controller = new AbortController();
+  const { request } = harness(({ init }) => new Promise((_resolve, reject) => {
+    init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+  }));
+  const aborted = request("/api/draft", { body: { text: "superseded" }, signal: controller.signal });
+  const leaving = request.waitForWrites();
+  controller.abort();
+  await assert.rejects(aborted, { name: "AbortError" });
+  await leaving;
+
+  // Verify the `.toString()`-serialized script has zero module-level helper references when an AbortError occurs.
+  const scriptController = new AbortController();
+  const fakeDoc = {
+    documentElement: { lang: "en", dataset: {} as Record<string, string | undefined> },
+    querySelector: () => ({ content: "page-token" }),
+    createElement: () => ({ setAttribute() {}, getAttribute: () => null, remove() {}, append() {}, textContent: "" }),
+    addEventListener() {},
+  };
+  const sandbox: Record<string, unknown> = {
+    fetch: (_input: string, init: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }),
+    location: { origin: ORIGIN },
+    document: fakeDoc,
+    crypto: { randomUUID: () => "uuid-abort-test" },
+    navigator: { clipboard: { writeText: async () => {} } },
+    t: { text: (k: string) => k },
+    Element: class {},
+    URL,
+    TextDecoder,
+    DOMException,
+    AbortController,
+    AbortSignal,
+    setTimeout,
+    clearTimeout,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(UI_REQUEST_CLIENT_SCRIPT, sandbox);
+  const serialized = sandbox.molisWorkRequest as ReturnType<typeof createUiRequest>;
+  const req = serialized("/api/draft", { body: { text: "x" }, signal: scriptController.signal });
+  const wait = serialized.waitForWrites();
+  scriptController.abort();
+  await assert.rejects(req, { name: "AbortError" });
+  await wait;
+});
+
 test("quitting waits through a queued edit and ignores a query carried by POST", async () => {
   const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>();
   const { request, seen } = harness(({ input }) => input.endsWith("read") ? new Promise(() => {}) :

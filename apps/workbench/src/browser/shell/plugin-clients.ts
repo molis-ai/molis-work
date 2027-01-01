@@ -387,6 +387,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
             route("/api/placement/attach-targets"),
             {
               body: { ...subject, ...page },
+              readOnly: true,
               signal: lifetime.signal,
               fallback: globalThis.t.text("workbench.attach-target-client.could-not-load-targets"),
             },

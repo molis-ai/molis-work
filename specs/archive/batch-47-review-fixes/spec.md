@@ -22,10 +22,10 @@
 
 | 编号 | 隔离 Home 与定向回归 |
 | --- | --- |
-| B47-F1 | [Home 已装插件测试](../../../tests/home-installed-plugins.test.ts) 在真实 Workbench 框内读两家的中英文名与不同数据，互相停用后复读。 |
-| B47-F2 | [签名发布测试](../../../tests/studio-signed-publishing.test.ts) 保留旧安装行，登记查询已排除它，同一草稿编号下的现行包签名后可以运行。按 [V16／U13](../../post-anticorruption-roadmap/reference/batches/44b.md#batch-44b-item-0)，现行包使用 `studio.<编号>`，退役记录沿用原编号。此前另从创作台点发布、确认安装并打开便签，完成实际写入。 |
+| B47-F1 | [Home 已装插件测试](https://github.com/molis-ai/molis-work/blob/54834827bb0e4d022320716356864e2ffb4ac55f/tests/home-installed-plugins.test.ts) 在真实 Workbench 框内读两家的中英文名与不同数据，互相停用后复读。 |
+| B47-F2 | [签名发布测试](https://github.com/molis-ai/molis-work/blob/54834827bb0e4d022320716356864e2ffb4ac55f/tests/studio-signed-publishing.test.ts) 保留旧安装行，登记查询已排除它，同一草稿编号下的现行包签名后可以运行。按 [V16／U13](../../post-anticorruption-roadmap/reference/batches/44b.md#batch-44b-item-0)，现行包使用 `studio.<编号>`，退役记录沿用原编号。此前另从创作台点发布、确认安装并打开便签，完成实际写入。 |
 | B47-F3 | [损坏包回归](../../../tests/security-invariants-broken-package-uninstall.test.ts) 从原舞台点装回。项目缺代码时用留存签名包，Home 丢失留存目录时选原包。开回原数据并重启，核对代次和批准；旧目标、错误发布者与撤信拒绝。损坏包卸载由原有 B27-UN 用例复验。 |
-| B47-F4 | [创作台浏览器测试](../../../tests/plugin-builder-stage.e2e.test.ts) 等预览读取结束、关闭真实进度流后前移宿主时钟。第一次提交 403，刷新同一草稿保留原文，重发成功后清除。 |
+| B47-F4 | [创作台浏览器测试](https://github.com/molis-ai/molis-work/blob/54834827bb0e4d022320716356864e2ffb4ac55f/tests/plugin-builder-stage.e2e.test.ts) 等预览读取结束、关闭真实进度流后前移宿主时钟。第一次提交 403，刷新同一草稿保留原文，重发成功后清除。 |
 | B47-F5 | [状态机登记测试](../../../tests/security-invariants-state-machine-registry.test.ts) 覆盖名称定位、不一致、重复终态、其他插件可启动及作用域读取。 |
 | B47-F6 | [安装单浏览器测试](../../../tests/security-invariants-package-install-sheet.e2e.test.ts) 用真实验签失败与启动失败核对中英文和失败阶段。另核对 375、560、720 三档下中英及深浅色组合的 120 个安装单标本。 |
 | B47-F7 | 动作快照新增两个本人恢复动作，公开 API 快照及库结构照现行合同。健康、边界、页面和首屏预算本机核对；视觉审计匹配拆分后的创作台脚本与语言。 |

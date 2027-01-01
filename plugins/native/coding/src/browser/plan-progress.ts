@@ -1,4 +1,4 @@
-import { activeLeafSteps } from "../active-steps.js";
+import { activeLeafSteps, hasRecord, verdictStands } from "../active-steps.js";
 import {
   formatBoardProgressSummary,
   parseStepProgressPercent,
@@ -30,8 +30,8 @@ export interface ProgressPorts extends Pick<PagePorts, "lifetime" | "translate" 
   readonly goOn: () => unknown;
   /** Draws the card again where it is on show. */
   readonly redraw: () => void;
-  /** Opens the reports of a step. */
-  readonly openStep: (runId: string, stepId: string) => void;
+  /** Opens the record of a step. */
+  readonly openStep: (task: string) => void;
   /** The words of the person a step was added on, and the way to them, while the conversation shows them. */
   readonly source: (task: AgentBoardTask) => { readonly text: string; open(): void } | undefined;
   /** A step state in the page's word. */
@@ -186,17 +186,17 @@ function stepMeta(d: Drawing, node: StepNode) {
   return meta;
 }
 
-/** The step's title as a button that opens its reports, with where it came from. */
+/** The step's title, a button once it has a record to open, with where it came from. */
 function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly title: string; readonly acceptance?: string }) {
-  const { lifetime, openStep } = d.ports;
-  const lead = el("span", "", "coding-board-lead"), main = el("button", "", "coding-board-node coding-plan-title");
-  main.type = "button";
+  const { lifetime, openStep } = d.ports, task = taskOf(d, node), opens = !d.ports.tasks() || hasRecord(task);
+  const lead = el("span", "", "coding-board-lead"), main = el(opens ? "button" : "span", "", "coding-board-node coding-plan-title");
+  if (main instanceof HTMLButtonElement) main.type = "button";
   const note = node.reports.at(-1)?.note;
   main.title = (step.acceptance ? uiText.text("coding.board.acceptance", { acceptance: step.acceptance }) : "") + (note ? "\n" + uiText.text("coding.board.last-report", { report: note }) : "") || uiText.text("coding.plan.open-step");
   const name = el("strong", step.title);
   name.dataset.insertedLabel = uiText.text("coding.plan.you-inserted");
   main.append(el("span", node.inserted ? uiText.text("coding.board.inserted") : "S" + (index + 1), "coding-board-key"), name);
-  lifetime.listen(main, "click", () => openStep(d.run.ref.run_id, node.id));
+  if (opens) lifetime.listen(main, "click", () => openStep(task?.id ?? cellOf(d.board, node)));
   lead.append(el("span", "", "coding-board-guide"), main);
   const pts = stepPointsBadge(d.board.nodes, node, d.entry.plan);
   if (!pts.pending || d.board.nodes.some(other => other.story_points !== undefined)) {
@@ -205,7 +205,7 @@ function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly ti
     if (pts.pending) badge.dataset.pending = "true";
     lead.append(badge);
   }
-  const task = taskOf(d, node), source = task && d.ports.source(task);
+  const source = task && d.ports.source(task);
   if (source) {
     const link = el("button", source.text, "mw-btn mw-btn--sm mw-btn--link");
     link.type = "button";
@@ -271,11 +271,11 @@ function stepTools(d: Drawing, row: HTMLElement, node: StepNode, title: string) 
 
 /** A row in the TaskBoard's grammar: state, prerequisites, when it last moved and who is doing it. */
 function stepRow(d: Drawing, node: StepNode, index: number) {
-  const { entry, board } = d, step = stepOf(entry.plan, node), row = el("li", "", "coding-board-item coding-plan-step");
+  const { entry } = d, step = stepOf(entry.plan, node), row = el("li", "", "coding-board-item coding-plan-step");
   row.dataset.state = skipped(node) ? "skipped" : node.state;
   row.dataset.step = node.id;
   if (node.inserted) row.dataset.inserted = "true";
-  const verdict = entry.verdicts?.[node.id], decided = verdict && verdict.board_version === board.version ? verdict.status : null;
+  const verdict = entry.verdicts?.[node.id], decided = verdict && verdictStands(verdict, node) ? verdict.status : null;
   const line = el("div", "", "coding-board-entry");
   line.append(stepLead(d, node, index, step), stateMark(d, node, decided), depsChip(d, node), stepMeta(d, node));
   row.append(line);
@@ -382,7 +382,7 @@ export function planProgress(ports: ProgressPorts): PlanProgress {
       // be changed. A field they have written nothing in does not.
       const hand = hands.get(card)!;
       keepHand(card, hand, ports.tasks(), ports.now());
-      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
+      const signature = JSON.stringify([board.version, board.terminal, board.progress_summary, board.nodes.map(node => [node.id, node.state, node.skipped, node.unknown_outcome, node.scope_removed, node.story_points, node.progress]), live, latest, run.phase, entry.verdicts, ports.tasks()?.map(task => [task.id, task.changeable, hasRecord(task)]), hand.at, hand.on, hand.over, hand.now?.goesOn, hand.said?.text]);
       const writing = card.dataset.signature && card.dataset.hand === (hand.at ?? "") && fields(card).some(field => field === document.activeElement && (card.dataset.composing === "true" || field.value !== field.defaultValue));
       if (writing || card.dataset.signature && card.querySelector(".mw-anchored-menu:popover-open") || card.dataset.editing === "true" || card.dataset.busy === "true" || card.dataset.signature === signature) return card;
       card.setAttribute("aria-label", uiText.text("coding.plan.progress"));

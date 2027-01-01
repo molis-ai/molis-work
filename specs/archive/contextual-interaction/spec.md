@@ -2,7 +2,7 @@
 
 > 归档（2026-10-01，合入后梳理）：判定为**已实现**。P1 #119、P2–P4 #134 已合 main；待用户验收与读屏实测。剩余事项已移到[统一待办清单](../../BACKLOG.md)：BL-006、BL-016、BL-038、BL-039、BL-084。
 
-> 状态：内部完整，待用户验收（2026-09-30）。P0–P4 完成：P1 已合 main（#119）；P2–P4 与“推荐只有一套”（§6.4）在 `feature/contextual-interaction-p2` 本地提交，AC-C01–C14 的工程验证与真实场景证据见 §13.0 与 §13.2–13.7。用户体验认可与读屏软件实测待用户本人；P2 按协调会话排位在记忆线之后合 main、推送开 PR（推送前问用户）。目标与推进方式见 [goal-prompt.md](goal-prompt.md)。
+> 状态：内部完整，待用户验收（2026-09-30）。P0–P4 完成：P1 已合 main（#119）；P2–P4 与“推荐只有一套”（§6.4）在 `feature/contextual-interaction-p2` 本地提交，AC-C01–C14 的工程验证与真实场景证据见 §13.0 与 §13.2–13.7。用户体验认可与读屏软件实测待用户本人；P2 按协调会话排位在记忆线之后合 main、推送开 PR（推送前问用户）。目标与推进方式见 [goal-prompt.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/contextual-interaction/goal-prompt.md)。
 > 分支：P1 `feature/contextual-interaction`（已合 main）；P2 `feature/contextual-interaction-p2`（本地）。
 > 相关线：记忆（`feature/memory-system`，会话 [9c322a]）· 底栏与助手面板（`claude/determined-stonebraker-06644e`，会话 [3c6203]）· 页面动线与状态暂存（`claude/page-interaction-flow-redesign-49fe35`，会话 [47c510]）· 系统级助理（`feature/system-assistant`，会话 [a806f0]）。
 
@@ -527,7 +527,7 @@ Pages 用一个 ProseMirror 插件的 view update 维护它；其他插件第一
 - 门禁：`soft-workbench-refinement`、`ui-audit-2026-09-22`、`primitives`、`project-settings-stage`、`pages-plugin`、`i18n` 通过（门禁抓到判断中指示用了非加载动画，已改）。`pnpm build`、`pnpm boundary:check` 通过。
 - 浏览器 e2e `tests/contextual-interaction.e2e.test.ts` 3 项通过（协调会话排的时段内跑）：1440 与 390 各走一遍“选中 → 动作条（规则、按规则）→ 选择改得更简洁（390 从“更多”）→ 冻结 → 等待期间改选第一段 → 候选 → 替换”，只改原段、首尾段不变、已保存；另一项在候选等待时改动冻结文字，替换被拒且不写入，“更多”列出全部操作，离开文档后动作条清空。
 
-**真实场景验证（真实工作台 + 真实 Jev，写作模型为替身）**：证据见 [evidence/p1-real-workbench.json](evidence/p1-real-workbench.json)。
+**真实场景验证（真实工作台 + 真实 Jev，写作模型为替身）**：证据见 [evidence/p1-real-workbench.json](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/contextual-interaction/evidence/p1-real-workbench.json)。
 - AC-C01：同为“一段文字”的五段，规则组合完全相同；Jev 按含义给出不同组合——观点“读者视角 / 提出反例 / 展开论述”，计划“拆成行动项 / 读者视角 / 提出反例”，定义“解释 / …”，访谈发现与调研结论“读者视角 / 提出反例 / 解释”。规则 26–600 毫秒出现，Jev 在选中后 0.9–1.9 秒到达（模型 0.55–1.26 秒）。
 - AC-C03：六次选区间隔 200 毫秒，只显示了最后一次的判断，错配 0 次。
 - AC-C04：真实点击后编辑器保持焦点；等待时把光标点到标题，候选只替换当时冻结的 22 个字。
@@ -576,7 +576,7 @@ Pages 用一个 ProseMirror 插件的 view update 维护它；其他插件第一
 
 **验证**
 - 单测：召回只在目录里有记忆时发生，请求带插件、对象类型、Goal 与上限，空文本的条目被丢弃；信号的主题是能力与名称，内容不出现在信号里，非法信号 400，过时的 key 409。
-- 真实 Jev 离线评估（[evidence/p3-memory-jev.json](evidence/p3-memory-jev.json)，脚本 `scripts/contextual-slice/evaluate-memory.mts`，真实的 Pages / Goals / 灵光 / 搜索片段动作声明）：同一段内容，判断状态里有没有一条相关记忆——
+- 真实 Jev 离线评估（[evidence/p3-memory-jev.json](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/contextual-interaction/evidence/p3-memory-jev.json)，脚本 `scripts/contextual-slice/evaluate-memory.mts`，真实的 Pages / Goals / 灵光 / 搜索片段动作声明）：同一段内容，判断状态里有没有一条相关记忆——
   - 计划段 +“计划类的文字我习惯直接拆成 Goal 下的步骤”：拆成目标步骤仍居首，概率 0.59 → 0.99；
   - 观点段 +“先帮我找反例”：提出反例居首，0.50 → 1.00；
   - 术语“激活” +“术语先查项目资料里的用法”：在项目里查找从第 2 升到第 1，0.03 → 0.91；

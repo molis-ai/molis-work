@@ -1,38 +1,12 @@
 # 统一输入框定样
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/unified-input)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：方案已定（用户 2026-11-04，七块都照推荐；同日按组件板改过后复看，照这版定），记入 [`specs/unified-input-voice/spec.md`](../../../../specs/unified-input-voice/spec.md) §10。K2／K3 已随第 10 批实现（首页／助理已用上组件；组件板三标本已落）；K4 Coding 与 K5「待办」来源随第 11 批合入（2026-11-11，[#2016](https://github.com/molis-ai/molis-work/pull/2016)）；K6 其余入口待后续批。本目录整页仍是模拟原型，不连 Home、不调模型，回复、回执和状态都是假的。
 
-需求出处：[统一输入体验](../../../../specs/unified-input-voice/spec.md) §3～§5、§8、UIV-01～23；第 11 批走查后用户 11-10 选「甲：一个输入框」，见 §10.2～§10.4 与 [`prototype/one-input.html`](../../../../specs/unified-input-voice/prototype/one-input.html)，本目录的 11-04 定样里「发给谁」那一块由它取代；[输入回执 §4.1](../../../../specs/ai-input-receipts/spec.md)（三种送达方式）；[视觉体验](../../../../specs/visual-ui-experience/spec.md) VUX-16～18；路线书[第 10 批](../../../../specs/post-anticorruption-roadmap/reference/batches/10.md)的本批核账与统筹 2026-11-04 定下的五条；H4 用词。现状盘点见[输入框盘点](../../../../specs/unified-input-voice/input-inventory.md)。
+需求出处：[统一输入体验](../../../../specs/unified-input-voice/spec.md) §3～§5、§8、UIV-01～23；第 11 批走查后用户 11-10 选「甲：一个输入框」，见 §10.2～§10.4 与 [`prototype/one-input.html`](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/specs/unified-input-voice/prototype/one-input.html)，本目录的 11-04 定样里「发给谁」那一块由它取代；[输入回执 §4.1](../../../../specs/ai-input-receipts/spec.md)（三种送达方式）；[视觉体验](../../../../specs/visual-ui-experience/spec.md) VUX-16～18；路线书[第 10 批](../../../../specs/post-anticorruption-roadmap/reference/batches/10.md)的本批核账与统筹 2026-11-04 定下的五条；H4 用词。现状盘点见[输入框盘点](../../../../specs/unified-input-voice/input-inventory.md)。
 
-## 打开
-
-```bash
-python3 -m http.server 4433 --bind 127.0.0.1 --directory docs/design
-```
-
-再打开 `http://localhost:4433/unified-input/`。顶部斜纹条是原型控制：入口（助理、Coding、创作台、项目讨论）、用词（H4 三个方案）、中英文、深浅、标出组件板新增、重置。左边目录的字母是每块当前选的方案。
-
-## 和组件板对齐（2026-11-04）
-
-按[需求开发流程 §5](../../../../specs/post-anticorruption-roadmap/reference/development-workflow.md)，定样用组件板 `/__ui/catalog` 现成的控件。样里的控件就是组件板的 `mw-*` 标记和样式：`board.css`、`board-icons.js`、`board-ring.js` 由 `extract-board.mjs` 从构建好的工作台样式、组件板和图标表里抽出来，不手改；`pnpm workspace:build` 之后重跑：
-
-```bash
-GIT_SHA=$(git rev-parse --short origin/main) node docs/design/unified-input/extract-board.mjs
-```
-
-B 轨的共用组件包 `docs/design/kit/`（`kit.css`、`kit.js`）合入后，本原型改为引用 `../kit/`，删掉这里的三个生成文件和 `extract-board.mjs`。
-
-用到的组件板控件：按钮（主、次、幽灵、链接、危险描边）、分体按钮 `mw-btn-group` 加 `mw-menu`（分组、快捷键、勾）、标签 `mw-tag`（发给谁、底行附件）、上传行 `mw-upload` 与进度、拖放区 `mw-drop`、状态环 `mw-status`、提示条 `mw-alert`、轻提示 `mw-toast`、弹出层 `mw-popover`（改键提示）、键帽 `mw-kbd`、字段说明 `mw-field__hint`、切换组 `mw-toggle-group`、徽标 `mw-badge`、补充的回执 `mw-receipt`。
-
-组件板没有、这次新做的三处，样里用虚线框和「新增 n」标出（顶上可以关掉）；交 D 轨补组件板标本，先进组件板再进产品：
-
-| 编号 | 新增 | 现有的为什么不够 |
-| --- | --- | --- |
-| 1 | 多行输入框外壳（`.mwc`） | 组件板只有首页底栏的单行输入框（胶囊形，样式挂在首页外壳上），放不下「发给谁」、附件、状态几行。外观照它：`--r-composer` 圆角、`--lift-1` 阴影、聚焦时 `--line-strong` 描边；文字区沿用 `data-fit`（240px 或 40% 封顶）。里面全是现成控件 |
-| 2 | 菜单项的说明行（`.mw-menu__desc`） | `mw-menu__item` 只有名称、快捷键和勾；「打断并改向」会丢掉正在写的回复，选之前要看得到后果 |
-| 3 | 麦克风图标（`icon-mic`） | 图标表里没有；语音在第 54 批，这里只占位置 |
-
-和改之前比，看得出的变化：框里的附件是组件板的上传行（一行一个，带进度和失败原因），比原来的小块高；发送键不再写快捷键，快捷键写在 ▾ 菜单和按钮提示里；停止用 Coding 现在的危险描边按钮。方案卡、目录、对话气泡和斜纹条是评审页自己的样子，不进产品。
+原型使用当时的组件板控件。现行输入栏与语音路径见[统一输入体验](../../../../specs/unified-input-voice/spec.md#delivery-120-2)。
 
 ## 七块要定的
 

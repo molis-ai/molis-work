@@ -10,6 +10,7 @@ import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-ho
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
@@ -301,10 +302,7 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
     assert.equal(await side.evaluate(draft + ".value"), second);
   };
   const checkPanel = async (touch: boolean) => {
-    await command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, sessionId);
-    // The side panel is a plugin frame with a target of its own: touch emulation reaches it only through that target.
-    await side.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
-    await side.waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
+    await setTouchInput(browser, touch, side);
     await inReach(touch, false);
     await side.click("[data-comment-ai]");
     await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'true'");

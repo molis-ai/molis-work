@@ -12,4 +12,4 @@ export const round = (activity: readonly Step[], more: object = {}) => ({
 }) as Partial<RunView> as RunView;
 export const ended = (activity: readonly Step[], more: object = {}) => round(activity, { phase: "completed", ...more });
 
-export const CONTEXT: ReadContext = { goesOn: true, planOpen: false, commits: true, writing: false, children: new Map(), answers: new Map(), lines: null, checksHref: "/settings/coding" };
+export const CONTEXT: ReadContext = { newest: true, goesOn: true, planOpen: false, commits: true, writing: false, children: new Map(), answers: new Map(), lines: null, checksHref: "/settings/coding" };

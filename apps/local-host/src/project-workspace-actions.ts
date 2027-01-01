@@ -14,6 +14,7 @@ import { writeDirectoryAccess } from "./directory-access.js";
 import { pickedDirectory, type pickLocalDirectory } from "./directory-picker.js";
 import { createMaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
+import { membershipTold } from "./plugin-install-records.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -211,21 +212,21 @@ export function projectPluginMembershipActionProvider(
     const switchesOn = isDirectHuman(caller) && !caller.parent_action ? input.changes.filter(change => change.enabled) : [];
     await caller.beforeEffect();
     let access: CatalogAccess;
-    const { before, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
+    const { before, on, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
       access.require("manageProjectPlugins", { projectId });
       const before = catalog.enabledPartitionPlugins(projectId), members = catalog.partitionPluginMembership(projectId).plugins;
       assertAuthorityThenCheckAbort(caller);
       const saved = catalog.setPartitionPlugins(projectId, caller.actor_id, input);
       for (const { plugin_id } of switchesOn) catalog.setPartitionPluginDisabled(projectId, plugin_id, caller.actor_id, false);
       const now = switchesOn.length ? catalog.partitionPluginMembership(projectId) : saved;
-      return { before, saved: now, removed: members.filter(id => !now.plugins.includes(id)) };
+      return { before, on: catalog.enabledPartitionPlugins(projectId), saved: membershipTold(catalog.homeDirectory, projectId, now), removed: members.filter(id => !now.plugins.includes(id)) };
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
       access.require("manageProjectPlugins", { projectId });
     }));
     // What is on, before and after; a member taken out while it was off moves too, so that what it left running ends.
-    const on = saved.plugins.filter(id => !saved.switched_off?.includes(id)), from = [...new Set([...before, ...removed])];
+    const from = [...new Set([...before, ...removed])];
     // Only the person's own press is their agreement (C-05): a call a plugin handed in or a scene runs enables the plugins without it, and
     // never leaves the membership saved with the refresh below skipped.
     const enabled = isDirectHuman(caller) ? on.filter(key => !before.includes(key)) : [];
@@ -246,13 +247,13 @@ export function projectPluginMembershipActionProvider(
     } catch (error) {
       hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });
     }
-    const observation = await withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(projectId))
+    const observation = await withProjectCatalog(catalogOwner, catalog => membershipTold(catalog.homeDirectory, projectId, catalog.partitionPluginMembership(projectId)))
       .then(membership => ({ membership }), () => ({ committed_membership: saved }));
     throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
   const handlers = [
     bindActionHandler(partitionPluginActions.get, (_input, caller) =>
-      withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(caller.project_id!))),
+      withProjectCatalog(catalogOwner, catalog => membershipTold(catalog.homeDirectory, caller.project_id!, catalog.partitionPluginMembership(caller.project_id!)))),
     bindActionHandler(partitionPluginActions.set, (input, caller) => writeMembership(caller, input)),
   ];
   return {

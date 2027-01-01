@@ -38,6 +38,8 @@ export interface SurfaceHomePlugin extends Omit<SurfaceInstallationRef, "scope" 
   readonly order: number;
   /** The installation should be available here but has no current activation (not a deliberate switch-off). */
   readonly unavailable?: true;
+  /** Off here for as long as the person is only trying it in their own space. */
+  readonly on_trial?: true;
   /** Only the actual stage selected by the Host. */
   readonly stage_view_id?: string;
   /** Only real input forms whose contribution binds this exact action in this installation. */

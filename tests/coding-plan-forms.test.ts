@@ -90,86 +90,6 @@ test("Coding B5: a failed change keeps the current words, an old session's statu
   assert.deepEqual(left.messages, []);
 });
 
-const steps = codingModule("steps");
-
-async function report(locale = "zh", unknown = false) {
-  const { ctx, ports, q, words, run, entry } = page(locale);
-  run.phase = "completed";
-  const node = { ...entry.board.nodes[0]!, state: "succeeded", unknown_outcome: unknown };
-  const board = { ...entry.board, nodes: [node] };
-  const slot = (name: string) => q("[data-coding-step-" + name + "]");
-  const posts: object[] = [];
-  const verdict = { status: "needs-work", notes: "Earlier reason", revision: 1, taskboard_id: board.taskboard_id, board_version: board.version };
-  const client = runInContext(steps, ctx).stepReports({ ...ports, refresh: async () => {},
-    api: async (path: string, method: string, body: { action: string; notes: string }) => {
-      if (method === "POST") {
-        assert.equal(path, "/sessions/session/runs/run/steps/step-1");
-        posts.push(structuredClone(body));
-        verdict.status = body.action;
-        verdict.notes = body.notes;
-        return { verdict };
-      }
-      assert.equal(path, "/sessions/session");
-      return { runs: [run], round_plans: [{ ...entry, board, verdicts: { "step-1": { ...verdict } } }] };
-    } });
-  const open = () => client.open("session", "run", "step-1");
-  const reload = async () => { slot("refresh").click(); await setImmediate(); };
-  await open();
-  return { slot, posts, verdict, open, reload, words, node };
-}
-
-for (const action of ["accept", "reject"]) test("Coding B6: clearing an earlier reason survives rereading and reopening before " + action, async () => {
-  const { slot, open, reload, posts } = await report();
-  const notes = slot("notes");
-  assert.equal(notes.value, "Earlier reason");
-  typeIn(notes, "");
-  await reload();
-  assert.equal(notes.value, "");
-  slot("close").click();
-  await open();
-  assert.equal(notes.value, "");
-  slot(action).click();
-  await setImmediate();
-  assert.deepEqual(posts, [{ action: action === "accept" ? "accepted" : "needs-work", notes: "", taskboard_id: "board", board_version: 4 }]);
-});
-
-test("Coding B6: an untouched field follows the saved reason, an unsent draft stays put", async () => {
-  const { slot, reload, open, verdict, posts } = await report();
-  verdict.notes = "The updated reason";
-  await reload();
-  const notes = slot("notes");
-  assert.equal(notes.value, verdict.notes);
-  typeIn(notes, "A newer thought");
-  verdict.notes = "A later reply";
-  await reload();
-  assert.equal(notes.value, "A newer thought");
-  slot("reject").click();
-  await setImmediate();
-  slot("close").click();
-  verdict.notes = "Reviewed in another window";
-  await open();
-  assert.equal(notes.value, verdict.notes);
-  assert.deepEqual(posts, [{ action: "needs-work", notes: "A newer thought", taskboard_id: "board", board_version: 4 }]);
-});
-
-for (const locale of ["zh", "en", "ja"]) test("Coding B7: an unknown outcome waits for reconciliation before acceptance — " + locale, async () => {
-  const { slot, node, words, reload, posts } = await report(locale, true);
-  const state = () => slot("detail").querySelectorAll("p").map(node => node.textContent);
-  assert.ok(state().includes(words("coding.board.state.unknown-outcome")));
-  assert.ok(!state().includes(words("coding.step.state.succeeded")));
-  assert.ok(slot("accept").disabled);
-  assert.ok(!slot("reject").disabled);
-  slot("accept").click();
-  assert.equal(posts.length, 0);
-  node.unknown_outcome = false;
-  await reload();
-  assert.ok(state().includes(words("coding.step.state.succeeded")));
-  assert.ok(!slot("accept").disabled);
-  slot("accept").click();
-  await setImmediate();
-  assert.deepEqual(posts, [{ action: "accepted", notes: "Earlier reason", taskboard_id: "board", board_version: 4 }]);
-});
-
 const plans = codingModule("plans");
 
 function planEditor(locale = "zh") {
@@ -206,7 +126,7 @@ function planEditor(locale = "zh") {
   const submit = () => slot("form").dispatchEvent({ type: "submit" });
   load("session", content.title);
   open();
-  return { slot, words, messages, posts, reply, load, open, input, submit, client };
+  return { slot, words, messages, posts, reply, load, open, input, submit };
 }
 
 test("Coding B11: incomplete waits, estimates and reasons survive reopening and still have to be corrected to submit", async () => {
@@ -314,12 +234,13 @@ test("Coding B12: removing a step after submit survives cancellation and a late 
 });
 
 test("Coding B12: a late receipt keeps the old session's unfinished value without touching the current editor", async () => {
-  const { slot, messages, posts, reply, load, open, input, submit, client } = planEditor();
+  const { slot, messages, posts, reply, load, open, input, submit } = planEditor();
   typeIn(input("coding.plan.title-field"), "Submitted");
   submit();
   typeIn(input("coding.plan.points-field", 1), "2x");
   load("other", "Other");
-  client.prepareStepRework("Other session's reason");
+  open();
+  typeIn(slot("fields").querySelectorAll("textarea").at(-1)!, "Other session's reason");
   typeIn(input("coding.plan.title-field"), "Other changes");
   reply.resolve();
   await setImmediate();

@@ -5,6 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { widenSidePanel } from "./fixtures/side-panel-width.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 const chrome = sharedGoalChrome();
 const id = builtinPluginUuid("pages");
@@ -143,10 +144,8 @@ test("Pages touch targets include version actions, save retry and list controls 
   await browser.setViewport(840, 820);
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=ja&next=${encodeURIComponent(next)}` }, sessionId));
   await page.waitFor(located);
-  await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sessionId);
-  // Apply touch emulation to the isolated plugin frame target too so OOPIF Linux Chromium reports `(pointer: coarse)`.
-  await page.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  await page.waitFor("matchMedia('(pointer: coarse)').matches && innerWidth > 760");
+  await setTouchInput(browser, true, page);
+  await page.waitFor("innerWidth > 760");
   const checkTargets = async (selectors: string[]) => {
     const issues = await page.evaluate(`${JSON.stringify(selectors)}.flatMap(selector => {
       const el = document.querySelector(selector);

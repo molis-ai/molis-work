@@ -1,3 +1,5 @@
+import { DONE_LIST_STYLES } from "./conversation-reading.js";
+
 /**
  * The list–detail stage and what goes with it: the container a plugin's list and its open item share, the bar that appears
  * while several rows are selected and the one-line bar at the head of an open item. The detail bar, dimmed rows and
@@ -144,7 +146,7 @@ export const RESTING_STATE_STYLES = `
  * has not started is quiet with no mark. Nothing here has a frame or a ground of its own, the changes of a step that open under its line
  * included. `task-board` style feature.
  */
-export const TASK_BOARD_STYLES = `
+export const TASK_BOARD_STYLES = DONE_LIST_STYLES + `
   .mw-tasks {
     display: flex; flex-direction: column; min-width: 0;
     > div:last-child:not(.mw-task-line) { margin-top: 8px; }
@@ -241,16 +243,19 @@ export const TASK_BOARD_STYLES = `
     &:is(button) { align-self: flex-start; min-height: 27px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: start; cursor: pointer; &::before { content: "+"; display: inline-block; width: 16px; margin-inline-end: 8px; text-align: center; } &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; } }
   }
   .mw-step-said { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; &[data-problem] > span { color: var(--red); } &[data-under] { margin: 0 0 8px calc(var(--depth, 0) * 24px + 24px); } }
+  /* A step's record (115-7): its words lead, and what was done stands in one column under them. */
   .mw-step-work {
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; max-height: 40vh; overflow: auto; color: var(--muted); font-size: 12px; line-height: 20px;
-    p, ul { margin: 0; padding: 0; list-style: none; }
-    summary { width: fit-content; cursor: pointer; &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: 4px; } }
-    li > :is(button, span) { display: flex; align-items: baseline; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 2px 0; border: 0; background: none; color: var(--ink-soft); font: inherit; text-align: start; }
-    li > button { cursor: pointer; &:hover code { text-decoration: underline; text-underline-offset: 3px; } &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; border-radius: 4px; } }
-    code { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/20px var(--font-mono); }
-    code + span { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    ins { color: var(--green); text-decoration: none; } del { color: var(--red); text-decoration: none; } [data-tone="error"] { color: var(--red); }
+    min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px;
+    :is(h2, p, dl, dd) { margin: 0; }
+    > header { display: flex; align-items: baseline; gap: 8px 20px; > span { flex: none; margin-inline-start: auto; font-size: 12px; } }
+    h2 { min-width: 0; color: var(--ink); font-size: 20px; font-weight: 640; line-height: 1.35; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+    .mw-step-work__goal { margin-top: 6px; max-width: 60ch; line-height: 1.7; overflow-wrap: anywhere; }
+    .mw-step-work__warn { position: relative; margin-top: 16px; padding-inline-start: 20px; color: var(--ink); line-height: 1.7; overflow-wrap: anywhere; &::before { content: ""; position: absolute; inset-inline-start: 0; top: .6em; width: 7px; height: 7px; border-radius: 50%; background: var(--red); } }
+    > dl { display: grid; gap: 24px; margin-top: 28px; > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 0 16px; } }
+    dt { padding-block: 4px; font-size: 12px; } dd { min-width: 0; > p { padding-block: 4px; } }
+    .mw-step-work__said { max-width: 60ch; color: var(--ink); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
     .mw-step-work__there { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+    @container (max-width: 520px) { > dl { gap: 16px; > div { grid-template-columns: minmax(0, 1fr); } } }
   }
   @media (hover: none) { .mw-task-line__more { opacity: 1; } }
 
@@ -325,7 +330,7 @@ export const TASK_BOARD_STYLES = `
     [data-tone="error"] { color: var(--red); }
     > p { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
   }
-  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-step-pick), .mw-step-work li > button { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
+  @media (pointer: coarse) { .mw-task-line, .mw-step-add:is(button), .mw-step-change :is(.mw-btn, .mw-step-pick), .mw-step-work :is(button, .mw-btn) { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } .mw-record-tab > .mw-record-tab__close { width: 44px; height: 44px; } .mw-record-path button:not(.mw-btn) { min-height: 44px; min-width: 44px; } }
   @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg, .mw-step-change, .mw-step-words > textarea, .mw-step-words__send, .mw-step-pick, .mw-step-change__note { transition: none; } }
 `;
 

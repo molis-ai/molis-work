@@ -174,7 +174,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   const recPage = createContext({
     document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => ({}) },
     window: {},
-    HTMLElement: class {},
+    HTMLElement: class {}, DOMException,
     molisWorkRequest: async (path: string, { signal }: { signal?: AbortSignal }) => {
       reads.push(path);
       if (path.startsWith("/sessions/sess-2/")) throw new Error("Read failed");
@@ -300,7 +300,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
 
   // What was done at the step stands at its head; it is read again as the step moves on, and not for every drawing.
   await setImmediate();
-  assert.match(workEl.innerHTML, /执行方：AI[^]*修改了 1 个文件[^]*src\/a\.ts[^]*运行了 1 条命令[^]*npm test[^]*成功/);
+  assert.match(workEl.innerHTML, /<span>AI<\/span>[^]*改了[^]*src\/a\.ts[^]*跑了[^]*npm test[^]*成功/);
   assert.equal(reads.at(-1), "/sessions/sess-1/steps?step=t-round");
   const before = reads.length;
   drawRecords(fakePage);
@@ -319,12 +319,12 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     drawRecords(fakePage); await setImmediate();
     return workEl.innerHTML;
   };
-  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /执行方：查资料/);
+  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /<h2>画按钮<\/h2><span>查资料<\/span>/);
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /执行方：画图[^]*data-step-work-there[^>]*>[^]*画图/);
+  assert.match(there, /<span>画图<\/span>[^]*data-step-work-there[^>]*>[^]*画图/);
   assert.ok(there.slice(there.indexOf("data-step-work-there")).includes(pageText("zh", "coding")("coding.sub.open-there", { plugin: "画图" })));
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
-  assert.match(await headed("sub-gone"), /执行方：子任务/, "one that cannot be found any more is called a sub-task");
+  assert.match(await headed("sub-gone"), /<span>子任务<\/span>/, "one that cannot be found any more is called a sub-task");
   // CUI-27. An identical step number belongs to a different session.
   assert.match(workEl.innerHTML, /src\/a\.ts[^]*npm test/);
   fakePage.s.current = "sess-2";
@@ -346,11 +346,13 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
   visible.abort();
   await setImmediate();
   assert.equal(reads.length, readCount + 1, "no retry while hidden");
+  assert.doesNotMatch(workEl.innerHTML, /data-step-work-again/);
   assert.equal(workEl.hidden, true);
   fakePage.s.viewSignal = new AbortController().signal;
   fakePage.lifetime.visible = true;
   drawRecords(fakePage);
   await setImmediate();
+  drawRecords(fakePage);
   assert.deepEqual(reads.slice(readCount), Array(2).fill("/sessions/sess-3/steps?step=t-round"));
   assert.equal(workEl.hidden, false);
   assert.match(workEl.innerHTML, /src\/a\.ts[^]*npm test/);

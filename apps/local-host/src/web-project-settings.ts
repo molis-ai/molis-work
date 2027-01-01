@@ -12,6 +12,7 @@ import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
 import { describeUnavailable, diagnosticId, storeRefusal, type UnavailableOwner } from "./home-stores.js";
 import { defaultNavigationPinSeed, isValidNavigationPinId, readNavigationPins } from "./navigation-pins-store.js";
 import { effectivePageDirectory, keptPluginDeclarations, pagePluginDirectory } from "./plugin-directory.js";
+import { membershipTold } from "./plugin-install-records.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { ownerLabel } from "./project-deleted-hooks.js";
@@ -42,7 +43,7 @@ export type SetProjectPluginFromWeb = (projectId: string, input: SetPartitionPlu
 
 /** GET display projection only. Availability, commands and content routes must use the strict Catalog methods. */
 export function projectPluginMembershipForPage(catalog: MolisWorkProjectCatalog, projectId: string) {
-  try { return catalog.projectPluginMembershipWithRevision(projectId); }
+  try { return membershipTold(catalog.homeDirectory, projectId, catalog.projectPluginMembershipWithRevision(projectId)); }
   catch (error) {
     if (!isHomePluginStoreRefusal(error)) throw error;
     return { ...catalog.storedProjectPluginMembership(projectId), unavailable: uiText.text("workbench.home-plugin-recovery.home-plugin-store-unavailable") };

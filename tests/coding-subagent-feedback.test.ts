@@ -154,7 +154,7 @@ function switching() {
       subagents: panel, changeReview: { active: () => false, close: noop }, drawHome: noop, composerModels: { controls: noop },
       draft: { flush: async () => {}, release: noop, choicesAsOf: noop, owns: () => false },
       mail: { reset: noop }, citations: { leave: noop }, historyFolds: { reset: noop }, subtaskRecord: { show: noop },
-      plans: { update: noop }, stepReports: { sync: noop },
+      plans: { update: noop },
     },
   };
   renderQueued(scope, "s", null);
@@ -310,9 +310,11 @@ for (const saved of [true, false]) {
     assert.equal(page.q("[data-coding-status]").textContent, "");
     page.writes[1]!.reply.resolve({ priority: true, notified: [], paths: [] });
     await setImmediate();
+    assert.ok(page.priority.disabled);
+    await failRead();
+    await setImmediate();
     assert.equal(page.priority.getAttribute("aria-checked"), "true");
     assert.ok(!page.priority.disabled);
-    await failRead();
   });
 }
 
@@ -328,10 +330,12 @@ test("returning before a priority write lands keeps that conversation busy until
   assert.equal(page.writes.length, 1);
   page.writes[0]!.reply.resolve({ priority: true, notified: [], paths: [] });
   await setImmediate();
-  assert.equal(page.priority.getAttribute("aria-checked"), "true");
-  assert.ok(!page.priority.disabled);
+  assert.ok(page.priority.disabled);
   page.earlier.reject(new Error("read unavailable"));
   await Promise.all([failRead(), back]);
+  await setImmediate();
+  assert.equal(page.priority.getAttribute("aria-checked"), "true");
+  assert.ok(!page.priority.disabled);
 });
 
 test("a priority request with a lost reply checks the mark without repeating the notification", async () => {

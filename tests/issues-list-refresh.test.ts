@@ -1,52 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { FakeDocument, type FakeElement } from "./fixtures/fake-page.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { IssuesPage, IssueSummary, Pending } from "../plugins/native/issues/src/browser/types.js";
 
 // P1-69: a failed background refresh must keep state.pending draft rows (and loaded rows) visible and clickable,
 // while surfacing a retryable error banner instead of replacing the whole <ol>.
-type ShowCall = { target: FakeEl; error: unknown; fallback: string; actions?: { retry?: () => void; check_result?: () => void } };
+type ShowCall = { target: FakeElement; error: unknown; fallback: string; actions?: { retry?: () => void; check_result?: () => void } };
 
-class FakeEl {
-  dataset: Record<string, string> = {};
-  tagName: string;
-  textContent = "";
-  className = "";
-  private _innerHTML = "";
-  hidden = false;
-  children: FakeEl[] = [];
-  attrs = new Map<string, string>();
-  constructor(tag: string) { this.tagName = tag.toUpperCase(); }
-  get innerHTML() { return this._innerHTML; }
-  set innerHTML(value: string) { this._innerHTML = value; this.children = []; }
-  setAttribute(name: string, value: string) { this.attrs.set(name, value); }
-  removeAttribute(name: string) { this.attrs.delete(name); }
-  hasAttribute(name: string) { return this.attrs.has(name); }
-  toggleAttribute(name: string, force = !this.hasAttribute(name)) {
-    if (force) this.setAttribute(name, "");
-    else this.removeAttribute(name);
-    return force;
-  }
-  contains() { return false; }
-  querySelector(_selector: string): FakeEl | null { return null; }
-  closest(_selector: string): FakeEl | null { return null; }
-  append(...nodes: FakeEl[]) { this.children.push(...nodes); }
-  replaceChildren(...nodes: FakeEl[]) { this.children = [...nodes]; this._innerHTML = ""; }
-  focus() {}
-}
-
+const dom = new FakeDocument("zh");
 const t = Object.assign((key: string) => `[${key}]`, { text: (key: string) => `[${key}]` });
 const shows: ShowCall[] = [];
 Object.assign(globalThis, {
   t,
   say: { text: (ref: { key: string }) => `[${ref.key}]` },
-  document: { activeElement: null, createElement: (tag: string) => new FakeEl(tag) },
+  document: dom,
   // No press is ever under way here, so what is asked to be drawn is drawn at once.
   window: { addEventListener() {} },
   CSS: { escape: (value: string) => value },
   molisWorkRequest: {
-    show(target: FakeEl, error: unknown, fallback: string, actions?: ShowCall["actions"]) {
+    show(target: FakeElement, error: unknown, fallback: string, actions?: ShowCall["actions"]) {
       shows.push({ target, error, fallback, actions });
     },
   },
@@ -59,20 +33,21 @@ const { renderIssuesWorkbench } = await import("../plugins/native/issues/src/bro
 
 function makePage(api: IssuesPage["api"]) {
   const controller = new AbortController();
-  const list = new FakeEl("ol");
+  const list = dom.createElement("ol");
   list.setAttribute("aria-busy", "true");
-  const count = new FakeEl("span"), root = new FakeEl("div");
-  root.querySelector = selector => selector === "[data-issue-count]" ? count : null;
-  list.closest = selector => selector === "[data-issue-root]" ? root : null;
-  const listError = new FakeEl("p");
+  const listError = dom.createElement("p");
   listError.hidden = true;
-  const more = new FakeEl("button");
+  const more = dom.createElement("button");
   more.hidden = true;
-  const elements: Record<string, FakeEl> = { list, "list-error": listError, more };
+  const elements: Record<string, FakeElement> = { list, "list-error": listError, more };
   // The main page has a root but no side-panel search controls.
-  root.append(listError, list, more);
+  const root = dom.createElement("div");
+  const count = dom.createElement("span");
+  count.setAttribute("data-issue-count", "");
+  root.setAttribute("data-issue-root", "");
+  root.append(count, listError, list, more);
   const page = {
-    el: { root, list, desc: new FakeEl("textarea") },
+    el: { root, list, desc: dom.createElement("textarea") },
     state: {
       rows: [] as IssueSummary[], next: null as string | null, pending: [] as Pending[],
       current: null, editing: false, saving: false, images: [], edits: [],
@@ -92,7 +67,7 @@ function makePage(api: IssuesPage["api"]) {
 }
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
-  const root = Object.assign(new FakeEl("div"), { dataset: {} }) as unknown as HTMLElement;
+  const root = dom.createElement("div") as unknown as HTMLElement;
   renderIssuesWorkbench(root, true);
   assert.ok(root.hasAttribute("data-issue-side"));
   renderIssuesWorkbench(root, false);
@@ -159,7 +134,7 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   assert.match(list.innerHTML, /data-issue-id="draft-1"[^>]*data-state="held"/);
   assert.match(list.innerHTML, /Unsaved draft words/);
   assert.match(list.innerHTML, /data-issue-id="saved-1"/);
-  assert.equal(list.children.length, 0, "error line must not replace the rendered list rows");
+  assert.equal(list.querySelectorAll("[data-issue-id]").length, 2, "error line must not replace the rendered list rows");
   assert.equal(more.hidden, false, "pagination state stays intact on transient refresh failure");
   assert.equal(listError.hidden, false);
   assert.equal(shows.at(-1)?.target, listError);

@@ -8,6 +8,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -23,10 +24,7 @@ async function click(page: Page, selector: string) {
 async function checkActions(b: Browser, page: Page, hints: string[]) {
   for (const width of [320, 1440]) for (const touch of [true, false]) {
     await b.setViewport(width, width === 320 ? 844 : 960, touch && width === 320);
-    const emulation = { enabled: touch, maxTouchPoints: 1 };
-    await b.command("Emulation.setTouchEmulationEnabled", emulation, b.sessionId);
-    if ("frameCommand" in page) await page.frameCommand("Emulation.setTouchEmulationEnabled", emulation);
-    await page.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    await setTouchInput(b, touch, ...("frameCommand" in page ? [page] : []));
     for (const hint of hints) {
       const root = `document.querySelector('${hint}')`;
       await page.waitFor(`${root}?.querySelector("a, button")?.checkVisibility()`, 15_000);

@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
+import { FakeDocument, FakeElement, FakeEvent, type FakeListener } from "./fixtures/fake-page.js";
+
+/** What the browser sends for a person's own press. */
+const pressed = (type: string, init: Record<string, unknown> = {}) => new FakeEvent(type, { bubbles: true, cancelable: true, ...init });
 
 const WORKTREE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -38,52 +42,6 @@ async function loadShelfModule<T>(relPath: string, realm: Record<string, unknown
   return runInNewContext(`(() => {${result.outputFiles[0]!.text}\nreturn shelfMod;})()`, realm) as T;
 }
 
-type Listener = (event: FakeEvent) => unknown;
-
-class FakeClassList {
-  private readonly items = new Set<string>();
-  add(...names: string[]) { for (const n of names) this.items.add(n); }
-  remove(...names: string[]) { for (const n of names) this.items.delete(n); }
-  contains(name: string) { return this.items.has(name); }
-  toggle(name: string, force?: boolean) {
-    if (force === true) { this.items.add(name); return true; }
-    if (force === false) { this.items.delete(name); return false; }
-    if (this.items.has(name)) { this.items.delete(name); return false; }
-    this.items.add(name); return true;
-  }
-  get value() { return [...this.items].join(" "); }
-  set value(raw: string) {
-    this.items.clear();
-    for (const part of raw.split(/\s+/u).filter(Boolean)) this.items.add(part);
-  }
-}
-
-class FakeEvent {
-  type: string;
-  target: FakeElement | null = null;
-  currentTarget: FakeElement | null = null;
-  defaultPrevented = false;
-  stopped = false;
-  bubbles: boolean;
-  isComposing = false;
-  key = "";
-  code = "";
-  metaKey = false;
-  ctrlKey = false;
-  altKey = false;
-  shiftKey = false;
-  detail: unknown = undefined;
-  dataTransfer: { effectAllowed: string; dropEffect: string; data: Map<string, string>; types: string[]; setData(k: string, v: string): void; getData(k: string): string } | undefined;
-
-  constructor(type: string, init: Record<string, unknown> = {}) {
-    this.type = type;
-    this.bubbles = init.bubbles !== false;
-    Object.assign(this, init);
-  }
-  preventDefault() { this.defaultPrevented = true; }
-  stopPropagation() { this.stopped = true; }
-}
-
 function makeDataTransfer() {
   const data = new Map<string, string>();
   return {
@@ -94,288 +52,6 @@ function makeDataTransfer() {
     setData(k: string, v: string) { data.set(k, v); },
     getData(k: string) { return data.get(k) ?? ""; },
   };
-}
-
-function dataKeyToAttr(key: string): string {
-  return "data-" + key.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
-}
-
-function matchSimple(el: FakeElement, part: string): boolean {
-  let rest = part.trim();
-  if (!rest || rest === ":scope") return false;
-  const wantsLastChild = rest.includes(":last-child");
-  rest = rest.replace(/:last-child/gu, "");
-  if (wantsLastChild) {
-    const parent = el.parentElement;
-    if (!parent || parent.children[parent.children.length - 1] !== el) return false;
-  }
-  const tagMatch = /^[a-zA-Z][a-zA-Z0-9-]*/u.exec(rest);
-  if (tagMatch) {
-    if (el.tagName !== tagMatch[0].toUpperCase()) return false;
-    rest = rest.slice(tagMatch[0].length);
-  }
-  for (const cls of rest.matchAll(/\.([a-zA-Z0-9_-]+)/gu)) {
-    if (!el.classList.contains(cls[1]!)) return false;
-  }
-  rest = rest.replace(/\.[a-zA-Z0-9_-]+/gu, "");
-  for (const attr of rest.matchAll(/\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/gu)) {
-    const name = attr[1]!;
-    if (!el.hasAttribute(name)) return false;
-    const expected = attr[2] ?? attr[3] ?? attr[4];
-    if (expected !== undefined && el.getAttribute(name) !== expected) return false;
-  }
-  rest = rest.replace(/\[[^\]]+\]/gu, "");
-  return rest.trim() === "";
-}
-
-function matchesSelector(el: FakeElement, selector: string, scopeRoot?: FakeElement): boolean {
-  return selector.split(",").some((group) => {
-    const trimmed = group.trim();
-    if (trimmed.startsWith(":scope > ")) {
-      if (el.parentElement !== scopeRoot) return false;
-      return matchSimple(el, trimmed.slice(":scope > ".length));
-    }
-    const chain = trimmed.split(/\s*>\s*/u);
-    if (chain.length === 2) {
-      return el.parentElement !== null && matchSimple(el, chain[1]!) && matchSimple(el.parentElement, chain[0]!);
-    }
-    return matchSimple(el, trimmed);
-  });
-}
-
-class FakeElement {
-  tagName: string;
-  parentElement: FakeElement | null = null;
-  children: FakeElement[] = [];
-  attrs = new Map<string, string>();
-  classList = new FakeClassList();
-  hidden = false;
-  disabled = false;
-  checked = false;
-  tabIndex = 0;
-  draggable = false;
-  offsetWidth = 60;
-  offsetLeft = 0;
-  clientLeft = 0;
-  focused = false;
-  value = "";
-  private _text = "";
-  private _html = "";
-  private listeners = new Map<string, Listener[]>();
-  private doc?: FakeDocument;
-  dataset: Record<string, string | undefined>;
-  style: Record<string, string> = {};
-
-  constructor(tag: string, doc?: FakeDocument) {
-    this.tagName = tag.toUpperCase();
-    this.doc = doc;
-    this.dataset = new Proxy({}, {
-      get: (_t, prop: string) => this.attrs.get(dataKeyToAttr(prop)),
-      set: (_t, prop: string, val: string | undefined) => {
-        if (val === undefined) this.attrs.delete(dataKeyToAttr(prop));
-        else this.attrs.set(dataKeyToAttr(prop), String(val));
-        return true;
-      },
-      deleteProperty: (_t, prop: string) => {
-        this.attrs.delete(dataKeyToAttr(prop));
-        return true;
-      },
-    });
-  }
-
-  get className() { return this.classList.value; }
-  set className(v: string) { this.classList.value = v; }
-  get textContent() { return this._text; }
-  set textContent(v: string) { this._text = v; }
-  get isConnected() { return true; }
-  get nextSibling(): FakeElement | null {
-    if (!this.parentElement) return null;
-    const idx = this.parentElement.children.indexOf(this);
-    return idx >= 0 && idx + 1 < this.parentElement.children.length ? this.parentElement.children[idx + 1]! : null;
-  }
-
-  get innerHTML() { return this._html; }
-  set innerHTML(html: string) {
-    this._html = html;
-    this.children = [];
-    const stack: FakeElement[] = [this];
-    const tokenRe = /<\/([a-zA-Z0-9-]+)>|<([a-zA-Z0-9-]+)((?:\s+[^<>]*)?)>/gu;
-    let lastIndex = 0;
-    for (const match of html.matchAll(tokenRe)) {
-      const text = html.slice(lastIndex, match.index);
-      if (text && stack.length > 1) stack[stack.length - 1]!._text += text;
-      lastIndex = (match.index ?? 0) + match[0].length;
-      if (match[1]) {
-        if (stack.length > 1) stack.pop();
-        continue;
-      }
-      const tag = match[2]!;
-      const rawAttrs = match[3] ?? "";
-      const node = new FakeElement(tag, this.doc);
-      for (const a of rawAttrs.matchAll(/([a-zA-Z0-9_-]+)(?:="([^"]*)"|='([^']*)'|=([^\s>]+))?/gu)) {
-        const name = a[1]!;
-        const value = a[2] ?? a[3] ?? a[4] ?? "";
-        node.setAttribute(name, value);
-      }
-      stack[stack.length - 1]!.append(node);
-      if (!["input", "br", "hr", "img"].includes(tag.toLowerCase())) stack.push(node);
-    }
-  }
-
-  setAttribute(name: string, value: string) {
-    this.attrs.set(name, value);
-    if (name === "class") this.classList.value = value;
-    if (name === "hidden") this.hidden = true;
-    if (name === "tabindex") this.tabIndex = Number(value);
-    if (name === "draggable") this.draggable = value === "true";
-    if (name.startsWith("data-")) this.attrs.set(name, value);
-  }
-  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
-  hasAttribute(name: string) { return this.attrs.has(name); }
-  removeAttribute(name: string) {
-    this.attrs.delete(name);
-    if (name === "hidden") this.hidden = false;
-  }
-  toggleAttribute(name: string, force?: boolean) {
-    if (force === true || (force === undefined && !this.hasAttribute(name))) { this.setAttribute(name, ""); return true; }
-    this.removeAttribute(name); return false;
-  }
-  matches(selector: string) { return matchesSelector(this, selector, this); }
-  closest(selector: string): FakeElement | null {
-    let cur: FakeElement | null = this;
-    while (cur) {
-      if (matchesSelector(cur, selector, this)) return cur;
-      cur = cur.parentElement;
-    }
-    return null;
-  }
-  contains(node: FakeElement | null): boolean {
-    let cur = node;
-    while (cur) {
-      if (cur === this) return true;
-      cur = cur.parentElement;
-    }
-    return false;
-  }
-  append(...nodes: Array<FakeElement | string>) {
-    for (const node of nodes) {
-      if (typeof node === "string") { this._text += node; continue; }
-      if (node.parentElement) node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
-      node.parentElement = this;
-      this.children.push(node);
-    }
-  }
-  prepend(...nodes: Array<FakeElement | string>) {
-    for (let i = nodes.length - 1; i >= 0; i--) {
-      const node = nodes[i]!;
-      if (typeof node === "string") { this._text = node + this._text; continue; }
-      if (node.parentElement) node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
-      node.parentElement = this;
-      this.children.unshift(node);
-    }
-  }
-  after(node: FakeElement) {
-    if (!this.parentElement) return;
-    if (node.parentElement) node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
-    const idx = this.parentElement.children.indexOf(this);
-    node.parentElement = this.parentElement;
-    this.parentElement.children.splice(idx + 1, 0, node);
-  }
-  before(node: FakeElement) {
-    if (!this.parentElement) return;
-    if (node.parentElement) node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
-    const idx = this.parentElement.children.indexOf(this);
-    node.parentElement = this.parentElement;
-    this.parentElement.children.splice(idx, 0, node);
-  }
-  insertBefore(node: FakeElement, ref: FakeElement | null) {
-    if (node.parentElement) node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
-    node.parentElement = this;
-    if (!ref) { this.children.push(node); return node; }
-    const idx = this.children.indexOf(ref);
-    if (idx < 0) this.children.push(node);
-    else this.children.splice(idx, 0, node);
-    return node;
-  }
-  replaceChildren(...nodes: Array<FakeElement | string>) {
-    this.children = [];
-    this._text = "";
-    this.append(...nodes);
-  }
-  remove() {
-    if (!this.parentElement) return;
-    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
-    this.parentElement = null;
-  }
-  querySelectorAll(selector: string): FakeElement[] {
-    const out: FakeElement[] = [];
-    const visit = (parent: FakeElement) => {
-      for (const child of parent.children) {
-        if (matchesSelector(child, selector, this)) out.push(child);
-        visit(child);
-      }
-    };
-    visit(this);
-    return out;
-  }
-  querySelector(selector: string): FakeElement | null {
-    return this.querySelectorAll(selector)[0] ?? null;
-  }
-  addEventListener(type: string, listener: Listener) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-  removeEventListener(type: string, listener: Listener) {
-    const list = this.listeners.get(type);
-    if (list) this.listeners.set(type, list.filter((item) => item !== listener));
-  }
-  async dispatch(event: FakeEvent): Promise<FakeEvent> {
-    if (!event.target) event.target = this;
-    let cur: FakeElement | null = this;
-    while (cur) {
-      event.currentTarget = cur;
-      const listeners = [...(cur.listeners.get(event.type) ?? [])];
-      for (const fn of listeners) await fn(event);
-      if (event.stopped || !event.bubbles) break;
-      cur = cur.parentElement;
-    }
-    return event;
-  }
-  focus() {
-    this.focused = true;
-    if (this.doc) this.doc.activeElement = this;
-  }
-  scrollIntoView() {}
-  setSelectionRange() {}
-  reset() {}
-  click() {}
-}
-
-class FakeDocument {
-  body: FakeElement;
-  activeElement: FakeElement | null = null;
-  private listeners = new Map<string, Listener[]>();
-  constructor() {
-    this.body = new FakeElement("body", this);
-  }
-  createElement(tag: string) { return new FakeElement(tag, this); }
-  querySelector(selector: string) { return this.body.querySelector(selector); }
-  querySelectorAll(selector: string) { return this.body.querySelectorAll(selector); }
-  addEventListener(type: string, listener: Listener) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-  removeEventListener(type: string, listener: Listener) {
-    const list = this.listeners.get(type);
-    if (list) this.listeners.set(type, list.filter((item) => item !== listener));
-  }
-  async dispatch(event: FakeEvent) {
-    if (!event.target) event.target = this.body;
-    for (const fn of [...(this.listeners.get(event.type) ?? [])]) await fn(event);
-    return event;
-  }
 }
 
 function makeRealm(doc: FakeDocument, requestImpl: (url: string, options?: Record<string, unknown>) => Promise<unknown>) {
@@ -473,14 +149,14 @@ function makeShelfFixture() {
   stage.append(preview, bar, hint, choiceWrap, extra);
   doc.body.append(bench);
 
-  const listeners: Array<{ target: EventTarget | FakeElement | FakeDocument; name: string; fn: Listener }> = [];
+  const listeners: Array<{ target: EventTarget | FakeElement | FakeDocument; name: string; fn: FakeListener }> = [];
   const abort = new AbortController();
   const lifetime = {
     alive: true,
     signal: abort.signal,
     fetch: async () => { throw new Error("unused"); },
     assertCurrent() { if (!lifetime.alive) throw new DOMException("aborted", "AbortError"); },
-    listen(target: FakeElement | FakeDocument | null | undefined, name: string, fn: Listener) {
+    listen(target: FakeElement | FakeDocument | null | undefined, name: string, fn: FakeListener) {
       if (!target) return () => {};
       target.addEventListener(name, fn);
       listeners.push({ target, name, fn });
@@ -614,7 +290,7 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   pasteBtn.setAttribute("data-shelf-paste-clip", "");
   directory.append(pasteBtn);
   page.host.pickMaterialText = async () => { throw pasteError; };
-  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  await directory.dispatch(pressed("click", { target: pasteBtn }));
   assert.ok(saidOverList(), "the paste failure is visible while the stage is folded");
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, pasteError);
@@ -623,13 +299,13 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   const sampleBtn = doc.createElement("button");
   sampleBtn.setAttribute("data-shelf-sample", "");
   directory.append(sampleBtn);
-  await directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
+  await directory.dispatch(pressed("click", { target: sampleBtn }));
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);
 
   shown.length = 0;
   page.host.pickMaterialText = async () => { throw new DOMException("cancelled", "AbortError"); };
-  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  await directory.dispatch(pressed("click", { target: pasteBtn }));
   assert.equal(shown.length, 0, "abort errors stay quiet");
 
   page.host.pickMaterialText = undefined;
@@ -639,7 +315,7 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   shown.length = 0;
   lifetime.alive = false;
   page.host.pickMaterialText = async () => { throw pasteError; };
-  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  await directory.dispatch(pressed("click", { target: pasteBtn }));
   assert.equal(shown.length, 0, "disposed view writes nothing");
 });
 
@@ -669,7 +345,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
   installDocument(page);
 
   page.host.pickMaterialText = async () => { throw pasteError; };
-  const event = new FakeEvent("keydown", { code: "KeyV", ctrlKey: true, key: "v" });
+  const event = pressed("keydown", { code: "KeyV", ctrlKey: true, key: "v" });
   await doc.dispatch(event);
   assert.equal(event.defaultPrevented, true);
   assert.ok(saidOverList());
@@ -678,7 +354,7 @@ test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort"
 
   shown.length = 0;
   page.host.pickMaterialText = async () => { throw new DOMException("aborted", "AbortError"); };
-  await doc.dispatch(new FakeEvent("keydown", { code: "KeyV", ctrlKey: true, key: "v" }));
+  await doc.dispatch(pressed("keydown", { code: "KeyV", ctrlKey: true, key: "v" }));
   assert.equal(shown.length, 0);
 });
 
@@ -698,7 +374,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
   const { installDirectory } = await loadShelfModule<{ installDirectory(p: typeof page): void }>("directory", realm);
   installDirectory(page);
   page.directory.append(sampleBtn);
-  await page.directory.dispatch(new FakeEvent("click", { target: sampleBtn }));
+  await page.directory.dispatch(pressed("click", { target: sampleBtn }));
   assert.ok(saidOverList());
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, sampleError);
@@ -708,7 +384,7 @@ test("P1-39 empty list sample and inline use-material actions surface failures v
   const useBtn = doc.createElement("button");
   useBtn.setAttribute("data-shelf-act", "use");
   page.bar.append(useBtn);
-  await benchClick(page, new FakeEvent("click", { target: useBtn }));
+  await benchClick(page, pressed("click", { target: useBtn }));
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.error, useError);
   assert.equal(hint.hidden, false);
@@ -736,17 +412,19 @@ test("the redaction confirmation updates the visible scope for the default and e
     const radios = seg.querySelectorAll('button[role="radio"][data-shelf-choice-id]');
     assert.equal(page.pending.option, "all");
     assert.equal(scope.textContent, all);
-    await radios[2]!.dispatch(new FakeEvent("keydown", { key: "ArrowLeft" }));
+    await radios[2]!.dispatch(pressed("keydown", { key: "ArrowLeft" }));
     assert.equal(page.pending.option, "ids");
     assert.equal(scope.textContent, ids);
-    await radios[1]!.dispatch(new FakeEvent("keydown", { key: "Home" }));
+    await radios[1]!.dispatch(pressed("keydown", { key: "Home" }));
     assert.equal(page.pending.option, "contact");
     assert.equal(scope.textContent, contact);
   }
 });
 
 test("P1-39 confirm choices render keyboard-usable button[role=radio] with roving tabindex and arrow/Home/End navigation", async () => {
-  const { doc, page, seg } = makeShelfFixture();
+  const { doc, page, seg, stageWorkspace } = makeShelfFixture();
+  // The choices are on the stage, which is open when a person moves between them.
+  stageWorkspace.hidden = false;
   page.selected = { item_id: "item-1", name: "note.txt", kind: "text", group: "material", status: "ready", relative_path: "note.txt" };
   page.pending = { recipe: "translate", option: "en", shortcut: null };
   const { realm } = makeRealm(doc, async () => ({}));
@@ -761,7 +439,7 @@ test("P1-39 confirm choices render keyboard-usable button[role=radio] with rovin
     ["ja", "false", -1],
   ]);
 
-  const right = new FakeEvent("keydown", { key: "ArrowRight" });
+  const right = pressed("keydown", { key: "ArrowRight" });
   await radios[0]!.dispatch(right);
   assert.equal(right.defaultPrevented, true);
   assert.equal(page.pending.option, "zh");
@@ -771,21 +449,21 @@ test("P1-39 confirm choices render keyboard-usable button[role=radio] with rovin
   assert.equal(radios[0]!.tabIndex, -1);
   assert.equal(doc.activeElement, radios[1]);
 
-  const end = new FakeEvent("keydown", { key: "End" });
+  const end = pressed("keydown", { key: "End" });
   await radios[1]!.dispatch(end);
   assert.equal(page.pending.option, "ja");
   assert.equal(doc.activeElement, radios[2]);
 
-  const wrap = new FakeEvent("keydown", { key: "ArrowDown" });
+  const wrap = pressed("keydown", { key: "ArrowDown" });
   await radios[2]!.dispatch(wrap);
   assert.equal(page.pending.option, "en");
   assert.equal(doc.activeElement, radios[0]);
 
-  const back = new FakeEvent("keydown", { key: "ArrowLeft" });
+  const back = pressed("keydown", { key: "ArrowLeft" });
   await radios[0]!.dispatch(back);
   assert.equal(page.pending.option, "ja");
 
-  const home = new FakeEvent("keydown", { key: "Home" });
+  const home = pressed("keydown", { key: "Home" });
   await radios[2]!.dispatch(home);
   assert.equal(page.pending.option, "en");
   page.pending = { recipe: "translate", option: null, shortcut: { id: "quick", name: "Review", kinds: ["text"] } } as never;
@@ -927,7 +605,7 @@ test("P1-39 settings passes host.scope to requests, surfaces initial load failur
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(errorNode!.hidden, true, "successful retry clears the settings error banner");
 
-  await sampleBtn.dispatch(new FakeEvent("click"));
+  await sampleBtn.dispatch(pressed("click"));
   const sampleCall = calls.find((c) => c.url.endsWith("/sample"));
   assert.equal(sampleCall?.scope, scopeObj, "bindSample forwards host.scope");
 
@@ -1015,18 +693,18 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
 
   // Cancel drag restores order and does not save.
   const dt1 = makeDataTransfer();
-  await r0.dispatch(new FakeEvent("dragstart", { dataTransfer: dt1 }));
-  await r2.dispatch(new FakeEvent("dragover", { dataTransfer: dt1 }));
+  await r0.dispatch(pressed("dragstart", { dataTransfer: dt1 }));
+  await r2.dispatch(pressed("dragover", { dataTransfer: dt1 }));
   assert.deepEqual(list.children.map((n) => n.dataset.shelfActionSlot), ["translate", "redact", "summarize"]);
-  await r0.dispatch(new FakeEvent("dragend"));
+  await r0.dispatch(pressed("dragend"));
   assert.deepEqual(list.children.map((n) => n.dataset.shelfActionSlot), ["summarize", "translate", "redact"]);
   assert.equal(writes.length, 0);
 
   // Drop persists reordered action_order with host.scope and triggers reload.
   const dt2 = makeDataTransfer();
-  await list.children[0]!.dispatch(new FakeEvent("dragstart", { dataTransfer: dt2 }));
-  await list.children[2]!.dispatch(new FakeEvent("dragover", { dataTransfer: dt2 }));
-  await list.children[2]!.dispatch(new FakeEvent("drop", { dataTransfer: dt2 }));
+  await list.children[0]!.dispatch(pressed("dragstart", { dataTransfer: dt2 }));
+  await list.children[2]!.dispatch(pressed("dragover", { dataTransfer: dt2 }));
+  await list.children[2]!.dispatch(pressed("drop", { dataTransfer: dt2 }));
   assert.equal(writes.length, 1);
   assert.equal(writes[0]!.scope, scopeObj);
   assert.deepEqual([...(writes[0]!.body.change as { set: { action_order: string[] } }).set.action_order], ["translate", "redact", "summarize"]);
@@ -1036,9 +714,9 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
   failWrite = true;
   const before = list.children.map((n) => n.dataset.shelfActionSlot);
   const dt3 = makeDataTransfer();
-  await list.children[0]!.dispatch(new FakeEvent("dragstart", { dataTransfer: dt3 }));
-  await list.children[2]!.dispatch(new FakeEvent("dragover", { dataTransfer: dt3 }));
-  await list.children[2]!.dispatch(new FakeEvent("drop", { dataTransfer: dt3 }));
+  await list.children[0]!.dispatch(pressed("dragstart", { dataTransfer: dt3 }));
+  await list.children[2]!.dispatch(pressed("dragover", { dataTransfer: dt3 }));
+  await list.children[2]!.dispatch(pressed("drop", { dataTransfer: dt3 }));
   assert.deepEqual(list.children.map((n) => n.dataset.shelfActionSlot), before);
   assert.equal(shown.length, 1);
   assert.equal(reloaded, 1);

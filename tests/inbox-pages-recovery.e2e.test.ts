@@ -16,6 +16,7 @@ import { seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 type Locale = "zh" | "en" | "ja";
 const verify = "inbox.client.list-open-questions-available-evidence-missing-evidence-practica";
@@ -269,9 +270,8 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
 
   await b.setViewport(390, 844);
-  await b.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, b.sessionId);
-  await inbox.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  await inbox.waitFor("innerWidth <= 390 && matchMedia('(pointer: coarse)').matches");
+  await setTouchInput(b, true, inbox);
+  await inbox.waitFor("innerWidth <= 390");
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
   assert.ok(await inbox.evaluate(`(() => {
     const bar = document.querySelector('[data-inbox-detail]:not([hidden]) .inbox-bar');

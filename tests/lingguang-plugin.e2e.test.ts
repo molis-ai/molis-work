@@ -359,8 +359,8 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   assert.equal(await evaluate("document.querySelector('[data-lingguang-body]').value"), written);
   await evaluate("window.failSaves = false");
   await click("[data-lingguang-save-status] [data-save-retry]");
-  await waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState !== 'failed'");
-  await waitFor(`(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}/sparks/${lamp.id}`)}, { headers: molisWorkControlHeaders() })).json()).spark.body === ${JSON.stringify(written)})()`);
+  await waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState === 'saved'");
+  assert.equal((await api("/sparks/" + lamp.id)).spark.body, written);
   await waitFor("!document.querySelector('[data-lingguang-note]').checkVisibility()");
 
   // The title is edited in place. Go to the other idea and back without borrowing a draft or moving the caret.

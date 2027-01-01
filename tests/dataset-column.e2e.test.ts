@@ -13,6 +13,7 @@ import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import type { DatasetRecord } from "@molis-ai/molis-work-plugin-dataset/contract";
 
@@ -437,11 +438,7 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   assert.equal(await evaluate(status + ".textContent"), words("dataset.save.unconfirmed") + words("dataset.save.check"));
   assert.equal(await evaluate(`document.querySelector('${first}').value`), "9");
   const checkAction = async (width: number, touch: boolean) => {
-    // The isolated plugin can have a separate input target from the surrounding workbench.
-    const emulation = { enabled: touch, maxTouchPoints: 1 };
-    await command("Emulation.setTouchEmulationEnabled", emulation, sessionId);
-    await frameCommand("Emulation.setTouchEmulationEnabled", emulation);
-    await waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
+    await setTouchInput(browser, touch, { frameCommand, waitFor });
     const blocked = await evaluate(`(() => {
       const line = ${status}, about = line.closest('.plugin-stage-about').getBoundingClientRect();
       const button = line.querySelector('[data-save-retry]'), box = button.getBoundingClientRect();

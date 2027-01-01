@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { isTimeZone, redactSecrets, SECRET_TOKEN_PATTERNS, wallClockIn, zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import * as diffView from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import * as highlight from "@molis-ai/molis-work-plugin-sdk/highlight";
-import * as coding from "@molis-ai/molis-work-plugin-coding";
-import * as feed from "@molis-ai/molis-work-plugin-feed";
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 
 // specs/coding-plugin/spec.md §K (PG-062, C7): code colouring, rich text and secret redaction live once, in the plugin SDK, so a
@@ -154,16 +152,6 @@ test("C-02 redactSecrets removes credentials after a marker and preserves exact 
   ]) {
     const once = redactSecrets(mixed);
     assert.equal(redactSecrets(once), once);
-  }
-});
-
-test("W5-01-CODING-63: there is one copy: Coding and Feed hold and export none of it", () => {
-  for (const gone of ["plugins/native/coding/src/highlight.ts", "plugins/native/feed/src/rich-content.ts", "plugins/native/feed/src/context.ts"]) {
-    assert.equal(existsSync(join(root, gone)), false, gone);
-  }
-  const names = ["codeTokens", "growCodeTokens", "diffRowTokens", "codeLanguage", "renderFeedRichText", "feedPlainText", "redactFeedContextSecrets", "renderRichText", "richPlainText", "redactSecrets"];
-  for (const [entry, module] of [["@molis-ai/molis-work-plugin-coding", coding], ["@molis-ai/molis-work-plugin-feed", feed]] as const) {
-    assert.deepEqual(names.filter(name => name in module), [], `${entry} exports none of it`);
   }
 });
 

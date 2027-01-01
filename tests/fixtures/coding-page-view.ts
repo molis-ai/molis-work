@@ -28,8 +28,9 @@ export function codingPageView(locale = "zh") {
     select() { this.setSelectionRange(0, this.value.length); }
   }
   class TextArea extends Field {}
+  class Button extends MiniElement {}
   function createElement(tag: string) {
-    const node = tag === "textarea" ? new TextArea(tag) : tag === "input" ? new Field(tag) : new MiniElement(tag);
+    const node = tag === "textarea" ? new TextArea(tag) : tag === "input" ? new Field(tag) : tag === "button" ? new Button(tag) : new MiniElement(tag);
     if (tag === "details") Object.defineProperty(node, "open", { get: () => node.hasAttribute("open"), set: v => node.toggleAttribute("open", v) });
     if (tag === "button") Object.defineProperty(node, "type", { get: () => node.getAttribute("type"), set: v => node.setAttribute("type", v) });
     Object.assign(node.style, { setProperty() {} });
@@ -37,7 +38,7 @@ export function codingPageView(locale = "zh") {
   }
   const document = Object.assign(new EventTarget(), { documentElement: new MiniElement("html"), activeElement: null as MiniElement | null,
     createElement, createTextNode: String, querySelector: (selector: string) => root.querySelector(selector) });
-  const ctx = createContext({ document, window: { sessionStorage }, sessionStorage, Element: MiniElement, HTMLTextAreaElement: TextArea,
+  const ctx = createContext({ document, window: { sessionStorage }, sessionStorage, Element: MiniElement, HTMLButtonElement: Button, HTMLTextAreaElement: TextArea,
     CSS: { escape: String }, location: { pathname: "/coding" }, crypto, structuredClone });
   const packs = ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale));
   runInContext(pageTextScriptForPacks(locale, packs), ctx);

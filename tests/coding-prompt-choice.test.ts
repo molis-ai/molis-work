@@ -292,7 +292,7 @@ test("the result button starts one read-only round, without steering, rewriting 
     if (intent === "discuss") toggle.change!(true);
     else s.intent = intent;
     const old = structuredClone(s.configurations);
-    const [action] = reading.read(run, CONTEXT).results.flatMap(row => row.actions ?? []);
+    const [action] = reading.read(run, CONTEXT).results.flatMap(row => row.foot ?? []);
     assert.ok(action?.attrs);
     Object.assign(ctx.molisWorkRequest, { show() {} });
     page.turns.innerHTML = renderButton(action);

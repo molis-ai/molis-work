@@ -14,6 +14,7 @@ import { installProducers } from "./fixtures/installed-producers.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 const chrome = sharedGoalChrome();
 /** The page's own handler as `window.refreshPage(topic)`, so that each refresh is over before the page is looked at. */
@@ -144,10 +145,9 @@ test("the narrow Goals toolbar leaves room for help next to the Japanese create 
   // Repeat the same opening and keyboard return on touch, including the next toolbar layout.
   for (const width of [390, 336, 457]) {
     if (width !== 390) {
-      await b.command("Emulation.setTouchEmulationEnabled", { enabled: true }, b.sessionId);
       await b.setViewport(width, 844);
-      await b.goals.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true });
-      await b.goals.waitFor(`matchMedia('(pointer: coarse)').matches && innerWidth <= ${width} && innerWidth >= ${width - 16}`);
+      await setTouchInput(b, true, b.goals);
+      await b.goals.waitFor(`innerWidth <= ${width} && innerWidth >= ${width - 16}`);
     }
     assert.equal(await b.goals.evaluate(`(() => {
       const box = document.querySelector('${more}').getBoundingClientRect();

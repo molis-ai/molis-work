@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { setImmediate as flush } from "node:timers/promises";
-import { installDom, makeRoot } from "./fixtures/evaluation-page.js";
+import { host, installDom, makeRoot } from "./fixtures/evaluation-page.js";
 import test from "node:test";
 import type {
   EvaluationHumanReview,
@@ -180,7 +180,7 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
 
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root);
+  mountEvaluation(host(root));
   await flush();
 
   // Overview initially shows 0 / 1 passed.
@@ -226,7 +226,7 @@ test("times: 3 multi-trial question opens on the failing trial, supports switchi
   runsById.set("run-p1", makeRun({ run_id: "run-p1", sample_id: "tool-send", round_id: "r-mid-fail", automated_verdict: "passed", effective_verdict: "passed" }));
   runsById.set("run-f2", makeRun({ run_id: "run-f2", sample_id: "tool-send", round_id: "r-mid-fail", automated_verdict: "failed", effective_verdict: "failed" }));
   runsById.set("run-p3", makeRun({ run_id: "run-p3", sample_id: "tool-send", round_id: "r-mid-fail", automated_verdict: "passed", effective_verdict: "passed" }));
-  openQuestion(root, {
+  openQuestion(host(root), {
     sample_id: "tool-send",
     run_ids: ["run-p1", "run-f2", "run-p3"],
     results: [],
@@ -315,7 +315,7 @@ test("question comparison respects the user-selected against baseline round for 
 
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root);
+  mountEvaluation(host(root));
   await flush();
 
   // A completed round is evidence of what ran then, even if today’s bank has since changed.
@@ -506,7 +506,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   const { root } = makeRoot(doc);
 
   // 1) Point quotes, unsettled rationale, task board in full record, and human review verdict + rationale.
-  openQuestion(root, {
+  openQuestion(host(root), {
     sample_id: "board-in-order",
     run_ids: ["run-board-1"],
     results: [],
@@ -552,7 +552,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   assert.equal(sideBody.querySelector("[data-ev-why]")?.value, "Updated rationale draft");
 
   // 2) Judge failure renders localized unavailable message, rationale, and judge_failure.
-  openQuestion(root, {
+  openQuestion(host(root), {
     sample_id: "board-in-order",
     run_ids: ["run-judge-fail"],
     results: [],
@@ -581,7 +581,7 @@ async function costRows(round: EvaluationRoundView, previous: EvaluationRoundVie
   }, { toast: () => {} });
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root);
+  mountEvaluation(host(root));
   await flush();
   const row = (label: string) => {
     const cells = body.querySelectorAll("tr").map(tr => tr.querySelectorAll("td")).find(items => items[0]?.textContent === label);
@@ -667,7 +667,7 @@ test("single-set recent round with no 'all' latest round displays localized ques
 
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
   const { root, body } = makeRoot(doc);
-  mountEvaluation(root);
+  mountEvaluation(host(root));
   await flush();
 
   body.querySelector('[data-ev-question="board-quick-question"]')!.click();
@@ -681,7 +681,7 @@ test("single-set recent round with no 'all' latest round displays localized ques
 
   // Direct openQuestion without question metadata still updates title & subtitle once sample loads.
   const { openQuestion } = await import("../apps/workbench/src/browser/evaluation/question.js");
-  openQuestion(root, {
+  openQuestion(host(root), {
     sample_id: "board-quick-question",
     results: [],
     edit: () => {},
@@ -736,7 +736,7 @@ test("form save-and-try blocks double-click concurrent samples/put + rounds/star
 
   const { openForm } = await import("../apps/workbench/src/browser/evaluation/form.js");
   const { root } = makeRoot(doc);
-  openForm(root, { mode: "write" }, async () => {});
+  openForm(host(root), { mode: "write" }, async () => {});
   await flush();
 
   root.querySelector("[data-ev-request]")!.value = "Summarize weekly signups";
@@ -862,7 +862,7 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   const { root } = makeRoot(doc);
 
   // Un-run own question must render not-done-yet without throwing.
-  openQuestion(root, {
+  openQuestion(host(root), {
     sample_id: "own-new",
     own: ownSample,
     results: [],
@@ -874,7 +874,7 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   assert.ok(emptyBody.textContent.includes(translate("workbench.settings-evaluation.not-done-yet")));
 
   // Chinese locale quotes, board state, and review rationale use localized dictionary punctuation/words.
-  openQuestion(root, {
+  openQuestion(host(root), {
     sample_id: "board-zh",
     run_ids: ["run-zh-1"],
     results: [],
@@ -908,7 +908,7 @@ test("a shipped question's checks and the reason of a result are written in the 
       return { samples: [sample] };
     }, { toast: () => {} });
     const { root } = makeRoot(doc);
-    openQuestion(root, { sample_id: sample.sample_id, run_ids: [run.run_id], results: [], edit: () => {}, question: {
+    openQuestion(host(root), { sample_id: sample.sample_id, run_ids: [run.run_id], results: [], edit: () => {}, question: {
       sample_id: sample.sample_id, sample_version: 1, set_id: "documents", purpose: "tuning", title: sample.title, verdict: "failed", run_ids: [run.run_id], unknown_reasons: [],
       expectation_texts: { "check-1": { owner: "workbench", key: "workbench.evaluation.check.not-rebuilt" } },
     } }, async () => {});
@@ -948,7 +948,7 @@ test("experiment results distinguish lost evidence from confirmed failures, incl
       throw new Error(`unexpected path: ${path}`);
     }, { toast: () => {} });
     const { root, body } = makeRoot(doc);
-    mountEvaluation(root);
+    mountEvaluation(host(root));
     await flush();
     const row = (id: string) => body.querySelector(`[data-ev-try="${id}"]`)!.closest("tr")!;
     const missingLabel = (value: string) => translate("common.punctuation.label-value", { label: translate("workbench.settings-evaluation.mark-cannot-tell"), value });

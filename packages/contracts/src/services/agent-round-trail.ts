@@ -98,6 +98,8 @@ export interface RoundChecks {
   /** Each command that ran since the first change, by its newest run: every one that did not pass, then the last that did. */
   readonly failed: readonly CommandCheck[];
   readonly passed?: CommandCheck;
+  /** What its sub-tasks ran since the first change, where theirs was the newest run of that command line. */
+  readonly helped: readonly HelperCommand[];
   /** The success to run again, when its receipt names it. */
   readonly rerun?: string;
   /** The person's checks and hooks after changes, each once, in the order they first ran. */
@@ -251,17 +253,27 @@ function ownChecks(run: WriteRun, writes: readonly FileWrite[]): OwnCheck[] {
   });
 }
 
-export function roundChecks(run: WriteRun): RoundChecks {
-  const writes = fileWrites(run), first = writes[0]?.at ?? Infinity, last = writes.at(-1)?.at ?? -1;
-  const ran = run.activity.flatMap((item, at) => { const end = commandEnd(item); return end !== null && cameToResult({ end }) ? [{ item, at, end, key: namesItsObject(item.target) ? item.target : at }] : []; });
-  const newest = newestSince(ran, first);
-  const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ activityIndex: at, call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: failedBefore(ran, { key }, first) });
-  const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
-  const own = ownChecks(run, writes), failed = newest.filter(one => one.end !== 0).map(check);
+/**
+ * `children`: what the round's sub-tasks did in its folder, where that is at hand. One order holds for all of them, so a command counts by its newest
+ * run whoever ran it, and a file a sub-task changed since makes what was run before it old. The person's checks are judged by the round's own writes:
+ * those over a sub-task's are in its record.
+ */
+export function roundChecks(run: WriteRun, children: WorkRound["children"] = []): RoundChecks {
+  const writes = fileWrites(run), steps = workOf({ run, children });
+  const changes = steps.flatMap(({ step }, at) => step.kind === "change" ? [at] : []), first = changes[0] ?? Infinity, last = changes.at(-1) ?? -1;
+  const ran = steps.flatMap(({ step, index, by }, at) => step.kind === "command" && cameToResult(step) ? [{ ...step, at, index, by }] : []);
+  // Within one record a line that was cut is only itself; between two it is the same command, so that none is called failed that has passed since.
+  const same = (one: (typeof ran)[number], other: (typeof ran)[number]) => one.by === other.by ? one.key === other.key : one.command !== "" && one.command === other.command;
+  const newest = ran.filter(one => one.at > first && !ran.some(other => other.at > one.at && same(one, other)));
+  const judge = (one: (typeof ran)[number]) => ({ command: one.command, end: one.end, stale: one.at < last, failed_before: ran.some(other => other.at < first && didNotPass(other.end) && same(one, other)) });
+  const mine = newest.filter(one => one.by === undefined), check = (one: (typeof ran)[number]): CommandCheck => ({ activityIndex: one.index, call_id: run.activity[one.index]!.call_id, ...judge(one) });
+  const good = mine.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
+  const helped = newest.flatMap(one => one.by === undefined ? [] : [{ ...judge(one), session_id: one.by }]), theirs = helped.filter(one => one.end === 0).at(-1);
+  const own = ownChecks(run, writes), failed = mine.filter(one => one.end !== 0).map(check);
   const broke = brokenGuards(run.checks?.runs ?? []);
-  const clear = !failed.length && !broke.length && !passed?.stale && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
-  return { edited: pathsOf(writes), failed, ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear,
-    none: writes.length > 0 && own.every(one => one.run.origin === "platform") && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
+  const clear = !failed.length && helped.every(one => one.end === 0) && !broke.length && !passed?.stale && !theirs?.stale && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
+  return { edited: pathsOf(writes), failed, ...(passed ? { passed } : {}), helped, ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear,
+    none: writes.length > 0 && own.every(one => one.run.origin === "platform") && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > writes[0]!.at && mayHaveRun(item)) };
 }
 
 type OwnRun = { readonly kind: "own"; readonly run: AgentCheckRun };
@@ -275,7 +287,10 @@ const looks = (run: AgentCheckRun, path: string) => !run.endings?.length || run.
 /** One round of a piece of work, with what its sub-tasks did in the same folder. `session_id`: the sub-task's own session, which the round's step names. */
 export interface WorkRound { readonly run: WriteRun; readonly children?: readonly { readonly session_id: string; readonly run: WriteRun }[] }
 
-const inOrder = (steps: readonly Placed<WorkStep>[]) => [...steps].sort((a, b) => a.index === b.index ? 0 : a.index - b.index);
+/** `by`: the sub-task whose step it is; none for the round's own, whose `index` is its place among the round's activity. */
+interface Stood extends Placed<WorkStep> { readonly by?: string }
+
+const inOrder = (steps: readonly Stood[]) => [...steps].sort((a, b) => a.index === b.index ? 0 : a.index - b.index);
 
 function stepsOf(run: WriteRun): Placed<WorkStep>[] {
   const calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
@@ -291,7 +306,7 @@ function stepsOf(run: WriteRun): Placed<WorkStep>[] {
  * A sub-task's steps keep their own order and stand together in the round, for its record has no times. One that changed files stands where it ended: the
  * change was there only then. One that only looked stands where it was sent off: what the round changed after that, it may not have seen.
  */
-function workOf({ run, children = [] }: WorkRound): WorkStep[] {
+function workOf({ run, children = [] }: WorkRound): Stood[] {
   const beside = children.flatMap(({ session_id, run: child }) => {
     const steps = stepsOf(child), start = run.activity.map(item => item.child_run?.session_id).lastIndexOf(session_id), step = run.activity[start];
     let index = start;
@@ -299,10 +314,13 @@ function workOf({ run, children = [] }: WorkRound): WorkStep[] {
       const after = step && step.state !== "started" && step.at ? run.activity.findIndex((item, at) => at > start && Boolean(item.at) && item.at! > step.at!) : -1;
       index = after < 0 ? run.activity.length : after - 0.5;
     } else if (start < 0) return [];
-    return steps.map(one => ({ step: one.step, index }));
+    return steps.map(({ step }) => ({ step, index, by: session_id }));
   });
-  return inOrder([...stepsOf(run), ...beside]).map(({ step }) => step);
+  return inOrder([...stepsOf(run), ...beside]);
 }
+
+/** A command a sub-task ran that came to a result. */
+export interface HelperCommand extends Pick<CommandCheck, "command" | "end" | "stale" | "failed_before"> { readonly session_id: string }
 
 /** The person took it back themselves, so its not running says nothing of the work. */
 const TAKEN_BACK: ReadonlySet<AgentCheckRun["reason"]> = new Set<AgentCheckRun["reason"]>(["turned-off", "cancelled"]);
@@ -312,7 +330,7 @@ const TAKEN_BACK: ReadonlySet<AgentCheckRun["reason"]> = new Set<AgentCheckRun["
  * ends as a failed test does. Nothing when no file changed.
  */
 export function unsettledWork(rounds: readonly WorkRound[]): AgentUnsettledItem[] {
-  const steps = rounds.flatMap(workOf);
+  const steps = rounds.flatMap(round => workOf(round).map(({ step }) => step));
   const changes = steps.flatMap((step, at) => step.kind === "change" ? [{ ...step, at }] : []), first = changes[0]?.at, last = changes.at(-1)?.at;
   if (first === undefined || last === undefined) return [];
   const own = steps.flatMap((step, at) => step.kind === "own" ? [{ run: step.run, at }] : []);

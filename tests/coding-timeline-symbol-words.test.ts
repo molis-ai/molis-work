@@ -153,7 +153,7 @@ test("the execution report says of the person's checks what the conversation say
   withPageText("zh", ["coding"], () => {
     const receipt = { call_id: "w:checks:1", output: { ref: { run_id: "r1", call_id: "w:checks:1" }, command: "bash -c pnpm typecheck", exit_code: 0, stdout: "", stderr: "", truncated: false, timed_out: false, cancelled: false } };
     const ran = (state: string, more: object = {}) => ({ run_id: "k1", check_id: "types", display_name: "类型检查", when: "after-changes", origin: "own", files: ["a.ts"], state, at: "2026-09-21T00:00:30Z", ...more });
-    const said = (runs: readonly object[], commands: readonly object[], more: object = {}) => createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: commands as never,
+    const said = (runs: readonly object[], commands: readonly object[], more: object = {}, helpers: Parameters<typeof createCodingExecutionReport>[0]["helpers"] = []) => createCodingExecutionReport({ helpers, session_id: "s1", runtime_id: "prologue", title: "Review", commands: commands as never,
       run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [{ call_id: "w", name: "write", activity_kind: "file-change", state: "completed", target: "a.ts", summary: "", at: null }], awaiting_input: [], command_outputs: [],
         frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z", checks: { runs, ...more } } as never }).body_markdown;
@@ -162,6 +162,8 @@ test("the execution report says of the person's checks what the conversation say
     assert.doesNotMatch(checked, /共记录 \d+ 条命令/, "a check's receipt is never counted as a command of the AI's");
     for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /「类型检查」未通过/); assert.doesNotMatch(failed, /未记录验证命令/); }
     assert.match(said([], [], { unseen: 2 }), /仓库中有 2 项检查未运行 · 本轮执行时还未启用/);
+    const theirs = said([], [], {}, [{ session_id: "c", run: { activity: [{ call_id: "x", name: "write", activity_kind: "file-change", state: "completed", target: "b.ts" }, { call_id: "y", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1 }] } }]);
+    assert.match(theirs, /pnpm test · 未通过 · 退出码 1 · 子任务跑的/, "the report has what the page has");
   });
 });
 

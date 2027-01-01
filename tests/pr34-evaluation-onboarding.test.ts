@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { setImmediate as flush } from "node:timers/promises";
-import { FakeEvent, installDom, makeRoot } from "./fixtures/evaluation-page.js";
+import { host, installDom, makeRoot } from "./fixtures/evaluation-page.js";
 import test from "node:test";
 import type { EvaluationRoundView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { FakeEvent } from "./fixtures/fake-page.js";
 
 function sampleRound(overrides: Partial<EvaluationRoundView> = {}): EvaluationRoundView {
   return {
@@ -61,7 +62,7 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
   // 1) ?draft must not bypass records-off, and must open once allowed.
   const { root } = makeRoot(doc);
   root.setAttribute("data-ev-draft", "personal:work-1:run-1");
-  mountEvaluation(root);
+  mountEvaluation(host(root));
   await flush();
   assert.equal(draftCalls, 0, "samples/draft must not be called while work records for evaluation are off");
   assert.equal(root.querySelector("[data-ev-side]"), null, "draft form must stay closed while records are off");
@@ -74,7 +75,7 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
 
   // 2) Cold start: 0 models and 0 comparable rounds disable dead dropdown tokens.
   const { root: coldRoot } = makeRoot(doc);
-  mountEvaluation(coldRoot);
+  mountEvaluation(host(coldRoot));
   await flush();
   const modelToken = coldRoot.querySelector('[data-ev-pick="model"]')!;
   const againstToken = coldRoot.querySelector('[data-ev-pick="against"]')!;
@@ -93,7 +94,7 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
   // 3) Unreported usage shows "–" and no-usage cost summary instead of "0".
   rounds = [sampleRound()];
   const { root: usageRoot, body: usageBody } = makeRoot(doc);
-  mountEvaluation(usageRoot);
+  mountEvaluation(host(usageRoot));
   await flush();
   const html = usageBody.innerHTML;
   assert.ok(html.includes(translate("workbench.settings-evaluation.cost-last-no-usage", { minutes: { kind: "number", number: 2, style: "decimal" } })));
@@ -106,7 +107,7 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
       matched_prompt_tokens: 200, matched_cache_read_tokens: 40, requests_without_cache_pair: 1 },
   } as Partial<EvaluationRoundView>)];
   const { root: partialRoot, body: partialBody } = makeRoot(doc);
-  mountEvaluation(partialRoot);
+  mountEvaluation(host(partialRoot));
   await flush();
   assert.ok(partialBody.innerHTML.includes(translate("workbench.assistant-side-context.coverage-mark", { mark: translate("workbench.assistant-side-context.partial") })));
   assert.deepEqual(toasts, []);
@@ -124,8 +125,8 @@ test("evaluation anchored menu delegates to installAnchoredMenu without leaking 
   let redrawn = 0;
   let picked = "";
 
-  openMenu(a1, [{ label: "One", chosen: true, choose: () => { picked = "one"; } }], () => { redrawn += 1; }, () => { closed1 += 1; });
-  assert.equal(doc.listeners.filter((l) => l.type === "pointerdown").length, 0, "must not attach manual document pointerdown listener");
+  openMenu(host(a1), [{ label: "One", chosen: true, choose: () => { picked = "one"; } }], () => { redrawn += 1; }, () => { closed1 += 1; });
+  assert.equal(doc.listeners.count("pointerdown"), 0, "must not attach manual document pointerdown listener");
   const menu = doc.querySelector("[data-ev-menu]")!;
   assert.equal(menu.classList.contains("mw-anchored-menu"), true);
   assert.equal(menu.getAttribute("popover"), "auto");
@@ -135,20 +136,20 @@ test("evaluation anchored menu delegates to installAnchoredMenu without leaking 
   assert.equal(a1.getAttribute("aria-expanded"), "true");
 
   // Opening a second menu closes the first and invokes its closed callback.
-  openMenu(a2, [{ label: "Two", note: "Second option", chosen: false, choose: () => { picked = "two"; } }], () => { redrawn += 1; }, () => { closed2 += 1; });
+  openMenu(host(a2), [{ label: "Two", note: "Second option", chosen: false, choose: () => { picked = "two"; } }], () => { redrawn += 1; }, () => { closed2 += 1; });
   assert.equal(closed1, 1);
   assert.equal(a1.hasAttribute("popovertarget"), false);
   const menu2 = doc.querySelector("[data-ev-menu]")!;
   assert.equal(a2.getAttribute("popovertarget"), menu2.id);
 
   // Opening the same anchor again toggles it closed instead of reopening.
-  openMenu(a2, [{ label: "Two", chosen: false, choose: () => {} }], () => {}, () => {});
+  openMenu(host(a2), [{ label: "Two", chosen: false, choose: () => {} }], () => {}, () => {});
   assert.equal(closed2, 1);
   assert.equal(doc.querySelector("[data-ev-menu]"), null);
 
   // Choosing an option closes, redraws, and calls closed once.
   let closed3 = 0;
-  openMenu(a1, [{ label: "Pick me", chosen: false, choose: () => { picked = "picked"; } }], () => { redrawn += 1; }, () => { closed3 += 1; });
+  openMenu(host(a1), [{ label: "Pick me", chosen: false, choose: () => { picked = "picked"; } }], () => { redrawn += 1; }, () => { closed3 += 1; });
   const item = doc.querySelector('[data-at="0"]')!;
   item.click();
   await flush();
@@ -172,7 +173,11 @@ for (const count of [2, 4]) test(`VUX-28: a menu's own arrow move happens once a
   await flush();
   const menu = document.querySelector<HTMLElement>("[data-ev-menu]")!;
   const items = [...menu.querySelectorAll<HTMLElement>("[data-at]")];
-  const key = (key: string) => doc.dispatch(doc.activeElement!, new FakeEvent("keydown", { key, bubbles: true }));
+  const key = (key: string) => {
+    const event = new FakeEvent("keydown", { key, bubbles: true, cancelable: true });
+    doc.activeElement!.dispatchEvent(event);
+    return event;
+  };
   assert.equal(document.activeElement, items[0]);
   key("ArrowDown");
   assert.equal(document.activeElement, items[1], "the default behavior moves one item");
@@ -226,7 +231,7 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
   doc.body.append(root);
 
   // 1) Deep pagination (> 20 pages) succeeds.
-  openForm(root, { mode: "from", draft: "personal:w1:run-deep" }, async () => {});
+  openForm(host(root), { mode: "from", draft: "personal:w1:run-deep" }, async () => {});
   await flush();
   assert.equal(requestedBefore.length, 25);
   assert.equal(root.querySelector("[data-ev-request]")?.value, "Deep round");
@@ -234,14 +239,14 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
   // 2) Cursor cycle stops cleanly and reports round-gone instead of looping forever.
   mode = "cycle";
   requestedBefore.length = 0;
-  openForm(root, { mode: "from", draft: "personal:w1:run-missing" }, async () => {});
+  openForm(host(root), { mode: "from", draft: "personal:w1:run-missing" }, async () => {});
   await flush();
   assert.equal(requestedBefore.length, 2);
   assert.equal(toasts.length, 1);
   assert.equal((toasts[0]!.error as Error).message, translate("workbench.settings-evaluation.round-gone"));
 
   // 3) Empty paste shows validation alert; valid paste adds the material.
-  openForm(root, { mode: "write" }, async () => {});
+  openForm(host(root), { mode: "write" }, async () => {});
   await flush();
   root.querySelector("[data-ev-add-material]")!.click();
   doc.querySelector('[data-at="0"]')!.click();
@@ -255,8 +260,15 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
 
   // 4) file.text() rejection is caught and surfaced via toast.
   const fileFailure = new Error("disk unreadable");
-  doc.onCreateElement = (tag, el) => {
-    if (tag === "input") el.files = [{ name: "broken.txt", text: () => Promise.reject(fileFailure) }];
+  const create = doc.createElement.bind(doc);
+  doc.createElement = tag => {
+    const element = create(tag);
+    if (tag === "input") {
+      element.files = [{ name: "broken.txt", text: () => Promise.reject(fileFailure) }];
+      // The person picks the file in the system's own window.
+      element.click = () => { element.dispatchEvent(new FakeEvent("change")); };
+    }
+    return element;
   };
   root.querySelector("[data-ev-add-material]")!.click();
   doc.querySelector('[data-at="1"]')!.click();

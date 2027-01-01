@@ -471,7 +471,7 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
       return id;
     };
     const open = control("open", card?.open), enable = group.state === "disabled" ? control("enable", card?.enable) : undefined;
-    const word = group.state === "disabled" ? home("workbench.home.word.disabled") : unreadable ? home("workbench.home.word.unreadable") : reading ? home("workbench.home.word.reading") : group.state === "stale" ? home("workbench.home.word.stale") : home(TURN_KEYS[turn]);
+    const word = group.state === "disabled" ? home(card?.on_trial ? "workbench.plugin-trial.off-here" : "workbench.home.word.disabled") : unreadable ? home("workbench.home.word.unreadable") : reading ? home("workbench.home.word.reading") : group.state === "stale" ? home("workbench.home.word.stale") : home(TURN_KEYS[turn]);
     return renderFirstPageSource({ ...(numbers.has(owner) ? { index: numbers.get(owner)! } : {}), icon: display.icon && PLUGIN_ICON_NAMES.includes(display.icon) ? display.icon : "package", name: display.name, word,
       turn: group.state === "disabled" || unreadable || reading || group.state === "stale" ? "idle" : turn, ...(open ? { control: { "data-home-control": open } } : {}),
       after: enable ? link("workbench.home.enable", enable) : unreadable ? link("workbench.home.word.reread", "refresh") : "",

@@ -179,6 +179,7 @@ export class MiniElement {
   get parentElement(): MiniElement | null { return this.parentNode && this.parentNode.tagName !== "#FRAGMENT" ? this.parentNode : null; }
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
+  hasChildNodes(): boolean { return this.childNodes.length > 0; }
   // What a repaint holds against its last drawing (`paintReading`).
   get nodeType(): number { return this.tagName === "#TEXT" ? 3 : 1; }
   get nodeName(): string { return this.tagName; }

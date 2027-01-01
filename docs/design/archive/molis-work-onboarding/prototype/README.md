@@ -2,11 +2,7 @@
 
 高保真可交互原型，供评审首次使用与后续项目创建的完整体验。独立于生产应用。
 
-```sh
-node docs/design/molis-work-onboarding/prototype/server.mjs
-```
-
-打开 http://127.0.0.1:4336/ 。可用 `MOLIS_ONBOARDING_DEMO_PORT` 指定其他端口。字体、Gmail/飞书标识与 Lucide 复用仓库已有资产，需要当前仓库的依赖已安装。
+[原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/molis-work-onboarding/prototype)
 
 ## 体验路径
 

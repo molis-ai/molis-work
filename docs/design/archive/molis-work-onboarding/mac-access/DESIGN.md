@@ -1,8 +1,10 @@
 # macOS 工作资料准备 · 可交互切片
 
+> 2026-09-26 的[原型与验证记录](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/molis-work-onboarding/mac-access)保留在 Git 历史中。现行引导见[工作台入口](../../../../../apps/workbench/src/browser/onboarding/entry.ts)与[需求](../../../../../specs/onboarding-coverage/spec.md)。
+
 模式：Operate。沿用现有灰白纸面、细分隔线、深色主动作和少量靛蓝，保持工作内容先于装饰。范围只在此设计目录，不改变全局视觉系统。
 
-直接打开 `index.html`，或用静态服务器访问。底部「查看演示场景」可独立进入来源清单、资料预览、整理进度、工作摘要；右上角可切换浅深主题。页面顶部持续标明全部为示例，未读取真实资料、调用模型或授予系统权限。
+底部「查看演示场景」可独立进入来源清单、资料预览、整理进度、工作摘要；右上角可切换浅深主题。页面顶部持续标明全部为示例，未读取真实资料、调用模型或授予系统权限。
 
 - **清单作为连续工作面。** 四个 macOS 目录独立成行，选择、时间范围、真实准备状态和管理入口保持相邻。其他已有来源在同一清单的次分组中，不掩盖当前不同的接入方式。全选支持半选状态，零选禁用继续。
 - **授权逐项处理，不丢失清单。** 统一主动作在清单上方展开当前待授权目录；每次只处理一个，允许跳过。原型按钮明确叫「演示授权」。管理已连接目录明确区分清除 Molis 记录和撤销系统权限。选目录与读取正文保持分离。
@@ -24,7 +26,7 @@
 
 ## 生产实现 · 2026-09-26
 
-以下记录当前应用实现，与上方 `index.html` 模拟切片分开。视觉继续沿用 [Operate](../../../../DESIGN.md) 的中性纸面、细边界和黑白主动作。实现依据为 [页面入口](../../../../apps/workbench/src/context-onboarding-renderer.ts)、[交互](../../../../apps/workbench/src/scripts/context-onboarding.ts)和[样式](../../../../apps/workbench/src/styles/arrival.ts)。
+以下记录当日的应用实现。视觉继续沿用 [Operate](../../../DESIGN.md) 的中性纸面、细边界和黑白主动作。实现依据为 [页面入口](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/context-onboarding-renderer.ts)、[交互](https://github.com/molis-ai/molis-work/blob/9559afc7c27dd44ef797e36b2abcfc984b0bc68f/apps/workbench/src/scripts/context-onboarding.ts)和[样式](../../../../../apps/workbench/src/styles/arrival.ts)。
 
 - **清单与真实授权。** 有原生 bridge 时，下载、文稿、桌面、其他文件夹各自选择、授权和显示实际路径；全选支持半选，零选禁用继续。统一继续动作逐项打开系统目录选择器，正常取消后可处理后续来源。浏览器提供选文件夹的替代入口，不显示伪造的 macOS 授权状态。取消连接只清除 Molis 的访问记录。
 - **先预览，再读正文。** 授权后显示文件名、大小、修改日期；原生目录可分别选择最近 7／30／90 天或全部时间，排除文件或整个子目录。只读取预览中选中的范围，显示 50 份／6 MB 上限；未就绪来源可重试或本次跳过。单文件提取失败保留原因，其余内容继续。

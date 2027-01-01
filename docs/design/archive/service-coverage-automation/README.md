@@ -1,16 +1,10 @@
 # 第 61 批定样：服务差异、默认网页搜索、推荐及采用
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/service-coverage-automation)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：三块都已选定（2026-11-18）。用户 11-18 选 **① B 按用途对照表**、**② B 单独一页**；③ 第一轮三个方案（对话框、项目设置页、到达页三件事）都没选，用户要「通过个人助理对话主动式触达」；第二轮用户定 **A 的一张卡勾选**，时机不限第一次：「每当发现有可以让用户优化的都可以做这个」。第二个及以后的网页搜索来源：Brave Search、DeepSeek Search（付费，能搜文档）、Tavily 都接。需求来源：[服务接入](../../../../specs/assistant-service-connections/spec.md)（§3.1、§3.3、§8.1、§8.2、§12，ASC-38～55）与[项目自动化建议](../../../../specs/archive/automation-recommender/spec.md)（AUT-01～08）；排期见[第 61 批](../../../../specs/post-anticorruption-roadmap/reference/batches/61.md)。
 
 这是参考原型，不是产品界面。控件和样式都取自组件板实件（[`../kit/`](../../kit/README.md) 的 `kit.css`、`kit.js`、`settings.css`）；`proto.css` 只排位置、只用令牌。已经定下的不重画：服务连接页沿第 13 批定样 A（按用途分组的一列、就地展开，[§13.1](../../../../specs/assistant-service-connections/spec.md#131-服务与模型连接的界面定样第-13-批2026-11-04)），原处连接卡沿 13 批块 ③。
-
-## 怎么打开
-
-```sh
-python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 <http://127.0.0.1:4461/service-coverage-automation/>。底部斜纹条是**原型控制**：块（①②③）、方案（A/B/C）、状态、中英文、浅深色、「标出组件板新增」（虚线框加说明）和「重来」。三种宽度在浏览器里调窗口宽度（或开发者工具的设备模式）看；地址后加 `?shot=1` 隐藏控制条，`b`、`s`、`st`、`l`、`t` 可直接写在地址里，例如 `?b=rec&s=A&st=confirm&l=en&t=dark`。
 
 ## ① 服务差异：每个服务现在能做什么、还做不了什么
 

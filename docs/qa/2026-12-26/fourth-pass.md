@@ -10,15 +10,15 @@
 
 ## 已通过与仍需确认
 
-- **BL-004**。对照[归档验收 AC1–7](../../../specs/archive/work-placement/spec.md)，沿用导出和早期验收证据。本轮从系统文件框选入 TXT，在冬季采购创建文档，关联到展会安排，检查来源、权限和重试。修复可用操作被标为不可用、目标项目缺插件却提示源对象不能移动。实测[移到目标项目后的正文](placement-moved.png)。重启后从展会安排首页仍能定位。修复后的未启用提示另有自动化回归。
+- **BL-004**。对照[归档验收 AC1–7](../../../specs/archive/work-placement/spec.md)，沿用导出和早期验收证据。本轮从系统文件框选入 TXT，在冬季采购创建文档，关联到展会安排，检查来源、权限和重试。修复可用操作被标为不可用、目标项目缺插件却提示源对象不能移动。实测[移到目标项目后的正文](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/placement-moved.png)。重启后从展会安排首页仍能定位。修复后的未启用提示另有自动化回归。
 - **BL-400**。复核[成果定位归档](../../../specs/archive/artifact-positioning/spec.md)的 S1–S7、A1–A7 和 A4b，含原 1280 与 390 宽走查。本轮用工作台、侧栏和测试宿主复验。连续操作从已有两版计划的目标开始，交付终稿，把同一版作为第二个目标的输入。第二个目标只有终稿编号，「被谁引用」列出目标。移除输入后双方引用消失，第一目标的交付物与成果版本仍可读取。最后一段使用应用接口与页面渲染验证。
 - **BL-sqlite-sqld11**。在本地用 macOS arm64、官方 Node 24.15.0 和 release 配置打出 Tauri App，通过本地签名验证。直接从包内调用存储驱动，内存数据库返回 3.51.3，与包内 Node 和插件审核常量一致。核对了[原打包要求](../../../specs/archive/sqlite-driver-switch/spec.md)。本轮只做本地打包冒烟，未签发、安装或发布正式版。
-- **ROLE-14**。原件变更后两个项目分别保留或跟随，重开后检查默认成员。用可复现的测试模型启动助理、Coding 各一条新任务，核对请求中的角色指令与 Coding 冻结角色。修正组件板里来源列被挤成空框，检查[窄窗示例](role-source.png)。保留[第 36 批本人观感](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md)。
-- **BL-940**。预览原先遮住文件列表，也把本机文件操作挡住了。[修复后的预览](shelf-preview.png)可直接打开、复制文件。用系统文本编辑器核对打开的是置物架内的副本，原文件与副本正文一致。没有改写系统剪贴板，复制粘贴和拖到 Finder 保留待验。
+- **ROLE-14**。原件变更后两个项目分别保留或跟随，重开后检查默认成员。用可复现的测试模型启动助理、Coding 各一条新任务，核对请求中的角色指令与 Coding 冻结角色。修正组件板里来源列被挤成空框，检查[窄窗示例](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/role-source.png)。保留[第 36 批本人观感](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md)。
+- **BL-940**。预览原先遮住文件列表，也把本机文件操作挡住了。[修复后的预览](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/shelf-preview.png)可直接打开、复制文件。用系统文本编辑器核对打开的是置物架内的副本，原文件与副本正文一致。没有改写系统剪贴板，复制粘贴和拖到 Finder 保留待验。
 
 ## 登录页
 
-[旧版窗口](signin-before.png)和[修复后窗口](signin-row.png)均为 1180 × 760 的 macOS 隔离 App。两种现象要分开复现。
+[旧版窗口](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/signin-before.png)和[修复后窗口](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/signin-row.png)均为 1180 × 760 的 macOS 隔离 App。两种现象要分开复现。
 
 1. 离线试用只提供账号密码。独立的官方测试版用测试环境客户端匿名查询，返回密码、邮箱验证码、短信、Google、GitHub。切换方法不应增加服务未开放的入口。
 2. [#3811](https://github.com/molis-ai/molis-work/pull/3811) 丢失原登录图标的绑定，[#4009](https://github.com/molis-ai/molis-work/pull/4009) 把验证码和第三方入口分成满宽两行。已恢复原图标和横排，隐藏当前方式。实点邮箱、短信、密码，表单和替换图标随之变化。另在 320、390 和 1180 宽验证。未提交凭据、发送验证码或发起第三方登录。

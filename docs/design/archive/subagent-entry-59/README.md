@@ -8,7 +8,7 @@
 
 复用当前 Coding 卡片/成果程序、组件板按钮、B58 公共子对话和统一输入实件，无新增组件类型。数据、回复、结果与整合反馈仅模拟，不连真实 Home 或模型。新增的是 Coding 入口，须按 batch-runbook §五先定样。
 
-在仓库当前构建上运行 `node docs/design/subagent-entry-59/export.mjs`；用静态服务打开本目录。`variant=a|b`、`lang=zh|en`、`theme=light|dark`、`state=normal|read-error|withdrawn`，支持 1440/1024/390。`dist/` 为生成预览资源，不入库。
+[定样源码与操作说明](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/subagent-entry-59)保留在 Git 历史里。
 
 ## 走查与边界
 

@@ -1,3 +1,4 @@
+import { GoalChanges } from "./goal-changes.js";
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import { promptBodies } from "./native-markdown.js";
 import { splitStepsHandler } from "./plugin-ports.js";
@@ -112,10 +113,11 @@ export function createGoalsPlugin(): PluginDefinition {
     const directory = actions.directory;
     const sqlite = new PluginSqlite(), clock = () => new Date();
     bindLibraryPartition(sqlite, projectId);
-    const journal = journalOver(sqlite, projectId), attentionPort = attentionOver(sqlite, attention, projectId, goalsManifest.attention), ledgerApi = ledgerOver(sqlite, ledger, projectId);
+    const changes: GoalChanges = new GoalChanges(goalId => goals.query.getGoal(projectId, goalId)?.trashed_at === null ? goals.events.state.readWorkStatus(projectId, goalId) : undefined);
+    const journal = journalOver(sqlite, projectId, changes), attentionPort = attentionOver(sqlite, attention, projectId, goalsManifest.attention), ledgerApi = ledgerOver(sqlite, ledger, projectId);
 
     const governanceModule = projectGovernance(sqlite, projectId, journal, approvalHistory);
-    const inputs = new GoalInputBindings(sqlite);
+    const inputs = new GoalInputBindings(sqlite, goalId => { changes.note({ changed: [goalId] }); });
     const goals: GoalsModule = new GoalsModule(sqlite, journal, { validateRelationGraph: (project, input) => goals.planning.validateRelationAddition(project, input) },
       { now: clock, deliverables: (project, goalId) => confirmedGoalDeliverables(ledgerApi, project, goalId),
         approvalRules: (project, history) => {
@@ -123,10 +125,10 @@ export function createGoalsPlugin(): PluginDefinition {
           return approvalRules.read(history).rules;
         } });
     // The platform's acceptance, read and hung by Goals itself outside its windows; what a write hung goes once it commits (§10.3).
-    const acceptance = goalsAcceptanceWiring({ actions, control: controlOf, sqlite, database, goalIds: () => goals.query.listGoals(projectId).map(goal => goal.goal_id) });
+    const acceptance = goalsAcceptanceWiring({ actions, control: controlOf, sqlite, database, goalIds: () => goals.query.listGoals(projectId).map(goal => goal.goal_id), changes, ui: services.ui });
     const window = acceptance.window;
     const application = createGoalsApplication({ goals: { commands: goals.commands, lifecycle: goals.lifecycle, planning: goals.planning, query: goals.query, events: goals.events },
-      governance: governanceModule, attention: attentionPort, clock, requirementsHung: acceptance.requirementsHung });
+      governance: governanceModule, attention: attentionPort, clock, requirementsHung: acceptance.requirementsHung, undone: body => changes.undone(body) });
     // The board of a project is made when Goals first starts over its root row (the catch-up below), before anyone has asked for it, so a
     // person's first explicit initialization (`molis-work v1 init` over a database no catalog made) finds it there. It is the board that
     // call asked for: it is answered with that board and recorded as the call's own receipt (a retry replays), not refused as existing.
@@ -159,7 +161,7 @@ export function createGoalsPlugin(): PluginDefinition {
       readSearchHeaders: goals.query.searchHeaders,
       readGoal: goalId => application.goalQueries.getGoal(projectId, goalId),
       readContract: goalId => application.goalQueries.readGoalContract(projectId, goalId),
-      deliverables: { ledger: ledgerApi, ...window, invalidate: target => services.ui.invalidate(target),
+      deliverables: { ledger: ledgerApi, ...window, changed: goalId => changes.note({ changed: [goalId] }), invalidate: target => services.ui.invalidate(target),
         readArtifact: async (caller, reference) => (await directory.invoke<{ selected: { title: string; version: number; artifact_type_id: string; availability: string; lifecycle_state: string } | null }>(READ_ARTIFACT, { reference }, controlOf(caller))).selected,
         pin: async (caller, subject) => (await pinActionSubject(clientFor(caller), caller, subject)).artifact,
         pinnableKinds: caller => pinnableSubjectKinds(clientFor(caller), caller) },

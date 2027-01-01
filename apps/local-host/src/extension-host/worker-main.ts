@@ -121,9 +121,25 @@ function adaptHandle(bridged: Record<string, unknown>) {
   return handle;
 }
 
+/** The services of a plugin that is tried on a copy. What it looks for among them and does not find, it goes on without; that it looked is said to the Host, which cannot see it. */
+function adaptServices({ members, missed }: { readonly members: object; readonly missed: (name: string) => void }): object {
+  const look = (name: string | symbol, there: boolean) => {
+    // Whatever is waited for is asked whether it is a promise.
+    if (there || typeof name !== "string" || name === "then") return;
+    try { missed(name); } catch { /* the call it looked in is over, and nobody asks about it any more */ }
+  };
+  return new Proxy(members, {
+    get(target, name) { look(name, name in target); return Reflect.get(target, name); },
+    has(target, name) { look(name, name in target); return name in target; },
+    getOwnPropertyDescriptor(target, name) { look(name, Object.hasOwn(target, name)); return Reflect.getOwnPropertyDescriptor(target, name); },
+    ownKeys(target) { look("", false); return Reflect.ownKeys(target); },
+  });
+}
+
 function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
   if (tag === "database") return adaptDatabase(bridged as ExtensionHostDatabaseBridge);
   if (tag === "route_control" || tag === "blob") return adaptHandle(bridged);
+  if (tag === "services") return adaptServices(bridged as unknown as Parameters<typeof adaptServices>[0]);
   throw new Error(`The ExtensionHost does not know the bridged service ${tag}`);
 }
 

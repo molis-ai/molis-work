@@ -3,7 +3,7 @@ import type { GoalsTouched } from "./module/repository.js";
 
 /**
  * Which goals one write made, changed or put in the trash, for whatever waits for one of them (`services.due.watch`) and for the record of the call.
- * Every write of a goal names them (`GoalsEventInput.goals`, and its inputs, which are in no journal); they are told once it is committed, each with
+ * Every write of a goal names them (`GoalsEventInput.goals`, and its inputs and linked versions, which are in no journal); they are told once it is committed, each with
  * the work status it has then. A write that was taken back tells nothing, nor does one tried out only to see how it would go (`undone`).
  */
 export class GoalChanges {

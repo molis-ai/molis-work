@@ -130,7 +130,7 @@ test("S-partition-wake-scope a workflow that was deleted stays gone though its r
   await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: w.delete.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, { id: workflow_id });
   gate.resolve(); await s.settled(run_id); await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(rows().filter(row => row.subject_id === workflow_id).at(-1)?.what, "gone");
-  partitionObjectsChanged(s.home, s.projectId, TODO, [{ kind: "todo_item", id: "x".repeat(1_025) }, { kind: "todo_item", id: "named" }]);
+  partitionObjectsChanged(s.home, s.projectId, TODO, [{ kind: "todo_item", id: "x".repeat(1_025) }, { kind: "todo_item", id: "named" }], undefined, { state: "in review" });
   assert.deepEqual(rows().filter(row => row.subject_plugin === TODO).map(row => row.subject_id), ["named"]);
 });
 

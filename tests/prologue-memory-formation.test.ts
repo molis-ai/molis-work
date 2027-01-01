@@ -82,7 +82,7 @@ test("concurrent formation calls retain their own immutable caller and one-call 
 
 test("Host extractor performs one real HTTP generation, preserves canonical evidence and usage, and rejects invented slots", { timeout: 30_000 }, async t => {
   const sources = originalMemorySources(["project-form"]); sources.add("original-a", words);
-  let body: object = { drafts: [{ slot_id: "d0", text: words, suggested_basis: "inferred", applies_when: { task: "汇报" }, evidence: [{ source_id: "s0", quote: words }] }] };
+  let body: object = { drafts: [{ slot_id: "new:convention", text: words, suggested_basis: "inferred", applies_when: { task: "汇报" }, evidence: [{ source_id: "s0", quote: words }] }] };
   const prompts: string[] = [];
   const server = createServer(async (req, response) => {
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk));

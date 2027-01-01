@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
 import { datasetUrl, uiText } from "./page.js";
@@ -45,12 +45,13 @@ async function reload(page: DatasetPage): Promise<void> {
 async function createTable(page: DatasetPage): Promise<void> {
   if (!await leaveEditing(page)) return;
   const left = page.s.editRev;
-  const payload = await page.request<Reply>("POST", page.api, {});
-  await page.loadList();
-  // Typed on in the table still open while the new one was made: that is stored before it gives way.
-  if (page.s.editRev !== left && !await leaveEditing(page)) return;
-  await page.fillEditor(await page.readRows(payload.dataset.id), payload.dataset.version);
-  page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
+  await createAndOpen(() => page.request<Reply>("POST", page.api, {}), async payload => {
+    // Typed on in the table still open while the new one was made: that is stored before it gives way.
+    if (page.s.editRev !== left && !await leaveEditing(page)) return;
+    const { dataset } = payload, row_count = dataset.rows.length;
+    await page.fillEditor({ ...dataset, row_count, at: { cursor: null, next_cursor: null, previous_cursor: null, start: 0, row_count } }, dataset.version);
+    page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
+  }, () => page.loadList(), page.el.note, result => page.scope.alive && page.s.selected?.id === result.dataset.id);
 }
 
 async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {

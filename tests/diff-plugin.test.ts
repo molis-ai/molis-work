@@ -398,6 +398,7 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
   let lastHtml = "";
   const note = { textContent: "", append() {} };
   const refreshBtn = { disabled: false, matches: () => false };
+  const copyBtn = { disabled: false };
   const list = Object.assign(new EventTarget(), { scrollTop: 0 });
   const sourcesEl = { innerHTML: "", hidden: true };
   const body = {
@@ -420,6 +421,7 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     querySelector: (selector: string) =>
       selector === "[data-companion-list]" ? list
         : selector === "[data-companion-refresh]" ? refreshBtn
+        : selector === "[data-diff-copy]" ? copyBtn
         : selector === "[data-companion-content]" ? body
           : selector === "[data-companion-status]" ? note
             : selector === "[data-diff-sources]" ? sourcesEl
@@ -510,7 +512,11 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     for (const click of rootClickListeners) {
       click({ target: { closest: (sel: string) => sel === '[data-action="code.show-file"]' ? { dataset: { changeIndex: "1" } } : null } });
     }
+    assert.equal(copyBtn.disabled, true, "the header must not offer the previous patch during a file switch");
+    assert.ok(note.textContent.includes("b.ts"), "the page identifies the pending file");
     await settle();
+    assert.equal(copyBtn.disabled, false, "the new file can be copied");
+    assert.equal(note.textContent, "");
 
     // Now change-set becomes unavailable while snapshots stays ready. Refreshing must clear stale chosen and load snapshots at index 0.
     changeSetReady = false;

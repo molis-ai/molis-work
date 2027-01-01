@@ -1,4 +1,4 @@
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, recordItems } from "@molis-ai/molis-work-contracts/platform/json";
 import type { AdapterDiscoveryBatch, AdapterSourceContext, ExternalSessionSourceAdapter } from "../ports.js";
 import { createJsonlAdapter } from "./jsonl-adapters.js";
 import {
@@ -8,7 +8,6 @@ import {
 
 // Each tool's own line of its record, as real installs of the version in the register write it, put in the shape the shared parsers read.
 
-const records = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 const message = (at: unknown, role: "user" | "assistant" | "system", content: unknown, more: Record<string, unknown> = {}) => ({ ...more, type: role, timestamp: at, message: { role, content } });
 const NOT_READ = { type: "file" } as const;
 /** What a call was given, for a tool that keeps it as the text the model wrote. */
@@ -21,7 +20,7 @@ const qwenRecord: RecordOf = record => {
   const { type, subtype, timestamp } = record, payload = isRecord(record.systemPayload) ? record.systemPayload : {};
   if (type === "system") return subtype === "custom_title" ? { type: "summary", summary: payload.customTitle } : null;
   if (type !== "user" && type !== "assistant" && type !== "tool_result") return record;
-  const parts = records(isRecord(record.message) ? record.message.parts : null);
+  const parts = recordItems(isRecord(record.message) ? record.message.parts : null);
   const about = { sessionId: record.sessionId, cwd: record.cwd, isSidechain: record.isSidechain, ...(isRecord(record.forkedFrom) ? { forkedFrom: record.forkedFrom.sessionId } : {}) };
   if (type === "user") {
     if (subtype !== undefined && subtype !== "mid_turn_user_message" || record.provenance !== undefined && record.provenance !== "real_user") return null;
@@ -68,7 +67,7 @@ const codebuddyRecord: RecordOf = record => {
     // Put in by the program itself, for the model or for a summary of what came before.
     if (how.isMeta === true || how.isCompactInternal === true || how.agent === "compact") return null;
     return message(timestamp, record.role, typeof record.content === "string" ? record.content
-      : records(record.content).flatMap((part): Record<string, unknown>[] => {
+      : recordItems(record.content).flatMap((part): Record<string, unknown>[] => {
         if (part.type !== "input_text" && part.type !== "output_text") return [NOT_READ];
         // A file named with @ is read in as parts before the typed words (decision 90: third-party text without a code; the tag with its own attribute, at the start).
         return typeof part.text === "string" && part.text.trimStart().startsWith("<system-reminder data-role=") ? [] : [{ type: "text", text: part.text }];
@@ -99,9 +98,9 @@ const copilotRecord: RecordOf = ({ type, data: raw, timestamp, agentId, checkpoi
     case "session.start": return typeof data.version === "number" && data.version > 1 ? NEWER_FORMAT
       : { type: "progress", sessionId: data.sessionId, cwd: isRecord(data.context) ? data.context.cwd : undefined, timestamp };
     // `source` names what sent a message in the person's place: a skill, another agent.
-    case "user.message": return data.source !== undefined && data.source !== "user" || data.isAutopilotContinuation === true ? null : message(timestamp, "user", [{ type: "text", text: data.content }, ...records(data.attachments).map(() => NOT_READ)]);
+    case "user.message": return data.source !== undefined && data.source !== "user" || data.isAutopilotContinuation === true ? null : message(timestamp, "user", [{ type: "text", text: data.content }, ...recordItems(data.attachments).map(() => NOT_READ)]);
     case "assistant.message": return message(timestamp, "assistant", [{ type: "text", text: data.content },
-      ...records(data.toolRequests).map(call => ({ type: "tool_use", id: call.toolCallId, name: call.name, input: call.arguments }))]);
+      ...recordItems(data.toolRequests).map(call => ({ type: "tool_use", id: call.toolCallId, name: call.name, input: call.arguments }))]);
     case "tool.execution_complete": return message(timestamp, "user", [{ type: "tool_result", tool_use_id: data.toolCallId, is_error: data.success === false,
       content: isRecord(data.result) ? data.result.content : isRecord(data.error) ? data.error.message : "" }]);
     default: return typeof type === "string" && type.includes(".") ? null : { type };
@@ -122,7 +121,7 @@ const kimiRecord: RecordOf = record => {
   const { type, time } = record;
   if (type === "metadata") return Number.parseInt(String(record.min_protocol_version ?? record.protocol_version), 10) > 1 ? NEWER_FORMAT : null;
   if (type === "turn.prompt" || type === "turn.steer") {
-    return isRecord(record.origin) && record.origin.kind === "user" ? message(time, "user", records(record.input).map(part => (part.type === "text" ? part : NOT_READ))) : null;
+    return isRecord(record.origin) && record.origin.kind === "user" ? message(time, "user", recordItems(record.input).map(part => (part.type === "text" ? part : NOT_READ))) : null;
   }
   const event = type === "context.append_loop_event" && isRecord(record.event) ? record.event : null;
   if (event?.type === "content.part" && isRecord(event.part) && event.part.type === "text") return message(time, "assistant", [event.part]);

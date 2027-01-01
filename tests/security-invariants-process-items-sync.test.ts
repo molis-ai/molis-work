@@ -151,5 +151,7 @@ test('S-140 PCSYNC-14 pure validation rejects incomplete bodies before any targe
   assert.deepEqual(splitFixedVersionBundle(snapshot, source.context, false).bundle, snapshot);
   const bad = structuredClone(snapshot); bad.versions[0]!.payload = { tampered: true };
   assert.throws(() => splitFixedVersionBundle(bad, source.context, false), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
-  source.revoke(); assert.throws(() => source.replication.apply(snapshot), /REVOKED/);
+  source.revoke();
+  assert.throws(() => splitFixedVersionBundle(snapshot, source.context, false), /REVOKED/);
+  assert.throws(() => source.replication.apply(snapshot), /REVOKED/);
 });

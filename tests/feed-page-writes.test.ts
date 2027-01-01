@@ -201,7 +201,7 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
     click: async (target: Node) => { root.dispatch("click", event(target)); await settle(); },
     submit: async (form: Node) => { root.dispatch("submit", event(form)); await settle(); },
     /** The person opens another source: the page lets go of every read it was making for the one before. */
-    moveOn: async () => { root.dispatch("molis-work:select-item", event(root, { detail: { view: "source-2", intent: "open" } })); await settle(); },
+    moveOn: async (view = "source-2") => { root.dispatch("molis-work:select-item", event(root, { detail: { view, intent: "open" } })); await settle(); },
     /** The request that was sent last, checked to be the one expected and still under way. */
     underWay(method: string, url: string): Sent {
       const request = sent.at(-1);
@@ -259,16 +259,19 @@ test("a pull after the service forgot the position asks for a new one, from the 
   assert.deepEqual(page.underWay("POST", "/sources/source-1/sync").body, { mode: "rebuild_cursor" });
 });
 
-test("adding a source still sets how often it pulls after the person moved on", async t => {
+test("adding the next source keeps both schedules with their source, including a retry", async t => {
   const register = new Node("button", { "data-feed-source-register": "web_query" });
   const query = new Node("input", { "data-feed-source-value": "web_query" });
   query.value = "agent os";
-  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "360"], "360", "0");
+  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["manual", "360"], "360", "manual");
   const form = new FormNode("form", { "data-feed-add-form": "" }, [register, new Node("input", { "data-feed-add-name": "" }), query, frequency]);
   const page = await feedPage(t, [form]);
   await page.submit(form);
   const create = page.underWay("POST", "/sources");
   await page.moveOn();
+  query.value = "release notes";
+  page.root.dispatch("input", { target: query });
+  form.reset = () => { query.value = ""; };
   create.answer({ source: { source_id: "new-source" } });
   await settle();
   const schedule = page.underWay("PUT", "/sources/new-source/schedule");
@@ -277,6 +280,23 @@ test("adding a source still sets how often it pulls after the person moved on", 
   await settle();
   assert.deepEqual(page.toasts, ["feed.sources.source-added"]);
   assert.equal(form.dataset.createdSourceId, undefined, "the form is free for the next source");
+  assert.equal(query.value, "release notes");
+  await page.submit(form);
+  const next = page.underWay("POST", "/sources");
+  assert.deepEqual(next.body, { kind: "web_query", name: "", query: "release notes" });
+  next.answer({ source: { source_id: "second" } });
+  await settle();
+  await page.moveOn("source-1");
+  page.underWay("PUT", "/sources/second/schedule").refuse(new Error("no reply"));
+  await settle();
+  frequency.value = "manual";
+  await page.submit(form);
+  const retry = page.underWay("PUT", "/sources/second/schedule");
+  assert.deepEqual(retry.body, { mode: "manual" });
+  assert.equal(page.sent.length, 5, "two registrations and only one extra schedule write");
+  retry.answer({});
+  await settle();
+  assert.equal(query.value, "");
 });
 
 function sourceSettings() {
@@ -319,23 +339,32 @@ test("preview and enable use the person's condition alone and reuse one rule", a
   const natural = new Node("button", { "data-feed-rule-mode": "natural" }), preview = new Node("button", { "data-feed-rule-preview-run": "" });
   const instructions = "收集所有退款申请\n  包括已经办完的", field = new Node("textarea", { "data-feed-rule-instructions": "" });
   const save = new Node("button", { "data-feed-out-rule-create": "" }), calls: [string, unknown][] = [];
-  const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, save]);
+  let key = "refunds";
+  const result = new Node("section", { "data-feed-rule-preview": "" });
+  const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, result, save]);
   const page = await feedPage(t, [new Node("section", { "data-feed-out-rules": "source-1" }, [editor])], async ({ capability_id }, body) => {
     calls.push([capability_id, body]);
-    return { function: { id: "r1", function_key: "refunds", last_preview: { outcome: "ok", holds: true } } };
+    return { function: { id: "r1", function_key: key } };
   });
   await page.click(natural); field.value = instructions;
   await page.click(preview);
   page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "已退款", input: "退款申请已办完" }] });
   await settle();
+  const trial = page.underWay("POST", "/out-rules/preview-judgment");
+  const judgment = { capability_id: "functions.rule.refunds", provider_id: "system.functions" };
+  assert.deepEqual(trial.body, { item_id: "a", judgment });
+  trial.answer({ status: "ok", suggested_behavior_ids: ["inbox.admit"] });
+  await settle();
+  assert.equal(result.querySelector("[data-match]")?.dataset.match, "true");
+  key = "returns"; // Renamed in Settings after the trial.
   await page.click(save);
+  assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, { ...judgment, capability_id: "functions.rule.returns" });
   assert.equal(calls[0]?.[0], "functions.authoring.create");
   assert.deepEqual(calls.slice(1), [
     ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
       subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" } } }],
-    ["functions.authoring.preview", { id: "r1", input: "退款申请已办完" }],
+    ["functions.authoring.get", { id: "r1" }],
   ]);
-  assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, { capability_id: "functions.rule.refunds", provider_id: "system.functions" });
 });
 
 test("running the rules over a source's messages goes through every page after the person moved on", async t => {

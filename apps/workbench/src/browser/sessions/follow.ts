@@ -17,8 +17,8 @@ interface Options {
   scope(): SessionScopeWithMeta | null;
   /** The person changed something the list shows. */
   changed(): Promise<void>;
-  /** Time to see whether anything is new. */
-  look(): Promise<void>;
+  /** Time to see whether anything is new; returning false skips the follow-up status read. */
+  look(): Promise<boolean | void>;
   showUnfiled(): void;
   readonly signal?: AbortSignal;
 }
@@ -105,7 +105,7 @@ export function createSessionFollow({ el, projectId, shown, scope, changed, look
   }, { signal });
   const timer = window.setInterval(() => {
     if (document.visibilityState !== "visible" || !el.isConnected || el.closest("[data-surface-pool]") || !view?.following || busy) return;
-    void look().then(refresh);
+    void look().then(ok => { if (ok !== false) return refresh(); });
   }, LOOK_EVERY_MS);
   signal?.addEventListener("abort", () => window.clearInterval(timer));
   return { refresh, paint, following: () => view?.following === true };

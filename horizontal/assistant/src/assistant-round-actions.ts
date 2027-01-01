@@ -7,7 +7,7 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, isSubjectReader, readsWithout, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultKind, isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, wasSetOffByItself, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, isSubjectReader, readsWithout, type ActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { actionKey, directEligible } from "./change-undos.js";
@@ -229,6 +229,7 @@ export function assistantRoundActions(
 export interface RoundAnswers {
   asksEachTime(view: ActionView): boolean;
   runsUnasked(view: ActionView): boolean;
+  hold?(view: ActionView, includeConfirmation?: boolean): () => void;
 }
 const runsUnasked = (answers: RoundAnswers | undefined) => (view: ActionView): boolean => answers?.runsUnasked(view) ?? true;
 
@@ -397,9 +398,11 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   const undo = automaticPolicy && view.action.undo;
   const undoRef = undo ? { capability_id: undo.capability_id, provider_id: action.provider_id } : undefined;
   const related = undoRef ? (knownViews.get(actionKey(undoRef)) ?? await lookupOne(undoRef, validate, sessionId)) : undefined;
-  const policy = holdActionPolicy?.(actionKey(action), automaticPolicy === "reversible");
-  const confirmation = holdActionPolicy?.(actionKey(action), true);
-  const undoPolicy = related && holdActionPolicy?.(actionKey(actionReferenceOf(related)));
+  const hold = (target: ActionView, includeConfirmation = false) =>
+    answers?.hold ? answers.hold(target, includeConfirmation) : holdActionPolicy?.(actionKey(actionReferenceOf(target)), includeConfirmation);
+  const policy = hold(view, automaticPolicy === "reversible");
+  const confirmation = hold(view, true);
+  const undoPolicy = related && hold(related);
   const assertEnabled = () => {
     policy?.(); undoPolicy?.();
     if (accepted([view], caller).length !== 1 || related && accepted([related], caller).length !== 1)
@@ -474,6 +477,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   const account_visible = view?.action.account || action.capability_id === CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID
     ? await accountChoice.visibility(supplemented) : undefined;
   const call = accountChoice(action, input, () => service().invoke({ ...caller, account_visible, reviewed_account: review?.reviewedAccount,
+    ...(review !== undefined && !wasSetOffByItself(caller.pieces_of_work) ? { asks_person: true as const } : {}),
     ...(holdRead && caller.skill_round ? { skill_round: { ...caller.skill_round, hold_read: holdRead } } : {}),
     ...(memorySelection ? { memory_context_selection: memorySelection } : {}), assert_authority_current: assertCurrent }, action, input), supplemented);
   observeUnsettledCommand(view, call, signal, unsettled, step);

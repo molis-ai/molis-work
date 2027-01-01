@@ -75,14 +75,11 @@ export function createSideToolSocket<ClientMessage, ServerMessage extends { type
     retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const sendPayload = (payload: string) => {
-    if (socket && socket.readyState === 1 && ready) socket.send(payload);
+    if (!socket || socket.readyState !== 1 || !ready) return false;
+    try { socket.send(payload); return true; }
+    catch { socket.close(); return false; }
   };
-  /** Whether it was sent: while the connection is being made again nothing is. */
-  const sendRaw = (message: ClientMessage): boolean => {
-    if (socket?.readyState !== 1 || !ready) return false;
-    socket.send(JSON.stringify(message));
-    return true;
-  };
+  const sendRaw = (message: ClientMessage) => sendPayload(JSON.stringify(message));
   const connect = () => {
     if (socket) return;
     clearTimeout(retryTimer);
@@ -135,9 +132,49 @@ export function createSideToolSocket<ClientMessage, ServerMessage extends { type
   return {
     sendPayload,
     sendRaw,
+    reconnect: () => socket?.close(),
     connect,
     syncVisibility,
     isReady: () => ready,
     isConnected: () => ready && socket?.readyState === 1,
+  };
+}
+
+/** Control changes have no separate receipt. Only a fresh state for this view can confirm one.
+ * Never replay a press after reconnecting, even if the previous answer was lost. */
+export function controlTransfer(
+  buttons: () => Iterable<HTMLButtonElement>, line: () => HTMLElement | null, reconnect: () => void,
+) {
+  type Action = "takeover" | "handback";
+  let known = false, pending: Action | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+  const paint = () => {
+    for (const button of buttons()) {
+      button.disabled = !known || !!pending;
+      if (pending) button.setAttribute("aria-busy", "true"); else button.removeAttribute("aria-busy");
+    }
+    const node = line();
+    if (node && (!known || pending)) node.textContent = !known ? globalThis.t.text("workbench.side-panel.control-lost")
+      : pending === "takeover" ? globalThis.t.text("workbench.side-panel.taking") : globalThis.t.text("workbench.side-panel.returning");
+  };
+  const clear = () => { clearTimeout(timer); pending = undefined; };
+  const lost = () => { known = false; clear(); paint(); };
+  return {
+    lost, paint,
+    rejected() { clear(); paint(); },
+    state(mode: string, waiting = false) {
+      known = true;
+      const handed = pending === "handback" && (mode === "assistant" || mode === "idle" || mode === "person" && !waiting);
+      if (handed || pending === "takeover" && mode === "taken-over") clear();
+      paint();
+      return handed;
+    },
+    press(action: Action, send: () => boolean): boolean {
+      if (!known || pending) return false;
+      if (!send()) { lost(); return false; }
+      pending = action;
+      paint();
+      timer = setTimeout(() => { lost(); reconnect(); }, 12_000);
+      return true;
+    },
   };
 }

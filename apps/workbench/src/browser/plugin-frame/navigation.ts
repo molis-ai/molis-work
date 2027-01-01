@@ -425,7 +425,10 @@ export function frameContext(
       if (!current || current.id !== message.choice || !["prepare", "run"].includes(message.operation)) throw new Error("Choice expired");
       const callback = current.value[message.operation];
       if (typeof callback !== "function") throw new Error("Choice unavailable");
-      const value = await (current.pending[message.operation] ??= callback({ signal: scope.signal, page_id: pageId }));
+      const value = await (current.pending[message.operation] ??= callback({ signal: scope.signal, page_id: pageId }).catch(error => {
+        if (message.operation === "run") delete current.pending.run;
+        throw error;
+      }));
       scope.assertCurrent();
       if (chosen !== current) throw new Error("Choice expired");
       send({ type: "context-result", id: message.id, value });

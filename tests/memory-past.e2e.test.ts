@@ -139,7 +139,13 @@ test("what was not looked through is said, each with what can be done about it; 
   await click(`${PAGE} [data-memory-act="past-part"][data-memory-arg="outside"]`);
   await waitFor(`${lines}.at(-1) === "这台电脑上没有 Grok 的对话"`);
   assert.match(await evaluate<string>(text(`${PAGE} .memory-none`)), /到这里还没有找到/u, "not said to be nowhere while some was not looked through");
+  await type("幕布尺寸");
+  const searched = 'past.asked.filter(one => one.query === "幕布尺寸").map(one => one.from)';
+  await waitFor(`${searched}.length && ${lines}.at(-1) === "这台电脑上没有 Grok 的对话"`);
+  assert.deepEqual(await evaluate(searched), ["outside"]);
   await click(`${PAGE} [data-memory-act="past-part"][data-memory-arg=""]`);
+  await waitFor(`${rows}.length === 1 && ${lines}.length === 5`);
+  assert.deepEqual(await evaluate(searched), ["outside", "molis"]);
 
   // Going on keeps the keyboard, brings only what is new, and ends on the last of it.
   await evaluate("past.hold = true");

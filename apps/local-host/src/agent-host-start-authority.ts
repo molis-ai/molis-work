@@ -15,7 +15,7 @@ import {
   type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, WORK_RECORDS_READ_PERMISSION, type CallPrincipal, type PermissionGrantQuery, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ALL_PLUGINS_SUBJECT_KEY, capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, WORK_RECORDS_READ_PERMISSION, type CallPrincipal, type PermissionGrantQuery, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -144,7 +144,8 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
 
 /** Under what the person ticks the projects the personal space may read (`personal-access-http.ts`), and what is ticked now. */
 const PERSONAL_TICKS = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}` };
-const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }) => service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect: "allow" }).map(({ capability: tick }) => tick);
+const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }, effect: "allow" | "deny" = "allow") =>
+  service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect }).map(({ capability: tick }) => tick);
 
 /** What the person's own content is read by whatever a catalog holds: their project's files, conversations in other AI tools, work records and connected accounts. */
 const PERSONS_OWN = [WORKSPACE_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, WORK_RECORDS_READ_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION] as const;
@@ -153,13 +154,27 @@ const readsBy = (service: Pick<UnifiedPermissionService, "check" | "holdsService
   permission === PLUGIN_CONNECTIONS_PERMISSION || permission === WORK_RECORDS_READ_PERMISSION
     ? service.holdsService({ plugin_uuid, space, permission, effect: permission === PLUGIN_CONNECTIONS_PERMISSION ? "external_send" : "read" }) : declaredAndHeld(service, plugin_uuid, space, [permission]);
 
+/** Whether a plugin the briefing is done for is still enabled in `space` now (catalog reach when bound, else UPS enabled check). */
+const pluginReachable = (host: Partial<Pick<MolisWorkLocalHost, "currentProjectPluginReach">>, service: Pick<UnifiedPermissionService, "check">, plugin: string, space: string): boolean => {
+  const reach = host.currentProjectPluginReach?.(space);
+  if (reach) return reach(plugin) === true;
+  return service.check({
+    scope: { kind: "partition", partitionId: space }, subject: { kind: "plugin", pluginUuid: plugin },
+    caller: { principal: { kind: "plugin", plugin_uuid: plugin }, project_id: space },
+    capability: capability.action("assistant.scheduled.run"), effect: "read",
+  }).verdict !== "deny";
+};
+
 /** Whether all of `by` stands now, for the plugin and for those it had the round done for: what a round of an earlier Host read by, whose take-backs in between nobody counted. */
-export function stillReadsBy({ permissions }: Pick<MolisWorkLocalHost, "permissions">, plugin: string, others: readonly string[], projectId: string, by: Omit<RoundReadsBy, "over">): boolean {
-  const service = permissions?.service;
+export function stillReadsBy(host: Pick<MolisWorkLocalHost, "permissions"> & Partial<Pick<MolisWorkLocalHost, "currentProjectPluginReach">>, plugin: string, others: readonly string[], projectId: string, by: Omit<RoundReadsBy, "over">): boolean {
+  const service = host.permissions?.service;
   if (!service) return false;
   const ticks = by.ticks.length ? new Set(personalSpaceTicks(service)) : undefined;
-  return by.permissions.every(permission => declaredAndHeld(service, plugin, projectId, [permission])) && by.ticks.every(tick => ticks!.has(tick))
-    && others.every(other => (by.shared ?? []).every(permission => readsBy(service, other, projectId, permission)));
+  const initialDenies = projectId === PERSONAL_SPACE_PROJECT_ID ? new Set(by.denies ?? []) : undefined;
+  const noNewDeny = !initialDenies || personalSpaceTicks(service, "deny").every(denied => initialDenies.has(denied));
+  return pluginReachable(host, service, plugin, projectId)
+    && by.permissions.every(permission => readsBy(service, plugin, projectId, permission)) && by.ticks.every(tick => ticks!.has(tick)) && noNewDeny
+    && others.every(other => pluginReachable(host, service, other, projectId) && (by.shared ?? []).every(permission => readsBy(service, other, projectId, permission)));
 }
 
 /**
@@ -168,13 +183,13 @@ export function stillReadsBy({ permissions }: Pick<MolisWorkLocalHost, "permissi
  * is left alone (`given.without`); anything they read by that was taken back since it was asked for ends the hand-in, also when it was given again
  * meanwhile, and so does the plugin's own end (C-09).
  */
-export async function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient" | "permissions" | "lifecycle">, runtimeId: string,
+export async function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient" | "permissions" | "lifecycle"> & Partial<Pick<MolisWorkLocalHost, "currentProjectPluginReach" | "projectPluginReach" | "assistantStore">>, runtimeId: string,
   owner: HostPluginCaller, project: LocalHostProjectReference, asked: { readonly action: string; readonly input?: Readonly<Record<string, unknown>> }, given: { readonly plugins: readonly string[]; readonly without: readonly string[] }) {
   const service = localHost.permissions?.service, space = project.project_id;
   if (!service) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "common.error.unavailable" });
   const epoch = service.revocationEpoch(), call_id = currentCallId() ?? newCallId(), subjectOf = (plugin_uuid: string) => subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid }));
-  const scopes = [permissionScopeKey({ kind: "home" }), permissionScopeKey({ kind: "partition", partitionId: space })];
-  const holds = (permission: string) => declaredAndHeld(service, owner.plugin_id, space, [permission]);
+  const homeScope = permissionScopeKey({ kind: "home" }), scopes = [homeScope, permissionScopeKey({ kind: "partition", partitionId: space })];
+  const holds = (permission: string) => readsBy(service, owner.plugin_id, space, permission);
   // One given during the round counts too: it reads by that from then on.
   const declared = owner.declaration.manifest.permissions.map(({ permission }) => permission), held = declared.filter(holds);
   const actorOf = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ ...(given.plugins.length ? { answers_plugins: given.plugins } : {}), actor_id: `agent:${runtimeId}`, call_id, project_id: space, audience: "agent", principal: { kind: "plugin", plugin_uuid: owner.plugin_id }, permissions: [], locale: currentCallLocale(owner), ...more });
@@ -183,10 +198,13 @@ export async function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "
   const own = declared.filter(permission => named.has(permission) && !given.without.includes(permission)), shared = own.filter(permission => given.plugins.every(other => readsBy(service, other, space, permission)));
   const without = [...new Set([...given.without, ...own.filter(permission => !shared.includes(permission))])];
   // In the personal space it reads the projects the person ticked: one they untick ends the report as well, whichever it was reading and whenever they ticked it.
-  const personal = space === PERSONAL_SPACE_PROJECT_ID, ticked = personal ? personalSpaceTicks(service) : [];
-  const revoked = (plugin: string, permissions: readonly string[]) => permissions.some(permission => scopes.some(scope => service.revokedSince(epoch, scope, subjectOf(plugin), capability.service(permission))));
+  const personal = space === PERSONAL_SPACE_PROJECT_ID, ticked = personal ? personalSpaceTicks(service) : [], denied = personal ? personalSpaceTicks(service, "deny") : [];
+  const revoked = (plugin: string, permissions: readonly string[]) => permissions.some(permission =>
+    scopes.some(scope => service.revokedSince(epoch, scope, subjectOf(plugin), capability.service(permission)))
+    || (permission === WORK_RECORDS_READ_PERMISSION && (service.revokedSince(epoch, homeScope, subjectOf(plugin), capability.pluginContext)
+      || service.revokedSince(epoch, homeScope, ALL_PLUGINS_SUBJECT_KEY, capability.pluginContext))));
   const takenBack = () => localHost.permissions?.service !== service || held.some(permission => !holds(permission)) || revoked(owner.plugin_id, declared)
-    || given.plugins.some(other => shared.some(permission => !readsBy(service, other, space, permission)) || revoked(other, shared))
+    || given.plugins.some(other => !pluginReachable(localHost, service, other, space) || shared.some(permission => !readsBy(service, other, space, permission)) || revoked(other, shared))
     || personal && service.revokedSince(epoch, PERSONAL_TICKS.scopeKey, PERSONAL_TICKS.subjectKey, { prefix: "space:" });
   const stands = () => {
     owner.assertActive();
@@ -195,12 +213,31 @@ export async function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "
       throw new ActionError("actions.forbidden", "A permission was taken back from the plugin during the round", { text_key: "common.error.forbidden" });
   };
   const bind = async ({ session_id }: { readonly session_id: string }) => {
-    const actor = actorOf({ audit_actor_id: `agent:${runtimeId}:${session_id}`, runtime_session_id: session_id, assert_authority_current: stands, ...(without.length ? { reads_without: without } : {}) });
+    const standsHere = () => {
+      stands();
+      if (localHost.assistantStore?.().ofSession(LOCAL_PERSON_ACTOR_ID, session_id)?.hands_in?.over === true) {
+        throw new ActionError("actions.forbidden", "A permission was taken back from the plugin during the round", { text_key: "common.error.forbidden" });
+      }
+    };
+    const actor = actorOf({ audit_actor_id: `agent:${runtimeId}:${session_id}`, runtime_session_id: session_id, assert_authority_current: standsHere, ...(without.length ? { reads_without: without } : {}) });
     const view = (await localHost.inspectActions(actor, project)).find(one => one.capability_id === asked.action && one.provider.plugin_install_id === owner.install_id);
     if (!view) throw new ActionError("actions.forbidden", "Report action is not one of the plugin's own", { text_key: "common.error.forbidden" });
-    return bindRoundReport(localHost, owner, project, actor, { reference: actionReferenceOf(view), ...(asked.input ? { input: structuredClone(asked.input) } : {}), beforeEffect: async () => stands(), assertCurrent: stands, accept: () => {} });
+    return bindRoundReport(localHost, owner, project, actor, {
+      reference: actionReferenceOf(view), ...(asked.input ? { input: structuredClone(asked.input) } : {}),
+      beforeEffect: async () => {
+        standsHere();
+        if (given.plugins.length && localHost.projectPluginReach) {
+          const reach = await localHost.projectPluginReach(space);
+          if (given.plugins.some(other => reach(other) !== true)) {
+            throw new ActionError("actions.forbidden", "A permission was taken back from the plugin during the round", { text_key: "common.error.forbidden" });
+          }
+        }
+        standsHere();
+      },
+      assertCurrent: standsHere, accept: () => {},
+    });
   };
-  return { bind, takenBack, without, reads_by: { permissions: held, ticks: ticked, ...(shared.length ? { shared } : {}) } };
+  return { bind, takenBack, without, reads_by: { permissions: held, ticks: ticked, ...(denied.length ? { denies: denied } : {}), ...(shared.length ? { shared } : {}) } };
 }
 
 /**
@@ -382,7 +419,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
     // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
     let autoChars: number | undefined;
     // What it finds, checks and puts before the person includes what must be asked each time (C-08); only the call the person approved runs it.
-    const asks = narrowed ? {} : { asks_person: true as const };
+    const asks = narrowed || wasSetOffByItself(forWork.pieces_of_work) ? {} : { asks_person: true as const };
     const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
       actor_id: `agent:${runtimeId}`, call_id: callId,
       project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...forWork,

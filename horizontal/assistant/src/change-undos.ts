@@ -1,7 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible, undoesHere } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionStep, AgentCapabilityWords, CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
@@ -80,8 +80,7 @@ export function directEligible(view: ActionView, offered: readonly ActionView[],
   if (!undo) return true;
   return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available && undoesHere(row));
 }
-/** An undo that changes something here and nothing else: it sends nothing out, deletes nothing for good and runs no program. */
-export const undoesHere = ({ action: { effect } }: Pick<ActionView, "action">): boolean => effect !== "exec" && !isIrreversible(effect);
+export { undoesHere };
 
 /** The change as its record names it: the action, and its title as the person reads it. */
 export function changeIdentity(view: Omit<ActionView, "availability">) {

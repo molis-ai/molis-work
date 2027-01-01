@@ -1,6 +1,6 @@
 export { CapabilityRegistry, registeredActionMetadata, registeredOneActionMetadata, sampleRetainedActionDirectoryAsync, type ActionSelection, type CapabilityHandler, type RegisteredActionMetadata, type RetainedActionDirectory } from "./capability-registry.js";
 export { SYSTEM_IDENTITY_REASON, actionDirectoryLookup, inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, outsideDirectoryPass, providerReplaced, referenceError, rememberInDirectoryPass, requireResolvedAction, resolutionAvailability, resolutionError, resolveAction, type ActionCandidate, type ActionResolution, type ActionResolutionReference, type ActionResolutionSource } from "./action-resolution.js";
-export { callerSees, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, pluginPrincipalCall, withTrustedDecision } from "./action-execution-context.js";
+export { callerAskedPerson, callerSees, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, pluginPrincipalCall, withTrustedDecision } from "./action-execution-context.js";
 export { subjectOfferChoices, subjectOfferChoiceKey, judgmentRecommendationKeys, subjectOfferMismatch, judgmentMismatchUnavailable, type SubjectOfferChoiceView } from "./subject-offer-choices.js";
 export { ActionService } from "./action-service.js";
 export { SYSTEM_JUDGMENT_USE_REASON, type RegisteredJudgmentUses } from "./action-service-access.js";

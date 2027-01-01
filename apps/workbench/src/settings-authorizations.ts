@@ -135,7 +135,7 @@ function renderCommandTierSection(): string {
       control: `<span id="command-tier-sandbox"><span data-authorization-tier-sandbox="present" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-present"), state: "connected", tone: "done" })}</span><span data-authorization-tier-sandbox="missing" hidden>${renderStatusMark({ label: uiText.text("workbench.authorization.command-tier-sandbox-missing"), state: "unavailable", tone: "blocked" })}</span></span>`,
     })}
     ${renderUnsandboxedConsent()}
-    <p class="mw-settings-section__note up-tier-foot"><span data-authorization-tier-set hidden></span><span>${text("workbench.authorization.command-tier-back")}</span><span>${text("workbench.authorization.command-tier-stricter")}</span></p>`,
+    <p class="mw-settings-section__note up-tier-foot"><span data-authorization-tier-set hidden></span><span>${text("workbench.authorization.command-tier-back")}</span></p>`,
   })}</div>`;
 }
 

@@ -3,9 +3,9 @@ import { artifactReadCallers } from "./plugin-callers.js";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, delegationPersonEntry, requireSynchronous, withControlChecks, withPluginWork, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, delegationPersonEntry, requireSynchronous, wasSetOffByItself, withControlChecks, withPluginWork, type ActionView, type ActionCallContext, type ActionClient, type ActionReference, type ExactActionReference, type RetainedActionAuthority, serviceOutcomeUnknown } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, callerAskedPerson, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, enclosingPluginsOf, forModelOf, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
@@ -53,6 +53,7 @@ function sameDelegationPrincipal(a: DelegatingScope, b: DelegatingScope, pluginU
   if (!isDeepStrictEqual(ca.judgment_use, cb.judgment_use)) return false;
   if (!isDeepStrictEqual(ca.allowed_effects, cb.allowed_effects)) return false;
   if (delegationPersonEntry(ca, a.source?.direct_person_entry === true) !== delegationPersonEntry(cb, b.source?.direct_person_entry === true)) return false;
+  if (callerAskedPerson(ca) !== callerAskedPerson(cb) || wasSetOffByItself(ca.pieces_of_work) !== wasSetOffByItself(cb.pieces_of_work)) return false;
   if (!isDeepStrictEqual(enclosingPluginsOf(ca, pluginUuid), enclosingPluginsOf(cb, pluginUuid))) return false;
   if (!isDeepStrictEqual(ca.answers_plugins, cb.answers_plugins) || !isDeepStrictEqual(ca.reads_without, cb.reads_without) || ca.person_only !== cb.person_only) return false;
   if (!ca.permissions.every(permission => cb.permissions.includes(permission))) return false;
@@ -152,6 +153,7 @@ function buildDelegatedBase(scope: DelegatingScope, manifest: PluginManifest, pl
     ...forModelOf(original),
     delegated_audience: original.audience,
     delegated_from_person: delegationPersonEntry(original, scope.source?.direct_person_entry === true),
+    ...(callerAskedPerson(original) && !wasSetOffByItself(original.pieces_of_work) ? { delegated_asks_person: true as const } : {}),
     ...(scope.source ? { delegated_action: scope.source } : {}),
   };
   return { original, inherited, base, retain: plugin ? undefined : ({ audience: "workflow" as const }) };

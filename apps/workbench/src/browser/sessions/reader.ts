@@ -24,6 +24,7 @@ interface Reader {
   readonly detailEl: HTMLElement;
   detail: DetailViewState | null;
   detailSeq: number;
+  sourceRead?: symbol;
   rows: ExternalSessionRow[];
   pageCursors: Array<string | null>;
   total: number;
@@ -52,13 +53,18 @@ export async function showEntry(ctx: Reader, position: string | null): Promise<s
     const index = ctx.detail?.entries.findIndex(entry => entry.position === position) ?? -1;
     return index < 0 ? null : ctx.detailEl.querySelector<HTMLElement>(".mw-transcript__log")?.children[index] as HTMLElement | undefined ?? null;
   };
+  // A local hit or collapse supersedes the previous source, not a pending page of older messages.
+  const source = ctx.sourceRead = Symbol();
+  ctx.detailEl.querySelector("[data-shown]")?.removeAttribute("data-shown");
   if (position !== null && !node() && ctx.detail) {
-    const seq = ++ctx.detailSeq, next = await sessionsApi.history({ session_key: ctx.detail.row.session_key, from: { around: position } });
-    if (seq !== ctx.detailSeq || !ctx.detail) return "";
-    ctx.detail = { ...ctx.detail, entries: next.entries, olderCursor: next.older_cursor, history: next };
+    const seq = ctx.detailSeq;
+    const next = await sessionsApi.history({ session_key: ctx.detail.row.session_key, from: { around: position } });
+    if (source !== ctx.sourceRead || seq !== ctx.detailSeq || !ctx.detail) return "";
+    // Only replacing the visible range invalidates its pagination and releases its loading state.
+    ++ctx.detailSeq;
+    ctx.detail = { ...ctx.detail, entries: next.entries, olderCursor: next.older_cursor, history: next, loadingEarlier: false };
     paintReader(ctx);
   }
-  ctx.detailEl.querySelector("[data-shown]")?.removeAttribute("data-shown");
   const found = position === null ? null : node();
   found?.setAttribute("data-shown", "true");
   found?.scrollIntoView({ block: "center" });

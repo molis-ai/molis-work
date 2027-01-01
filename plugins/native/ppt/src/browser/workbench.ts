@@ -68,6 +68,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory">
       ${renderPageHead({ directory: true, title: uiText.text("ppt.directory.name"), actions: renderButton({ label: uiText.text("ppt.action.new"), icon: "plus", variant: "primary", attrs: { "data-ppt-new": "" } }), more: { id: "ppt-page-more", help: true } })}
+      <p class="mw-alert mw-alert--danger" role="alert" data-ppt-open-error hidden></p>
       <div class="mw-empty" data-ppt-empty hidden>
         <span class="mw-empty__mark">${icon("presentation")}</span>
         <strong>${uiText("ppt.empty.title")}</strong>

@@ -455,12 +455,14 @@ function enterGroup(page: WorkflowsPage, group: WorkflowsPage["ui"]["within"]): 
 
 // ── Running ──
 
-async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>): Promise<void> {
-  const { ui } = page, nav = page.nav;
-  if (ui.busy) return;
+async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>, review?: HTMLTextAreaElement): Promise<void> {
+  const { ui, nav } = page, key = review?.dataset.wfRead;
+  if (ui.busy || review?.readOnly) return;
+  if (review) { page.reading = key; review.readOnly = true; }
   ui.busy = true;
   try {
     const answer = await run();
+    if (answer && key && page.reviews.delete(key) && nav !== page.nav) tell(page);
     // A run just started is shown in place of one of before; an answer about that one leaves it on the page.
     if (answer && nav === page.nav) { ui.past &&= answer.run.run_id === ui.run?.run.run_id; ui.run = answer; }
   } catch (error) {
@@ -478,6 +480,8 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
       const read = moved ? await readRun(page, shown.run_id).catch(() => null) : null;
       if (nav === page.nav) ui.run = laterRun(ui.run, read);
     }
+    // Keep just this answer read-only while checking where a lost reply left it.
+    if (key && page.reading === key) page.reading = undefined;
     // Another workflow may be open by now: it can be started again.
     if (ui.flow) { draw(page); readItem(page); }
   }
@@ -535,11 +539,8 @@ function readItem(page: WorkflowsPage): void {
   }, page.failure);
 }
 
-const answer = (page: WorkflowsPage, body: Record<string, unknown>, field?: HTMLTextAreaElement) => act(page, async () => {
-  if (field) { page.reading = field.dataset.wfRead; field.readOnly = true; }
-  try { return await page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body); }
-  finally { page.reading = undefined; }
-});
+const answer = (page: WorkflowsPage, body: Record<string, unknown>, field?: HTMLTextAreaElement) =>
+  act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body), field);
 
 /**
  * Hands the platform the place of a send that waits. The platform reads what would go out, and only the person's press on its card sends (C-08); the

@@ -170,6 +170,9 @@ export class AssistantPermissionTransitions {
     if (this.#permissionTransitions.has(workId)) throw assistantErrors.state("Work lifecycle transition in progress", { key: "workbench.assistant.error.transition" });
   }
 
+  /** Something is being sent into it right now. */
+  takesInput(workId: string): boolean { return this.#permissionInputs.has(workId); }
+
   isArchiving(workId: string): boolean {
     return [...this.#permissionTransitions.get(workId) ?? []].some(entry => entry.kind === "archive");
   }

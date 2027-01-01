@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE, type ProactiveChange, type ProactiveStanding, type ProactiveStart, type ProactiveStatus, type ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -111,6 +113,33 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   assert.ok(!told.includes("从建议开始"), "and none of the page's own words");
   assert.deepEqual(await stands(), []);
   assert.deepEqual((await ask<{ items: { work_id: string; title: string }[] }>("/works")).items.map(work => [work.work_id, work.title.includes("从建议开始")]), [[started.work_id, false]]);
+});
+
+test("117-5 once a later look is over, the runtime keeps nothing of the one before, and its use still counts", { timeout: 120_000 }, async t => {
+  const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
+  const endpoint = await loopbackModel(t, () => reply({ type: "text", text: "没有要说的。" }));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-looks-")));
+  await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], endpoint);
+  const f = await serveHomeRuntime(t, { homeDirectory: home }), project = await f.project("两遍"), store = f.host.assistantStore!(), actor = (await f.host.localPersonContext(project.reference)).actor_id;
+  store.preferences.set(actor, "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }));
+  const gate = store.proactiveGate(actor, () => "Asia/Shanghai"), looks = () => store.list(actor, { archived: "any" }).filter(work => work.look);
+  const look = async () => {
+    assert.deepEqual(await (await f.request(`/projects/${project.project_id}/api/assistant/proactive/arrive`, { method: "POST", body: {} })).json(), { look: true });
+    await until(async () => !gate.underWay().length, "the look is over");
+    return looks().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0]!;
+  };
+  const first = await look(), lifecycle = ensureSystemAgentService(f.host, home).agentHost.adapter("prologue").sessionLifecycle!, ref = (work: { session_id: string | null }) => ({ runtime_id: "prologue", session_id: work.session_id! });
+  assert.ok(await lifecycle.readOwner!(ref(first)));
+  const before = gate.used().tokens;
+  // As if it had been yesterday: the next one needs no change then.
+  const db = new DatabaseSync(join(home, "home", "home.db"));
+  db.exec("PRAGMA busy_timeout=5000"); db.prepare("UPDATE assistant_looks SET day='2026-01-01'").run(); db.close();
+  const second = await look();
+  await until(async () => looks().length === 1, "the earlier conversation is gone");
+  assert.deepEqual([looks()[0]!.work_id, await lifecycle.readOwner!(ref(first)), (await lifecycle.read(ref(second))).view.state], [second.work_id, undefined, "active"]);
+  assert.ok(before && store.usage.of(actor, [first.work_id]).input, "what it used is still counted");
 });
 
 test("117-5 one whose source changed is withdrawn where the person presses Start, and a start that reaches no model leaves nothing behind", { timeout: 120_000 }, async t => {

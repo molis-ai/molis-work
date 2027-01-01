@@ -538,7 +538,7 @@
     "pages.template.published": "已发布到本项目的模板",
     "pages.template.reload": "重新读取列表",
     "pages.template.save": "保存为个人模板",
-    "pages.template.save-lead": "将文档正文保存为模板。在项目中操作时，模板会先保存在项目内，再移至个人空间。",
+    "pages.template.save-lead": "将当前正文保存为个人模板。在项目中保存时，会先在当前项目创建模板，再移至我的工作台。",
     "pages.template.saved-list-failed": "默认模板设置已保存，暂时无法刷新列表。",
     "pages.template.saved-note": "如果要在项目中使用，请前往我的工作台发布。",
     "pages.template.set-default": "设为新建文档的默认模板",

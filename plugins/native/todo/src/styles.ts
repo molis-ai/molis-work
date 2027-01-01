@@ -189,7 +189,7 @@ export const TODO_STYLES = `
   .todo-candidate-editor { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 8px 12px; padding-top: 6px; }
   .todo-candidate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
   .todo-batch-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .todo-review-toggle[hidden] { display: none; }
+  .todo-review-toggle[hidden], .todo-list:has(.todo-review-toggle[aria-pressed="true"]) .mw-page-head__search { display: none; }
   /* A narrow pane (the frame's own width) or a touch screen: actions go under the candidate, the main one spans the row. */
   @container plugin-stage (max-width: 720px) {
     .todo-candidate { grid-template-columns: 32px minmax(0, 1fr); }

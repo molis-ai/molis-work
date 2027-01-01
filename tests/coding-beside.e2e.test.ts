@@ -9,7 +9,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { asideReply } from "./fixtures/background-calls.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_OPEN, CODING_SEND, codingAdd, codingType } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_OPEN, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -270,7 +270,12 @@ test("115-5: where both would change one file the person says which way, over th
   await c.receiver(words("coding.session.new-fork"));
   const ownButton = 'document.querySelector("[data-coding-fork-folder=own]")';
   await right.waitFor(`${ownButton}?.checkVisibility()`, 20_000);
-  await c.page.evaluate(codingAdd("dropdown"));
+  const command = CODING_COMPOSER + " .mw-compose__menu:not([hidden]) [data-composer-command]";
+  await c.page.evaluate(codingType("/"));
+  await c.page.evaluate(codingType("/dropdown"));
+  await c.page.wait(`document.querySelector(${JSON.stringify(command)})?.querySelector(".mw-menu__shortcut")?.textContent.trim() === "/dropdown"`, { timeoutMs: 10_000 });
+  await c.page.click(command);
+  await c.page.wait(`document.querySelector(${JSON.stringify(CODING_COMPOSER + " [data-composer-chip]")})?.textContent.includes("/dropdown")`, { timeoutMs: 10_000 });
   await c.say(file);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);

@@ -118,7 +118,7 @@ const listControls: Command = async (page, button) => {
     return true;
   }
   if (button.matches("[data-todo-done]")) { await page.completeRow(data.todoDone ?? ""); return true; }
-  if (button.matches("[data-todo-search-clear]")) { state.query = el.search.value = ""; state.picked.clear(); await page.load(); el.search.focus(); return true; }
+  if (button.matches("[data-todo-search-clear]")) { state.query = el.search.value = ""; state.picked.clear(); await page.loadList(); el.search.focus(); return true; }
   return false;
 };
 

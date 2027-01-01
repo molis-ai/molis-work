@@ -140,6 +140,20 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
     if (metrics.coarse) assert.ok(metrics.height >= 44, "Touch search height " + measured);
   }
   assert.equal(after.height, before.height);
+  const prefix = "/api/plugins/" + builtinPluginUuid("todo") + "/";
+  const reads: [string, string | null][] = [];
+  const noteRead = ({ url }: { url?: string }) => {
+    if (!url?.includes(prefix)) return;
+    const { pathname, searchParams } = new URL(url, origin);
+    reads.push([pathname.split(prefix)[1]!, searchParams.get("q")]);
+  };
+  browser.server.on("request", noteRead);
+  await type("[data-todo-search]", "放映安排");
+  await waitFor("document.querySelector('[data-todo-search-clear]').checkVisibility()");
+  await click("[data-todo-search-clear]");
+  await waitFor("document.activeElement?.matches('[data-todo-search]') && document.activeElement.value === ''");
+  browser.server.off("request", noteRead);
+  assert.deepEqual(reads, [["items", "放映安排"], ["items", null]]);
   assert.equal(await evaluate("document.querySelector('[data-todo-view=\"all\"]').getAttribute('aria-pressed')"), "true");
   await click('[data-todo-view="today"]');
   await waitFor("document.querySelector('[data-todo-empty-title]').textContent === '今天没有需要处理的待办'");
@@ -763,6 +777,7 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden && document.querySelector('[data-todo-view=review]').textContent.includes('3')");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 3");
+  assert.equal(await evaluate("document.querySelector('[data-todo-search]').checkVisibility()"), false);
   const zh = pageText("zh", "todo"), apply = zh("todo.review.apply-add", { count: 2 });
   assert.equal(await evaluate("document.querySelector('[data-todo-apply]').textContent"), apply);
   const review = String(await evaluate("document.querySelector('[data-todo-review]').textContent"));
@@ -786,6 +801,8 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await waitFor("document.querySelector('[data-todo-ignore-rest]') && !document.querySelector('[data-todo-ignore-rest]').hidden");
   await click("[data-todo-ignore-rest]");
   await waitFor(`document.querySelector('[data-todo-review]').textContent.includes(${JSON.stringify(zh("todo.review.none-title"))})`);
+  await click("[data-todo-view=all]");
+  await waitFor("document.querySelector('[data-todo-search]').checkVisibility() && document.querySelectorAll('[data-todo-row]').length === 2");
   assert.equal(items().length, 2);
 });
 

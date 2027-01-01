@@ -47,7 +47,7 @@ export function listen(page: TodoPage): void {
       if (signal.aborted) return;
       state.query = el.search.value.trim();
       state.picked.clear();
-      void page.load().catch((error: Error) => page.showFailure(error));
+      void page.loadList().catch((error: Error) => page.showFailure(error));
     }, 250);
   }, { signal });
   const editCandidate = (event: Event) => {

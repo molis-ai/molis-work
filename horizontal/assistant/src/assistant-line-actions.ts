@@ -199,9 +199,11 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
     if (!isEvent(work)) return [];
     const paused = stopped(one), active = assistantUnderWay(state) || paused || partsGoing.has(work.work_id);
     const ended = !work.archived && !active, open = own && work.goes_on === true && ended;
-    // The same instant decides both which window gets a finish and where it is shown in that window.
-    const finished = own && ended && work.goes_on === false && work.finished_at !== undefined && (state !== "completed" || work.finished_at > work.updated_at) ? work.finished_at : undefined;
-    const at = finished ?? work.updated_at, completed = state === "completed" || finished !== undefined;
+    // Renaming also moves updated_at. Only a later observed reply supersedes an explicit finish.
+    const finished = own && ended && work.goes_on === false ? work.finished_at : undefined;
+    const reply = state === "completed" ? one.since : undefined;
+    const at = finished && (!reply || finished > reply) ? finished : reply ?? work.updated_at;
+    const completed = state === "completed" || finished !== undefined;
     if (!active && !open && !(completed && window && withinWorkEventWindow(at, window))) return [];
     const done = ended && (open || completed);
     return [{ event_id: work.work_id, ...(state === "completed" && !paused ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: paused ? uiText.text("workbench.assistant-line.steps-left") : state === "completed" ? replied(one.since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",

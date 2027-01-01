@@ -8,6 +8,7 @@ import { mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type WorkLineRead
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, lineOrder, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../horizontal/assistant/dist/assistant-work-line.js";
 import { AssistantOutcomes } from "../horizontal/assistant/dist/assistant-outcomes.js";
+import { assistantTaskTable } from "../horizontal/assistant/dist/assistant-line-actions.js";
 import { directEligible } from "../horizontal/assistant/dist/change-undos.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
@@ -265,6 +266,22 @@ test("122-4 a conversation left open rests by itself only while it is in no work
   await f.call("setFinished", { work_id: work.work_id, finished: true }, f.caller());
   assert.deepEqual(await resting(), []);
   assert.deepEqual(await membership(inside), [false, false], "opened in an item from the start");
+  // Only the owner of conversations opened in an item fails. The events and tasks still answer.
+  f.source.store = { ...f.source.store, list: () => { throw new Error("Conversation ownership unavailable"); } };
+  const partial = await readPersonPath(f.person as never, [], new Date(later.now));
+  assert.deepEqual(partial.issues.map(issue => issue.source.capability_id), [ASSISTANT_CONVERSATION_ACTIONS.ofItems.capability_id]);
+  const assistant = assistantTaskTable(partial, partial.path.resting);
+  assert.deepEqual(assistant.line.resting, []);
+  assert.ok(assistant.unreadable.includes(ASSISTANT_CONVERSATION_ACTIONS.ofItems.action.title));
+  assert.deepEqual(await membership(inside), [false, false]);
+  await assert.rejects(f.person.invoke(mainlineActions.place, { task, to: { kind: "event", subject: conversation(inside) }, window: later }), { code: "mainline.event_unreadable" });
+  assert.deepEqual(background.state.serves.get(task.id), []);
+  const sameDay = await f.person.invoke(mainlineActions.line, { from: "2026-12-24T00:00:00.000Z", to: "2026-12-25T00:00:00.000Z", now: f.source.now().toISOString() }) as WorkLineReadResult;
+  assert.deepEqual(sameDay.events.filter(event => event.subject.id === inside.work_id).map(event => event.left_open), [undefined]);
+  assert.ok(sameDay.events.some(event => event.subject.kind === "homebg_item"));
+  f.source.store = f.store;
+  assert.deepEqual((await readPersonPath(f.person as never, [], new Date(later.now))).issues, []);
+  assert.deepEqual(await membership(inside), [false, false]);
   await f.person.invoke(mainlineItemActions.complete, { item_id: three, completed: true });
   assert.deepEqual(await resting(), []);
   await f.person.invoke(mainlineItemActions.remove, { item_id: three });

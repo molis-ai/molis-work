@@ -321,7 +321,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     } else if (control?.kind === "withdraw") {
       const access = assistantEndControl(this.store, work, caller);
       const beforeEffect = async () => access.beforeEffect();
-      await withdrawInput(work, this.store.rounds(work.work_id), control, {
+      await withdrawInput(work, this.store, control, {
         beforeEffect, assertCurrent: access.assertCurrent,
         executor: () => this.dispatcher.executorOf(work, { control: {
           beforeEffect, assert_authority_current: access.assertCurrent,

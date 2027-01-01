@@ -320,7 +320,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} > ${ROWS}[data-leaving] { position: absolute; pointer-events: none; }
   /* Where only the place the words go to stands over the editor, the next steps share its line: they begin where its tag ends
      instead of taking a line of their own above it. A finger keeps its own taller line, and so does a page that cannot anchor. */
-  @supports (top: anchor(--composer-to top)) {
+  @supports (anchor-name: --x) {
     @media (width > 600px) and (pointer: fine) {
       ${DOCK} { anchor-scope: --composer-to; }
       ${DOCK} ${IN} > .mw-composer__context > .mw-composer__to:only-child { anchor-name: --composer-to; }

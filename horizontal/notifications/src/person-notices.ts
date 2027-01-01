@@ -81,7 +81,10 @@ export class PersonNotices {
   told(space: string | null, key: string): boolean { return this.all.told(PLATFORM, space, key); }
 
   /** Whether something said under this key still stands. */
-  stands(kind: OwnKind, key: string): boolean { return this.all.standing(OWN_KINDS[kind].owner, key).length > 0; }
+  stands(kind: OwnKind, key: string): boolean { return this.standing(kind, key).length > 0; }
+
+  /** What was said of this kind under keys that start so and is not over, what the person put off for later included. */
+  standing(kind: OwnKind, keyPrefix: string): string[] { return this.all.standing(OWN_KINDS[kind].owner, keyPrefix).map(({ key }) => key); }
 
   settle(target: NoticeTarget, state: Exclude<NotificationState, "new">): number {
     return this.all.close("notice_id" in target ? { notification_id: target.notice_id } : { work_id: target.work_id, ...(target.kinds ? { channels: target.kinds } : {}) }, state);

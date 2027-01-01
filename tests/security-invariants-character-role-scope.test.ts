@@ -200,7 +200,8 @@ test("P1-12 read-only looking() delegation wrapper permits native read-only help
   const adapter = {
     readSession: async () => ({ runs: [runRef] }),
     subagents: { list: async () => helpers },
-    collaboration: { boards: {} },
+    // The conversation is a work whose helpers were sent off from the step it still stands on.
+    collaboration: { boards: { read: async () => [{ node_id: "work", session_id: parent.session_id }], sentFrom: () => "work", standing: () => "work" } },
   };
   const scene = {
     plugin_id: "system.assistant",

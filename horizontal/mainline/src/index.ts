@@ -15,7 +15,7 @@ import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type O
 import { codeOf, untilCancelled } from "./sources.js";
 import { belongingTo, checkItemPlacement, inReads, itemLineScope, placeInItem, revertChanges, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { compareCodeUnits, isNonEmptyString as text, isRecord as record } from "@molis-ai/molis-work-contracts/platform/json";
-import { actionReferenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf as referenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference as same } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
 export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, suggestRelation, undoRelation, withdrawRelation } from "./relation-actions.js";
@@ -145,8 +145,6 @@ const lineSources = async (caller: ActionCallContext, client: MainlineClient): P
 };
 
 const isTaskSource = (view: Pick<ActionView, "action" | "operation">) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
-const referenceOf = actionReferenceOf;
-const same = sameActionReference;
 
 /** Whether a page is told less than the provider sent: a task left out, or one whose place to open was not one. */
 const partlyRead = (output: unknown, rows: readonly SourceTaskRow[]): boolean => {

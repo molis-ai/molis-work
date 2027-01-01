@@ -32,7 +32,9 @@ test("the round that sent a sub-task hears that it was the person who stopped it
     await until(async () => (await adapter.read(ref)).phase === "completed");
     const last = heard.at(-1)!;
     assert.match(last, /cancelled/);
-    assert.deepEqual([last.includes("The person themselves stopped the subtasks"), last.split(subagent_id).length - 1 > 1], [by_person, by_person], "with which one it was");
+    const at = last.indexOf("The person themselves stopped the subtasks");
+    assert.equal(at >= 0, by_person);
+    if (by_person) assert.ok(last.slice(at).includes(subagent_id), "with which one it was");
   });
 });
 

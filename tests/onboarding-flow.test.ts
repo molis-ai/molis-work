@@ -43,7 +43,10 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
         said.push(message.text);
         const { pick: _dropped, ...rest } = host;
         talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: message.text, phase: "completed", turns: [], awaiting_input: [] }] };
-        return host = { ...rest, wish: message.purpose ? message.text.trim() : host.wish, phase: "arranging", arrangement: { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
+        const wish = message.purpose ? message.text.trim() : host.wish;
+        const arrangement: NonNullable<Journey["arrangement"]> = { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work" };
+        if (wish !== arrangement.wish) arrangement.proposal = null;
+        return host = { ...rest, wish, phase: "arranging", arrangement };
       };
       return send ? send(message, accept) : accept();
     }
@@ -226,6 +229,8 @@ test("118-3 the same scene proposed again opens again, with what the person chan
   assert.deepEqual([again.page.at, round.said], ["talk", ["写代码", "写代码，不用推送", "给同事看", "写代码"]]);
   const pending = round.open(); await pending.flow.load();
   assert.equal(pending.page.at, "talk", "a reply without a new proposal must not reopen the previous one");
+  await pending.flow.back(); pending.selection.journey!.wish = "写代码，不用推送"; await pending.flow.begin();
+  assert.equal(round.said.at(-1), "写代码，不用推送");
 });
 
 test("118-3 going back from a scene to one's own words leaves the scene behind, with materials read or not", async t => {

@@ -247,7 +247,9 @@ export function proposalOf({ pick, wish, arrangement }: ContextJourney): Arrange
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
   const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: item.reason ?? words(item.failure) }));
-  return { ...journey, wish: journey.wish ?? journey.arrangement?.wish, error: journey.failure ? words(journey.failure) : null,
+  const { arrangement } = journey;
+  return { ...journey, wish: journey.wish ?? arrangement?.wish,
+    arrangement: arrangement && { ...arrangement, proposal: proposalOf(journey) }, error: journey.failure ? words(journey.failure) : null,
     sources: journey.sources.map(source => ({ ...source,
       ...(source.failure && { error: words(source.failure) }),
       ...(source.files?.some(file => file.failure) && {

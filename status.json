@@ -1,6 +1,6 @@
 {
-  "revision": "fba5c048e5088426f6f42d072ad7fd4ea6c4632b",
-  "generatedAt": "2027-01-01T00:20:56Z",
+  "revision": "7c19f398bdbe179d3d0eea87a87639d29f00f8c9",
+  "generatedAt": "2027-01-01T00:27:10Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9193,7 +9193,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fba5c048e5088426f6f42d072ad7fd4ea6c4632b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7c19f398bdbe179d3d0eea87a87639d29f00f8c9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10194,28 +10194,12 @@
       "title": "对话中补充、撤回和停止，省掉重复的进度读取"
     },
     {
-      "number": 4914,
-      "title": "初次使用 · 重试找回原消息的结果，保留后来补充的要求"
-    },
-    {
-      "number": 4915,
-      "title": "对话交接 · 回到原项目再并行，沿用本人选的要点和原文范围"
-    },
-    {
       "number": 4917,
       "title": "助理 · 回答追问和打开指定轮次的附件时少读整段历史"
     },
     {
-      "number": 4918,
-      "title": "选中文字保存时保留原来的空行和缩进"
-    },
-    {
       "number": 4919,
       "title": "助理测试 · 11 处复用现有流式回复，保留角色先答后派的顺序"
-    },
-    {
-      "number": 4920,
-      "title": "导入在线文档 · 重试保留本人选择的来源和账号"
     },
     {
       "number": 4921,
@@ -10252,6 +10236,10 @@
     {
       "number": 4930,
       "title": "首次设置和首页直接从可见列表数项目，省去第二次遍历项目库"
+    },
+    {
+      "number": 4931,
+      "title": "工作流里逐封核对草稿，切回前一封时保留手改的内容"
     }
   ]
 }

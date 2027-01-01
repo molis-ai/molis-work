@@ -148,8 +148,11 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     return authority;
   };
   let status: TeamSpaceStatus | undefined;
+  let observedStatus: TeamSpaceStatus | null | undefined;
   try {
-    status = await current().readStatus();
+    const active = current();
+    observedStatus = active.currentStatus?.();
+    status = await active.readStatus();
     current();
   } catch {
     status = undefined;
@@ -162,8 +165,11 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     if (!allows(ability, options)) throw teamPolicyDenied();
     try {
       const active = current();
-      if (active.currentStatus && !allowsTeamAbility(active.currentStatus(), teamId, ability, options)) {
-        throw teamPolicyDenied();
+      if (active.currentStatus) {
+        const live = active.currentStatus();
+        if (live !== observedStatus && !allowsTeamAbility(live, teamId, ability, options)) {
+          throw teamPolicyDenied();
+        }
       }
     } catch { throw teamPolicyDenied(); }
   }

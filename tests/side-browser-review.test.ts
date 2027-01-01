@@ -421,6 +421,16 @@ test("P2-3①: revoking operate:local-page invalidates an already-matched local_
     { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" },
     "holdForRun.assertCurrent must also re-check operate:local-page",
   );
+  // Decision 138: disabling operate:local-page asks on the next step without aborting an already-running round,
+  // whereas switching the project tier to cautious still invalidates assertRoundCurrent.
+  held.assertRoundCurrent();
+  await permissions.setProjectTrustTier({ ...person, project_id: "proj-1" }, "proj-1", "cautious");
+  assert.throws(
+    () => held.assertRoundCurrent(),
+    { code: "agent.review_not_permitted" },
+    "turning project cautious must still invalidate holdForRun.assertRoundCurrent",
+  );
+  await permissions.setProjectTrustTier({ ...person, project_id: "proj-1" }, "proj-1", "workspace-auto");
   queue.close();
 
   // Also test the stored workspaceAuto grant branch (when decision.grantId is present).

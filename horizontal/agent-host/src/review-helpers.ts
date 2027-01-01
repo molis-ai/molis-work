@@ -353,13 +353,15 @@ export function assertGrantCurrent(permissions: UnifiedPermissionService, check:
   }
 }
 
-export function assertRuleCurrent(permissions: UnifiedPermissionService, source: PolicySource, check: PermissionCheckRequest): void {
+export function assertRuleCurrent(permissions: UnifiedPermissionService, source: PolicySource, check: PermissionCheckRequest, options?: { readonly round?: boolean }): void {
   if (source.owner === "agent.folder-write") {
     if (!isFolderWritable(permissions, check)) throw agentErrors.review_not_permitted("Read-only folder no longer allows automatic writes", { key: "workbench.agent-review.error.folder-read-only" });
     return;
   }
   if (source.owner !== "agent.workspace-tier") return assertGrantCurrent(permissions, check, source.id);
-  if (check.capability === capability.exec("local-page") && localPagesAsked(permissions, check.caller)) {
+  // `operate:local-page` is `isAskedEachUse`: a flip before a step commits blocks that step, while
+  // later model dispatches of an already-started round rest only on `workspace-auto` (Decision 138).
+  if (!options?.round && check.capability === capability.exec("local-page") && localPagesAsked(permissions, check.caller)) {
     throw agentErrors.review_not_permitted("Local pages now require confirmation on every step", { key: "workbench.agent-review.error.automatic-off" });
   }
   const decision = permissions.check(check);

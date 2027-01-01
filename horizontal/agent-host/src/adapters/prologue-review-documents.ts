@@ -440,7 +440,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       const held = queue.holdForRun(source, request, permission, alone ? async () => {} : run.stop);
       // For the same reason the round's later requests do not lean on its allow: it is asked about again before each use.
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },
-        activate: () => { if (!alone) run.usePolicy!(source.id, held.assertCurrent); }, release: held.release };
+        activate: () => { if (!alone) run.usePolicy!(source.id, held.assertRoundCurrent); }, release: held.release };
     },
     // The decision and its source are already saved together in the decision store; the person's refusal is handed to the round.
     async recordDecision(pending, receipt) {

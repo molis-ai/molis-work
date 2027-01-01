@@ -807,10 +807,13 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
     rules: [{ text: "Remind me on the {day}", choices: ["25th", "last day"] }] };
   const { plan } = plans.save(id, { ...outline, options: [{ title: "By date", why: "Today first" }] });
   plans.choose(id, { option: plan!.options[0]!.id, later: [plan!.pages[1]!.id], rules: { [plan!.rules[0]!.id]: "last day" } });
-  plans.save(id, { ...outline, options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }] });
+  plans.save(id, { ...outline, pages: outline.pages.slice(1), options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }] });
   await browser.reloadPage();
   await studioFrame.waitFor("document.querySelector('[data-studio-work]')?.dataset.stage === 'pick' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
-  assert.deepEqual(await studioFrame.evaluate("[...document.querySelectorAll('[data-act=later]')].map(el => el.getAttribute('aria-pressed'))"), ["true", "false"]);
+  const pageSelected = () => studioFrame.evaluate("document.querySelector('[data-act=later]').getAttribute('aria-pressed')");
+  assert.equal(await pageSelected(), "false", "Report was put off even though it is now the only page");
+  await studioFrame.click("[data-act=later]");
+  assert.equal(await pageSelected(), "true");
   assert.equal(await studioFrame.evaluate("document.querySelector('[data-act=word]').textContent.trim()"), "last day");
   assert.deepEqual(await studioFrame.evaluate("[...document.querySelectorAll('[data-act=pick]')].map(one => [one.querySelector('.as-name').getAttribute('aria-label') ?? one.querySelector('.as-name').textContent, one.getAttribute('aria-pressed'), ...['mark', 'why'].map(part => one.querySelector(`.as-credit__${part}`).checkVisibility())])"),
     [["A list", "true", true, true], ["A board", "false", true, true]], "beside a tool the ways are a list to choose from: which is chosen and why each, in sight");

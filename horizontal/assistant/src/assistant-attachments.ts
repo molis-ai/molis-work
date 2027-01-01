@@ -11,10 +11,10 @@ import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation"
 import { ActionError, type ActionSubject, type ActionView, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeStandingAction, type KnowledgeReadResponse, type KnowledgeStandingResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { roleInput, type RoleInput, readWorkSubject, workPartition, workReference, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
+import { readPickedMaterials, standsInKnowledge, type AgentMaterialReaders, type AgentPickFailure, type AgentPickText } from "@molis-ai/molis-work-service-agent-host";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { localizeActionErrorResponse, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
@@ -541,15 +541,18 @@ function personReaders(picked: readonly AssistantMaterial[], scope: Required<Pic
  */
 export function sourceStands(work: StoredWork, ports: AssistantServicePorts): (ref: MaterialRef) => Promise<unknown> {
   let actions: ReturnType<NonNullable<AssistantServicePorts["scopeActions"]>> | undefined;
+  const stands = standsInKnowledge(async input => {
+    const client = await (actions ??= ports.scopeActions?.(work));
+    if (!client) throw assistantErrors.scope("No reader for the source", { key: "workbench.assistant-source.unavailable" });
+    return await client.invoke({ capability_id: knowledgeStandingAction.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, input, { for_model: true }) as KnowledgeStandingResponse;
+  });
   return async ref => {
     if (ref.subject.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND) {
       if (!ports.attachments?.holds(ref)) throw assistantErrors.not_found("The attached file is gone", { key: "workbench.assistant-source.unavailable" });
       return ref;
     }
     if (agentPickReadsMaterials(ref)) return personReaders([], { project_ref: workReference(work) }, ports).materials({ ref, mode: "head" });
-    const client = await (actions ??= ports.scopeActions?.(work));
-    if (!client) throw assistantErrors.scope("No reader for the source", { key: "workbench.assistant-source.unavailable" });
-    return client.invoke({ capability_id: knowledgeActions.outline.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, { subject: ref.subject }, { for_model: true });
+    return stands(ref.subject);
   };
 }
 

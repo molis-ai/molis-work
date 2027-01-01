@@ -36,6 +36,8 @@ export interface Observation {
   readonly ok: boolean;
   readonly capability_id?: string;
   readonly plugin_uuid?: string;
+  /** What the person knows that action by. It is looked up as they read the record, and never kept in it. */
+  readonly action?: string;
   readonly visible?: boolean;
   readonly completed?: boolean;
   readonly checks?: number;

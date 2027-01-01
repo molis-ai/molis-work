@@ -83,6 +83,7 @@ export function pluginStudioCatalog(ports: {
       const list = (manifest.actions ?? []).flatMap(({ capability_id, action }): Offered[] => action ? [{ capability_id, action, title: words(action.title, action.title_text) }] : []);
       return { pages: (manifest.ui?.views ?? []).filter(({ slot }) => slot === "stage").map(view => words(view.title, view.title_text)),
         reasons: Object.fromEntries(manifest.permissions.map(({ permission, reason, reason_text }) => [permission, words(reason, reason_text)])),
+        titles: Object.fromEntries(list.map(({ capability_id, title }) => [capability_id, title])),
         does: [...new Set(doesOf(list).filter(({ action }) => actionReachesAudience(action, "user") || actionReachesAudience(action, "agent")).map(({ title }) => title))], offers: offersOf(list, manifest) };
     },
     permission: name => hostServiceEffect(name) === undefined && !DECLARED_SERVICES.has(name) ? undefined : { asked: HELD_SERVICES.includes(name) || DECLARED_SERVICES.has(name) },

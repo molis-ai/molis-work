@@ -38,6 +38,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     s.before?.();
     await beforeDispatch?.();
     s.calls += 1;
+    if (!s.model) throw Object.assign(new Error("none set up"), { code: "actions.model_required" });
     if (s.fails) throw new Error("no connection");
     if (s.unusable) return { kept: "no answer" };
     if (s.refuses && (material + Object.values(questions).map(one => one.instructions).join("")).includes(s.refused)) throw Object.assign(new Error("refused"), { code: s.refuses });
@@ -55,7 +56,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, attach: one => { platform = one; return () => undefined; } },
-      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => s.model ? judgment : undefined,
+      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment,
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
         invoke: async (_reference, input) => {
           s.reads += 1;

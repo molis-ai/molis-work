@@ -66,7 +66,7 @@ export async function followPull(page: Page): Promise<void> {
   if (moved || !folder) { strip.pull = null; draw(strip); }
   if (!folder || !host.openBeside) return;
   // Without Git there is nothing to say here. Where it only could not answer this once, what it said last stands until it does.
-  return host.invokeAction<{ pull: PullHere | null }>({ capability_id: "git.pulls.here" }, { workspace_id: folder }).then(read => read.pull, (error: { code?: unknown }) => GONE.has(String(error?.code)) ? null : strip.pull).then(pull => {
+  return host.invokeAction<{ pull: PullHere | null }>({ capability_id: "git.pulls.here" }, { workspace_id: folder }, { readOnly: true }).then(read => read.pull, (error: { code?: unknown }) => GONE.has(String(error?.code)) ? null : strip.pull).then(pull => {
     if (strip.key !== key || !page.lifetime.alive) return;
     strip.pull = pull;
     draw(strip);

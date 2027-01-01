@@ -753,3 +753,56 @@ test("P1-15 DraftStore: two rapid edits after failed read preserve cross-window 
   await winA.clear("k2", { force: true });
   assert.equal(storage.saved.has("k2"), false, "force clear removed remote draft after ordinary DraftChanged");
 });
+
+test("P2-10 DraftStore.read re-reads from storage when an in-flight clear() fails instead of resolving null", async () => {
+  const storage = drafts();
+  const baseSwap = storage.compareAndSwap.bind(storage);
+  const baseRead = storage.read.bind(storage);
+  const clearGate = Promise.withResolvers<void>();
+  let failClear = false;
+  let failRead = false;
+  storage.compareAndSwap = async (key, expected, value) => {
+    if (value === null && failClear) {
+      await clearGate.promise;
+      throw new Error("clear failed");
+    }
+    return baseSwap(key, expected, value);
+  };
+  storage.read = async key => {
+    if (failRead) throw new Error("storage still unreachable");
+    return baseRead(key);
+  };
+
+  // Case 1: clear() fails transiently while read() is waiting; re-read recovers the draft still on disk.
+  const store = new DraftStore(storage);
+  await store.read("k1");
+  await store.write("k1", "kept-on-disk");
+  failClear = true;
+  const clearing = store.clear("k1");
+  const reopened = store.read<string>("k1");
+  clearGate.resolve();
+  await assert.rejects(clearing, /clear failed/);
+  const entry = await reopened;
+  assert.equal(entry.value, "kept-on-disk", "reopening after failed clear must recover the draft remaining in storage");
+  assert.equal(store.state, "ready");
+
+  // Case 2: both clear() and the follow-up read() fail; read() rejects rather than returning value: null.
+  const gate2 = Promise.withResolvers<void>();
+  storage.compareAndSwap = async (key, expected, value) => {
+    if (value === null) {
+      await gate2.promise;
+      throw new Error("offline clear");
+    }
+    return baseSwap(key, expected, value);
+  };
+  const store2 = new DraftStore(storage);
+  await store2.write("k2", "still-on-disk");
+  const clearing2 = store2.clear("k2");
+  const reopened2 = store2.read<string>("k2");
+  failRead = true;
+  gate2.resolve();
+  await assert.rejects(clearing2, /offline clear/);
+  await assert.rejects(reopened2, /storage still unreachable/);
+  assert.equal(store2.state, "failed");
+  assert.equal(store2.unsaved, true);
+});

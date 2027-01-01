@@ -1,4 +1,5 @@
 import { catalogueRoles, outsideRole, toolOfRole, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import type { ChangeWaits } from "./assistant-change-waits.js";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { YOU_AND_THE_PERSON } from "./assistant-agent.js";
 import { type AssistantServicePorts, conversationOf, givenWith, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
@@ -156,7 +157,7 @@ function dayOfWeek(now: Date, zone: string, locale: UiLanguageTag | undefined): 
   return { weekday: WEEKDAYS[today - 1]!, ...(locale ? { week_starts_on: WEEKDAYS[firstDayOfWeek(platformLanguage(locale)?.intl ?? locale) - 1]! } : {}) };
 }
 
-type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools" | "memoryUnread" | "remembering"> & { jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };
+type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools" | "memoryUnread" | "remembering"> & { changeWaits: Pick<ChangeWaits, "arrivedMaterial">; jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };
 
 /**
  * What a round is given and what the person brings: the round's situation as marked data, objects read again from
@@ -218,6 +219,8 @@ export class AssistantRoundMaterials {
     if (setup) dynamic.push(setup);
     const waiting = waitsMaterial(waits);
     if (waiting) dynamic.push(planTextMaterial(waiting, budgets.untrustedChars));
+    const here = this.link.changeWaits.arrivedMaterial(work);
+    if (here) dynamic.push(planTextMaterial(here, budgets.untrustedChars));
     if (this.ports.scopeActions) {
       const workItemBlock = await readWorkItemContextMaterial(work, this.ports.scopeActions);
       dynamic.push(...workItemBlock);

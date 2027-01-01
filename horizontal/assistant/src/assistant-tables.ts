@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS assistant_requests (
   PRIMARY KEY(actor_id, request_id)
 );
 CREATE INDEX IF NOT EXISTS assistant_requests_by_work ON assistant_requests(actor_id, work_id, created_at, request_id);
+CREATE TABLE IF NOT EXISTS assistant_change_waits (change_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, body TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS assistant_change_waits_by_work ON assistant_change_waits(work_id);
 CREATE TABLE IF NOT EXISTS assistant_looks (
   look_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, day TEXT NOT NULL, nth INTEGER NOT NULL,
   started_at TEXT NOT NULL, ended_at TEXT, work_id TEXT, UNIQUE(actor_id, project_id, day, nth)

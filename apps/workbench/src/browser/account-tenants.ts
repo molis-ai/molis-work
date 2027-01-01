@@ -19,7 +19,7 @@ export type AccountUi = readonly [
   <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string) => HTMLElementTagNameMap[K],
   (label: string, name: string, type: string, autocomplete: string) => HTMLInputElement,
   (text: string, action: () => void | Promise<void>, parent?: HTMLElement) => HTMLButtonElement,
-  <T = AccountReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH") => Promise<T>,
+  <T = AccountReply>(path: string, body?: unknown, headers?: Record<string, string>, method?: "PATCH", signal?: AbortSignal) => Promise<T>,
   (run: () => Promise<void>) => Promise<void>,
 ];
 
@@ -66,7 +66,7 @@ function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, method: s
           if (!result.browserStartUrl) throw Object.assign(new Error("Provider missing"), { text_key: "workbench.account.error.provider-url-missing" });
           if (external) await external(result.browserStartUrl); else popup!.location.replace(result.browserStartUrl);
           form.replaceChildren(node("p", uiText.text("workbench.account-verification.complete-authorization-browser-view-updates-automatically"))); button("common.control.cancel", onCancel);
-          stopWatching = watchProvider<AccountReply>(path => request(path), transaction.handle, popup, () => { popup?.close(); done(); },
+          stopWatching = watchProvider<AccountReply>((path, signal) => request(path, undefined, undefined, undefined, signal), transaction.handle, popup, () => { popup?.close(); done(); },
             () => { if (current()) setMessage(message, uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"), true); });
         });
       }); return;

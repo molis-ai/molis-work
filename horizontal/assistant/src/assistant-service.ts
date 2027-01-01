@@ -573,7 +573,9 @@ function wireAssistantCollaborators(
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, lately: async (project, since) => await ports.proactive?.lately(project, since) ?? { changed: [], by_hand: [] }, settleUse: () => usage.today(),
-    reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); } });
+    reads: async work => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME), stop: async work => { await stop(work); },
+    erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },
+    apart: run => { void hostStarted(run).catch(error => { if (!background.signal.aborted) hostLog.warn("assistant", "earlier_look_kept", error); }); } });
   // Switched off, whoever changed it: what is under way ends at once.
   store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),

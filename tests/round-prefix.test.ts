@@ -115,7 +115,7 @@ for (const idle of [false, true]) test(`a compaction ${idle ? "between two round
 
 test("what was read in a folder stands while the conversation works there, whatever way it works; another folder, or one it may no longer work in, ends it", { timeout: 180_000 }, async t => {
   const list: Step = () => ({ name: "list", input: { path: "." } }), { f, project, coding, requests, summaries, say, open } = await conversation(t, "Coding", [
-    read("big.txt"), () => "Seen.", list, () => ({ name: "write", input: { path: "out.txt", text: "OUT" } }), () => "Written.", () => "Yes.", () => "Another place.", read("big.txt"), read("a.txt"), read("a.txt"), () => "Read."]);
+    read("big.txt"), () => "Seen.", list, () => ({ name: "write", input: { path: "out.txt", text: "OUT" } }), () => "Written.", () => "Nothing was run on it.", () => "Yes.", () => "Another place.", read("big.txt"), read("a.txt"), read("a.txt"), () => "Read."]);
   const other = join(f.home, "other"), folders = async (change: string, input: object) => { const { status, body } = await f.call<{ directories: { workspace_id: string; canonical_path: string }[] }>(project, "/api/project-settings/directories", { change, input }); assert.equal(status, 200, JSON.stringify(body)); return body.directories; };
   await mkdir(other); for (const folder of [f.directory, other]) { await writeFile(join(folder, "big.txt"), BIG); await writeFile(join(folder, "a.txt"), "NOTE_a\n".repeat(1500)); }
   const { workspace_id } = (await folders("add", { workspace_path: other, access: "read_write" })).find(one => one.canonical_path === other)!;
@@ -182,7 +182,7 @@ test("a note of the platform's in the middle of a round stands where it was read
   const { f, project, requests, script, say, ends } = await conversation(t, "Coding", [
     () => ({ name: "write", input: { path: "package.json", text: JSON.stringify({ name: "sample", dependencies: { "left-pad": "1.0.0" } }) } }), read("package.json"),
     // The platform looks at what was written beside the round, and its note is read at the next step.
-    async () => { await new Promise(resolve => setTimeout(resolve, 400)); return { name: "read", input: { path: "package.json" } }; }, () => "Written.", () => "Yes."]);
+    async () => { await new Promise(resolve => setTimeout(resolve, 400)); return { name: "read", input: { path: "package.json" } }; }, () => "Written.", () => "Nothing was run on it.", () => "Yes."]);
   await f.host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "workspace-auto");
   await say("Add the package."); await say("Is all done?");
   assert.equal(script.length, 0);

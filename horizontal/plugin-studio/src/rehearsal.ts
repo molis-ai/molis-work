@@ -59,6 +59,8 @@ export interface StudioRehearsalView {
 
 export const stopsReplacement = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_STOPS as readonly string[]).includes(code);
 export const isDifference = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_DIFFERENCES as readonly string[]).includes(code);
+/** What is told before anybody puts the version in: what stops it, what is different, and that it did not start on a copy and nobody knows why. */
+export const worthSaying = (finding: StudioRehearsalFinding): boolean => stopsReplacement(finding) || isDifference(finding) || finding.code === "start-untold";
 export const isNote = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_NOTES as readonly string[]).includes(code);
 /** What lies with this computer at the moment and not with the versions: another try may find it otherwise. */
 export const worthAnotherTry = ({ spaces }: StudioRehearsal): boolean => spaces.some(({ findings }) => findings.some(({ code }) => code === "no-room" || code === "not-tried"));

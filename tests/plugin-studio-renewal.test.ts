@@ -159,6 +159,16 @@ test("a version that shows anything otherwise on the copy waits for the person's
   assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: { state: "kept", reason: "The new version shows some things differently." } });
 });
 
+test("a version that did not start on the copy, for whatever reason, does not take a trial's place by itself", async t => {
+  const h = await studio(t, { rehearsal: { ok: true, alike: false, reason: "It did not start on a copy.", code: "start-untold" } });
+  h.record("passed");
+  h.finish();
+  await h.over();
+  await later();
+  assert.deepEqual(h.done, ["rehearsed"]);
+  assert.partialDeepStrictEqual(await h.installed(), { current: false, found: null, renewal: { state: "kept", reason: "It did not start on a copy." } });
+});
+
 test("whoever makes a version hears that it cannot take the other one's place as they test it, once for each version", async t => {
   const given = { trial: true, rehearsal: { ok: false, reason: "expenses.list no longer reads" } }, h = await studio(t, given), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
   assert.partialDeepStrictEqual((await tested()).replaces, { ok: false, problems: [{ text: "expenses.list no longer reads" }] });
@@ -194,7 +204,7 @@ test("nothing is said to be wrong with a build where that only could not be told
   const given: NonNullable<Parameters<typeof studio>[1]> = { trial: false }, h = await studio(t, given);
   const tested = async (code: string) => { given.rehearsal = { ok: code !== "rows-left", alike: false, reason: code, code }; await h.change(); await h.call("sandbox.test", { build_uuid: h.build_uuid }); return (await h.installed()).found; };
   for (const code of ["read-not-compared", "import-untold", "files-left-out"]) assert.equal(await tested(code), null, code);
-  for (const code of ["rows-left", "figures-changed"]) assert.equal(await tested(code), code);
+  for (const code of ["rows-left", "figures-changed", "start-untold"]) assert.equal(await tested(code), code);
   // It asked for more as the work ended, and they kept the one they have before they answered that.
   const asks: typeof given = { outcome: { state: "asks_more" } }, more = await studio(t, asks);
   more.record("passed");

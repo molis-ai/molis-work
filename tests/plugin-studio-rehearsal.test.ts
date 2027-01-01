@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { closePluginStudioSandbox, PluginPackageStore, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection, ownerFilesBase } from "@molis-ai/molis-work-storage";
 import type { StudioSandboxPreviewHandle } from "../apps/local-host/dist/plugin-studio/sandbox.js";
@@ -318,7 +319,36 @@ test("where the installed version does not run on a copy, that is what is said, 
   // Every plugin that is installed has this service, and no sandbox does.
   const needs = { start: "services.projects.exist([]);" }, h = await using(t, needs), tried = await h.next({ ...needs, shown: "id, title, amount, note, 1 AS more" });
   assert.deepEqual([tried.ok, tried.alike, found(tried)], [true, false, [{ code: "installed-does-not-start" }, { code: "start-untold", kind: "internal" }]]);
-  assert.equal(tried.problems[0]!.text, "Some of it could not be checked. Take a look before you switch.");
+  assert.equal(tried.problems[0]!.text, readWorkbenchText("workbench.plugin-studio.error.rehearsal-start-untold", "en"));
+});
+
+test("that a version did not start on a copy and nobody knows why is told before the person puts it in, and nothing else that could not be told is", { timeout: 300_000 }, async t => {
+  const h = await using(t), id = h.draft.plugin_uuid, { build_uuid } = h.draft, reason_text = { literal: "x" }, word = (key: string) => readWorkbenchText(`workbench.plugin-studio.error.${key}`, null);
+  const THERE = `db.get("SELECT 1 FROM entries WHERE title = 'Train'")`, FAILS = `if (${THERE}) throw new Error("Not with these");`, unsure = word("rehearsal-start-untold"), wrong = word("data-left-behind");
+  const told = async (change: Money) => {
+    const { code, manifest } = money(change);
+    await h.built("Money", code, manifest, {}, h.draft);
+    const { replaces } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid });
+    return [replaces!.ok, replaces!.alike, (await h.studio<{ installed: { found: string | null } }>("drafts.get", { build_uuid })).installed.found];
+  };
+  assert.equal(new Set([unsure, wrong, word("rehearsal-untold")]).size, 3);
+  const agents = `if (${THERE}) { const { agents } = services; void agents; } ${FAILS}`;
+  const kinds: Record<string, Money> = {
+    "may read this computer's files": { declared: { local_access: { files: true, reason_text } }, start: FAILS },
+    "may use the network itself": { declared: { local_access: { network: true, reason_text } }, start: FAILS },
+    "asks at each start whether another plugin is there": { permissions: ["actions:invoke"], declared: { requires: [{ capability_id: "todo.items.list", optional: true, reason: "the rest" }] }, start: `void services.actions.availability({ capability_id: "todo.items.list" }); ${FAILS}` },
+    "takes up the assistant only where there is something": { permissions: ["agent:run"], start: agents },
+  };
+  for (const [name, kind] of Object.entries(kinds)) assert.deepEqual(await told(kind), [true, false, unsure], name);
+  assert.deepEqual(await told({ start: FAILS }), [false, false, wrong], "nothing but what is in there");
+  assert.deepEqual(await told({ permissions: ["agent:run"], actions: [declaredAction("money.list2", { query: true, permissions: ["money:read"] })],
+    shown: "id, title, amount, note", beside: "", more: `{ capability_id: "money.list2", handle() { return {}; } },`, after: ".map((row: any) => (void services.agents, row))" }), [true, false, null], "a read that looks for the assistant");
+  // In one space it cannot tell, and in the other it can: what is known comes first.
+  const trip = await h.f.project("River night", [id]);
+  await h.installed(id, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
+  assert.deepEqual(await told({ permissions: ["agent:run"], start: `if (${BOAT} && !services.agents) throw new Error("Nobody to ask"); ${FAILS}` }), [false, false, wrong]);
+  // What is known to be other than it was does not hide that it may not start at all.
+  assert.deepEqual(await told({ permissions: ["agent:run"], start: `if (${BOAT} && !services.agents) throw new Error("Nobody to ask");`, shown: "id, title, amount * 2 AS amount, note" }), [true, false, unsure]);
 });
 
 test("a try that this computer had no room for is made again, and one that found something is not", { timeout: 120_000 }, async t => {

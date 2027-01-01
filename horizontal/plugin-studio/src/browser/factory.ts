@@ -19,7 +19,7 @@ import { drawSketches } from "./sketches.js";
 import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView, threadTurns } from "./talk.js";
 import { sideSash } from "./sash.js";
 import { toolPane } from "./tool.js";
-import { codeView, EXAMPLE_INDEXES, exampleWords, headView, openingView, panelView, type Picking, startView, stoppedWhy, turnsView, wayInView } from "./views.js";
+import { codeView, EXAMPLE_INDEXES, exampleWords, headView, mendWords, openingView, panelView, type Picking, startView, stoppedWhy, turnsView, wayInView } from "./views.js";
 
 /** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
 const WHILE_WORKING = 3000;
@@ -417,7 +417,7 @@ function studioPage(host: StudioHost): void {
       if (left_in && isOpen(one)) failed(undefined, t("plugin-builder.page.tables.left-in", { names: listArg(left_in) }));
     }),
     try: (_value, one) => install(one, "try", true),
-    mend: (_value, one) => doing(one, "mend", async () => { const { renewal, found } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : found ?? "" }), [], crypto.randomUUID()); }),
+    mend: (_value, one) => doing(one, "mend", async () => { await say(one.id, mendWords(one.facts!.installed!), [], crypto.randomUUID()); }),
     fix: (_value, one) => doing(one, "fix", async () => { await say(one.id, t("plugin-builder.page.look.mend.said", { names: listArg(foundWrong(one.facts!.qa).map(({ statement }) => statement)) }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),

@@ -322,6 +322,7 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
   if (code === "no-room") return { code, text: readWorkbenchText("workbench.plugin-studio.error.rehearsal-no-room", locale, textArgs({ mb: Math.ceil((finding.count ?? 0) / 1_000_000) })) };
   if (code === "not-tried") return problemOf(code, "workbench.plugin-studio.error.rehearsal-not-tried", locale);
   if (stopsReplacement(finding)) return problemOf(code, "workbench.plugin-studio.error.data-left-behind", locale);
+  if (code === "start-untold") return problemOf(code, "workbench.plugin-studio.error.rehearsal-start-untold", locale);
   if (code === "import-forgotten") return problemOf(code, "workbench.plugin-studio.error.rehearsal-import-forgotten", locale);
   return isDifference(finding) ? problemOf(code, "workbench.plugin-studio.error.rehearsal-differs", locale) : problemOf(code, "workbench.plugin-studio.error.rehearsal-untold", locale);
 }
@@ -329,7 +330,7 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
   const foundIn = (held: boolean) => spaces.flatMap(({ held_back, findings }) => held === !!held_back ? findings.filter(finding => !isNote(finding)) : []);
-  const first = (all: readonly StudioRehearsalFinding[]) => all.find(stopsReplacement) ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
+  const first = (all: readonly StudioRehearsalFinding[]) => all.find(stopsReplacement) ?? all.find(({ code }) => code === "start-untold") ?? all.find(({ code }) => code === "import-forgotten") ?? all.find(isDifference) ?? all[0];
   const all = foundIn(false), now = first(all), once_kept = first(foundIn(true));
   return {
     ok: !all.some(stopsReplacement), alike: !all.length,

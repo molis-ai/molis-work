@@ -21,6 +21,14 @@ async function readListPage(page: PptPage, more: boolean, signal: AbortSignal): 
   const payload = await page.request<Page<DirectoryEntry> & { ai_available: boolean; ai_unavailable_reason: string | null }>("GET", path, undefined, signal);
   if (signal.aborted) return;
   directory.applyPage(payload, more);
+  const opened = page.s.read;
+  if (opened && page.el.bench.hasAttribute("data-stage-new")) {
+    const newer = directory.records.find(row => row.id === opened.id && row.version > opened.version);
+    if (newer) {
+      page.el.bench.removeAttribute("data-stage-new");
+      if (!page.unsaved() && !page.s.saveRun && !page.s.outline) page.fillEditor(newer);
+    }
+  }
   page.s.aiAvailable = payload.ai_available;
   page.s.aiUnavailableReason = payload.ai_unavailable_reason || "";
   page.paintOutlineModes();

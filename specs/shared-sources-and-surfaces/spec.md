@@ -122,6 +122,8 @@ interface RecentMaterial {
 
 ## 3. 项目目录与默认工作目录
 
+外部工具重新进入已绑定的会话或只关联一个项目的目录时，不额外列出所有可选项目。需要本人选择时，历史建议和选择列表共用一次读取。沿用目录默认项、已解除关联和同名项目的判断，见 `tests/project-catalog.test.ts`。
+
 现行合同见 [ProjectDirectories 和 projectDirectoryActions](../../packages/contracts/src/modules/projects.ts)。第 113 批 D-10 将目录的读写权限与默认工作位置分开。早期设计中的「输出目录」今天要区分可读写目录、默认工作目录和项目自带的默认位置。
 
 一个项目对同一文件夹只关联一次。`access` 是只读（`read`）或可读写（`read_write`）。恰好一个目录的 `default` 为真，它始终可读写。不同项目可对同一文件夹设不同权限。`state` 分为可用、已失效和默认位置尚未创建（`ok`、`missing`、`not_created`）。

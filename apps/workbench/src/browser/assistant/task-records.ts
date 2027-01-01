@@ -92,7 +92,7 @@ function createStepWorkDrawer(
     if (current !== next) {
       current = next;
       void api<AgentBoardStepWork>("/works/" + encodeURIComponent(id) + "/steps/" + encodeURIComponent(task.id))
-        .then(read => { next.work = read; delete next.failed; }, () => { next.failed = true; })
+        .then(read => { next.work = read; }, () => { next.failed = true; })
         .finally(() => { if (current === next && !signal.aborted) onReady(); });
     }
     const child = session.view && childOf(task, session.view), who = task.holder;
@@ -106,7 +106,7 @@ function createStepWorkDrawer(
     const html = work || failed ? renderStepWork({ who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
     if (done.dataset.drawn !== html) {
       done.dataset.drawn = html; done.innerHTML = html;
-      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { current = null; onReady(); });
+      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { delete current?.revision; onReady(); });
     }
     done.hidden = !html;
   };

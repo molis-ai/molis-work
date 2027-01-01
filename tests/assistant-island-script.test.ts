@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
@@ -915,10 +916,9 @@ test("CUI-27 the same step ID on another board cannot inherit files or commands 
     subtasks: { closeSubtask: noop }, show: noop, paint: noop, release: noop });
   const done = panel.children.find(item => item.className === "assistant-step-work")!;
   const result = (id: string) => ({ files: [{ path: id + ".txt", added_lines: 1, removed_lines: 0 }], commands: [{ command: "build-" + id, end: 0 }] });
-  const drawn = () => new Promise<void>(resolve => setImmediate(resolve));
   records.openTask("step");
   assert.equal(reads[0]!.path, "/works/first/steps/step");
-  reads[0]!.resolve(result("first")); await drawn();
+  reads[0]!.resolve(result("first")); await nextTurn();
   assert.match(done.innerHTML, /first\.txt.*build-first/s);
   session.board.view.version++;
   records.render();
@@ -928,15 +928,26 @@ test("CUI-27 the same step ID on another board cannot inherit files or commands 
   records.openTask("step");
   assert.equal(reads[2]!.path, "/works/second/steps/step");
   assert.doesNotMatch(done.innerHTML, /first\.txt|build-first/);
-  reads[2]!.reject(new Error("Unavailable")); await drawn();
+  reads[2]!.reject(new Error("Unavailable")); await nextTurn();
   assert.match(done.innerHTML, /data-step-work-again/);
   assert.doesNotMatch(done.innerHTML, /first\.txt|build-first/);
   session.board.view.version++;
   records.render();
-  reads[3]!.resolve(result("second")); await drawn();
-  reads[1]!.resolve(result("late")); await drawn();
+  reads[3]!.resolve(result("second")); await nextTurn();
+  reads[1]!.resolve(result("late")); await nextTurn();
   assert.match(done.innerHTML, /second\.txt.*build-second/s);
   assert.doesNotMatch(done.innerHTML, /late\.txt|build-late|data-step-work-again/);
+  session.board.view.version++; records.render();
+  const again = new MiniElement("button");
+  again.setAttribute("data-step-work-again", ""); done.append(again);
+  reads[4]!.reject(new Error("Offline")); await nextTurn();
+  assert.match(done.innerHTML, /second\.txt.*data-step-work-again/s);
+  again.listeners.get("click")![0]!({});
+  assert.match(done.innerHTML, /second\.txt.*build-second/s);
+  reads[5]!.resolve(result("updated")); await nextTurn();
+  assert.match(done.innerHTML, /updated\.txt/);
+  session.board.view.session_id = "another-board"; records.render();
+  assert.doesNotMatch(done.innerHTML, /updated\.txt|build-updated/);
 });
 
 test("CUI-27 leaving a pending peek never opens the original or a different conversation’s same-ID item", async () => {

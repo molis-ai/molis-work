@@ -37,8 +37,9 @@ export type HoldFolder = (project: string, given?: GivenWith) => SendIntent["fol
 
 /** The same folder for work a plugin handed over: each change, and each run of a check of the person's, waits for them. */
 export const asksEach = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => {
-  const { directories } = held.authority;
-  return directories ? { ...held, authority: { ...held.authority, directories: { ...directories, review_each_change: true } } } : held;
+  const { authority } = held;
+  return "directories" in authority && authority.directories
+    ? { ...held, authority: { ...authority, directories: { ...authority.directories, review_each_change: true as const } } } : held;
 };
 
 /** The same folder for a round that only reads. */

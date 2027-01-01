@@ -53,9 +53,8 @@ async function handleMailSignedIn(host: FlowHost, { oauth_status, error, sources
   host.selection.config = await host.requests.readConfig();
   const mail = host.selection.source("mail"), now = read.find(source => source.kind === "mail");
   if (oauth_status === "connected" && mail) {
-    Object.assign(mail, { selected: true, service_id: now?.service_id ?? mail.service_id, connection_id: now?.connection_id ?? mail.connection_id });
+    Object.assign(mail, { service_id: now?.service_id ?? mail.service_id, connection_id: now?.connection_id ?? mail.connection_id });
     applyMailDefaults(host.selection, host.sources);
-    await host.saves.save();
   } else host.page.error = error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: host.sources.mailAccountTitle(mail) });
 }
 
@@ -347,7 +346,6 @@ export function createFlow(host: FlowHost) {
   async function resume(oauth: string | null) {
     const journey = journeyOf();
     if (oauth === "failed" || oauth === "cancelled" || journey.oauth_status === "failed") page.error = journey.error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: sources.mailAccountTitle(selection.source("mail")) });
-    if (oauth === "connected") { const mail = selection.source("mail"); if (mail) mail.selected = true; await saves.save(); }
     if (adoption.takeUnderway()) { page.at = "plan"; void adoption.adopt().catch(error => { page.error = keepFailure(error); }).finally(() => render()); return; }
     if (journey.phase === "selecting" && pack() && !page.error) { if (asking()) { page.at = "talk"; return; } if (!selection.picked().length) return adoption.openPlan(); }
     if (journey.phase === "selecting" && journey.previewed && !journey.pick && journey.arrangement?.work_id && proposal() && !selection.picked().length && !page.error) {

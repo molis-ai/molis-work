@@ -109,6 +109,27 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
 
+test("after connecting mail, reopening the result respects removing it from the project sources", async t => {
+  const round = openRound(t), kept = round.kept();
+  kept.oauth_status = "pending";
+  kept.sources = [{ kind: "mail", service_id: "gmail", selected: true, days: 30 }];
+  await round.flow.load();
+  kept.oauth_status = "connected";
+  kept.sources[0]!.connection_id = "office";
+  await round.read();
+  assert.deepEqual(round.selection.picked().map(source => source.connection_id), ["office"]);
+
+  location.search += "&oauth=connected";
+  const returned = round.open();
+  await returned.flow.load();
+  assert.deepEqual(returned.selection.picked().map(source => source.connection_id), ["office"]);
+  await returned.flow.skipMail();
+  const reopened = round.open();
+  await reopened.flow.load();
+  assert.deepEqual(reopened.selection.picked(), []);
+  assert.equal(round.kept().sources.find(source => source.kind === "mail")?.selected, false);
+});
+
 test("Retry keeps the message, while deliberately repeating the same words starts a new turn", async t => {
   const sent: Message[] = [], text = "先看  入场安排\n别发公告";
   let refuse = false;

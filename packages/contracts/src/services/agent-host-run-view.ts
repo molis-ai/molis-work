@@ -724,6 +724,15 @@ export interface AgentSessionView {
   queued_inputs?: import("./agent-inputs.js").AgentQueuedInput[];
 }
 
+/** Routed attachments and long supplements can arrive on the app channel. Only the Host's
+ * original establishes personal authorship there. Never reclassify an ordinary host note. */
+export function personalSupplement(turn: AgentRunView["turns"][number]): string | undefined {
+  const input = turn.steer;
+  if (!input || turn.kind !== "user" && turn.kind !== "notice") return undefined;
+  if (input.original?.source === "person") return input.original.text;
+  return turn.kind === "user" && (input.source === undefined || input.source === "person") ? turn.text : undefined;
+}
+
 /**
  * A conversation's rounds as one run of messages, oldest first. What the person told it is theirs, once, also when later rounds go on from those
  * words. What a round was handed otherwise is said by nobody in it (`notice`), also where nothing says whose words they are: only the record of
@@ -736,6 +745,8 @@ export function agentRoundMessages(rounds: readonly AgentRunView[]): Array<Agent
     return round.turns.flatMap((turn): Array<AgentTurnView & { run: AgentRunRef }> => {
       const at = { ...turn, turn_id: `${round.ref.run_id}:${turn.turn_id}`, run: round.ref };
       if (turn.kind === "system") return [];
+      const supplement = personalSupplement(turn);
+      if (supplement !== undefined) return [{ ...at, kind: "user", text: supplement }];
       if (turn !== opening) return [turn.steer?.original ? { ...at, text: turn.steer.original.text } : at];
       if (!given) return frozen.continued_from ? [] : [{ ...at, kind: "notice" }];
       if (said.has(given.ref.input_id)) return [];

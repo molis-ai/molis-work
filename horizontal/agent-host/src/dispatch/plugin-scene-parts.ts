@@ -8,6 +8,7 @@ import type { Dispatches } from "./dispatch.js";
 import { openThere, standingThere, standsAt, takenState } from "./hand-over.js";
 import { callerTells, newsHere, newsOfPart } from "./news.js";
 import { handoutChanged, handoutOf, nextOf, openSteps, partSteps, standsAs, unstartedOf, workHanded, worksFor } from "./parts.js";
+import { givenUp } from "./returns.js";
 import type { OutsideParts } from "./outside.js";
 import type { DispatchConversation, DispatchScene, DispatchTakers, HandedBackNow } from "./port.js";
 
@@ -258,6 +259,7 @@ export function tellNews(state: PluginSceneState, id: string, late = false): voi
     const news = own ? ownNews?.here ? ownNews.news : null : await newsOfPart({ adapter: state.adapter, boards: state.boards, returns: state.dispatches.returns, forCaller: session => state.host.newsForCaller(sessionRef(session)) }, part);
     if (state.closed) return;
     state.ports.tell(of, part, news, late ? ownNews?.at : undefined);
+    if (own && givenUp(state.boards.handouts, own)) tellPartsNews(state, id);
     const wait = (await openThere(state.adapter, part.space, id))?.wait;
     state.waiting.get(id)?.(); state.waiting.delete(id);
     if (!wait || state.closed) return;
@@ -266,6 +268,9 @@ export function tellNews(state: PluginSceneState, id: string, late = false): voi
   });
 }
 
+/** What the parts of this conversation ask may be the person's from now on. */
+function tellPartsNews(state: PluginSceneState, id: string): void { for (const { part_id } of state.boards.handouts.of(id)) tellNews(state, part_id); }
+
 /** A round that was told what a part asks is over: what it left unanswered is the person's. */
 export function afterTurnNews(state: PluginSceneState, id: string, told: HandedBackNow): void {
   const run_id = state.dispatches.scene.latestRun(conversationOf(state, id)!);
@@ -273,7 +278,7 @@ export function afterTurnNews(state: PluginSceneState, id: string, told: HandedB
   const off = state.adapter.observe({ session_id: id, run_id }, view => {
     if (!agentRoundOver(view) || state.closed) return;
     queueMicrotask(() => off());
-    for (const { part_id } of state.boards.handouts.of(id)) tellNews(state, part_id);
+    tellPartsNews(state, id);
   });
 }
 

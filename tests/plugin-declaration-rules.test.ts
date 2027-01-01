@@ -605,6 +605,7 @@ function movedRefused(manifest: Part): (string | undefined)[][] {
     return [];
   } catch (error) {
     assert.ok(error instanceof ActionError && error.code === "plugin.declaration_invalid", String(error));
+    assert.equal(error.text_key, "common.error.invalid");
     const problems = error.details!.problems as PluginDeclarationProblem[];
     // Every one is said in each language, with all it names in its place.
     for (const { text_key, text_args } of problems) for (const locale of ["en", "zh", "ja"]) {

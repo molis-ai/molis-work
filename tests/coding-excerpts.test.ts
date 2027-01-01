@@ -70,17 +70,30 @@ test("S-13 a passage sent into a round under way is named to the model, which re
     return cogniaModelResponse("已采用。");
   });
   const project = f.project.project_id, { session } = (await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", { title: "核对摘录" })).body, path = `${prefix}/sessions/${session.session_id}`;
-  const { run } = (await f.call<{ run: { ref: AgentRunRef } }>(project, path + "/runs", { task: "改入场指引", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).body;
+  const { run } = (await f.call<{ run: { ref: AgentRunRef } }>(project, path + "/runs", { task: "改入场指引", original_input: { input_id: randomUUID(), text: "改入场指引" }, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).body;
   await untilSetup(async () => f.requests.length || undefined, "the round is under way");
   kept = (await f.call<Kept>(project, path + "/excerpts", { text, source: { kind: "goal", id: "g-1", title: "入场指引" } })).body;
   const id = randomUUID(), sent = await f.call(project, path + "/control", { kind: "steer", run_id: run.ref.run_id, text: "按这段改", mode: "next-boundary", key: `send.${id}`,
     materials: [{ ref: kept.ref, title: kept.title }], original_input: { input_id: id, text: "按这段改", use: "supplement" } });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  const added = randomUUID();
+  assert.equal((await f.call(project, path + "/control", { kind: "steer", run_id: run.ref.run_id, text: "保留日期", mode: "next-boundary",
+    key: `send.${added}`, original_input: { input_id: added, text: "保留日期", use: "supplement" } })).status, 200);
   release.resolve();
   const ended = await f.ended(run.ref);
   assert.equal(ended.phase, "completed", ended.stop_reason);
   const told = JSON.stringify(f.requests[1]!.messages);
   assert.ok(told.includes(kept.ref.subject.id) && !told.includes(text), "the reference first");
   assert.ok(JSON.stringify(f.requests.slice(2)).includes(text), JSON.stringify(f.requests.at(-1)!.messages.at(-1)).slice(0, 600));
+  const page = await f.call<{ runs: { turns: { kind: string; text: string }[] }[] }>(project, path);
+  const words = ["改入场指引", "按这段改", "保留日期"];
+  assert.deepEqual(page.body.runs.flatMap(run => run.turns.filter(turn => turn.kind === "user").map(turn => turn.text)), words);
+  for (const format of ["markdown", "html"]) {
+    const file = await f.call<{ text: string }>(project, path + "/export?format=" + format);
+    assert.equal(file.status, 200);
+    assert.ok(file.body.text.includes("已采用。"));
+    for (const phrase of words) assert.equal(file.body.text.split(phrase).length, 2, `${format}: ${phrase} once`);
+    assert.ok(!file.body.text.includes(text) && !file.body.text.includes(kept.ref.subject.id), "the excerpt and its dispatch stay out");
+  }
   assert.deepEqual(Object.entries(codingRouteActions).flatMap(([route, { definition }]) => definition.action.owner_only ? [] : [route]), ["coding.excerpt"]);
 });

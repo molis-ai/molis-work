@@ -2,7 +2,7 @@ import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingText } from "./words.js";
 import type { ReaskRef } from "./interaction-data.js";
-import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentStepOutcome, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalSupplement, type AgentImageMaterial, type AgentPickedMaterial, type AgentRunView, type AgentStepOutcome, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text, the
@@ -153,15 +153,6 @@ export const roundTask = (run: RoundRun): string => run.round?.origin_task ?? ro
 
 /** Preserve marked evidence when the next round carries a request or quotes an earlier one. */
 export const roundTaskText = (run: RoundRun): MaterialText => run.round?.model_origin ?? { text: roundTask(run) };
-
-/** Routed attachments and long supplements can arrive on the app channel. Only the Host's
- * original establishes personal authorship there. Never reclassify an ordinary host note. */
-export function personalSupplement(turn: AgentRunView["turns"][number]): string | undefined {
-  const input = turn.steer;
-  if (!input || turn.kind !== "user" && turn.kind !== "notice") return undefined;
-  if (input.original?.source === "person") return input.original.text;
-  return turn.kind === "user" && (input.source === undefined || input.source === "person") ? turn.text : undefined;
-}
 
 /** A model transcript is neither the display task nor text the person can resubmit as their own.
  * Keep the dispatch copy in the local round record. Render views from the independent receipt. */

@@ -15,6 +15,9 @@ export const questionReceipt = (question: { readonly pending_id: string }) => "q
 /** Everything the conversation's rounds were handed. Only a receipt says so: a question can come between a round's start and its materials. */
 export const handedTo = (told: readonly AgentHandedBack[]) => new Set(told.flatMap(one => one.delivered));
 
+/** When what `of` waited for was given up, with its latest round; empty where nothing was. */
+export const givenUp = (handouts: AgentConversationBoardPort["handouts"], of: Pick<DispatchConversation, "session_id">): string => (of.session_id ? handouts.session(of.session_id)?.rounds.at(-1)?.given_up : undefined) ?? "";
+
 export const unsupportedFact = () => agentErrors.handout_scope("Use an exact fact from the assignment or ask the person for the missing information", { key: "common.error.forbidden" }, { reason: "delegateFacts" });
 
 export const questionGone = () => agentErrors.handout_changed("Original assignment or question changed", { key: "workbench.agent-host.error.handout-question" });
@@ -201,11 +204,15 @@ export class DispatchReturns {
     return Boolean(parent && !parent.archived && parent.held !== "paused" && parent.held !== "stopped" && await this.question(parent, part));
   }
 
-  /** Whether it is the person's to answer: the conversation above cannot tell it from what it knows, or was told of it, had its turn, and did not. */
+  /**
+   * Whether it is the person's to answer: the conversation above cannot tell it from what it knows, or had its turn and did not. It has none where the
+   * person gave up waiting after it was asked: nothing goes on for it by itself (`roundEnded`).
+   */
   async asksPerson(part: DispatchConversation): Promise<boolean> {
     if (!await this.asksParent(part)) return true;
-    const parent = this.scene.parentOf(part)!, question = await this.question(parent, part), latest = await this.latest(parent), { boards } = await boardsOf(this.scene);
-    return question !== undefined && handedTo(boards.handouts.told(parent.session_id!)).has(questionReceipt(question.pending)) && (!latest || agentRoundOver(latest));
+    const parent = this.scene.parentOf(part)!, question = await this.question(parent, part), latest = await this.latest(parent), { handouts } = (await boardsOf(this.scene)).boards;
+    return question !== undefined && (!latest || agentRoundOver(latest))
+      && (handedTo(handouts.told(parent.session_id!)).has(questionReceipt(question.pending)) || question.pending.information!.asked_at <= givenUp(handouts, parent));
   }
 
   /**
@@ -299,11 +306,10 @@ export class DispatchReturns {
     // A question asked while the conversation was paused, or while a message to it was on its way, has nobody to answer it until now.
     const parts = this.parts(boards, of).filter(({ part, handout }) => !handout.pending && !part.taken_back && !part.archived);
     if (!parts.length && !boards.handouts.of(of.session_id).some(isOutside)) return;
-    // What the person gave up brings nothing about by itself: their next round is told of it. What was asked since then they did not give up.
-    const given_up = boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up;
-    for (const { part } of parts) this.asked(part, given_up);
+    for (const { part } of parts) this.asked(part);
     const latest = await this.latest(of);
-    if (!latest || !agentRoundOver(latest) || given_up) return;
+    // What the person gave up brings nothing about by itself: their next round is told of it.
+    if (!latest || !agentRoundOver(latest) || givenUp(boards.handouts, of)) return;
     const [untold] = [...await this.back(of, false, latest), ...await this.outside(of, false, latest)];
     if (untold) await boards.goOn(of.board, untold.step.node_id, () => {
       untold.check();
@@ -311,17 +317,19 @@ export class DispatchReturns {
     }, true).catch(error => { if (!(error instanceof ActionError && error.code === "agent.handout_changed")) throw error; });
   }
 
-  /** Ask the existing board wait to continue early. Re-reading it never creates another continuation. `after`: only for what was asked since. */
-  asked(part: DispatchConversation, after?: string): void {
-    void this.ask(part, after).catch(error => { if (!this.over) this.scene.failures.failed(part.id, error); });
+  /** Ask the existing board wait to continue early. Re-reading it never creates another continuation. */
+  asked(part: DispatchConversation): void {
+    void this.ask(part).catch(error => { if (!this.over) this.scene.failures.failed(part.id, error); });
   }
 
-  private async ask(part: DispatchConversation, after = "") {
+  private async ask(part: DispatchConversation) {
     const parent = this.scene.parentOf(part);
     if (!parent?.board || !parent.session_id || parent.archived || parent.held || this.over) return;
     const { adapter, boards } = await boardsOf(this.scene), question = await this.question(parent, part);
-    if (!question || question.pending.information!.asked_at <= after || this.over || !this.scene.latestRun(parent)) return;
+    if (!question || this.over || !this.scene.latestRun(parent)) return;
     await boards.handouts.load(parent.session_id);
+    // Given up with what waited for it, it is the person's now (`asksPerson`). What was asked since then they did not give up.
+    if (question.pending.information!.asked_at <= givenUp(boards.handouts, parent)) return;
     const handout = handoutOf(boards, parent, part);
     if (!handout || handedTo(boards.handouts.told(parent.session_id)).has(questionReceipt(question.pending))) return;
     const step = openSteps(partSteps(await boards.read(parent.board), handout.node_id)).find(one => one.session_id === part.session_id);

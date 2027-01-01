@@ -1,5 +1,6 @@
+import { personalSupplement } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stateFromStatus } from "./projection.js";
-import { personalSupplement, visibleRun, withRound } from "./rounds.js";
+import { visibleRun, withRound } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
 import { isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
@@ -9,8 +10,10 @@ import { savedConfiguration } from "./run-inputs.js";
 import type { CodingForkOrigin } from "./words.js";
 import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
 import { type CodingWaitView, waitViewOf } from "./waits.js";
+import { codingRoundPlans } from "./report.js";
+import type { CodingSavedRound } from "./active-steps.js";
 import { takeInRounds } from "./start-round.js";
-import { codingRefusalText } from "./words.js";
+import { codingRefusalText, codingText } from "./words.js";
 import { agentConversationRounds, agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunRef, type AgentSavedHistoryRun, type AgentSessionStatus, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentForkOrigin } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -137,7 +140,7 @@ export async function codingBackgroundState(actions: PluginActionClient, records
 // Merged from saved-history-view.ts
 const errors=defineErrorCodes('coding',{history_unavailable:'unavailable'});
 /** The rounds this conversation was given when it branched off another, by where each is read. `read` gives one as its page shows it. */
-export interface CarriedRounds { readonly runs: readonly AgentRunRef[]; read(run: AgentRunRef): Promise<AgentSavedHistoryRun> }
+export interface CarriedRounds { readonly runs: readonly AgentRunRef[]; read(run: AgentRunRef): Promise<CodingSavedRound> }
 
 /** As a saved copy has it: the words, the steps and how it ended, with nothing that could be acted on. */
 const asCopy = (run: ReturnType<typeof withRound>): AgentSavedHistoryRun => {
@@ -159,7 +162,17 @@ export async function carriedOver(a: CodingActivation, view: Pick<AgentSessionVi
   const all = await agentConversationRounds(view, session => actions.invoke(agent.readSession, [session])), runs = all.slice(0, all.length - view.runs.length);
   const of = a.execution.sessions.byRuntimeSession(a.projectId, view.forked_from.session.session_id), place = (id: string) => { const chosen = savedConfiguration(a.execution.sessions.configuration(id)); return [chosen?.workspace_id, chosen?.worktree?.worktree_id]; };
   const mine = a.execution.sessions.byRuntimeSession(a.projectId, view.session.session_id);
-  const rounds: CarriedRounds = { runs, read: async run => asCopy(withRound(a.context, await actions.invoke(agent.readRun, [{ runtime_id, session_id: run.session_id }, run]))) };
+  const rounds: CarriedRounds = { runs, async read(ref) {
+    const run = withRound(a.context, await actions.invoke(agent.readRun, [{ runtime_id, session_id: ref.session_id }, ref]));
+    const copy = asCopy(run);
+    if (!run.frozen.execution_plan) return copy;
+    const source = a.execution.sessions.byRuntimeSession(a.projectId, ref.session_id);
+    const original = source && codingRoundPlans(a.context, source.session_id, [run]).find(entry =>
+      entry.plan?.confirmed?.version_uuid === run.frozen.execution_plan!.source.version_uuid);
+    if (!original?.plan) return { ...copy, original_plan: { error: codingText("coding.records.plan-original-unreadable") } };
+    const { revision, content } = original.plan;
+    return { ...copy, original_plan: { revision, content } };
+  } };
   // Working in a folder of its own, neither writes over the other. One that never chose a folder works in the project's.
   const [there, here] = [of, mine].map(one => one ? place(one.session_id) : []), apart = there![1] !== here![1] || Boolean(there![0] && here![0]) && there![0] !== here![0];
   return { rounds, from: { session: of && { session_id: of.session_id, title: of.title, untitled: of.untitled, archived: of.archived }, rounds: runs.length, apart }, forked_from: forkedFrom(a.execution, a.projectId, view.forked_from) };

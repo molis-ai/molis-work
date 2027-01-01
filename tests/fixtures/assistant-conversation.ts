@@ -37,7 +37,7 @@ export async function until<T>(what: string, read: () => T | Promise<T>, stands:
  * `helper`: what a helper or a part sent off with HELPER_TASK in its instruction answers or calls; its calls are not the conversation's. `judge`: what the one short judgment of
  * what came while it waits answers, given all that was sent for it. `plugins`: what is in the project.
  */
-export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [] }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[] } = {}) {
+export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [], own_location = false }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[]; /** The project works in its own default location and not in `work`. */ own_location?: boolean } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
   t.after(() => rm(home, { recursive: true, force: true }));
   const seen: string[] = [];
@@ -61,7 +61,7 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
   };
   let { f, agentHost } = await opened();
   const project = await f.createProject("Reports", plugins), at = `/projects/${project.project_id}/api/assistant`;
-  await setProjectDefaultFolder(f.web, project.project_id, folder);
+  if (!own_location) await setProjectDefaultFolder(f.web, project.project_id, folder);
   let work_id: string | undefined;
   const read = () => f.web.get<AssistantWorkView>(`${at}/works/${work_id}`);
   const state = async () => { const view = await read(); return { state: view.work.state, rounds: view.rounds.map(round => round.phase), left: script.length }; };

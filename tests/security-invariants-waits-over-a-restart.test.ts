@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -19,7 +19,7 @@ import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-stora
 import { type Call, conversation, type Reply, until, waitFor } from "./fixtures/assistant-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { addProjectFolder, changeProjectDirectories, projectFolderAt, readProjectDirectories, setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
+import { addProjectFolder, changeProjectDirectories, projectDefaultOf, projectFolderAt, readProjectDirectories, setProjectDefaultFolder, setProjectFolderAccess } from "./fixtures/project-directories-http.js";
 import { toldNow } from "./fixtures/told-now.js";
 
 const TODO = builtinPluginUuid("todo"), READS = JSON.stringify(["todo.items.get", TODO]), READER = JSON.stringify(["todo.item.subject.read", TODO]);
@@ -160,6 +160,33 @@ test("S-27 a folder made read-only in another project, or no longer the default 
   await setProjectFolderAccess(c.f.web, beside.project_id, folder, "read");
   await setProjectDefaultFolder(c.f.web, c.project.project_id, other);
   await c.arrives("report.txt");
+  await until("the conversation to go on", async () => (await c.read()).rounds[1]?.phase === "completed", c.look, 90_000);
+});
+
+test("S-27 C-09 another project's default location that was taken out and added again is not looked in for a wait of before", { timeout: 300_000 }, async t => {
+  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"]), id = c.project.project_id, beside = await c.f.createProject("Another", []), other = join(c.f.home, "other");
+  const theirs = projectDefaultOf(await readProjectDirectories(c.f.web, beside.project_id)).canonical_path;
+  await mkdir(theirs, { recursive: true }); await mkdir(other);
+  await setProjectDefaultFolder(c.f.web, id, theirs);
+  await c.say("report.txt 到了就读一下。");
+  await c.stands(1, "waiting");
+  await setProjectDefaultFolder(c.f.web, id, other);
+  await changeProjectDirectories(c.f.web, id, "remove", { workspace_id: (await projectFolderAt(await readProjectDirectories(c.f.web, id), theirs)).workspace_id });
+  await addProjectFolder(c.f.web, id, theirs);
+  await writeFile(join(theirs, "report.txt"), "HERE");
+  await until("the look to be refused", async () => (await c.look())?.checker_error, c.look, 90_000);
+  assert.equal((await c.read()).rounds.length, 1);
+});
+
+for (const restarted of [false, true]) test(`S-27 the project's own default location is looked in also once another folder is the default${restarted ? ", also after the Host was started again" : ""}`, { timeout: 300_000 }, async t => {
+  const c = await conversation(t, [waitFor("report.txt"), "等着。", "读到了。"], undefined, { own_location: true }), id = c.project.project_id, other = join(c.f.home, "other");
+  const own = projectDefaultOf(await readProjectDirectories(c.f.web, id)).canonical_path;
+  await mkdir(other);
+  await c.say("report.txt 到了就读一下。");
+  await c.stands(1, "waiting");
+  const { web } = restarted ? await c.restarts() : c.f;
+  await setProjectDefaultFolder(web, id, other);
+  await writeFile(join(own, "report.txt"), "HERE");
   await until("the conversation to go on", async () => (await c.read()).rounds[1]?.phase === "completed", c.look, 90_000);
 });
 

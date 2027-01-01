@@ -38,17 +38,18 @@ async function menu(t: TestContext, locale = "en") {
     Object.defineProperty(globalThis, key, { configurable: true, value });
     t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
-  const root = new Element(), calls: HomeControl[] = [], messages: { text: string; action?: Action }[] = [], opened: unknown[] = [];
+  const root = new Element(), calls: HomeControl[] = [], reads: (boolean | undefined)[] = [], messages: { text: string; action?: Action }[] = [], opened: unknown[] = [];
   const host = {
     tab: 1, first: async (): Promise<unknown> => created, next: async (): Promise<unknown> => stage,
   };
   const panel = mountStartEntries({
     root: root as unknown as HTMLElement,
-    async read<Result>(suffix: string, body: unknown) {
+    async read<Result>(suffix: string, body: unknown, _signal?: AbortSignal, readOnly?: boolean) {
       if (!suffix) return display as Result;
       assert.equal(suffix, "/click");
       const control = body as HomeControl;
       calls.push(control);
+      reads.push(readOnly);
       return await (control.target.kind === "open_result" ? host.next() : host.first()) as Result;
     },
     close() { panel.close(); },
@@ -72,7 +73,7 @@ async function menu(t: TestContext, locale = "en") {
     assert.equal(latest.action.label, word("workbench.home.open-result"));
     latest.action.onClick();
   };
-  return { host, project, calls, messages, opened, press, openResult, word };
+  return { host, project, calls, reads, messages, opened, press, openResult, word };
 }
 
 for (const locale of ["zh", "en", "ja"]) test("new from the plugin rail offers to open the same result without creating again in " + locale, async t => {
@@ -88,6 +89,7 @@ for (const locale of ["zh", "en", "ja"]) test("new from the plugin rail offers t
   view.host.next = async () => stage;
   view.openResult(); await setImmediate();
   assert.deepEqual(view.calls.slice(1), Array(2).fill({ owner_plugin_id: owner, target: retry }));
+  assert.deepEqual(view.reads, [false, true, true], "only creation is a write");
   assert.deepEqual(view.opened, [stage]);
 });
 

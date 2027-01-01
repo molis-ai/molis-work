@@ -209,7 +209,7 @@ export function mountStartEntries(host: StartHost) {
     const open = (stage: StartStage) => stage.owner_plugin_id === owner_plugin_id && sameInstallation(target.installation, stage.installation) && navigate(stage);
     if (!retry) host.close();
     try {
-      const result = await host.read<StartResult>("/click", control, request.signal, target.kind === "form");
+      const result = await host.read<StartResult>("/click", control, request.signal, target.kind !== "invoke");
       if (!current()) return;
       if (result.kind === "stage" && open(result)) return;
       if (retry) { offer(control); return; }

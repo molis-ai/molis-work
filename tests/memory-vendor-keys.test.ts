@@ -8,10 +8,10 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // MR-11 (specs/memory-redesign): a service provider's key is refused wherever a request could carry it, and nothing of the
 // request is stored. Put together here, so that this file holds no key shape itself.
-const KEY = ["sk-proj-", "abcdefghijklmnopqrstu12345"].join("");
+const KEYS = { OpenAI: ["sk-proj-", "abcdefghijklmnopqrstu12345"].join(""), DeepSeek: ["sk-", "a1b2".repeat(8)].join("") };
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, purpose: "management", operation_id });
 
-test("a provider's key is refused in a memory, an edit, a suggestion and its reason, and nothing of it is stored", async t => {
+for (const [provider, KEY] of Object.entries(KEYS)) test(`a provider's key is refused in a memory, an edit, a suggestion and its reason, and nothing of it is stored (${provider})`, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), project = { kind: "convention" } as const;
   const kept = (await service.write(person("kept"), { ...project, text: "Deploys wait for the smoke test" })).memory!;
   const waiting = await service.propose(person("waiting"), { ...project, text: "Releases need two reviews", basis: "explicit", why: "Said twice this week", from: "work" });

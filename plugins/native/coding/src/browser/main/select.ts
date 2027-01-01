@@ -6,7 +6,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent } from "./read.js";
+import { stopLive, readCurrent, renderPriority } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -86,6 +86,7 @@ export async function load(page: Page, id: string) {
   q("[data-coding-outcomes]").hidden = true;
   leaveSession(page);
   s.current = id;
+  renderPriority(page, "", false);
   draft.release();
   s.generation++;
   s.loading = false;

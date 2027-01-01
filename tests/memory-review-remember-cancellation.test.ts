@@ -54,7 +54,8 @@ for (const { boundary, action } of scenarios) {
       assert.ok(capability.screen);
       const screening = capability as typeof capability & Required<Pick<typeof capability, "screen">>, screen = screening.screen.bind(capability);
       t.mock.method(screening, "screen", async (value: string) => {
-        if (value === text && !reached) { reached = true; await gate.promise; }
+        // The person's message is screened before the write as well: hold the write's own.
+        if (value === text && captured && !reached) { reached = true; await gate.promise; }
         return screen(value);
       });
     } else {

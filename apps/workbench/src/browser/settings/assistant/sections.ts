@@ -323,12 +323,13 @@ function bindPreferenceForm<T>(
       return;
     }
     // A reply advances the saved value even when the person has typed something else since submitting.
+    const keepRange = key === "assistant.lookback" && [...before].some(([field, value]) => field.value !== value);
     paint(item.value as T, (field, next) => {
       const text = String(next);
-      if (field.value === before.get(field) && field.value !== text) field.value = text;
+      const display = keepRange || field.value !== before.get(field) ? field.value : text;
       saved.set(field, text);
       if ("defaultValue" in field) field.defaultValue = text;
-      else for (const option of field.options) option.defaultSelected = option.value === text;
+      if (field.value !== display) field.value = display;
     });
     save.disabled = false;
     reset.hidden = item.source === "provider_default";

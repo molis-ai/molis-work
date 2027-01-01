@@ -70,8 +70,8 @@ function waysView(plan: StudioPlan, { picking, busy }: PanelState, built: boolea
 }
 
 /** The pages it will have. One that is pressed off is left for later, and says so in its place; without any of its own it has the workbench's plain one. */
-const pagesView = (plan: StudioPlan, later: ReadonlySet<string>): string => !plan.pages.length && plan.options.some(({ sketch }) => sketch) ? "" : row("pages", t("plugin-builder.page.pages"), plan.pages.length < 2
-  ? `<p class="as-line">${plan.pages.map(({ title, why }) => `${esc(title)}<span class="as-why">${esc(why)}</span>`).join("") || esc(t("plugin-builder.page.pages.plain"))}</p>`
+const pagesView = (plan: StudioPlan, later: ReadonlySet<string>): string => !plan.pages.length && plan.options.some(({ sketch }) => sketch) ? "" : row("pages", t("plugin-builder.page.pages"), !plan.pages.length
+  ? `<p class="as-line">${esc(t("plugin-builder.page.pages.plain"))}</p>`
   : `<div class="as-pages">${plan.pages.map(page => {
     const off = later.has(page.id);
     return `<button type="button" class="as-page" ${key(`page:${page.id}`)} data-act="later" data-value="${esc(page.id)}" aria-pressed="${!off}">${glyph(off ? "circle" : "check")}<span><b>${esc(page.title)}</b><span>${esc(off ? t("plugin-builder.page.pages.off") : page.why)}</span></span></button>`;

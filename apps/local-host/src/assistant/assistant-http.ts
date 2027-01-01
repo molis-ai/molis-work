@@ -3,7 +3,7 @@ import { workAccounts } from "../agent-definitions/skill-catalog.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
+import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantAnswerCaller, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -70,7 +70,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { arriveAtProject, changeProactive, lookedLately, startSuggestion } from "./assistant-proactive-http.js";
+import { arriveAtProject, changeProactive, recentChanges, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
 import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
@@ -220,12 +220,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     defaultFolder, chosenFolder,
     scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
-      // Told by what has a new version since: a look only reads, so it is never the change itself. Without the records, or with a stretch of them missing, nobody can tell.
-      changedSince: async (project, at) => {
-        const found = await ports.localHost.observation?.layer.objectTouches(await personContext(project), at, { changed: true });
-        return !found ? null : found.touches.length > 0 || (found.missing.length ? null : false);
-      },
-      lately: async (project, since) => lookedLately(ports.localHost.observation?.layer, await personContext(project), since) },
+      changes: async (project, since) => recentChanges(ports.localHost.observation?.layer, await personContext(project), since),
+      byHand: async (project, since) => repeatedByHand(ports.localHost.observation?.layer, await personContext(project), since) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
@@ -549,7 +545,7 @@ export const assistantPanelActions = {
   subtaskCheck: panel("works.subtask.check", "local_write", "Check what became of a request to a sub-task", ofSubtaskRequest, (entry, input, caller) =>
     of(entry).service.subtasks.check(subtaskNamed(input), input.request_id, assistantPermissionCaller(caller, entry.page))),
   subtaskReview: panel("works.subtask.review", "local_write", "Decide what a sub-task asks", ofSubtaskReview, async (entry, input, caller) => {
-    await of(entry).service.subtasks.review(subtaskNamed(input), { ...pageBody<Omit<AssistantSubtaskReview, "review_id">>(input.body), review_id: input.item }, { control: assistantPermissionCaller(caller, entry.page) });
+    await of(entry).service.subtasks.review(subtaskNamed(input), { ...pageBody<Omit<AssistantSubtaskReview, "review_id">>(input.body), review_id: input.item }, { control: assistantAnswerCaller(caller, entry.page) });
     return {};
   }),
   cards: panel("cards", "local_write", "Place an action card a page prepared", ofPanel, async (entry, { body }, caller) => {
@@ -623,10 +619,11 @@ export const assistantPanelActions = {
   archive: panel("works.archive", "local_write", "Archive or restore a conversation", ofWork,
     async (entry, input, caller) => ({ work: await of(entry).service.archive(input.work_id, input.body.archived !== false, assistantPermissionCaller(caller, entry.page)) })),
   review: panel("works.review", "local_write", "Approve or reject a pending operation", ofReview, (entry, input, caller) => {
-    const control = assistantPermissionCaller(caller, entry.page);
+    const control = assistantAnswerCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
       ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}), ...(input.body.later ? { later: input.body.later } : {}) };
-    return of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: () => { control.assertCurrent(); } }, undefined, !entry.page);
+    return of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: () => { control.assertCurrent(); },
+      laterSteps: { assertCurrent: () => { control.assertStanding(); } } }, undefined, !entry.page);
   }),
   stopTool: panel("works.tools.stop", "local_write", "Stop what another tool does for a conversation", ofItem, async (entry, input, caller) => {
     const { service, store } = of(entry);

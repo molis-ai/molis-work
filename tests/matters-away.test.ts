@@ -91,7 +91,7 @@ test("an open project that does not answer is said not to have, not that it was 
   await calls[3]!.answer([project("甲")]);
   assert.deepEqual(notes(), [["当前没有需要你处理的事项"]]);
   void away.now(); await calls[4]!.answer([project("甲", { live: false, line: null })]);
-  assert.deepEqual(notes(), [["尚未读取。打开该项目一次后，会在这里显示。"]]);
+  assert.deepEqual(notes(), [["还未读取。打开该项目一次后，事项会显示在这里。"]]);
 });
 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {

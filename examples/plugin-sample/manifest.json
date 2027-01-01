@@ -79,7 +79,7 @@
     },
     {
       "permission": "notifications:write",
-      "reason": "Tell you when a time the sample set has come",
+      "reason": "Notify you when a scheduled sample reminder is due",
       "reason_text": {
         "key": "notes.permission.notifications-write.reason"
       }
@@ -89,11 +89,11 @@
     "channels": [
       {
         "channel_id": "time-came",
-        "name": "A time came",
+        "name": "Scheduled reminder",
         "name_text": {
           "key": "notes.notification.time-came"
         },
-        "description": "A time the sample set has come",
+        "description": "A scheduled reminder set by the sample is due",
         "description_text": {
           "key": "notes.notification.time-came-about"
         },
@@ -282,7 +282,7 @@
       "operation": "query",
       "action": {
         "title": "Sample health",
-        "description": "Read the sample connector's health without accessing private results.",
+        "description": "Read the sample connection’s health without accessing private results.",
         "audiences": [
           "user",
           "workflow",
@@ -1297,13 +1297,6 @@
       "operation": "query",
       "action": {
         "title": "Notes made each day",
-        "title_text": {
-          "key": "notes.action.presentation-daily.title"
-        },
-        "description": "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.",
-        "description_text": {
-          "key": "notes.action.presentation-daily.description"
-        },
         "kind": "query",
         "scope": "project",
         "effect": "read",
@@ -1312,6 +1305,7 @@
           "user",
           "plugin"
         ],
+        "description": "Read the current figures or pictures of one display block with the caller's permissions. No changes or model calls.",
         "permissions": [
           "storage:private"
         ],
@@ -1324,23 +1318,6 @@
         "input_schema": {
           "type": "object",
           "properties": {
-            "subject": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "id": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "required": [
-                "kind",
-                "id"
-              ]
-            },
             "choice": {
               "type": "string",
               "minLength": 1
@@ -1771,6 +1748,12 @@
               }
             }
           }
+        },
+        "title_text": {
+          "key": "notes.action.presentation-daily.title"
+        },
+        "description_text": {
+          "key": "notes.action.presentation-daily.description"
         }
       }
     },
@@ -1879,6 +1862,9 @@
                   "id"
                 ]
               }
+            },
+            "attached_unread": {
+              "const": true
             },
             "omitted": {
               "type": "integer",
@@ -2091,7 +2077,7 @@
       "operation": "command",
       "action": {
         "title": "Remind me about a note",
-        "description": "Set the time at which the person is told about one sample note. Setting it again moves the time.",
+        "description": "Set the time to remind the person about one sample note. Setting it again moves the time.",
         "audiences": [
           "user",
           "agent"
@@ -3566,6 +3552,9 @@
                 "task_id": {
                   "type": "string",
                   "minLength": 1
+                },
+                "with_open_steps": {
+                  "const": true
                 },
                 "set_at": {
                   "type": "string",

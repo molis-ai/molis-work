@@ -61,8 +61,11 @@ for (const [restart, typing] of [[false, false], [false, true], ["restart", fals
       } };
     });
     const system = ensureSystemAgentService(home.host, home.home);
-    const looked = await untilSetup(async () => (await system.agentHost.adapter("prologue").collaboration!.read(PERSONAL_SPACE_PROJECT_ID, session))[0]?.wait?.conditions[0]?.last.checker_error, "a look while a draft is saved");
-    assert.ok(saved); assert.equal(looked, "CHECKER_UNKNOWN", "a draft is not a refusal");
+    const lastLook = async () => (await system.agentHost.adapter("prologue").collaboration!.read(PERSONAL_SPACE_PROJECT_ID, session))[0]?.wait?.conditions[0]?.last;
+    // A draft alone changes nothing the look depends on (S-27): the look it was saved under answers as any other, and so does the next.
+    const under = await untilSetup(async () => saved ? await lastLook() : undefined, "a look while a draft is saved");
+    const next = await untilSetup(async () => { const look = await lastLook(); return look && look.at !== under.at ? look : undefined; }, "the look after a draft was saved");
+    for (const look of [under, next]) assert.deepEqual([look.status, look.checker_error], ["pending", undefined], "a draft is neither a refusal nor a change the look has to sit out");
     during.mock.restore();
   }
   if (!restart) {

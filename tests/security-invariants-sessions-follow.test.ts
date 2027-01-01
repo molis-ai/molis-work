@@ -585,3 +585,51 @@ test("P2-3: readLineNews and newsOfWhole return cursor: null (never 'null') when
   assert.ok(populatedLines.cursor !== null && populatedLines.cursor !== "null");
   assert.deepEqual(populatedLines.added.map(e => e.position), ["l1"]);
 });
+
+test("P2-7①: piAgentAdapter forwards alone=true in readNews so a trailing toolResult never leaves unread stuck", async t => {
+  const s = await setup(t, undefined, ["pi-agent"]);
+  const piDir = path.join(s.user, ".pi", "agent", "sessions", "proj");
+  await mkdir(piDir, { recursive: true });
+  const piFile = path.join(piDir, "20261230_pi-sess-1.jsonl");
+  let tickMs = START;
+  const appendPi = async (records: readonly Record<string, unknown>[]) => {
+    const body = records.map(record => `${JSON.stringify({ timestamp: new Date(tickMs).toISOString(), ...record })}\n`).join("");
+    await appendFile(piFile, body);
+    await utimes(piFile, tickMs / 1000, tickMs / 1000);
+  };
+
+  await appendPi([
+    { type: "session", id: "pi-sess-1", cwd: s.folder },
+    { message: { role: "user", content: "Run check" } },
+  ]);
+  await s.find();
+  tickMs += 60_000;
+  s.later(60_000);
+  await s.follow();
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false]);
+
+  // Assistant replies with text and a toolCall -> 1 unread message.
+  tickMs += 60_000;
+  await appendPi([
+    { message: { role: "assistant", content: [{ type: "text", text: "Checking repository" }, { type: "toolCall", id: "tc-1", name: "bash", arguments: { cmd: "ls" } }] } },
+  ]);
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [1, true]);
+
+  // Later tick appends a standalone trailing toolResult line: with alone=true it emits no synthetic entry and does not move last_position past the paired history entry.
+  tickMs += 60_000;
+  await appendPi([
+    { message: { role: "toolResult", toolCallId: "tc-1", toolName: "bash", isError: false, content: "README.md" } },
+  ]);
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [1, true], "standalone toolResult must not add a new message");
+
+  const { session_key } = await s.row("pi-sess-1");
+  const history = await s.service().historyRead({ session_key }, PERSON);
+  const last = history.entries.at(-1)!;
+  await s.service().follows.seen({ session_key, position: last.position }, PERSON);
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false], "seen() with history's last position clears unread after trailing toolResult");
+
+  await s.round();
+  assert.deepEqual(await s.news("pi-sess-1"), [0, false], "unread stays cleared on subsequent check");
+});

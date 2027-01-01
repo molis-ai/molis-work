@@ -42,7 +42,7 @@ const item = object({ id, title: text, run_at: nullable(text), repeat: nullable(
   needs_review: { type: "boolean", description: "Setup was interrupted. Leave it paused for the person to review and turn on." }, instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
-const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at" } } as const;
+const upcoming = { invalidates: ["self", "search", "overview"], result_subject: { id: "item.id", revision: "item.updated_at", state: "item.state" } } as const;
 /** Its times ran, or one was decided about: the task is what it was, so its answer names it without a new version. */
 const ran = { invalidates: upcoming.invalidates, result_subject: { id: "item.id" } } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
@@ -74,7 +74,7 @@ export const scheduleActions = {
   takers: define<{ takers: readonly ScheduleTaker[] }>()("takers.list", "谁能动手改", "List the plugins that can make the changes a scheduled task needs in this project (hand_to), with their folders and whether the person already lets the Assistant's work go there.", "query", object({}, []),
     assistantScheduledActions.takers.action.output_schema!, { audiences: ["user", "agent"], result_subject: false }),
   create: define<ScheduleWritten & { replayed?: boolean }>()("tasks.create", "新建定时",
-    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads: when the person wants something changed at that time, name in hand_to the plugin that makes the changes. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ ...written.properties, replayed: { type: "boolean" } }, ["item"]), { ...upcoming, ...undo }),
+    "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads: when the person wants something changed at that time, name in hand_to the plugin that makes the changes. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ ...written.properties, replayed: { type: "boolean" } }, ["item"]), { ...upcoming, result_subject: { ...upcoming.result_subject, made: true }, ...undo }),
   update: define<ScheduleWritten>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on, except when needs_review is true.", "local_write", updateTaskInput, written, { ...upcoming, ...undo, input_subject: { id: "task_id" } }),
   let: define<ScheduleWritten>()("tasks.let", "允许到点动手改", "Ask the person to let the Assistant's work go to the plugin chosen for this task, for the Schedule page. Waits for their answer.", "local_write", object({ id }), written, { ...PAGE_ONLY, ...ran }),
   setEnabled: define<{ item: ScheduleItem; reviewed?: true; change_id?: string }>()("tasks.enabled", "停用或启用定时", "Turn a scheduled task off or on again. One whose single time has passed needs a new time first. Only the person can enable a task with unfinished setup after reviewing it.", "local_write",
@@ -318,20 +318,20 @@ export const scheduleManifest: PluginManifest = {
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
-    { permission: "storage:private", reason: "保存这个项目里定好要办的事和每次的结果", reason_text: { key: "schedule.permission.storage-private.reason" } },
-    { permission: "schedule:read", reason: "读取这个项目的定时", reason_text: { key: "schedule.permission.schedule-read.reason" } },
-    { permission: "schedule:write", reason: "新建、修改、停用和删除定时", reason_text: { key: "schedule.permission.schedule-write.reason" } },
-    { permission: "agent:run", reason: "到点请助理新开一段对话，按你写的原话办一次；助理自己只看，要改动时交给你选的插件", reason_text: { key: "schedule.permission.agent-run.reason" } },
-    { permission: "workspace:read", reason: "助理按时办事时，可读取这个项目文件夹里的文件", reason_text: { key: "schedule.permission.workspace-read.reason" } },
-    { permission: "sessions:history", reason: "助理按时办事时，可参考归入这个项目的其他 AI 工具对话", reason_text: { key: "schedule.permission.sessions-history.reason" } },
-    { permission: "connections:use", reason: "助理按时办事时，可读取你已连接账号中的内容，例如整理邮件", reason_text: { key: "schedule.permission.connections-use.reason" } },
-    { permission: "feed:read", reason: "助理按时办事时，可读取你的订阅内容", reason_text: { key: "schedule.permission.feed-read.reason" } },
-    { permission: "work-records:read", reason: "助理按时办事时，可参考这个项目的工作记录，例如总结你这周做了什么", reason_text: { key: "schedule.permission.work-records-read.reason" } },
-    { permission: "model:read", reason: "检查有没有选好能用的模型", reason_text: { key: "schedule.permission.model-read.reason" } },
-    { permission: "model:invoke", reason: "把你写的一句话读成时间和要做的事", reason_text: { key: "schedule.permission.model-invoke.reason" } },
-    { permission: "actions:delegate", reason: "按你的权限列出并停下别处会自己跑的事", reason_text: { key: "schedule.permission.actions-delegate.reason" } },
-    { permission: "actions:invoke", reason: "到点时请助理办这件事", reason_text: { key: "schedule.permission.actions-invoke.reason" } },
-    { permission: "notifications:write", reason: "告诉你定时办完了、没办成或错过了", reason_text: { key: "schedule.permission.notifications-write.reason" } },
+    { permission: "storage:private", reason: "保存当前空间的定时任务和执行结果", reason_text: { key: "schedule.permission.storage-private.reason" } },
+    { permission: "schedule:read", reason: "读取当前空间的定时任务", reason_text: { key: "schedule.permission.schedule-read.reason" } },
+    { permission: "schedule:write", reason: "新建、修改、停用和删除定时任务", reason_text: { key: "schedule.permission.schedule-write.reason" } },
+    { permission: "agent:run", reason: "在预定时间让助理新建对话，按你输入的原文执行一次。助理仅读取信息，需要修改时交由你为任务指定的插件执行", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "workspace:read", reason: "执行定时任务时，允许助理读取本项目文件夹中的文件", reason_text: { key: "schedule.permission.workspace-read.reason" } },
+    { permission: "sessions:history", reason: "执行定时任务时，允许助理参考归入本项目的其他 AI 工具对话", reason_text: { key: "schedule.permission.sessions-history.reason" } },
+    { permission: "connections:use", reason: "执行定时任务时，允许助理读取已连接账号中的内容（例如整理邮件）", reason_text: { key: "schedule.permission.connections-use.reason" } },
+    { permission: "feed:read", reason: "执行定时任务时，允许助理读取订阅内容", reason_text: { key: "schedule.permission.feed-read.reason" } },
+    { permission: "work-records:read", reason: "执行定时任务时，允许助理参考本项目的工作记录（例如总结本周进展）", reason_text: { key: "schedule.permission.work-records-read.reason" } },
+    { permission: "model:read", reason: "检查是否已选择可用模型", reason_text: { key: "schedule.permission.model-read.reason" } },
+    { permission: "model:invoke", reason: "将你输入的一句话解析为执行时间和任务内容", reason_text: { key: "schedule.permission.model-invoke.reason" } },
+    { permission: "actions:delegate", reason: "按你的权限列出并停止其他插件中的自动任务", reason_text: { key: "schedule.permission.actions-delegate.reason" } },
+    { permission: "actions:invoke", reason: "到时间后通知助理执行定时任务", reason_text: { key: "schedule.permission.actions-invoke.reason" } },
+    { permission: "notifications:write", reason: "在定时任务完成、失败、错过或结果未确认时通知你", reason_text: { key: "schedule.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -352,8 +352,8 @@ export const scheduleManifest: PluginManifest = {
   databases: { partition: SCHEDULE_DATABASE },
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   notifications: { channels: [
-    { channel_id: "done", name: "跑完了", name_text: { key: "schedule.notification.kind-done" }, description: "定时办的事办完了", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
-    { channel_id: "failed", name: "没跑成", name_text: { key: "schedule.notification.kind-failed" }, description: "到点没办成，或者错过了时间", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
+    { channel_id: "done", name: "任务完成", name_text: { key: "schedule.notification.kind-done" }, description: "定时任务执行完成时通知你", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
+    { channel_id: "failed", name: "任务异常", name_text: { key: "schedule.notification.kind-failed" }, description: "任务执行失败或错过执行时间时通知你", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
   ] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {

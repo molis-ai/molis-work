@@ -69,7 +69,7 @@ function boardFinishedWorks(word: SampleWord, at: Iso): AssistantWorkView[] {
     activity: [act("c-d1", "read", word("workbench.catalog.assistant.read-items"), "completed", { capability_id: "example.feed.items.read", sequence: 1 }), act("c-d2", "read", word("workbench.catalog.assistant.read-full"), "failed", { capability_id: "example.feed.items.content", detail: word("workbench.catalog.assistant.source-error"), sequence: 2 }),
       // A refusal the platform classified (user 2026-10-23 ⑤): said in plain words, the runtime's own text one fold down.
       act("c-d3", "change", word("workbench.catalog.assistant.new-summary"), "failed", { capability_id: "example.docs.create", sequence: 3, failure: { kind: "invalid", fields: [{ path: "/", rule: "additionalProperties" }] },
-        detail: 'Hook "molis-action-gateway-example-docs" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties' })],
+        detail: 'Hook "molis-action-gateway-example-docs" blocked "change-reversible": actions.input_invalid: Input does not match action contract: / additionalProperties' })],
   })]);
   const stopped = boardView(boardWork(word, at, "board-deps", word("workbench.catalog.assistant.dependencies", "workbench.catalog.assistant-mixed.dependencies"), "stopped", 70), [round(at, "run-deps-1", 75, {
     text: word("workbench.catalog.assistant.deps-request", "workbench.catalog.assistant-mixed.deps-request"), phase: "stopped", stop_reason: word("workbench.catalog.assistant.stopped"),

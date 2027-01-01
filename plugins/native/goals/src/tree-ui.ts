@@ -29,7 +29,6 @@ export function renderRequirementCount(item: GoalsTreeItem): string {
 }
 
 const treeObject = { ...goalObject, owner: GOALS_PLUGIN_ID, owner_prefix: GOALS_TEXT_PREFIX };
-const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) } as const;
 
 export function createTreeRenderer(primitives: GoalsTreeUiPrimitives) {
   const { escapeHtml, icon, renderStatus, renderActionStatus, renderVisibleGoalStatus, displayStatuses: GOAL_DISPLAY_STATUSES } = primitives;
@@ -122,7 +121,8 @@ function renderGoalTree(
       : `<time class="tree-created is-empty" aria-hidden="true"></time>`;
     const title = escapeHtml(item.goal.title);
     const chip = item.presentation_status && renderPresentationForm(treeObject, "chip", { locale: primitives.presentationLocale?.() ?? null,
-      ownerDisplay: treeOwner, read: { state: "ok", values: { title: item.goal.title, status: item.presentation_status } } });
+      ownerDisplay: { name: uiText.text("goals.directory.name"), icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) },
+      read: { state: "ok", values: { title: item.goal.title, status: item.presentation_status } } });
     const choose = (label: string) => `<button class="tree-node${selected ? " is-selected" : ""}" type="button"${dimmed} draggable="true"
       data-frame-asset="goal" data-frame-asset-id="${escapeHtml(item.goal.goal_id)}" data-select-goal="${escapeHtml(item.goal.goal_id)}" aria-pressed="${selected}" data-craft-land="goal:${escapeHtml(item.goal.goal_id)}">${label}</button>`;
     html.push(`<li class="tree-item${depth > 0 ? "" : " tree-item--root"}" style="--tree-depth:${depth}" data-tree-item data-tree-depth="${depth}" data-goal-id="${escapeHtml(item.goal.goal_id)}" data-goal-search="${escapeHtml(searchValue)}" data-goal-status="${escapeHtml(visibleGoalStatus(item))}">

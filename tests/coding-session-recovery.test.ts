@@ -45,7 +45,7 @@ test("one unreadable runtime history does not hide other sessions or lose its dr
     return [];
   } };
   const context = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", services: {
-    storage: { get: () => null }, actions: answer,
+    storage: { get: (key: string) => key === "priority:broken" ? at : null }, actions: answer,
   } } as unknown as PluginStartContext;
   const routes = codingRoutes(context, sessions);
   const call = async (id: string, params = {}) => {
@@ -62,6 +62,7 @@ test("one unreadable runtime history does not hide other sessions or lose its dr
     const read = await call("coding.read-session", { sessionId: "broken" });
     assert.equal(read.status, 200);
     assert.equal((read.body as {draft:string}).draft, draft);
+    assert.equal((read.body as { session: { priority: boolean } }).session.priority, true);
     assert.equal((read.body as {recovery_required:boolean}).recovery_required, true);
     assert.equal((read.body as {unreadable?:boolean}).unreadable, true, "a session whose rounds cannot be read is never shown as one without them");
     assert.equal(sessions.get("board", "broken").runtime_session_id, "sdk-broken");

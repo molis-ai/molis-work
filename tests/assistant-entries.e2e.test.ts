@@ -125,6 +125,8 @@ test("the Assistant's project knowledge picker previews and quotes a workspace f
       assert.equal(await focused(), "quote");
       await press("Enter", 13);
       assert.equal(await evaluate("!!document.querySelector('[data-picker-materials-passages]')"), false);
+      await evaluate("document.querySelector('[data-picker-materials=add]').click()");
+      assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-picker-chosen] li').length"), 0);
       await command("Fetch.continueRequest", { requestId }, sessionId);
     } finally {
       off();

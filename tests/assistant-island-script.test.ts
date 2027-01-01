@@ -263,9 +263,9 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
-  const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const session = { project: { id: "older-project" }, works: [] as typeof assistantWorkFixture[], curId: null as string | null };
   const removed: string[] = [], released: string[] = [];
-  const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
+  const { loadWorks, firstConversation } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
     session, streaming: () => false, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
@@ -276,17 +276,20 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const a = list.loadWorks(); route = "B"; const b = list.loadWorks(); route = "A"; const again = list.loadWorks();
   assert.deepEqual(pending.map(item => item.route), ["A", "B", "A"]);
   const work = assistantWorkFixture;
-  const older = { ...work, work_id: "older-work" };
+  const older = { ...work, work_id: "older-work", scope: { ...work.scope, project_id: session.project.id } };
+  const first = firstConversation(session.project.id);
   pending[2]!.resolve({ items: [work], next_cursor: "older" });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(pending[3]?.route, "A?cursor=older");
   pending[3]!.resolve({ items: [older], next_cursor: null }); await again;
+  assert.equal(await first, false, "the second page has this project's earlier conversation");
   pending[1]!.resolve({ items: [{ work_id: "foreign", draft: "" }] }); await b;
   pending[0]!.resolve({ items: [] }); await a;
   assert.deepEqual(list.read(), [work, older], "old replies cannot clear the latest work or unsent draft");
   list.edit(work.work_id, "new local text", 7);
   const refresh = list.loadWorks();
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
+  assert.equal(await firstConversation(session.project.id), true, "a conversation in a different project does not count");
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
   const pendingList = list.loadWorks();
@@ -2887,7 +2890,7 @@ test("P2-8② conversation renderReviewGroup routes inTool delegated reviews to 
   ]);
 });
 
-test("P2-8⑦ team viewer read-only project hides empty-project write rows and suppresses centered home-start", () => {
+test("P2-8⑦ team viewer read-only project hides empty-project write rows and suppresses centered home-start", async () => {
   const body = new GroupElement("body");
   body.dataset.desktopSurface = "home";
   body.dataset.projectId = "proj-viewer";
@@ -2899,9 +2902,7 @@ test("P2-8⑦ team viewer read-only project hides empty-project write rows and s
   homeSurface.setAttribute("data-work-surface", "home");
   const startGroup = new GroupElement("section");
   startGroup.setAttribute("data-home-group", "start");
-  const row = new GroupElement("a");
-  row.className = "home-start__row";
-  startGroup.append(row);
+  startGroup.setAttribute("data-empty-project", "");
   homeSurface.append(startGroup);
   const slot = new GroupElement("div");
   slot.setAttribute("data-work-line-slot", "");
@@ -2927,10 +2928,10 @@ test("P2-8⑦ team viewer read-only project hides empty-project write rows and s
   const panel = new GroupElement("div");
   panel.hidden = true;
   const session = { curId: null, curEvent: null, works: [] };
-  const start = assistantModule("home-start", globals).createHomeStart({
+  const needsSetup = assistantModule("home-start", globals).createHomeStart({
     island, panel, session, signal: new AbortController().signal, say: t.text, maximized: () => false,
   });
-  start.paint(true);
+  assert.equal(await needsSetup(), false);
   assert.equal(body.hasAttribute("data-home-start"), false, "read-only team viewer never enters centered home-start");
 
   // Also verify renderHome omits .home-start__rows write entries when data-project-read-only="true", and includes them otherwise.
@@ -2944,9 +2945,10 @@ test("P2-8⑦ team viewer read-only project hides empty-project write rows and s
     arrangeHref: "/onboarding", cells: { editing: false, open: null, drawings: new Map() },
   };
   const readOnlyRendered = withPageText("en", [], () => renderHome(emptyData, new Map(), view));
-  assert.doesNotMatch(readOnlyRendered.column, /home-start__rows|data-home-start=|data-home-control="picker"/u);
+  assert.doesNotMatch(readOnlyRendered.column, /data-empty-project|home-start__rows|data-home-start=|data-home-control="picker"/u);
 
   delete body.dataset.projectReadOnly;
   const writableRendered = withPageText("en", [], () => renderHome(emptyData, new Map(), view));
   assert.match(writableRendered.column, /home-start__rows/u);
+  assert.match(writableRendered.column, /data-empty-project/u);
 });

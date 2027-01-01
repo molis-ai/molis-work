@@ -13,15 +13,21 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
     body.immersive-workbench [data-form-rows][data-has-fixed] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) 5rem 5rem 7rem 7.5rem; }
   }
 
-  [data-form-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  [data-form-stage-workspace] > .plugin-stage-detail-bar {
+    position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap;
+    > .plugin-stage-about { min-width: 0; }
+    > .plugin-stage-about:has([data-mw-state="failed"]) { flex-wrap: wrap; }
+  }
   .plugin-stage-detail-bar .form-collect-state, .plugin-stage-detail-bar [data-form-editor-status] { flex: none; white-space: nowrap; }
+  .plugin-stage-detail-bar [data-form-editor-status]:empty { display: none; }
+  .plugin-stage-detail-bar [data-form-editor-status][data-mw-state="failed"] { flex: 0 1 auto; max-width: 100%; flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
   .plugin-stage-detail-bar [data-form-editor-status] .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; }
   .form-tabs { flex: none; }
   /* Reserve each label's selected width even while a different tab is bold. */
   .form-tabs > [role=tab]::after {
     content: attr(aria-label); display: block; visibility: hidden; height: 0; font-weight: var(--weight-title);
   }
-  .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
   .form-status-note.is-error { color: var(--red); }
 
   /* One column for writing, trying and reading: switching between them never moves its edge. The scroller keeps the full width. */

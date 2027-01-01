@@ -876,6 +876,17 @@ test("CUI-27 the same step ID on another board cannot inherit files or commands 
   reads[1]!.resolve(result("late")); await nextTurn();
   assert.match(done.innerHTML, /second\.txt.*build-second/s);
   assert.doesNotMatch(done.innerHTML, /late\.txt|build-late|data-step-work-again/);
+  session.board.view.version++; records.render();
+  const again = new MiniElement("button");
+  again.setAttribute("data-step-work-again", ""); done.append(again);
+  reads[4]!.reject(new Error("Offline")); await nextTurn();
+  assert.match(done.innerHTML, /second\.txt.*data-step-work-again/s);
+  again.listeners.get("click")![0]!({});
+  assert.match(done.innerHTML, /second\.txt.*build-second/s);
+  reads[5]!.resolve(result("updated")); await nextTurn();
+  assert.match(done.innerHTML, /updated\.txt/);
+  session.board.view.session_id = "another-board"; records.render();
+  assert.doesNotMatch(done.innerHTML, /updated\.txt|build-updated/);
 });
 
 test("91-3: conversation re-render keeps the fold button right after its user supplement bubble, before the receipt", () => {

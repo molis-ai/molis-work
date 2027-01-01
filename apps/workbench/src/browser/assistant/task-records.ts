@@ -105,7 +105,7 @@ function createStepWorkDrawer(
     const html = work || failed ? renderStepWork({ who: name, ...(part?.by?.plugin ? { there: { plugin: part.by.title } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: globalThis.t.text("common.board.work.failed") } : {}) }) : "";
     if (done.dataset.drawn !== html) {
       done.dataset.drawn = html; done.innerHTML = html;
-      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { current = null; onReady(); });
+      done.querySelector("[data-step-work-again]")?.addEventListener("click", () => { delete current?.revision; onReady(); });
     }
     done.hidden = !html;
   };

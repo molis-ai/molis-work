@@ -110,7 +110,7 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
     ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
   if (place.dataset.drawn !== html) {
     place.dataset.drawn = html; place.innerHTML = html;
-    place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { s.stepWork = null; drawRecords(page); });
+    place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { delete s.stepWork?.revision; drawRecords(page); });
     place.querySelector("[data-step-work-there]")?.addEventListener("click", () => { if (there) openThere(page, there, task.title); });
   }
   place.hidden = !html;

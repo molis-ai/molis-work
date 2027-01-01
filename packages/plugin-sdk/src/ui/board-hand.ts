@@ -307,7 +307,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
 
 export interface StepWorkRead {
   readonly step: string;
-  readonly revision: string;
+  revision?: string;
   work?: AgentBoardStepWork;
   failed?: true;
 }

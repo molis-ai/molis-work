@@ -971,12 +971,6 @@ test("P1-67 Jelly localized patching preserves the search and quick-add DOM, IME
     return id;
   };
   const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
-  const advanceTimers = (ms: number) => {
-    fakeNow += ms;
-    for (const [id, entry] of [...timers.entries()]) {
-      if (entry.at <= fakeNow) { timers.delete(id); entry.fn(); }
-    }
-  };
 
   const docListeners = new EventTarget();
   const doc = {

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lingguangActions as actions, lingguangContentActions, LINGGUANG_ACTION_PERMISSIONS, createLingguangActionHandlers, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";

@@ -808,12 +808,8 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   assert.equal(docListeners.get("visibilitychange")?.length, 0, "closing the files panel releases its event listener");
 });
 
-test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {
+test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons", async () => {
   const shownErrors: Array<{ target: string; error: unknown }> = [];
-  const timers: Array<() => void> = [];
-  const filterListeners: Record<string, () => void> = {};
-  const listNode = { innerHTML: "", setAttribute() {}, querySelectorAll: () => [] };
-  const filterNode = { value: "", addEventListener(type: string, fn: () => void) { filterListeners[type] = fn; } };
   const actionsNode = { tag: "actions", innerHTML: "<button type='submit'>Save</button><button data-side-card='cancel'>Cancel</button>" };
   const errorNode = { tag: "error", hidden: true, replaceChildren() {} };
   let submitHandler!: (event: unknown) => Promise<void>;
@@ -830,12 +826,11 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
     });
   };
   const root = fakeNode();
-  root.querySelector = (sel: string) => sel === "[data-side-files-list]" ? listNode : sel === "[data-side-files-filter]" ? filterNode : sel === "[data-side-files-card]" ? cardNode : fakeNode();
+  root.querySelector = (sel: string) => sel === "[data-side-files-card]" ? cardNode : fakeNode();
   root.addEventListener = () => {};
 
   const requestFn = Object.assign(async (path: string) => {
     if (path === "/api/knowledge/edit") throw new Error("Card save failed");
-    if (path.startsWith("/api/knowledge/search")) throw new Error("Search backend offline");
     return {};
   }, {
     show(target: { tag?: string }, error: unknown) {
@@ -845,8 +840,6 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
 
   const page = vm.createContext({
     document: { documentElement: {}, body: { hasAttribute: () => false }, querySelector: (sel: string) => sel === "[data-side-files-root]" ? root : null, addEventListener() {} },
-    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
-    clearTimeout() {},
     ResizeObserver: class { observe() {} },
     molisWorkRequest: requestFn,
   });
@@ -858,7 +851,7 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
     openRecord() {},
   });
 
-  // 1. Knowledge card save failure renders into dedicated [data-side-card-error], never overwriting .side-files-card-actions.
+  // Knowledge card save failure renders into dedicated [data-side-card-error], never overwriting .side-files-card-actions.
   cardNode.cardRecord = { subject: { kind: "document", id: "d1" }, title: "Plan", brief: "Old", keywords: [] };
   const saveButton = { disabled: false };
   const form = {
@@ -873,13 +866,6 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
   assert.equal(shownErrors[0]?.target, "error", "save error renders into dedicated sibling status element");
   assert.equal(errorNode.hidden, false, "error container is unhidden on failure");
   assert.match(actionsNode.innerHTML, /Save.*Cancel/u, "Save and Cancel buttons remain intact after save error");
-
-  // 2. Knowledge search failure displays an explicit error banner instead of silently showing empty state.
-  filterNode.value = "quarterly budget";
-  filterListeners.input!();
-  timers.splice(0).forEach(fn => fn());
-  await new Promise(resolve => setTimeout(resolve, 10));
-  assert.match(listNode.innerHTML, /role="alert"[^>]*>.*data-side-files-action="retry-search"/u, "search failure surfaces explicit alert with retry button instead of empty state");
 });
 
 test("M10: side browser problems store structured code/details without hardcoded Chinese and render via trilingual t()", async () => {

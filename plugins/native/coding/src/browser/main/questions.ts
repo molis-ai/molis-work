@@ -2,7 +2,7 @@ import { showFailure } from "../dom.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderInteractionQuestion, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { writeStoredJson, writtenOnCard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { HostInteraction } from "./helpers.js";
 import { questionAnswered } from "./helpers.js";
@@ -59,7 +59,8 @@ async function submit(asking: Asking) {
   lock(card, true);
   note.textContent = uiText.text("coding.question.sending");
   try {
-    const { message } = await api<{ message: string }>(page, sessionPath(id) + "/control", "POST", { kind: "answer", run_id: run.ref.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision, values: client.read() });
+    const values = client.read();
+    const { message } = await api<{ message: string }>(page, sessionPath(id) + "/control", "POST", { ...writtenOnCard(question.pending_id, values), kind: "answer", run_id: run.ref.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision, values });
     s.answeredQuestions.add(key);
     remember(asking, null);
     client.destroy();

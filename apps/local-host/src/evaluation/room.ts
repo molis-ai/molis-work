@@ -292,7 +292,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         for (let times = 0; said.ended === "asked" && times < ASKED_BACK; times += 1) {
           const last = (await service.read(said.work_id)).rounds.at(-1), question = last?.awaiting_input.find(one => one.answerable !== false), answer = question && goesOn(question);
           if (!last || !answer) break;
-          await service.outcomes.answer(said.work_id, { run_id: last.run_id, pending_id: question.pending_id, ...(question.pending_revision === undefined ? {} : { pending_revision: question.pending_revision }), ...answer }, { project_ref: reference });
+          await service.outcomes.answer(said.work_id, { run_id: last.run_id, pending_id: question.pending_id, ...(question.pending_revision === undefined ? {} : { pending_revision: question.pending_revision }), ...answer }, { project_ref: reference, stand_in: true });
           said.ended = await finish(said.work_id);
         }
         // Left open, the card holds up everything typed after it, unread and not learned: what is kept then says nothing of the platform. A round that

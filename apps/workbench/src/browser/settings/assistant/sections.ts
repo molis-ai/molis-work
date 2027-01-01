@@ -288,7 +288,8 @@ export async function refreshUsage(root: HTMLElement) {
   const line = root.querySelector<HTMLElement>("[data-assistant-usage-today]")!;
   try {
     const { today } = await molisWorkRequest<AssistantUsage>("/api/assistant/usage", { body: undefined });
-    if (today.rounds === 0) {
+    // What was used outside any round, such as looking at what the Assistant waits for, counts as well.
+    if (today.rounds === 0 && today.input + today.output === 0) {
       line.textContent = globalThis.t.text("workbench.settings-assistant.no-usage-today");
       return;
     }
@@ -307,7 +308,7 @@ export async function refreshUsage(root: HTMLElement) {
       globalThis.t.text("workbench.settings-assistant.cached-count", {
         count: marked(today.cached_input, today.coverage.cached_input),
       }),
-      rounds,
+      today.rounds > 0 && rounds,
       today.unreported_rounds && globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: today.unreported_rounds }),
     ]
       .filter(Boolean)

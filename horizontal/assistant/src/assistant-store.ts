@@ -11,6 +11,7 @@ import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantReque
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
+import { type ChangeWaitRecords, createChangeWaitRecords } from "./assistant-change-waits.js";
 import { createFollowUpRecords, type FollowUpRecords } from "./assistant-followups.js";
 import { applySqliteBaseline, homeTransaction, type openHomeBlockDatabase, type PartitionLibrary, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -504,6 +505,8 @@ export class AssistantStore extends AssistantStoreEntries {
   proactiveGate(actorId: string, zone: () => string): ProactiveGate { return new ProactiveGate(this.db, this.preferences, actorId, this.now, zone); }
   /** The person's timed rounds on their works (the follow-ups collaborator's table). */
   readonly followUps: FollowUpRecords;
+  /** What the conversations wait for that is to appear or change (`ChangeWaits`). */
+  readonly changeWaits: ChangeWaitRecords;
   /** The person's conversations as the system search lists them. */
   readonly searched: AssistantSearchIndex;
   /** The state the Host last saw each work in. */
@@ -523,6 +526,7 @@ export class AssistantStore extends AssistantStoreEntries {
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = createFollowUpRecords(db, workId => this.emitChange(workId));
+    this.changeWaits = createChangeWaitRecords(db, workId => this.emitChange(workId));
     this.searched = createAssistantSearch(db);
     this.observed = createObservedWorkStates(db, now);
     this.notices = new PersonNotices(db, { changed: () => attentionChanged(null), now });

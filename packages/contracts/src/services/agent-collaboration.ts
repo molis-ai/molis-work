@@ -18,6 +18,8 @@ export interface AgentCollaborationCondition {
   label: string;
   /** The session of another tool it is; `label` names that tool. */
   session?: { surface: string; id: string };
+  /** What the Assistant keeps of a thing that is to appear or change (`molis.change-arrived`), by its id. */
+  change_id?: string;
   last: { status: AgentCollaborationObservation; at: string; note?: string; checker_error?: string };
 }
 

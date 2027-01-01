@@ -44,10 +44,11 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   await h.ok(`/api/onboarding/context/${id}/start`, {});
   await h.until(id, journey => journey.phase === "arranging");
   assert.equal(h.model.requests.length, 0, "reading the materials calls no model");
-  const said = await h.ok(`/api/onboarding/context/${id}/say`, { text: wish, request_id: "say-the-wish" }) as unknown as ContextJourney;
+  const said = await h.ok(`/api/onboarding/context/${id}/say`, { text: wish, request_id: "say-the-wish", purpose: true }) as unknown as ContextJourney;
   assert.ok(said.arrangement?.work_id);
   assert.equal(said.pick, undefined, "their own words take the place of the scene picked before");
   const proposed = await h.until(id, journey => !!journey.arrangement?.proposal);
+  assert.equal(proposed.wish, wish.trim());
   const { proposal } = proposed.arrangement!;
   assert.deepEqual([proposal!.title, proposal!.plugins, proposal!.unknown_plugins], ["河岸放映会", [pages, todo], []]);
   for (let tries = 0; tries < 200 && h.model.bodies.length < 4; tries++) await new Promise(resolve => setTimeout(resolve, 50));

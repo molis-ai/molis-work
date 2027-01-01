@@ -18,7 +18,7 @@ const PACKS = [
   pack(BOTH, { plugins: [CODING], ask: { prompt: words("叫什么？"), options: [], title: words("{answer}网站"), first_task: words("做{answer}") } }),
 ];
 
-type Message = { text: string; request_id: string };
+type Message = { text: string; request_id: string; purpose?: boolean };
 function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
   named?: string; space?: () => Promise<Space>; reserved?: boolean;
   send?: (message: Message, accept: () => Journey) => Journey | Promise<Journey>;
@@ -43,7 +43,8 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
         said.push(message.text);
         const { pick: _dropped, ...rest } = host;
         talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: message.text, phase: "completed", turns: [], awaiting_input: [] }] };
-        return host = { ...rest, phase: "arranging", arrangement: { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
+        const wish = message.purpose ? message.text.trim() : host.arrangement?.wish;
+        return host = { ...rest, wish: wish ?? host.wish, phase: "arranging", arrangement: { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work", wish } };
       };
       return send ? send(message, accept) : accept();
     }
@@ -217,6 +218,13 @@ test("118-3 the same scene proposed again opens again, with what the person chan
   assert.equal(page.at, "talk");
   await round.proposes({ plugin_id: ASKS }, { gaps: ["没有连 GitHub"] });
   assert.deepEqual([page.at, flow.title()], ["plan", "它起的名字"]);
+  await flow.tell("给同事看"); await round.proposes({ plugin_id: ASKS });
+  const again = round.open(); await again.flow.load(); await again.flow.back();
+  assert.equal(again.selection.journey!.wish, "写代码，不用推送");
+  await again.flow.begin();
+  assert.equal(again.page.at, "plan", "a follow-up keeps the purpose");
+  await again.flow.back(); again.selection.journey!.wish = "写代码"; await again.flow.begin();
+  assert.deepEqual([again.page.at, round.said], ["talk", ["写代码", "写代码，不用推送", "给同事看", "写代码"]]);
 });
 
 test("118-3 going back from a scene to one's own words leaves the scene behind, with materials read or not", async t => {

@@ -212,7 +212,7 @@ function isPlainRealPath(path: string): boolean {
 
 /**
  * The Host's one permission service, on `permission_grants` in home.db; the index is read again after a Home restore releases the file. A
- * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project (C-09); its next calls are checked anew.
+ * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project of that Home (C-09); its next calls are checked anew.
  */
 export interface HostPermissions {
   readonly service: LocalPermissionService;
@@ -337,12 +337,12 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
     try {
       if (event.subjectKey.startsWith("plugin:")) {
         const plugin = event.subjectKey.slice("plugin:".length);
-        // Every call the plugin has open ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1). Not for
+        // Every call the plugin has open in this Home ends with the grant (C-09); its grant to refresh its pages ends on the broadcast below (X1). Not for
         // what the person is working on: that read is checked again once read (`plugin-context-provider.ts`), and the rest goes on without it.
         // Nor for a lasting command allow: only an AI turn's commands rest on it, and the review queue stops the turns that used it (`holdForRun`).
         // Nor for what is asked for again before each use (the side panel, handing work to another plugin): the next one is refused, and the turn goes on.
         if (!event.capability.startsWith(capability.exec("")) && !isAskedEachUse(event.capability)
-          && event.capability !== capability.pluginContext && !event.capability.startsWith(`${capability.pluginContext}:`)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
+          && event.capability !== capability.pluginContext && !event.capability.startsWith(`${capability.pluginContext}:`)) abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event, key);
         // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
         if (event.capability.startsWith("service:")) storedAllows.end(event);
       }

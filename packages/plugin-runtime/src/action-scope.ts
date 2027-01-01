@@ -128,19 +128,22 @@ export function pluginActivationOpen(activation: PluginInstance): boolean {
 /**
  * What an activation's calls follow besides their caller's own signal (C-09): ended with the activation, so a handler still waiting when the
  * plugin is switched off, uninstalled or its Home or project closes hears it at once and its later writes are refused; and swapped for a
- * fresh one when a grant of the plugin is revoked (`abortPluginActivationCalls`), so the calls then under way end and the instance's next
- * calls are checked against its grants anew. Kept per activation object, and by plugin for the revocation.
+ * fresh one when a grant of the plugin is revoked in its Home (`abortPluginActivationCalls`), so the calls then under way end and the
+ * instance's next calls are checked against its grants anew. Kept per activation object, and by plugin and Home for the revocation.
  */
 type ActivationGrant = Pick<PermissionRevokedEvent, "scopeKey" | "capability">;
 const grantKey = (grant: ActivationGrant) => JSON.stringify([grant.scopeKey, grant.capability]);
 const activationCalls = new WeakMap<object, { current: AbortController; grants: Map<string, AbortController>; listeners: Set<() => void> }>();
-const activationPlugins = new WeakMap<object, string>();
+const activationOwners = new WeakMap<object, { readonly pluginId: string; readonly home?: string }>();
 const openActivations = new Map<string, Set<PluginInstance>>();
 
-/** Registers a new activation of the plugin `pluginId` (its UUID): its calls follow it from now until `endPluginActivation`. */
-export function beginPluginActivation(activation: PluginInstance, pluginId: string): void {
+/**
+ * Registers a new activation of the plugin `pluginId` (its UUID): its calls follow it from now until `endPluginActivation`. `home` is the
+ * Home whose grants it runs on (`RuntimeOptions.home`); one registered without it is ended by every revocation of the plugin.
+ */
+export function beginPluginActivation(activation: PluginInstance, pluginId: string, home?: string): void {
   activationCalls.set(activation, { current: new AbortController(), grants: new Map(), listeners: new Set() });
-  activationPlugins.set(activation, pluginId);
+  activationOwners.set(activation, { pluginId, ...(home === undefined ? {} : { home }) });
   const open = openActivations.get(pluginId);
   if (open) open.add(activation); else openActivations.set(pluginId, new Set([activation]));
 }
@@ -156,7 +159,7 @@ export function onPluginActivationRevoked(activation: PluginInstance | undefined
 export function endPluginActivation(activation: PluginInstance): void {
   ended.add(activation);
   advanceReadCheckGeneration();
-  const pluginId = activationPlugins.get(activation), open = pluginId === undefined ? undefined : openActivations.get(pluginId);
+  const pluginId = activationOwners.get(activation)?.pluginId, open = pluginId === undefined ? undefined : openActivations.get(pluginId);
   if (open?.delete(activation) && open.size === 0) openActivations.delete(pluginId!);
   const calls = activationCalls.get(activation);
   activationCalls.delete(activation);
@@ -171,13 +174,17 @@ export function endPluginActivation(activation: PluginInstance): void {
 }
 
 /**
- * A grant of the plugin `pluginId` was revoked (C-09): every call its activations have under way ends with `reason`; the activations keep
- * running, and a call begun after this is checked against the grants as they now are.
+ * A grant of the plugin `pluginId` was revoked in `home` (none: a Host without a Home), C-09: every call its activations there have under
+ * way ends with `reason`, in every space of that Home; the activations keep running, and a call begun after this is checked against the
+ * grants as they now are. The same plugin in another Home runs on other grants and is left alone. A space's id cannot tell the two apart,
+ * for a copy of a space keeps it.
  */
-export function abortPluginActivationCalls(pluginId: string, reason: unknown, revoked: ActivationGrant): void {
+export function abortPluginActivationCalls(pluginId: string, reason: unknown, revoked: ActivationGrant, home?: string): void {
   advanceReadCheckGeneration();
   const key = grantKey(revoked);
   for (const activation of [...openActivations.get(pluginId) ?? []]) {
+    const runsIn = activationOwners.get(activation)?.home;
+    if (runsIn !== undefined && runsIn !== home) continue;
     const calls = activationCalls.get(activation);
     if (!calls) continue;
     const previous = calls.current, grant = calls.grants.get(key);
@@ -189,7 +196,7 @@ export function abortPluginActivationCalls(pluginId: string, reason: unknown, re
   }
 }
 
-/** Pending reviews follow their particular grant and activation. Running calls follow every revocation for the plugin. */
+/** Pending reviews follow their particular grant and activation. Running calls follow every revocation for the plugin in its Home. */
 export function pluginCallSignal(activation: PluginInstance | undefined, signal: AbortSignal | undefined, grant?: ActivationGrant): AbortSignal | undefined {
   const calls = activation && activationCalls.get(activation);
   let own = calls?.current.signal;

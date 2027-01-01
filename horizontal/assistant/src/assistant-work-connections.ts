@@ -13,10 +13,10 @@ import { pageByKey, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WorkExecutor } from "./work-executor.js";
+import { workConnectionsKey } from "./assistant-work-rows.js";
 import { agentActions } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantServicePorts } from "./assistant-service.js";
 
-export const workConnectionsKey = (workId: string) => `connection-choice:${workId}`;
 
 /** The person's connected accounts, as what a work does with them is bound to the ones it chose. */
 export interface WorkAccounts {

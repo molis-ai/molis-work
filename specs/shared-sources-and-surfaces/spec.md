@@ -211,14 +211,15 @@ interface RecentMaterial {
 
 | 件 | 定法 |
 | --- | --- |
-| 谁问 | 只有设置页的删除确认框。打开时 `delete-scope`（`web-project-deletion.ts:48`）多回一项 `default_output`：`empty`、`has_files` 或 `unknown`，只看 `readdir` 有没有一项，不数不走。过不了上面的符号链接检查的是 `unknown` |
+| 谁问 | 只有设置页的删除确认框。打开时 `delete-scope`（`web-project-deletion.ts:48`）多回一项 `default_output`：`empty`、`has_files`、`shared` 或 `unknown`，只看 `readdir` 有没有一项，不数不走。过不了上面的符号链接检查的是 `unknown` |
 | 确认框 | `has_files` 时多问一句，删还是留，不给默认选中：删了不能撤销。`empty`、`unknown` 不问，都按留。这是新状态，连同留下文件夹之后的提示，用户 2026-11-08 看实物定了 A3「选项就是确认」（下面「定样」）。现在那句「关联工作目录中的代码和文件会保留」对用户自己选的目录仍然成立 |
+| 共用文件夹（本人确认） | 默认位置里有文件且仍关联其他项目时返回 `shared`，只允许删除项目，注明文件留在原处，删除后显示可复制的路径。提交事务内再查一次，后来共用也不登记文件清理步骤。保留原请求指纹，重试时沿用实际清理步骤，其他项目解除关联后也不补删 |
 | 选择怎么传 | `DeleteProjectInput` 多一个 `output_files?: "keep" \| "delete"`，缺省是 `keep`。**和操作者一样由入口给：** 设置页的路由从请求里读并校验，别的值 400；MCP（`mcp-server.ts:114`、`mcp-context-gateway.ts:99`）、示例项目的删除（`removeDemoThroughService`、`demo remove`）和卸载（`local-uninstall.ts:31`）写死 `keep`，写在展开请求之后，不从请求读。MCP 工具的 schema 不加这个字段，所以 Agent 删不了这些文件。MCP 的 `project_delete` 说明写明文件留在原处 |
 | 选择怎么记 | 选了删，收据里多一步 `project-output`，失败重试、换进程都还在；选了留，没有这一步，不用改表。`request_fingerprint` 选了删才带 `output_files`，留的写法和现在一样，同一个键换了选择按 `deletion_idempotency_conflict` 拒绝 |
 | 不登记成 owner | 由 `ManagedProjectDeletion.runCleanup` 自己执行这一步，不进 `homeProjectOwners`：示例项目重建的 `clearAll`（`demo-project-lifecycle.ts:46,101`）会跑所有 owner，登记了就会删掉人没选删的文件 |
 | 这一步做什么 | 目录库提交之后才做，提交失败什么也没碰。先过和读、建同样的检查：id 过 `projectDirectoryPath`，逐级 `lstat` `outputs` 和 `<id>`，碰到符号链接或不是目录**不删**，记失败，留着重试（`outputs` 是符号链接时，`fs.rm(join(home, "outputs", id))` 删的是 Home 外的目录，评审台实测）。`<id>` 不在算完成。然后 `fs.rm` 递归删除，里面的符号链接只删链接本身，目标还在（实测） |
 | 选了删时还查什么 | 项目还有运行或排队的任务就拒绝（`isProjectBusy`，`catalog.project_task_live`），放在 `releaseProject` 之前。现在永久删除只查终端，别的进程还在写的话文件删不干净 |
-| 确认框打开之后又有了文件 | 打开时是空的、提交前有了文件：没问过，按留，不丢东西。打开时非空、选了删：一起删 |
+| 确认框打开之后又有了文件 | 打开时是空的、提交前有了文件：没问过，按留，不丢东西。打开时非空、选了删：仅在没有其他项目共用时一起删 |
 
 **这一问只出现在根 Home。** 账号 Home 上 `deleteProject` 直接拒绝（`project-deletion-service.ts:73`，判断的是存储空间的种类），项目只能进回收站，文件一直留到 purge。
 
@@ -754,7 +755,7 @@ SDK 以唯一校验／派生入口生成完整贡献声明：id 沿 `sandboxUiCo
 | SSC-20 | 默认输出目录：目录库里没有路径；Home 拷到别处后读到新位置，原 Home 的文件不变；文件夹没建时 `state` 是 `not_created`（不是 `missing`）；升级段不拿 Home、不碰文件，回收站里的项目也有，同一个库两次跑出的 id 相同，两台设备上同一个项目的 id 不同（整份 Home 拷过去的除外）；`project_id` 含 `:` 时引用照样切得对 | WMD-03、S-102 |
 | SSC-21 | 这些都被拒（`catalog.project_storage_invalid`），Home 外没有新东西，有断言拒绝本身的测试和安全不变量一行（S-102 的延伸）：项目 id 是 `../../x`；`canonical_path` 手改成 `project-output:../../x`；这一行手工关联到别的项目；`outputs` 或 `outputs/<id>` 是符号链接（读、建各一条，终端和 Git 也拒绝）。选了删时 `outputs` 是符号链接：不删，Home 外的文件还在，这一步留着重试 | S-102 |
 | SSC-22 | 新项目改到自己的目录再用 `default_output: true` 设回默认，文件夹没建也成功，id 不变；路径到行：`add`、`set_default` 显式关联本项目或另一项目的默认位置时认回同一行，拒绝直接指定未关联的外项目目录 ID，`outputs/` 里别的位置被拒；`repair` 修到 `outputs/` 里被拒；大小写不同的路径也认得出来；在默认输出目录开终端以后，目录库里还是一行、没有绝对路径；工作目录在这里的会话能解析到所属项目；工作目录在子目录时终端能开，只绑会话，不写目录行；读出来的路径再传给 `upsertWorkspace`，这一行不变 | WMD-02、S-102 |
-| SSC-23 | Home 快照不含 `outputs/`，里面有符号链接和 `.sqlite` 也不影响快照，恢复不动它；回收站里文件不动。永久删除：空的不问，非空时只有设置页问；选了留文件还在，结果里有路径；选了删文件没了，失败留着重试，里面的符号链接不跟过去；同一个键换选择被拒；还有任务时选了删被拒。MCP 请求带 `output_files: "delete"`、CLI 和卸载都留着（断言拒绝本身）；示例项目重建不动这些文件；purge 清掉留下的 | 第 3 节，用户 2026-11-07 定 |
+| SSC-23 | Home 快照不含 `outputs/`，里面有符号链接和 `.sqlite` 也不影响快照，恢复不动它；回收站里文件不动。永久删除：空的不问，非空时只有设置页问；共用时只删项目，原请求重放仍保留文件和路径；选了留文件还在，结果里有路径；选了删文件没了，失败留着重试，里面的符号链接不跟过去；同一个键换选择被拒；还有任务时选了删被拒。MCP 请求带 `output_files: "delete"`、CLI 和卸载都留着（断言拒绝本身）；示例项目重建不动这些文件；purge 清掉留下的 | 第 3 节，用户 2026-11-07 定 |
 | SSC-24 | 文件夹没建时：新项目第一个终端能开，Character 能启动，Git 面板显示「不是仓库」，平台资料服务列目录读到空；项目资料按路径查找得到空结果；助理的文件夹列表里能选它，接手和到点的对话直接在里面做，开跑时才建 | 第 3 节 |
 | SSC-25 | 另一台设备的引用，指定之前（目录行是脱钩之后建的，旧行见 SSC-29）：默认输出目录和用户自己选的目录都是 `unmapped`；这台设备同路径有同名文件时也不读，没有指纹的引用同样；plugin、agent 的读取被拒，`materials.recent` 给 plugin 时不返回，`record` 不记；本机有这个 id 的行但这个项目没关联时也是 `unmapped`，可以指定，读取仍被拒。同一台设备：默认输出目录换走后旧引用是 `unmapped`，写「这个项目原来的默认输出目录」，用 `default_output` 接回来，id 不变 | 第 3 节，用户 2026-11-07 定 |
 | SSC-26 | 指定：一条对应接回这个目录的全部引用，引用文字不变，同步回原设备照读；换、取消各一次；目录移除后对应一起去掉；只影响这个项目；同步内容里没有这张表 | 第 3 节 |

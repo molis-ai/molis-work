@@ -455,8 +455,9 @@ test("IM-11 a conclusion keeps the person's words, the messages it rests on and 
     assert.doesNotMatch(JSON.stringify(saved.body), /private-note|subjects/, "a source says nothing of the objects it carried");
     // A reply brought to the main discussion without a word of its own is still the words someone said.
     const brought = (await f.post(bob.session, `${topic}/share`, { message_id: tested.id })).body.message as ImMessage;
-    const open = (await f.post(bob.session, `${path}/conclusions`, { body: "海报要不要改？", open: true, source_ids: [brought.id] })).body.message as ImMessage;
+    const open = (await f.post(bob.session, `${path}/conclusions`, { body: "海报要不要改？", open: true, source_ids: [brought.id, asked.id] })).body.message as ImMessage;
     assert.equal(open.thread_id, null); assert.equal(open.conclusion!.open, true);
+    assert.deepEqual(open.conclusion!.sources, [brought, asked]);
     assert.equal(open.conclusion!.sources[0]!.shared_reply!.body, tested.body);
     await f.restart();
     const heads = [{ conclusion_id: open.id, version: 1, message_id: open.id, thread_id: null }, { conclusion_id: message.id, version: 1, message_id: message.id, thread_id: thread }];

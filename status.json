@@ -1,6 +1,6 @@
 {
-  "revision": "bf4f8f3855b4e1c3a312d39b7d338e36de29014f",
-  "generatedAt": "2027-01-01T08:32:02Z",
+  "revision": "3bb980cdb650acc3f6f2bc9133264b131ca8846e",
+  "generatedAt": "2027-01-01T08:49:10Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9200,7 +9200,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/bf4f8f3855b4e1c3a312d39b7d338e36de29014f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3bb980cdb650acc3f6f2bc9133264b131ca8846e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10193,16 +10193,8 @@
       "title": "全仓文案与三语本地化第四轮审校：84 组词典、原生/外部表面、术语规范与测试同步"
     },
     {
-      "number": 4961,
-      "title": "订阅附件点「放进…」后消息正好重画，位置列表照样打开"
-    },
-    {
       "number": 4964,
       "title": "助理对话：面板有进有出，回答分清轻重，旁边不重复列资料"
-    },
-    {
-      "number": 4970,
-      "title": "引导里返回补资料，保留你取消勾选的来源"
     },
     {
       "number": 4973,
@@ -10315,6 +10307,14 @@
     {
       "number": 5003,
       "title": "差异对比刷新测试直接点页面上的文件和刷新按钮"
+    },
+    {
+      "number": 5004,
+      "title": "验收只对正在看的版本生效，保留写到一半的退回意见"
+    },
+    {
+      "number": 5005,
+      "title": "目标列表与当前选中项共用一次读取，移除重复的分组逻辑"
     }
   ]
 }

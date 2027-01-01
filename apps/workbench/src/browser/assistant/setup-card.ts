@@ -1,6 +1,7 @@
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
+import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
-import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Api, ReadText, Session, View } from "./types.js";
 import { workApiPath } from "./stage.js";
@@ -40,10 +41,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   const proposed = () => (session.view?.rounds ?? []).reduce((count, round) => count + round.activity.filter(item => item.capability_id === SAVE && item.state === "completed").length, 0);
 
   const row = (part: BlueprintPreviewPart) => {
-    const kind = part.proposal.kind, own = kind === "plugin" ? part.proposal.name : kind === "role" ? part.proposal.template.title : undefined;
+    const { proposal } = part, { kind } = proposal;
+    const own = kind === "role" ? proposal.template.title : kind === "connection" ? proposal.purpose : proposal.name;
     const name = words((part.title ?? own) as TextRef | undefined) || part.part_id;
     const what = !possible(part) ? "workbench.assistant-setup.part-missing"
       : kind === "plugin" ? "put_away" in part.proposal ? "workbench.assistant-setup.part-away" : part.decision === "reuse" ? "workbench.assistant-setup.part-kept" : "workbench.assistant-setup.part-open"
+        : part.decision === "needs_connection" ? "workbench.scene.needs_connection" : part.decision === "reuse" ? "workbench.scene.reuse"
         : kind === "role" ? "workbench.assistant-setup.part-role" : "workbench.assistant-setup.part-set";
     const tick = renderCheckbox({ value: part.part_id, checked: possible(part) && !left.has(part.part_id), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id, "aria-label": name } });
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
@@ -86,8 +89,12 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       if (adopted) receipts.delete(adopted.work_id);
       adopted = undefined; open = found; preview = null; left = new Set(); problem = ""; paint();
       const { source } = found.proposal;
-      const part_ids = source.kind === "draft" ? (await molisWorkRequest<{ draft: { blueprint: { parts: { part_id: string }[] } } }>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id) : [];
+      const part_ids = source.kind === "draft"
+        ? (await molisWorkRequest<BlueprintDraftResult>(scenes(here) + "draft?id=" + encodeURIComponent(source.draft_id), { signal })).draft.blueprint.parts.map(part => part.part_id)
+        : (await molisWorkRequest<BlueprintLibraryResult>(scenes(here) + "library", { signal })).packs
+          .find(pack => pack.source.kind === source.kind && sceneIdOf(pack.source) === sceneIdOf(source))?.part_ids;
       if (mine !== seq) return;
+      if (!part_ids) { problem = readText("workbench.blueprints.error.package-unavailable"); paint(); return; }
       const read = await molisWorkRequest<BlueprintAdoptionPreviewResult>(scenes(here) + "preview", { body: { source, target: { kind: "current_project" }, part_ids }, signal });
       if (mine !== seq) return;
       preview = read; paint();

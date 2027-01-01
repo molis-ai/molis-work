@@ -194,7 +194,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     const grants = review.grants === undefined ? undefined : commandGrants(review.grants);
     if (grants === null) throw agentErrors.review_unreadable("Cannot read additional command access", { key: "workbench.agent-review.unreadable" });
     const run = pending.origin?.run ? deps.state.activeRuns.get(pending.origin.run) : undefined;
-    const directories = attempt?.frozen.directories, directory = attempt?.frozen.directory?.canonical_path;
+    const directory = attempt?.frozen.directory?.canonical_path;
     // What a decision on this command allows comes from the plan the runtime published, as published (105-1a).
     const plan = { executable: review.executable, argv: review.argv, cwd: review.cwd, envAllowlist: review.envAllowlist,
       background: review.background === true, outlivesRun: review.outlivesRun === true, ...(directory ? { workspacePath: directory } : {}) };

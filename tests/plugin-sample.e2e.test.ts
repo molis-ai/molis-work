@@ -797,11 +797,12 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
+    for (const file of ["index.mjs", "client.mjs", "build.mjs", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }
     installPublicPackages(repositorySample);
+    execFileSync(process.execPath, ["build.mjs"], { cwd: repositorySample });
     // RAC-553 (PG-055): an author who installed only the contracts and the SDK draws with the SDK's public UI parts.
     const drawing = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { icon, renderButton, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";

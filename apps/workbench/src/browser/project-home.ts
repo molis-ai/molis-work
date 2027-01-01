@@ -371,18 +371,17 @@ async function arrangeHomeLayout(
     repaint(next: SurfaceHomeDisplay): void;
     drop(): void;
     unsaved(change: HomeLayoutSave | null): void;
-    drawn?(): void;
     undone(back: boolean): boolean;
-    optimistic?: boolean;
     beforeRows?: string;
-    superseded?: () => boolean;
+    superseded(): boolean;
     markRowSync?: () => void;
     takeRowSync?: () => boolean;
   },
 ): Promise<void> {
   const before = shared[0];
-  if (!before || shared[3]) return;
-  const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay) => JSON.stringify(rowOverridesOf(display.layout?.layout));
+  // A prepared edit carries its layout even after leaving releases the view.
+  if (shared[3] || !before && page.beforeRows === undefined) return;
+  const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay | null) => JSON.stringify(rowOverridesOf(display?.layout?.layout));
   const priorRows = page.beforeRows ?? rows(before);
   const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
     const next = { ...shared[0]!, layout, ...(pieces ? { pieces } : {}), ...(stays_here ? { stays_here } : {}) };
@@ -390,21 +389,20 @@ async function arrangeHomeLayout(
     if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   };
   try {
-    if (change.change === "save" && !page.optimistic) {
+    if (change.change === "save" && before && page.beforeRows === undefined) {
       const at = new Date().toISOString(), added = Object.fromEntries((change.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }]));
       put({ layout: change.layout, can_undo: true, pieces: { ...before.pieces, ...added } });
-      page.drawn?.();
     }
     const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal);
     if (request.signal.aborted) return;
     // Reading says nothing about a change that did not reach the Host: only another change of the person's settles that.
     if (change.change !== "read") page.unsaved(null);
-    const moved = JSON.stringify(before.layout) !== JSON.stringify(state);
+    const moved = JSON.stringify(before?.layout) !== JSON.stringify(state);
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
     if (!shared[0]) return;
     // A newer optimistic drag/edit has already moved the page forward: do not overwrite it with this earlier response.
-    if (page.superseded?.()) {
+    if (page.superseded()) {
       if (priorRows !== JSON.stringify(rowOverridesOf(state.layout))) page.markRowSync?.();
       return;
     }
@@ -549,16 +547,17 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
   cleanups.push(() => cards.dispose());
-  function drop() {
+  function drop() { waiting.length = 0; clearView(); }
+  function clearView() {
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     layoutTurn++; pendingRowSync = false;
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
-  const cancel = (release: boolean) => {
-    if (release) { commitTyping(); own.flush(); }
+  const cancel = () => {
+    commitTyping(); own.flush();
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
-    closePeek(); placement.close(false); needsRead = true; if (release) drop();
+    closePeek(); placement.close(false); needsRead = true; clearView();
   };
   /** The line over the page while it is being customized. A control that has the focus has it still when the line is written anew. */
   function drawBar(html: string) {
@@ -626,11 +625,15 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   async function sync(invalidate = false) {
     needsRead = true;
     if (!visible()) return;
-    if (invalidate) cancel(true);
+    if (invalidate) cancel();
     abortSlices(); shared[1]?.abort();
     const request = shared[1] = new AbortController();
     if (!shared[0]) caption("workbench.home.loading");
     try {
+      if (!shared[0] && turning) {
+        await turning;
+        if (request.signal.aborted || !visible()) return;
+      }
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
       const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
@@ -659,18 +662,12 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     const at = new Date().toISOString();
     return { ...read, layout: { layout: unsaved.layout, can_undo: true }, pieces: { ...read.pieces, ...Object.fromEntries((unsaved.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
   }
-  const arrange = async (
-    change: LayoutChange, focus?: string, drawn?: () => void,
-    options?: { optimistic?: boolean; beforeRows?: string; superseded?: () => boolean },
-  ) => {
+  const arrange = async (change: LayoutChange, focus?: string, edit?: { beforeRows: string; turn: number }) => {
     if (change.change === "save") undone = false;
-    const startTurn = layoutTurn;
-    const superseded = options?.superseded ?? (() => layoutTurn !== startTurn);
+    const startTurn = edit?.turn ?? layoutTurn, superseded = () => layoutTurn !== startTurn;
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
       sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; },
-      ...(drawn ? { drawn } : {}),
-      ...(options?.optimistic ? { optimistic: true } : {}),
-      ...(options?.beforeRows !== undefined ? { beforeRows: options.beforeRows } : {}),
+      ...(edit && { beforeRows: edit.beforeRows }),
       superseded,
       markRowSync: () => { pendingRowSync = true; },
       takeRowSync: () => { const had = pendingRowSync; pendingRowSync = false; return had; },
@@ -689,12 +686,15 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.
   const waiting: (() => Promise<void> | void)[] = [];
-  let turning = false;
+  let turning: Promise<void> | undefined;
   async function inTurn(step: () => Promise<void> | void): Promise<void> {
     waiting.push(step);
     if (turning) return;
-    turning = true;
-    try { while (waiting.length) await waiting.shift()!(); } finally { turning = false; }
+    turning = drain();
+    await turning;
+  }
+  async function drain() {
+    try { while (waiting.length) await waiting.shift()!(); } finally { turning = undefined; }
   }
   /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
   async function rereadLayout(): Promise<void> {
@@ -742,15 +742,10 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     stands?.(true);
     const beforeRows = JSON.stringify(rowOverridesOf(before.layout?.layout));
     void inTurn(() => {
-      if (!shared[0]) return;
       // What an earlier change brought and could not save goes with this one, where the page still shows it.
       const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
       const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
-      return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, undefined, {
-        optimistic: true,
-        beforeRows,
-        superseded: () => layoutTurn !== myTurn,
-      });
+      return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, { beforeRows, turn: myTurn });
     });
   };
   const redraw = () => { if (shared[0]) repaint(shared[0]); };
@@ -1084,19 +1079,19 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }
   bindHomeControls(root, peek, act, () => closePeek(), onPeekClose, corrections.handle);
-  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(true); };
+  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(); };
   const visibility = () => {
     const next = visible(); if (next === shown) return; shown = next;
     (globalThis as { molisOnDemandHelp?: { syncTips?: () => void } }).molisOnDemandHelp?.syncTips?.();
     if (shown && needsRead) void sync(); else if (!shown) leave();
   };
-  const unwatch = watchHome(root, visibility, () => { cancel(true); if (visible()) void sync(); }, () => { shown = false; leave(); });
+  const unwatch = watchHome(root, visibility, () => { cancel(); if (visible()) void sync(); }, () => { shown = false; leave(); });
   cleanups.push(() => askedWatch?.stop.abort(), unwatch);
   return {
     sync,
     show(block: string) { sought = block; reveal(); },
     dispose() {
-      disposeAll(); shown = false; cancel(true);
+      disposeAll(); shown = false; cancel();
     },
   };
 }

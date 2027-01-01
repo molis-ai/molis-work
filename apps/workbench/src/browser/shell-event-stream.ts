@@ -6,16 +6,28 @@ type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): vo
 interface Stream { catchUp(reader: Reader): void; readers: Set<Reader>; rendered: Set<Reader>; start(): void; stop(): void; reconnect(): void }
 declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
 
-/** One reader per subscription. The first open has no missed events to read back. */
-export function platformChangeReader(topic: PlatformShellTopic, refresh: () => void, also?: (frame: ShellEventFrame) => boolean): Reader {
+/** One reader per subscription. The first open has no missed events to read back. `project`: another project's change of the topic is left alone. */
+export function platformChangeReader(topic: PlatformShellTopic, refresh: () => void, also?: (frame: ShellEventFrame) => boolean, project?: string): Reader {
   let lost = false;
   return {
-    frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === topic) || also?.(frame)) refresh(); },
+    frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === topic && (project === undefined || frame.partition_id === null || frame.partition_id === project)) || also?.(frame)) refresh(); },
     status(state) {
       if (state === "lost") lost = true;
       else if (state === "open" && lost) { lost = false; refresh(); }
     },
   };
+}
+
+/**
+ * Which other project this word is a change of, for the page of `own` that shows theirs too: one by its id, `null` for any (the stream lost track, or
+ * who says it names none: the Assistant's store holds the work of every project), nothing where it is no change of theirs.
+ */
+export function changedElsewhere(frame: ShellEventFrame, own: string): string | null | undefined {
+  if (frame.kind === "reset") return null;
+  if (frame.kind === "attention") return frame.partition_id === own ? undefined : frame.partition_id;
+  // A late answer is for the project that asked, and no change of its own.
+  const told = frame.kind === "directory" || frame.kind === "invalidate" && frame.topics.includes("mainline") && frame.reader_partition_id === undefined;
+  return told && frame.partition_id !== null && frame.partition_id !== own ? frame.partition_id : undefined;
 }
 
 function parseShellCursor(value: string | null | undefined): [string, number] | null {

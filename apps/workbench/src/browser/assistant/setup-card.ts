@@ -4,6 +4,7 @@ import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/service
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Api, ReadText, Session, View } from "./types.js";
+import { skillStateText } from "../skill-client.js";
 import { workApiPath } from "./stage.js";
 import { atRest } from "./work-objects.js";
 
@@ -44,11 +45,13 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     const { proposal } = part, { kind } = proposal;
     const own = kind === "role" ? proposal.template.title : kind === "connection" ? proposal.purpose : proposal.name;
     const name = words((part.title ?? own) as TextRef | undefined) || part.part_id;
-    const what = !possible(part) ? "workbench.assistant-setup.part-missing"
-      : kind === "plugin" ? "put_away" in part.proposal ? "workbench.assistant-setup.part-away" : part.decision === "reuse" ? "workbench.assistant-setup.part-kept" : "workbench.assistant-setup.part-open"
-        : part.decision === "needs_connection" ? "workbench.scene.needs_connection" : part.decision === "reuse" ? "workbench.scene.reuse"
-        : kind === "role" ? "workbench.assistant-setup.part-role" : "workbench.assistant-setup.part-set";
-    const tick = renderCheckbox({ value: part.part_id, checked: possible(part) && !left.has(part.part_id), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id, "aria-label": name } });
+    const what = part.decision === "skip" && part.reason === "owner_disabled" ? "workbench.scene.owner_disabled"
+      : !possible(part) ? "workbench.assistant-setup.part-missing"
+      : kind === "skill" ? skillStateText[proposal.state]
+      : kind === "plugin" ? proposal.put_away ? "workbench.assistant-setup.part-away" : part.decision === "reuse" ? "workbench.assistant-setup.part-kept" : "workbench.assistant-setup.part-open"
+      : part.decision === "needs_connection" ? "workbench.scene.needs_connection" : part.decision === "reuse" ? "workbench.scene.reuse"
+      : kind === "role" ? "workbench.assistant-setup.part-role" : "workbench.assistant-setup.part-set";
+    const tick = renderCheckbox({ value: part.part_id, checked: possible(part) && !left.has(part.part_id), disabled: !possible(part) || !!adopted, attrs: { "data-setup-part": part.part_id } });
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
   };
 

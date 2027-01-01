@@ -345,7 +345,7 @@ test("a proposed project template shows its parts before the first task, then co
   await browser.click('[data-setup-part="todo"]');
   await browser.click(adopt);
   await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
-  assert.deepEqual(await chosen(), [["coding", "git", "diff", "source-control"]]);
+  assert.deepEqual(await chosen(), [["coding", "diff", "git", "source-control"]]);
 });
 
 test("CUI-01/05: reopen the paragraph on an older page, with its actual reply and without sending again", { timeout: 90_000 }, async t => {

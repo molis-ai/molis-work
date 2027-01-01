@@ -26,11 +26,12 @@ for (const after of ["stay", "switch", "another project", "new round", "busy", "
   const thread = { append() { card.isConnected = true; } }, document = { createElement: () => card };
   const source = after === "switch" ? { kind: "saved", setup_id: "film" } : after === "busy" ? { kind: "draft", draft_id: "draft" } : { kind: "package", plugin_id: "film" };
   const open = { id: "plan", proposal: { title: "河岸放映会", understanding: "筹备放映", source, gaps: [] } };
-  const parts = [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } }];
+  const parts = [{ part_id: "doors", decision: "create", proposal: { kind: "plugin", name: { literal: "入场" } } },
+    ...source.kind === "saved" ? [{ part_id: "proof", decision: "update", proposal: { kind: "skill", name: { literal: "校对" }, state: "off" } }] : []];
   let taken = false;
   const molisWorkRequest = async (path: string, { body }: { body: { adoption_id: string; part_ids: string[] } }) => {
     if (path.includes("?proposal=")) return { open: taken ? null : open };
-    if (path.endsWith("/library")) return { packs: [{ source: { kind: "package", plugin_id: "other" }, part_ids: ["stage"] }, { source, part_ids: ["doors"] }] };
+    if (path.endsWith("/library") && source.kind !== "draft") return { packs: [{ source: { kind: "package", plugin_id: "other" }, part_ids: ["stage"] }, { source, part_ids: parts.map(part => part.part_id) }] };
     if (path.endsWith("/draft?id=draft")) return { draft: { blueprint: { parts } } };
     if (path.endsWith("/preview")) return { preview_id: "one", parts: parts.filter(part => body.part_ids.includes(part.part_id)) };
     if (path.endsWith("/apply")) { await apply.promise; return { adoption_id: "reserved" }; }
@@ -52,6 +53,7 @@ for (const after of ["stay", "switch", "another project", "new round", "busy", "
   const click = (act: string) => { assert.ok(card.isConnected && card.innerHTML.includes(`data-setup-act="${act}"`)); card.dataset.setupAct = act; card.dispatchEvent(new Event("click")); };
   await show(a);
   assert.ok(card.innerHTML.includes('data-setup-part="doors"'));
+  if (source.kind === "saved") assert.ok(card.innerHTML.includes("校对") && card.innerHTML.includes(readText("workbench.skill-picks.state-off")));
   click("adopt");
   if (away) {
     await show(b);

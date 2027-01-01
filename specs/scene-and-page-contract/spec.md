@@ -75,7 +75,7 @@
 
 **名字。** 界面与文档只用一个名字：**场景包**。没保存的叫「场景包草稿」，不另叫「方案」；「场景方案」不用（容易和「消费场景」混）。随安装包带上的那几个叫「官方场景包」（原称「官方场景套组」，用户 11-04 在合同台的弹窗里定改名，第 13 节第 4 条）。英文键用 `blueprint`：`scene` 已被消费场景占用（`action_scenes`、`scenes:use`、`services.scenes`，GLOSSARY「消费场景 | scene」）。合同 PR 里在 GLOSSARY 加一行（「场景包」｜`blueprint`｜旧称：场景方案、方案）；第 2 项的 Manifest 键沿用 `blueprint`。
 
-在项目对话里，助理推荐官方或本人保存的场景包时，按来源展示对应的项目，和草稿一样让本人逐项取舍。账号未连接时展示用途，不代为连接。确认前不生效，只对勾选项执行，仍按决定 147 继续原来的工作。用 `tests/assistant-setup-card.test.ts` 和 `tests/arrangement-tools.test.ts` 核对。
+在项目对话里，助理推荐官方或本人保存的场景包时，按来源展示对应的项目，和草稿一样让本人逐项取舍。技能显示要设成的状态，功能已停用时不说未安装。账号未连接时展示用途，不代为连接。确认前不生效，只对勾选项执行，仍按决定 147 继续原来的工作。用 `tests/assistant-setup-card.test.ts` 和 `tests/arrangement-tools.test.ts` 核对。
 
 **三种来路，一个形状。**
 

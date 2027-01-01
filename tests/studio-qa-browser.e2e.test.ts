@@ -50,8 +50,9 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
       const box = document.createElement("div");
       box.innerHTML = '<style>@media(max-width:330px){.total-probe { overflow:hidden; white-space:nowrap; width:10px; }}'
         + '[data-resolved-theme=dark] .balance-probe { color:#222; background:#222; }</style>'
-        + '<div class="total-probe">Total amount 2956</div><div class="balance-probe">Outstanding balance</div><p class="old">An old note</p><button type="button" class="tell">Tell me</button><button type="button" class="drop">Drop it</button>';
-      box.querySelector(".tell")!.addEventListener("click", () => host.showToast("Kept for you", { undo: () => undefined }));
+        + '<div class="total-probe">Total amount 2956</div><div class="balance-probe">Outstanding balance</div><p class="old">An old note</p><button type="button" class="tell">Tell me</button><button type="button" class="offer">Offer it</button><button type="button" class="drop">Drop it</button>';
+      box.querySelector(".tell")!.addEventListener("click", () => host.showToast("Kept for you"));
+      box.querySelector(".offer")!.addEventListener("click", () => host.showToast("Put away", { undo: () => undefined }));
       box.querySelector(".drop")!.addEventListener("click", () => box.querySelector(".old")!.remove());
       host.root.append(box);
     }`);
@@ -150,6 +151,8 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.deepEqual(far?.filter(({ issues }) => issues.includes("missing")), []);
   assert.match(await qa.look(of, preview.preview_url!, call), /scroll position 0\/[1-9]/u);
   assert.equal(await qa.measure(of, preview.preview_url!, "Middle", call), null, "a part of a name is not on the page");
+  for (let i = 0; i < 20 && !/"Offer it"/u.test(page); i++) page = await qa.act(of, preview.preview_url!, { action: "scroll" }, call);
+  assert.equal(await press("Offer it", { words: "Put away" }), "met", "what a notice tells is not what it offers beside it");
 
   for (let i = 0; i < 100 && !frames.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual([...frames[0]!.subarray(0, 2)], [0xff, 0xd8], "a picture");

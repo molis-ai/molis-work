@@ -11,6 +11,7 @@ import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { domCounters } from "./fixtures/dom-counters.js";
 import { untilPasses } from "./fixtures/until-passes.js";
+import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
 test("CUI-01/19: switching a live conversation releases its subscription, and the old account keeps no visible work", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t);
@@ -116,7 +117,7 @@ test("CUI-18: folding the Assistant away keeps an old finished conversation and 
   const { evaluate, waitFor, click, workId } = page;
   const file = "document.querySelector('[data-assistant-composer] .mw-upload')";
   const close = async () => {
-    await click(".work-expand[data-dialog-open]");
+    await click(await evaluate<string>(ASSISTANT_FOLD_KEY));
     await waitFor("document.querySelector('[data-assistant-panel]').hidden");
   };
   await evaluate(`(() => {

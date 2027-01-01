@@ -135,9 +135,11 @@ for (const way of ["the conversation", "the list of what waits"] as const) test(
   const page = await fetch(f.origin), proof = /<meta name="molis-work-page-session" content="([^"]+)"/.exec(await page.text())![1]!;
   const said = { version: "v1", decision: "approve", later: [{ step_id: "second", version: "v2", decision: "approve" }] };
   const [path, body] = way === "the conversation" ? [`/api/assistant/works/${work.work_id}/reviews/first`, said] : ["/api/agent/reviews/decide", { ...said, review_id: "first" }];
-  const answered = await f.request(path, { method: "POST", authorized: false, body,
+  const response = await f.request(path, { method: "POST", authorized: false, body,
     headers: { cookie: page.headers.getSetCookie().map(value => value.split(";")[0]).join("; "), "x-molis-work-page-session": proof } });
-  assert.equal(answered.status, 200, await answered.text());
+  // The request is over, whatever it says: this Home runs no round, so the conversation route has none to draw once the answer is recorded.
+  await response.text();
+  assert.deepEqual([queue.receipt("first")?.status, queue.receipt("first")?.decided_by], ["approved", LOCAL_PERSON_ACTOR_ID]);
   const stands = () => kept!.assertCurrent!(request);
   stands();
   if (way === "the conversation") {

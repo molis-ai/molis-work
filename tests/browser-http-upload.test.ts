@@ -155,8 +155,7 @@ async function privateCopies(t: test.TestContext) {
   /** The page asks for a file; the id the panel answers with. */
   const ask = async () => {
     await f.page.ensure();
-    f.chooser();
-    await until(() => f.page.snapshot().file_chooser !== null, "the file chooser");
+    await f.event("Page.fileChooserOpened", { backendNodeId: 9, mode: "selectMultiple" });
     return f.page.snapshot().file_chooser!.id;
   };
   const upload = async (chooserId: string, files: { name: string; data: string }[]) => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/project/api/browser/upload`, {

@@ -1,3 +1,4 @@
+import { isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isGraphqlRead } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern, regexPatternSafetyProblem } from "./oauth-pattern.js";
@@ -80,6 +81,10 @@ export function integrationDeclarationProblems(manifest: { actions?: unknown; pe
       for (const integration of integrations) {
         problems.push(...integrationProblems(integration, serviceIds, ownOrigins(services, integration), sendPaths(manifest.actions, integration), seen, word));
         if (!isRecord(integration)) continue;
+        // What is waited for is read with the same account by the plugin's own reader of that kind, or nobody could tell whether it is the one.
+        const unread = Array.isArray(integration.messages) ? integration.messages.filter(message => isRecord(message) && !(Array.isArray(manifest.actions) && manifest.actions.some(({ action }) =>
+          action?.account?.service_id === integration.service_id && isSubjectReader(action) && action.subject_kinds.includes(String(message.kind))))) : [];
+        if (unread.length) problems.push(`Integration ${integration.integration_id}: no subject reader with the service's account reads ${unread.map(({ kind }) => String(kind)).join(", ")}`);
         const permission = integration.kind === "site_reader" ? "materials:fetch" : integration.kind === "recent_mail" ? "connections:use" : undefined;
         if (permission && (!Array.isArray(manifest.permissions) || !manifest.permissions.some(item => item?.permission === permission))) {
           problems.push(`Integration ${integration.integration_id} must declare ${permission}`);

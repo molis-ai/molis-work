@@ -12,7 +12,6 @@ import {
   type ActionInputAuthority,
   type ActionProvider,
   type ActionReference,
-  type ActionView,
   defineErrorCodes,
   isSubjectReader,
   parseServiceSubjectId,
@@ -176,7 +175,7 @@ export function listActionAccounts(home: string, caller: ActionCallContext, use:
     .sort((one, other) => Number(other.chosen) - Number(one.chosen)).map(item => ({ service_id, ...item.choice })));
 }
 
-function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined, action: ActionReference) {
+function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: Pick<ActionProvider, "plugin_id">, permissions: Permissions, account: string | undefined, action?: ActionReference) {
   const id = use.service_id;
   const { service, rows: reachable, profile } = candidates(home, caller, use, permissions, account, action);
   // What the person chose for the calling plugin comes before the other accounts it may reach, and also when it cannot be used now.
@@ -201,14 +200,11 @@ export function chosenActionAccount(home: string, caller: ActionCallContext, use
 }
 
 /**
- * The account one of a service's things is waited for with by this caller (S-97): the one it names, or else the one it would be read with. Refused as reading it with
- * `reader` would be now, and for what the account is not granted though hearing of it needs it (`scopes`).
+ * The account one of a service's things is waited for with by this caller (S-97): the one named, or else the one it would be read with. Refused as a call that needs `use`
+ * would be now. `owner`: the plugin that says it can be waited for, which has to be the service's own.
  */
-export function accountToHear(home: string, caller: ActionCallContext, reader: Pick<ActionView, "capability_id" | "action" | "provider">, permissions: Permissions, account: string | undefined, scopes: readonly string[] = []): string {
-  const use = reader.action.account;
-  if (!use) throw new ActionError("actions.forbidden", "Nothing of a service is read with this", { text_key: "common.error.forbidden" });
-  return selectActionCandidate(home, caller, { ...use, scopes: [...new Set([...use.scopes ?? [], ...scopes])] }, reader.provider, permissions, account, { capability_id: reader.capability_id, provider_id: reader.provider.provider_id }).choice.account;
-}
+export const accountToHear = (home: string, caller: ActionCallContext, use: Pick<ActionAccount, "service_id" | "methods" | "scopes">, owner: string, permissions: Permissions, account: string | undefined): string =>
+  selectActionCandidate(home, caller, use, { plugin_id: owner }, permissions, account).choice.account;
 
 function checkPost(post: NonNullable<ActionAccount["post"]>, body: unknown, id: string, query: unknown) {
   if (typeof body !== "string") refuse("forbidden", id);

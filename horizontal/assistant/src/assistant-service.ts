@@ -15,7 +15,7 @@ import { AssistantMaterialAccess, checkMaterialEdition } from "./assistant-attac
 import { AssistantContinuations, type OwnWait } from "./assistant-continuations.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
-import { assistantErrors, waitOutOfReach, waitTakenBack } from "./assistant-errors.js";
+import { assistantErrors, waitCutOff, waitOutOfReach, waitTakenBack } from "./assistant-errors.js";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import { AssistantFollowUps } from "./assistant-followups.js";
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
@@ -543,6 +543,7 @@ function wireAssistantCollaborators(
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
     things: [...ports.waitedThings ?? [], { kind: BACKGROUND_JOB_KIND, ends: JOB_ENDS, unread: true, stands: (work, id, of) => jobs.stands(work, id, of?.plugin_id) }],
+    ...(ports.serviceMessages ? { services: ports.serviceMessages } : {}), cutOff: (work, connection_id, cut_off) => { service.notices.cutOff(work, connection_id, cut_off ? waitCutOff(work.title) : undefined); },
     awake: (work, plugin_uuid) => ports.pluginRuns?.(workPartition(work), plugin_uuid) ?? false, quietly: read => ports.quietly?.(read) ?? read(),
     wrote: async (work, since) => {
       const adapter = (await ports.host()).adapter(RUNTIME), works = [work, ...store.delegatedBy(actorId, work, "any")];

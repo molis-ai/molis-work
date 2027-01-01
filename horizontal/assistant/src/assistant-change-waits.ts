@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, type ActionView, type ActionSubjectContext, findSubjectReaders, isSubjectReader, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionView, type ActionSubjectContext, findSubjectReaders, isSubjectReader, parseServiceSubjectId, platformErrorKind, SERVICE_REFUSAL_KEYS, serviceSubjectId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { DueEntryRecord, DueExpiredRecord, DueSubscription, ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { PluginDueEntry } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -14,6 +14,7 @@ import { lookAtThing, type LookReads, readThing } from "./assistant-proactive-lo
 import { workPartition } from "./assistant-service-shared.js";
 import { actionKey } from "./change-undos.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { type Heard, hearOf, type HearsFrom, type ServiceKind, type ServiceMessages } from "./assistant-waited-messages.js";
 import { PRESENT, type Standing, UNKNOWN, type WaitedThing } from "./assistant-waited-things.js";
 import type { WaitCheckRecords } from "./assistant-wait-rights.js";
 import { type AssistantUsageLedger, CALL_USE, callUsage } from "./assistant-usage-ledger.js";
@@ -45,8 +46,8 @@ type Subject = ObjectChange["subject"];
  */
 type Came = ObjectChange & { readonly refused?: "once" | "itself" };
 export interface ChangeWaitObject { readonly subject: Subject; readonly title?: string; readonly what: ObjectChange["what"]; readonly state?: string; readonly at: string }
-/** Why what changed has not been looked at yet: no text model is set up, the call did not succeed, or it cannot be read now. */
-export type ChangeWaitProblem = "no_model" | "failed" | "unreadable";
+/** Why what changed has not been looked at yet: no text model is set up, the call did not succeed, or it cannot be read now. `cut_off`: nothing is heard of it until the person sees to the account. */
+export type ChangeWaitProblem = "no_model" | "failed" | "unreadable" | "cut_off";
 
 /** One thing a conversation waits for. */
 export interface ChangeWait {
@@ -65,6 +66,8 @@ export interface ChangeWait {
    * where what is in it is waited for. No version: that it changed since the wait began to count is known already. `untold`: where it stood could not be told then.
    */
   readonly stood?: { readonly absent?: true; readonly revision?: string; readonly untold?: true };
+  /** It is of an outside service: what the platform asks that for it (S-97), and how far it has heard. */
+  readonly from?: HearsFrom;
   /** From when what was told of that counts as told: since the wait began, or since something told of it was let go of as it did not last. */
   readonly told_since?: string;
   /** It was not there as the wait began: that it goes away again is no end of it. */
@@ -125,13 +128,17 @@ export interface ChangeWaitsPorts {
     /** What was told last of one object there, whoever did that; `own`: that piece of this owner's work did. */
     last(partitionId: string, subject: Subject, own: string): (ObjectChange & { readonly own?: true }) | undefined;
     /** Tells the platform's register what became of a thing that nobody else reports, once for all that wait for it `since` then. */
-    report(partitionId: string, change: { readonly subject: Subject; readonly gone?: true; readonly made?: true; readonly state?: string; readonly revision?: string; readonly since: string }): void;
+    report(partitionId: string, change: { readonly subject: Subject; readonly gone?: true; readonly made?: true; readonly state?: string; readonly revision?: string; readonly since?: string }): void;
     attach(owner: { due(entry: DueEntryRecord): Promise<void>; missed(entries: readonly DueExpiredRecord[]): void }): () => void;
   };
   /** The project's own objects, as the person has them: which kinds tell of their changes. */
   kinds(work: StoredWork): Promise<readonly ActionView[]>;
   /** What can be waited for that no plugin lists. */
   readonly things: readonly WaitedThing[];
+  /** What of outside services can be. */
+  readonly services?: ServiceMessages;
+  /** Nothing is heard with that account of what it waits for until the person sees to it, which they are told once; or it is heard again. */
+  cutOff(work: StoredWork, connection_id: string, cut_off: boolean): void;
   /** Whether the project is open and that plugin runs there just now: neither is started to look at something of it. */
   awake(work: StoredWork, plugin_uuid: string): boolean;
   /** Reads without it counting as use of the project: a look each minute does not keep it awake. */
@@ -165,7 +172,7 @@ export interface ChangeWaitsPorts {
   readonly gather_ms?: number;
 }
 
-export interface WatchInput { readonly waits_for: string; readonly kind?: string; readonly id?: string; readonly plugin_id?: string; readonly states?: readonly string[]; readonly revision?: string }
+export interface WatchInput { readonly waits_for: string; readonly kind?: string; readonly id?: string; readonly account?: string; readonly plugin_id?: string; readonly states?: readonly string[]; readonly revision?: string }
 
 const keyOf = ({ plugin_uuid, kind, id }: Subject) => JSON.stringify([plugin_uuid, kind, id]);
 /** The same change of the same object: changed once more, it is another. */
@@ -208,7 +215,8 @@ interface SoFar { readonly worked: Set<string>; readonly told: Set<string>; read
 export type ChangeWaits = ReturnType<typeof createChangeWaits>;
 export function createChangeWaits(ports: ChangeWaitsPorts) {
   const { store: { changeWaits: records }, store, due, now, things } = ports, thingOf = (kind: string | undefined) => things.find(one => one.kind === kind);
-  const queue = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController();
+  const queue = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController(), hearing = new Map<string, AbortController>();
+  const serviceKinds = () => ports.services?.kinds() ?? [], serviceKind = ({ plugin_uuid, kind }: { readonly plugin_uuid: string; readonly kind?: string }) => serviceKinds().find(one => one.plugin_uuid === plugin_uuid && one.kind === kind);
   const failures = repeatingFailure("assistant", "change_wait_not_looked_at");
   const later = (ms: number) => new Date(now().getTime() + ms).toISOString();
   const workOf = (workId: string) => whenThere(() => store.get(ports.actorId, workId));
@@ -217,10 +225,18 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   const watchable = (views: readonly ActionView[]) => views.flatMap(view => (view.action.search_source?.kinds ?? []).filter(kind => kind.watchable)
     .map(({ kind, title }) => ({ plugin_uuid: view.provider.plugin_id ?? view.provider.provider_id, owner: view.provider.title, kind, title })));
 
-  const letGo = (wait: ChangeWait, partition: string): void => {
+  /** That wait hears with its account again, or is over: what they were told of that is, too, once it is so of them all. */
+  const heardAgain = (work: StoredWork, { change_id, from }: ChangeWait): void => {
+    if (from?.cut_off && !records.of(work.work_id).some(one => one.change_id !== change_id && one.from?.cut_off && one.from.connection_id === from.connection_id)) ports.cutOff(work, from.connection_id, false);
+  };
+  const letGo = (work: StoredWork, wait: ChangeWait): void => {
+    const partition = workPartition(work);
+    heardAgain(work, wait);
     for (const key of [wait.change_id, `${AGAIN}${wait.change_id}`]) due.cancel(partition, key);
     ports.rests_on.drop(wait.change_id);
     records.drop(wait);
+    // Nobody waits for it any more: what the service is being asked for it is broken off (C-09).
+    hearing.get(wait.change_id)?.abort();
   };
   const answered = (wait: ChangeWait, partition: string, outcome: "arrived" | "gone", object: ChangeWaitObject): void => {
     records.change(wait.change_id, ({ problem: _problem, again_at: _again, tries: _tries, ...row }) => ({ ...row, pending: [], answer: { outcome, at: now().toISOString(), object } }));
@@ -333,7 +349,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [], own_end = new Map<string, ObjectChange>(), taken_back = new Set<string>(), out_of_reach = new Set<string>();
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
-      if (!open.has(wait.change_id)) { if (!under_way) letGo(wait, partition); continue; }
+      if (!open.has(wait.change_id)) { if (!under_way) letGo(work, wait); continue; }
       if (!waiting.has(wait.change_id) || wait.answer) continue;
       // Giving it again does not bring the wait back.
       if (!(isOne(wait.to) && thingOf(wait.to.kind)?.unread) && !ports.rests_on.of(wait.change_id).length) { taken_back.add(wait.change_id); continue; }
@@ -450,8 +466,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (!wait || wait.answer) { due.cancel(partition_id, entry_key); return; }
     // The register does not reach back to the version that was read: the object is looked at as it stands now.
     const unknown: ObjectChange[] = change?.missing && !change.changes?.length && isOne(wait.to) ? [{ subject: wait.to, what: "changed", at: now().toISOString() }] : [];
-    // What is told of only while somebody waits for it is nothing that came for who waits for anything in the project.
-    const changes = [...change?.changes ?? [], ...unknown].filter(({ subject }) => isOne(wait.to) || !thingOf(subject.kind));
+    // What is told of only while somebody waits for it is nothing that came for who waits for anything in the project; nor what came with another account.
+    const changes = [...change?.changes ?? [], ...unknown].filter(({ subject }) => isOne(wait.to) || (wait.from ? parseServiceSubjectId(subject.id)?.account === wait.from.connection_id : !thingOf(subject.kind) && !serviceKind(subject)));
     if (changes.length) records.change(wait.change_id, row => ({ ...row, pending: merged(row.pending, changes) }));
     soon(wait.work_id);
   };
@@ -514,22 +530,73 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     }
   }
 
+  /** Tells the register what the service said became of its things, for who waits in that project. */
+  const tell = (work: StoredWork, { plugin_uuid, kind }: ServiceKind, { from: { connection_id }, messages }: Heard): void => {
+    for (const { id, what, state, revision } of messages) due.report(workPartition(work), { subject: { plugin_uuid, kind, id: serviceSubjectId(connection_id, id) }, revision, ...(what === "gone" ? { gone: true } : what ? { made: true } : {}), ...(state === undefined ? {} : { state }) });
+  };
+  async function hear(wait: ChangeWait, signal: AbortSignal | undefined): Promise<void> {
+    const { change_id, from, to } = wait, work = workOf(wait.work_id);
+    // Held back by the person, or what it was to be read with was taken back: the service is not asked.
+    if (!from || to === "project" || !work || ports.paused(work) || !ports.rests_on.of(change_id).length) return;
+    const over = new AbortController(), asking = AbortSignal.any([over.signal, stopped.signal, ...(signal ? [signal] : [])]);
+    /** Nothing is heard of it now, for that reason. */
+    const not = (problem: ChangeWaitProblem) => {
+      const told = records.of(wait.work_id).some(one => one.from?.cut_off && one.from.connection_id === from.connection_id), cut_off = problem === "cut_off";
+      records.change(change_id, row => ({ ...row, problem, ...(cut_off ? { from: { ...row.from!, cut_off } } : {}) }));
+      if (cut_off && !told) ports.cutOff(work, from.connection_id, true);
+    };
+    hearing.set(change_id, over);
+    try {
+      const of = serviceKind(to);
+      // Its plugin is gone, or says nothing of that kind any more.
+      if (!of) { not("unreadable"); return; }
+      const heard = await hearOf(ports.services!, work, of, from, change_id, now, asking);
+      if (!records.get(change_id)) return;
+      tell(work, of, heard);
+      records.change(change_id, row => ({ ...row, from: heard.from }));
+      if (heard.failed === "needs_auth" || heard.failed === "configuration") not("cut_off");
+      else if (heard.failed === "network" || heard.failed === "provider") not("unreadable");
+      else if (!heard.failed) {
+        heardAgain(work, wait);
+        if (wait.problem === "cut_off" || wait.problem === "unreadable" && !wait.pending.length) records.change(change_id, ({ problem: _problem, ...row }) => row);
+      }
+      failures.worked(change_id);
+    } catch (error) {
+      if (asking.aborted) return;
+      const { code } = error as { code?: unknown };
+      // It was signed in anew, or let go of, while the service was asked: the next time tells.
+      if (code === "connector.source_pull.connection_changed") return;
+      if (typeof code === "string" && code.startsWith("service.")) { not("cut_off"); return; }
+      failures.failed(change_id, error);
+      not("unreadable");
+    } finally { hearing.delete(change_id); }
+  }
+  /** Asks the outside services what is new of what is waited for there, each account on its own, and not at all where nothing is. */
+  async function hearServices({ signal }: { readonly signal?: AbortSignal } = {}): Promise<void> {
+    const accounts = new Map<string, ChangeWait[]>();
+    for (const wait of records.all()) if (wait.from && !wait.answer) accounts.set(wait.from.connection_id, [...accounts.get(wait.from.connection_id) ?? [], wait]);
+    await Promise.all([...accounts.values()].map(async waits => { for (const wait of waits) if (!signal?.aborted && !stopped.signal.aborted) await hear(wait, signal); }));
+  }
+
   /** Which of these the round was given, by name. */
   const readBy = (some: readonly ActionView[], given: readonly string[]): readonly string[] => some.map(nameOf).filter(name => given.includes(name));
   /**
    * What a watch is for. `rests_on`: what the round reads it with; none where nobody reads it beside its own `stands`. `stood`: nobody reports it, and that is how the round
-   * has it. `moved_on`: it is another version than the round read. `unseen`: the round did not say which it read, and nothing tells whether it changed since.
+   * has it. `moved_on`: it is another version than the round read. `unseen`: the round did not say which it read, and nothing tells whether it changed since. `heard`: what
+   * the service said as it was asked first.
    */
-  interface Watched { readonly rests_on?: readonly string[]; readonly to?: DueSubscription["to"]; readonly stands?: Standing; readonly until?: readonly string[]; readonly stood?: ChangeWait["stood"]; readonly moved_on?: boolean; readonly unseen?: boolean }
+  interface Watched { readonly rests_on?: readonly string[]; readonly to?: DueSubscription["to"]; readonly stands?: Standing; readonly until?: readonly string[]; readonly stood?: ChangeWait["stood"]; readonly moved_on?: boolean; readonly unseen?: boolean; readonly heard?: readonly [ServiceKind, Heard] }
   const unreadHere = (kind: string) => assistantErrors.invalid(`The Assistant cannot read ${kind} here`, { key: "workbench.assistant.error.watch-unread", args: { kind } });
+  const stateNone = (title: string, states: readonly string[]) => assistantErrors.invalid(`${title} has no such state`, { key: "workbench.assistant.error.watch-state", args: { title, state: listArg([...states]) } });
+  const whichOne = (kind: string) => assistantErrors.invalid(`A watch for ${kind} needs its id`, { key: "workbench.assistant.error.watch-which", args: { kind } });
   const noneHere = () => assistantErrors.not_found("There is no such object to wait for", { key: "common.error.not-found" });
 
   async function thingToWatch(work: StoredWork, thing: WaitedThing, { kind, id, plugin_id, states, revision }: WatchInput & { readonly kind: string }, given: readonly string[], began: string): Promise<Watched> {
-    if (id === undefined) throw assistantErrors.invalid(`A watch for ${kind} needs its id`, { key: "workbench.assistant.error.watch-which", args: { kind } });
+    if (id === undefined) throw whichOne(kind);
     const folder = store.rounds(work.work_id, 1).at(-1)?.folder?.workspace_id;
     const stands = await thing.stands(work, id, { ...(plugin_id === undefined ? {} : { plugin_id }), asked: folder === undefined ? {} : { folder } });
     if (!stands) throw noneHere();
-    if (!thing.ends && states?.some(one => one !== PRESENT)) throw assistantErrors.invalid(`${kind} has no such state`, { key: "workbench.assistant.error.watch-state", args: { title: stands.title, state: PRESENT } });
+    if (!thing.ends && states?.some(one => one !== PRESENT)) throw stateNone(stands.title, [PRESENT]);
     const { reads, views, may } = await access(work), rests_on = thing.unread ? undefined : readBy(findSubjectReaders(views, kind, { plugin_id: stands.subject.plugin_uuid }), given);
     if (!may(stands.subject) || rests_on && !rests_on.length) throw unreadHere(kind);
     /** What is in it counts, and it is another by now than the round has it: it was read as another version, or changed since the round began by somebody else. */
@@ -544,13 +611,34 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       stood: stands.absent ? { absent: true } : thing.again && stands.state === thing.again || !thing.ends && await otherwise() ? {} : { ...(count === undefined ? {} : { revision: count }), ...(thing.again && stands.state === UNKNOWN ? { untold: true as const } : {}) } };
   }
 
+  /** One thing of an outside service, or whatever of its kind the account is told of from when the round began. */
+  async function messagesToWatch(work: StoredWork, of: ServiceKind, { id, account, states, revision }: WatchInput, given: readonly string[], began: string): Promise<Watched> {
+    const { plugin_uuid, integration_id, kind, target } = of, { reads, views, may } = await access(work), readers = findSubjectReaders(views, kind, { plugin_id: plugin_uuid }), rests_on = readBy(readers, given);
+    if (!readBy(readers.filter(view => view.availability.available), given).length) throw unreadHere(kind);
+    if (id === undefined && target) throw whichOne(kind);
+    const named = id === undefined ? undefined : parseServiceSubjectId(id), name = named?.name ?? id;
+    if (named && account !== undefined && account !== named.account) throw noneHere();
+    const connection_id = await ports.services!.account(work, of, named?.account ?? account), subject = name === undefined ? undefined : { plugin_uuid, kind, id: serviceSubjectId(connection_id, name) };
+    const there = subject && may(subject) ? await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid) : undefined, found = there === "gone" ? undefined : there;
+    if (subject && !found) throw noneHere();
+    const title = found ? found.title : kind;
+    if (states && !states.every(one => of.states?.includes(one))) throw stateNone(title, of.states ?? []);
+    const heard = await hearOf(ports.services!, work, of, { integration_id, connection_id, ...(target ? { target: name! } : {}), cursor: null, first: true, since: began }, randomUUID(), now, stopped.signal), { failed } = heard;
+    // Nobody is left to wait for what is not heard of.
+    if (failed) { const why = failed === "needs_auth" ? "reauth_required" : failed === "rate_limited" ? "rate_limited" : "upstream"; throw new ActionError(`service.${why}`, "The service cannot be asked now", { text_key: SERVICE_REFUSAL_KEYS[why] }); }
+    if (!subject || !found) return { rests_on, to: { plugin_uuid, kind }, heard: [of, heard] };
+    // What the round read as it stands now is not news to it.
+    const read = revision !== undefined && found.revision === revision;
+    return { rests_on, stands: { subject, title, revision: found.revision, ...(heard.stands === undefined ? {} : { state: heard.stands }) }, moved_on: revision !== undefined && !read && !states, heard: [of, read ? { ...heard, messages: [] } : heard] };
+  }
+
   async function objectToWatch(work: StoredWork, { kind, id, plugin_id, revision }: WatchInput & { readonly kind: string }, given: readonly string[]): Promise<Watched> {
     const partition = workPartition(work), kinds = watchable(await ports.kinds(work)), { reads, views, may } = await access(work);
     const told = kinds.filter(one => one.kind === kind && (plugin_id === undefined || one.plugin_uuid === plugin_id));
     // One object of a plugin that does not say what changes is looked at by the platform, as long as somebody can read it.
     const owners = told.length || id === undefined ? told : findSubjectReaders(views, kind, plugin_id === undefined ? undefined : { plugin_id }).map(({ provider }) => ({ plugin_uuid: provider.plugin_id ?? provider.provider_id, owner: provider.title, kind }));
     if (owners.length !== 1) throw assistantErrors.invalid(`${owners.length ? "Several plugins have" : "Nobody tells of"} the kind ${kind}`, { key: owners.length ? "workbench.assistant.error.watch-whose" : "workbench.assistant.error.watch-kind",
-      args: { kind, kinds: listArg([...new Set(owners.length ? owners.map(one => `${one.owner} (${one.plugin_uuid})`) : [...kinds.map(one => `${one.title} (${one.kind})`), ...things.map(one => one.kind)])].sort()) } });
+      args: { kind, kinds: listArg([...new Set(owners.length ? owners.map(one => `${one.owner} (${one.plugin_uuid})`) : [...kinds.map(one => `${one.title} (${one.kind})`), ...[...things, ...serviceKinds()].map(one => one.kind)])].sort()) } });
     const { plugin_uuid } = owners[0]!, readers = findSubjectReaders(views, kind, { plugin_id: plugin_uuid }), rests_on = readBy(readers, given);
     if (!readBy(readers.filter(view => view.availability.available), given).length) throw unreadHere(kind);
     if (id === undefined) return { rests_on, to: { plugin_uuid, kind } };
@@ -566,17 +654,18 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     async watch(work: StoredWork, input: WatchInput, beforeEffect: () => Promise<void>): Promise<{ change_id: string }> {
       const partition = workPartition(work), { waits_for, kind, id, plugin_id, states, revision } = input;
       if (!waits_for.trim() || (id ?? plugin_id) !== undefined && kind === undefined || (states ?? revision) !== undefined && id === undefined) throw assistantErrors.invalid("A watch needs what it is for, and a kind for one object", { key: "common.error.invalid" });
-      const before = now().toISOString(), began = store.rounds(work.work_id, 1).at(-1)?.started_at ?? before, given = await ports.given(work), thing = thingOf(kind);
+      const before = now().toISOString(), began = store.rounds(work.work_id, 1).at(-1)?.started_at ?? before, given = await ports.given(work), thing = thingOf(kind), service = thing || kind === undefined ? [] : serviceKinds().filter(one => one.kind === kind && (plugin_id === undefined || one.plugin_uuid === plugin_id));
       const { stands, stood, ...watched }: Watched = kind === undefined ? { rests_on: readBy((await access(work)).views.filter(({ action }) => isSubjectReader(action)), given) }
-        : await (thing ? thingToWatch(work, thing, { ...input, kind }, given, began) : objectToWatch(work, { ...input, kind }, given));
-      const { rests_on, moved_on, unseen, until = states } = watched, to: DueSubscription["to"] = stands?.subject ?? watched.to ?? "project", change_id = randomUUID();
+        : await (thing ? thingToWatch(work, thing, { ...input, kind }, given, began) : service.length === 1 ? messagesToWatch(work, service[0]!, input, given, began) : objectToWatch(work, { ...input, kind }, given));
+      const { rests_on, moved_on, unseen, heard, until = states } = watched, to: DueSubscription["to"] = stands?.subject ?? watched.to ?? "project", change_id = randomUUID();
       // It would be waited for to come to stand there once more.
       if (until && !thing?.again && stands && !stands.absent && until.includes(stands.state ?? "")) throw assistantErrors.invalid("It stands there already", { key: "workbench.assistant.error.watch-there", args: { title: stands.title } });
       if (rests_on && !rests_on.length) throw assistantErrors.scope("The Assistant can read nothing of this project", { key: "common.error.forbidden" });
       await beforeEffect();
       // Another conversation may have it otherwise: that is told first, and this one hears only of what comes after.
       if (stood) await lookAfter({ subject: stands!.subject });
-      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(stands ? { title: stands.title } : {}), ...(until?.length ? { states: [...until] } : {}), ...(stood ? { stood } : {}), ...(stands?.absent ? { yet_to_come: true } : {}),
+      if (heard) tell(work, ...heard);
+      records.add({ change_id, work_id: work.work_id, created_at: now().toISOString(), waits_for, to, ...(stands ? { title: stands.title } : {}), ...(until?.length ? { states: [...until] } : {}), ...(stood ? { stood } : {}), ...(heard ? { from: heard[1].from } : {}), ...(stands?.absent ? { yet_to_come: true } : {}),
         given, pending: unseen ? [{ subject: stands!.subject, what: "changed", at: before }] : [], declined: [] });
       for (const name of rests_on ?? []) ports.rests_on.keep(change_id, work, name);
       // From when the round began; from the version it read where there is another by now; and where that is the one, from just before it was looked at here.
@@ -586,6 +675,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     },
 
     lookAfter,
+    hearServices,
 
     /** What a round that goes on from these may do at most: what every round that began one of them could. */
     givenTo: (changeIds: readonly string[]): ReadonlySet<string> => changeIds.map(id => new Set(records.get(id)?.given)).reduce((both, one) => new Set([...both].filter(key => one.has(key)))),

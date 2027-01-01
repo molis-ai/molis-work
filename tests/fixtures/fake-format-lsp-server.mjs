@@ -3,11 +3,12 @@
 // line containing BAD, and formats by removing trailing spaces — the whole document, or only the lines of a range. Before it
 // answers the handshake it asks the client for its configuration and waits for the answer, as real servers do.
 // A line `NEEDS x` is an error (E2) while no open document has a line `HAS x`: one file can be right only once another is there.
-// FAKE_LSP_PULL=1 also offers pull diagnostics; FAKE_LSP_NO_FORMAT=1 offers no formatting; FAKE_LSP_FORMAT_ERROR=1 fails it.
+// FAKE_LSP_PULL=1 also offers pull diagnostics, FAKE_LSP_SLOW=<ms> each answer taking that long, one after another, unless it was called off; FAKE_LSP_NO_FORMAT=1 offers no formatting; FAKE_LSP_FORMAT_ERROR=1 fails it. FAKE_LSP_EXIT=<word>: it dies of a text with that word.
 
 let buffer = Buffer.alloc(0);
 const docs = new Map();
-let nextId = 1000, pendingInit;
+let nextId = 1000, pendingInit, line = Promise.resolve();
+const calledOff = new Set();
 
 const send = (message) => {
   const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message }), "utf8");
@@ -51,6 +52,7 @@ const answer = (message) => {
     if (method.endsWith("didOpen") && previous) return;
     const text = method.endsWith("didOpen") ? document.text : params.contentChanges.at(-1).text;
     docs.set(document.uri, { text, version: document.version });
+    if (process.env.FAKE_LSP_EXIT && text.includes(process.env.FAKE_LSP_EXIT)) process.exit(1);
     publish(document, text, previous?.version);
     for (const [uri, held] of docs) if (uri !== document.uri && held.text.includes("NEEDS ")) publish({ uri, version: held.version }, held.text);
     return;
@@ -65,7 +67,12 @@ const answer = (message) => {
     send({ id, result: { success: true, body } });
     return;
   }
-  if (method === "textDocument/diagnostic") { send({ id, result: { kind: "full", items: errors(docs.get(params.textDocument.uri)?.text ?? "") } }); return; }
+  if (method === "$/cancelRequest") { calledOff.add(params.id); return; }
+  if (method === "textDocument/diagnostic") {
+    const say = () => send({ id, result: { kind: "full", items: errors(docs.get(params.textDocument.uri)?.text ?? "") } }), slow = Number(process.env.FAKE_LSP_SLOW ?? 0);
+    if (slow) line = line.then(() => calledOff.has(id) ? undefined : new Promise(resolve => setTimeout(() => { say(); resolve(); }, slow))); else say();
+    return;
+  }
   if (method === "textDocument/formatting" || method === "textDocument/rangeFormatting") {
     if (process.env.FAKE_LSP_FORMAT_ERROR) {
       send({ id, error: { code: -32603, message: "rustfmt.toml: unknown key `max_widht`" } });

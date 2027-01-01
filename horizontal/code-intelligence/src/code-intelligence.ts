@@ -16,7 +16,7 @@ import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import {
   CheckCauseError, abortReason, checkLandedFiles, checkProposedWrite, fileUri, startLanguageServer,
-  type ErrorsBefore, type LanguageServerSpec, type LspClient, type ServerCapabilities,
+  type LandedText, type LanguageServerSpec, type LspClient, type ServerCapabilities,
 } from "./lsp-client.js";
 import {
   EXACT_VERSION, PACKAGE_NAME, codeIntelligenceReadiness, ensureTool, installStartNotice,
@@ -48,7 +48,7 @@ export interface SymbolCall {
   readonly afterDispatch?: (collect: () => Promise<string>) => void;
 }
 
-/** What the server finds in one file as it is on disk, without the errors it had before this round first changed it. */
+/** What the server finds in one file as it is on disk, without the errors it had before this round changed any. */
 export interface LandedFile { readonly path: string; readonly diagnostics: AgentWriteChecks["diagnostics"] }
 
 export interface CodeIntelligence {
@@ -58,7 +58,7 @@ export interface CodeIntelligence {
   checkWrite(input: { readonly path: string; readonly before: string | undefined; readonly after: string }): ReturnType<typeof checkProposedWrite>;
   /**
    * The files this round has written, looked at together once they are on disk: while they were being written, one could not know of the others
-   * (115-7). Those whose errors before the round are not known are left out. Undefined: another write began meanwhile, so this says nothing any more.
+   * (115-7). Undefined: another write began meanwhile, so this says nothing any more.
    */
   checkLanded(): Promise<readonly LandedFile[] | undefined>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
@@ -437,9 +437,10 @@ export function createCodeIntelligence(input: {
   };
   const withDocument = <T>(file: string, operation: () => Promise<T>) => withDocuments([file], operation);
 
-  /** Each file this round has written, as the call named it, with the errors it had before the first of those writes. */
-  const written = new Map<string, { readonly path: string; readonly had: ErrorsBefore }>();
-  let landing: AbortController | undefined;
+  /** Each file this round has written, the newest last: as the call named it, and what a look needs to know of it. */
+  const written = new Map<string, Omit<LandedText, "text"> & { readonly path: string }>();
+  /** The look under way, and how many writes there have been: one that began before the newest says nothing any more. */
+  let landing: AbortController | undefined, writes = 0;
 
   const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
@@ -474,6 +475,8 @@ export function createCodeIntelligence(input: {
     if (input.protectedPath(requested)) throw new Error(say("outside"));
     const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say, input.protectedPath);
     const notice = call.afterDispatch ? installStartNotice() : undefined;
+    // A look at written files lets the lookup go first, and then begins again.
+    if (fileOperations.has(absolute)) landing?.abort();
     const result = withDocument(absolute, async () => {
       call.signal?.throwIfAborted();
       const { client, text } = await open(absolute, call.signal, notice?.notify);
@@ -494,33 +497,45 @@ export function createCodeIntelligence(input: {
       ...(input.tools === undefined ? {} : { tools: { root: input.tools.root, ...(input.tools.registry === undefined ? {} : { registry: input.tools.registry }) } }) }),
     checkWrite: async ({ path: requested, before, after }) => {
       // The next write waits for no look at the ones before it: they are looked at again together with it.
+      writes += 1;
       landing?.abort();
       const absolute = await insideRootForWrite(input.rootPath, requested, input.protectedPath);
-      const { had, ...checked } = await withDocument(absolute, () => checkProposedWrite({ clientFor, closeDocument }, { absolute, before, after }));
-      if (!written.has(absolute)) written.set(absolute, { path: requested, had });
+      let server: LandedText["server"] | undefined;
+      const checked = await withDocument(absolute, () => checkProposedWrite({ clientFor: async file => server = await clientFor(file), closeDocument }, { absolute, before, after }));
+      const first = written.get(absolute), at = server ?? first?.server;
+      written.delete(absolute);
+      if (at) written.set(absolute, { absolute, path: path.posix.normalize(requested), server: at, before: first ? first.before : before, ...(first?.had ? { had: first.had } : {}) });
       return checked;
     },
     async checkLanded() {
       landing?.abort();
-      const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
-      // The newest: a server is not handed more than a round may hold open.
-      const known = [...written].flatMap(([absolute, { path: requested, had }]) => had ? [{ absolute, requested, had }] : []).slice(-MAX_OPEN_DOCUMENTS);
-      try {
-        return await withDocuments(known.map(one => one.absolute), async () => {
-          const files = (await Promise.all(known.map(async one => {
-            // Asked again: a command may have put a link in its place, or taken it away.
-            const there = await insideRootForWrite(input.rootPath, one.requested, input.protectedPath).catch(() => undefined);
-            const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
-            return text === undefined || text.length > MAX_TEXT_CHARS ? [] : [{ ...one, text }];
-          }))).flat();
-          signal.throwIfAborted();
-          const found = await checkLandedFiles({ clientFor: file => clientFor(file, signal), closeDocument }, files, signal);
-          return files.map((one, at) => ({ path: one.requested, diagnostics: found[at]! }));
-        });
-      } catch (error) {
-        if (signal.aborted) return undefined;
-        throw error;
-      } finally { if (landing === mine) landing = undefined; }
+      for (const from = writes; ;) {
+        const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
+        // A server is not handed more than a round may hold open.
+        const all = [...written.values()], known = all.slice(-MAX_OPEN_DOCUMENTS), left = all.slice(0, -MAX_OPEN_DOCUMENTS);
+        try {
+          return await withDocuments(known.map(one => one.absolute), async () => {
+            const files = (await Promise.all(known.map(async one => {
+              // Asked again: a command may have put a link in its place, or taken it away.
+              const there = await insideRootForWrite(input.rootPath, one.path, input.protectedPath).catch(() => undefined);
+              const text = there === one.absolute ? await readFile(there, "utf8").catch(() => undefined) : undefined;
+              return text === undefined || text.length > MAX_TEXT_CHARS ? [] : [{ one, landed: { ...one, text } as LandedText }];
+            }))).flat();
+            signal.throwIfAborted();
+            try {
+              const found = await checkLandedFiles(files.map(({ landed }) => landed), { closeDocument, signal });
+              return [...left.map(({ path: name }): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "incomplete", reason: "more files were written than are looked at together" } })),
+                ...files.map(({ one }, at): LandedFile => ({ path: one.path, diagnostics: found[at]! }))];
+            } finally {
+              // What a file had before the round does not change: it is asked for once, even by a look that is cut short.
+              for (const { one, landed } of files) if (landed.had) one.had = landed.had;
+            }
+          });
+        } catch (error) {
+          if (!signal.aborted) throw error;
+          if (lifetime.signal.aborted || writes !== from || landing !== mine) return undefined;
+        } finally { if (landing === mine) landing = undefined; }
+      }
     },
     async close() {
       closed = true;

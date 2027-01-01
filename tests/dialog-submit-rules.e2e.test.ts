@@ -249,7 +249,8 @@ async function refusingChanges({ command, sessionId, on, origin, projectId }: Br
     if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
     // The shell flushes observations, asks for automation offers, reads what waits and what the project references on its own timers, even over an
     // open dialog. Refuse them as before, but never let them stand in for the submit or supply its first body.
-    // The visible project also polls its external session list, and says it is open to what the Assistant may suggest. Both still receive a refusal.
+    // The visible project also polls its external session list. This exact read still receives a refusal.
+    // So does `proactive/arrive`: the suggestions client (`browser/suggestions/loader.ts`) sends it by itself 1.5 s after the project opens.
     const sessionPoll = path === `/projects/${projectId}/api/sessions/list` && request.postData === JSON.stringify({ view: "project", limit: 100 });
     const background = request.method === "POST" && (sessionPoll ||
       path === `/projects/${projectId}/api/observation/ui` || path === `/projects/${projectId}/api/assistant/proactive/arrive` ||

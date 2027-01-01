@@ -480,7 +480,7 @@ export interface CodingHost extends Pick<UiPluginClientHost, "download" | "close
   receipts: HostReceipts;
   interaction(card: HTMLElement, options: InteractionClientHost): HostInteraction;
   /** An action this page declared, or another plugin's it depends on, as the person. */
-  invokeAction<Output = unknown>(reference: import("@molis-ai/molis-work-contracts/platform/actions").ActionReference, input: unknown): Promise<Output>;
+  invokeAction<Output = unknown>(reference: import("@molis-ai/molis-work-contracts/platform/actions").ActionReference, input: unknown, options?: { readonly readOnly?: boolean }): Promise<Output>;
   addWorkspace(): Promise<{ readonly workspace_id: string } | null>;
   /** Turns on reading the output's instruction files after the Host's own dialog (`UiPageWorkspaces.readInstructions`); refused when declined. */
   readInstructions(): Promise<UiPageInstructionSettings>;

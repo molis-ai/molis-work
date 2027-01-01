@@ -196,7 +196,7 @@ async function placeEditor(page: WorkflowsPage, box: HTMLElement): Promise<void>
   const { host, ui } = page, life = new AbortController(), signal = AbortSignal.any([host.scope.signal, life.signal]), read = { capability_id: recurrenceReadAction.capability_id };
   const value = ui.flow!.start?.time ?? { rule: { unit: "day" as const, every: 1 }, start: formatLocalDate(), time: "09:00", time_zone: null };
   const mount = (sentence: boolean) => mountRecurrenceEditor(box, { value, signal, onChange: () => { const done = page.view.querySelector<HTMLButtonElement>('[data-wf="when-done"]'); if (done && page.timing) done.disabled = !page.timing.editor.usable(); },
-    ...(sentence ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start: value.start }) } : {}) });
+    ...(sentence ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start: value.start }, { readOnly: true }) } : {}) });
   // Whether a sentence can be read decides if its line is drawn, so it is known before the editor opens; until then the place is taken.
   page.timing = { box, life, editor: { value: () => value, usable: () => false } };
   const readable = await host.actionAvailability(read).then(answer => answer.available, () => false);

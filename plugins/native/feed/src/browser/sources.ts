@@ -1,5 +1,5 @@
 import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { isAbortError, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, statusOf, stepOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
@@ -178,7 +178,7 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
     delete saved.dataset.savedSourceId;
   }
   if (draft && setup && kind !== previousKind) delete draft.dataset.createdSourceId;
-  const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = Boolean(draft?.dataset.createdSourceId);
+  const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = false;
   all("[data-feed-setup-kind]", dialog).forEach(panel => {
     panel.hidden = !setup || panel.dataset.feedSetupKind !== kind;
     const account = q<HTMLFormElement>("[data-feed-add-account]", panel);
@@ -350,12 +350,16 @@ export function feedSources(page: FeedPage) {
       // The first PUT may have taken effect without a reply. A retry must also apply a switch to manual.
       if (!saved && frequency && (created || frequency !== "manual")) try { await saveSchedule(id, frequency); }
       catch (error) {
+        const missing = statusOf(error) === 404;
         const uncertain = stepOf(error) === "check_result";
-        const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
-        if (owns()) form.dataset.createdSourceId = id;
-        await page.reread(check, changed(id)).catch(page.error);
-        if (owns() && page.holds(check)) show("setup", kind);
-        page.failed(check, error, () => status(form, error)?.prepend(lead, " "), lead);
+        const lead = missing ? "" : uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
+        if (owns()) {
+          if (missing) delete form.dataset.createdSourceId;
+          else form.dataset.createdSourceId = id;
+          if (page.holds(check)) show("setup", kind);
+        }
+        await page.reread(check, changed(missing ? undefined : id)).catch(page.error);
+        page.failed(check, error, () => { const node = status(form, error); if (lead) node?.prepend(lead, " "); }, lead || undefined);
         return;
       }
       // The registration and schedule are complete. A failed read retries neither write.
@@ -453,10 +457,16 @@ export function feedSources(page: FeedPage) {
     const task = target.closest<HTMLElement>("[data-feed-task],[data-feed-task-toggle],[data-open-source-record]");
     if (task) { const id = task.dataset.feedTask || task.dataset.feedTaskToggle || task.dataset.openSourceRecord || "all"; page.select(id, "open"); host.openView({ surface: "workbench", id, intent: "open" }); return true; }
     const view = target.closest<HTMLElement>("button[data-feed-view]"); if (view) { show(view.dataset.feedView!); return true; }
+    const clearCreatedDraft = () => {
+      const form = q<HTMLFormElement>(ADD_FORM);
+      if (!form?.dataset.createdSourceId) return;
+      delete form.dataset.createdSourceId;
+      form.reset();
+    };
     if (target.closest("[data-feed-add-toggle]")) { const panel = q<HTMLFormElement>(ADD_FORM)?.dataset.createdSourceId ? "setup" : "choose"; if (host.mount?.surface !== "workbench") host.openView({ surface: "workbench", id: page.selection, panel, intent: "open" }); else show(panel); return true; }
     const choice = target.closest<HTMLElement>("[data-feed-choose-kind]"); if (choice) { show("setup", choice.dataset.feedChooseKind); return true; }
-    if (target.closest("[data-feed-sources-open],[data-feed-setup-back]")) { if (host.mount?.surface !== "workbench") host.openView({ surface: "workbench", id: page.selection, panel: "choose", intent: "open" }); else show("choose"); return true; }
-    if (target.closest("[data-feed-sources-close]")) { const dialog = q("[data-feed-sources-dialog]"); if (dialog?.hasAttribute("aria-busy")) return true; const area = q(OPEN_CONFIG); if (area) { resetSourceControls(area, DETAIL_FIELDS + "," + SCHEDULE_FIELDS); status(area, ""); } show("messages"); return true; }
+    if (target.closest("[data-feed-sources-open],[data-feed-setup-back]")) { clearCreatedDraft(); if (host.mount?.surface !== "workbench") host.openView({ surface: "workbench", id: page.selection, panel: "choose", intent: "open" }); else show("choose"); return true; }
+    if (target.closest("[data-feed-sources-close]")) { const dialog = q("[data-feed-sources-dialog]"); if (dialog?.hasAttribute("aria-busy")) return true; clearCreatedDraft(); const area = q(OPEN_CONFIG); if (area) { resetSourceControls(area, DETAIL_FIELDS + "," + SCHEDULE_FIELDS); status(area, ""); } show("messages"); return true; }
     const config = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (config) { page.select(config.dataset.feedTaskConfigOpen!, "open", "settings"); show("settings"); return true; }
     const register = target.closest<HTMLButtonElement>(REGISTER); if (register) { event.preventDefault(); const form = q<HTMLFormElement>(ADD_FORM); form?.requestSubmit(); return true; }
     const reset = target.closest("[data-source-settings-reset]");
@@ -513,10 +523,13 @@ export function feedSources(page: FeedPage) {
       if (local) { const check = page.guard(); const yes = await host.confirm({ title: uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox"),
         confirmLabel: uiText.text("feed.ui.delete-local-history-too"), tone: "danger" }); check(); if (!yes) return; }
       const check = page.guard();
-      await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
+      const deletedId = remove.dataset.sourceId!;
+      await page.api("/sources/" + encodeURIComponent(deletedId), "DELETE", { history_decision: remove.dataset.sourceDelete });
+      const addForm = q<HTMLFormElement>(ADD_FORM);
+      if (addForm?.dataset.createdSourceId === deletedId) { delete addForm.dataset.createdSourceId; addForm.reset(); }
       host.showToast(uiText.text(local ? "feed.journal.deleted-with-history" : "feed.sources.source-deleted-history-kept"));
       if (page.holds(check)) show("messages");
-      await reread(check, host.mount?.surface === "source-workbench" ? remove : null, remove.dataset.sourceId);
+      await reread(check, host.mount?.surface === "source-workbench" ? remove : null, deletedId);
     }); return true; }
     return false;
   };

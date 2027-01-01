@@ -208,7 +208,7 @@ test("moving a split waits for every originally checked row and retries only out
 test("a split with just one choice keeps that choice on a refused write", async t => {
   const p = await splitMove(t, true);
   assert.deepEqual(p.undos, []);
-  assert.ok(p.root.innerHTML.includes("乙") && !p.root.innerHTML.includes("甲") && !p.root.innerHTML.includes("丙"));
+  assert.deepEqual(p.root.querySelectorAll("[data-keep]").map(row => row.checked), [false, true, false, false]);
   p.refused.clear();
   await p.make();
   assert.deepEqual(p.attempts.map(rows => rows.map(row => row.title)), [[p.original], ["乙"], ["乙"]]);

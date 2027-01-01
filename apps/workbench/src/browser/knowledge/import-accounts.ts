@@ -18,6 +18,8 @@ export function bindImportAccounts(dialog: HTMLDialogElement, url: string, reque
   function lock(busy: boolean) {
     source.disabled = busy || refreshing || !loaded?.offered.length;
     account.disabled = busy || refreshing || !ready;
+    const retry = note.querySelector?.<HTMLButtonElement>("[data-molis-failure-step='retry'], [data-knowledge-import-retry]");
+    if (retry) retry.disabled = busy || refreshing;
   }
 
   function renderAccounts(keep: boolean) {
@@ -33,6 +35,7 @@ export function bindImportAccounts(dialog: HTMLDialogElement, url: string, reque
     ready = !!offer && !problem && rows.length > 0 && loaded?.sources?.[offer.source] !== false;
     refreshing = false;
     note.textContent = problem?.text_key ? text.text(problem.text_key)
+      : !offer && loaded?.offered.length ? ""
       : problem || !offer || (rows.length && !ready) ? text.text("common.error.unavailable")
       : ready ? text.text("workbench.import.document-read-account-needs-read-access")
       : text.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
@@ -51,6 +54,7 @@ export function bindImportAccounts(dialog: HTMLDialogElement, url: string, reque
     const ticket = ++pending;
     ready = false;
     refreshing = true;
+    note.textContent = "";
     controls();
     try {
       const sources = await request()<ImportSources>(url);
@@ -68,8 +72,20 @@ export function bindImportAccounts(dialog: HTMLDialogElement, url: string, reque
       renderAccounts(keep);
     } catch (error) {
       if (ticket !== pending) return;
-      ready = false;
-      note.textContent = request().text(error, text.text("workbench.import.connection-state-cannot-be-loaded"));
+      refreshing = false;
+      loaded = loaded && { ...loaded, offered: [] };
+      const client = request(), fallback = text.text("workbench.import.connection-state-cannot-be-loaded");
+      if (client.show) client.show(note, error, fallback, { retry: () => void refresh() });
+      else note.textContent = client.text(error, fallback);
+      if (!note.querySelector?.("[data-molis-failure-step='retry']")) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "mw-btn mw-btn--secondary";
+        retry.dataset.knowledgeImportRetry = "";
+        retry.textContent = text.text("common.control.retry");
+        retry.addEventListener("click", () => void refresh());
+        note.append(" ", retry);
+      }
       controls();
     }
   }

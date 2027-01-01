@@ -309,17 +309,28 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
 
+const isRepositoryKey = (value: string): boolean => (value.startsWith("http://") ? repositoryKey(value) : repositoryKey(`https://${value}`)) === value;
+
 /** The key of an answer for a send to one repository from one account. */
 export const repositoryFrom = (account: string, repository: string): string => JSON.stringify([account, repository]);
 /** The repository an answer's key stands for, and whether it is for a push there, which goes out from no account; none for one that is for an account as a whole. */
 export function repositoryOfAnswer(object: string): { readonly repository: string; readonly pushes: boolean } | undefined {
-  if (object.startsWith("[")) { const [, repository] = JSON.parse(object) as [string, string]; return { repository, pushes: false }; }
-  return object.includes("/") ? { repository: object, pushes: true } : undefined;
+  if (object.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(object);
+      if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === "string" && typeof parsed[1] === "string" && isRepositoryKey(parsed[1])) {
+        return { repository: parsed[1], pushes: false };
+      }
+    } catch { /* fall through */ }
+    return undefined;
+  }
+  return isRepositoryKey(object) ? { repository: object, pushes: true } : undefined;
 }
 
-/** What an answer for a send stands for: the account and, where the action says which repository its input names (`to_repository`), that one alone. None where the input does not say it. */
+/** What an answer for a send stands for: the account and, where the action says which repository its input names (`to_repository`), that one alone. None where the input does not say it or where a folder push goes through its own review. */
 function sentTo({ action: { to_repository: to } }: ActionView, account: string | undefined, input: unknown): { object?: string; place?: string } | undefined {
-  if (account === undefined || !to || "folder" in to) return account === undefined ? {} : { object: account };
+  if (!to) return account === undefined ? {} : { object: account };
+  if (account === undefined || "folder" in to) return undefined;
   const [owner, name] = [to.owner, to.name].map(field => isRecord(input) && typeof input[field] === "string" ? input[field] : ""), repository = owner && name ? repositoryKey(`https://${to.host}/${owner}/${name}`) : undefined;
   return repository === undefined ? undefined : { object: repositoryFrom(account, repository), place: repository };
 }

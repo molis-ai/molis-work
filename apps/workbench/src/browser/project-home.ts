@@ -376,15 +376,15 @@ function layoutChanged(display: SurfaceHomeDisplay, state: SurfaceHomeDisplay["l
  */
 async function arrangeHomeLayout(
   host: HomeHost, groups: HTMLElement, status: HTMLElement, shared: HomeShared, change: LayoutChange, focus: string | undefined,
-  page: { sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; superseded(change: HomeLayoutSave): void; settled(layout: HomeLayoutSave["layout"] | null): boolean; failed(error: unknown): void; drawn?(): void; undone(back: boolean): boolean },
+  page: { signal: AbortSignal; sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; superseded(change: HomeLayoutSave): void; settled(layout: HomeLayoutSave["layout"] | null): boolean; failed(error: unknown): void; drawn?(): void; undone(back: boolean): boolean },
 ): Promise<void> {
   const before = shared[0];
-  if (!before || shared[3]) return;
+  if (!before || shared[3] || (page.signal.aborted && change.change !== "save")) return;
   const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay) => JSON.stringify(rowOverridesOf(display.layout?.layout));
   const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
     const next = { ...shared[0]!, layout, ...(pieces ? { pieces } : {}), ...(stays_here ? { stays_here } : {}) };
     shared[0] = next; page.repaint(next);
-    if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    if (focus && !page.signal.aborted) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   };
   try {
     if (change.change === "save") {
@@ -396,22 +396,22 @@ async function arrangeHomeLayout(
     // Drawing a replacement already merges just that block into the latest layout on the Host.
     const layout = change.change === "save" && !change.replacing ? { ...change, reviewed_layout: before.layout?.layout ?? null } : change;
     const { pieces, stays_here = [], ...state } = await host.read<HomeLayoutAnswer>("", { layout }, request.signal);
-    if (request.signal.aborted) return;
+    if (request.signal.aborted || page.signal.aborted) return;
     if (!page.settled(state.layout) || !shared[0]) return;
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = page.undone(change.change === "undo");
     if (layoutChanged(shared[0], state, pieces, stays_here)) put({ ...state, ...(pieces ? { pieces } : {}), stays_here });
     if (rows(before) !== rows(shared[0])) await page.sync();
-    if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
+    if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted || page.signal.aborted) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : back ? "workbench.home.layout.undone" : "workbench.home.layout.redone")) + "</p>"
       + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" && back ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
   } catch (error) {
-    if (request.signal.aborted) return;
+    if (request.signal.aborted || page.signal.aborted) return;
     if (change.change === "save" && change.replacing && (error as { code?: string })?.code === "actions.subject_changed") {
       // Undo only our optimistic paint. Reconciliation retires the request before the fresh page comes back.
       if (shared[0]) { shared[0] = before; page.repaint(before); }
       await page.sync();
-      page.superseded(change);
+      if (!page.signal.aborted) page.superseded(change);
       return;
     }
     if (accessDenied(error)) { page.drop(); captionHomeStatus(status, "workbench.home.refresh-failed", "refresh", error); }
@@ -529,7 +529,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
   let sessionsRead: AbortController | null = null, sessionsSeq = 0;
   // Let the first account check reach the Host before the overview starts reading every source.
-  const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
+  const opened = new Set<string>(), visible = () => !life.signal.aborted && root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root); cleanups.push(() => primary.stop());
   const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers, peekRequest] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
   rollbackOnly.push(() => closePeek());
@@ -540,6 +540,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     invoke: (id, reference, input, signal, pressed) => asking.invoke(id, reference, input, signal, pressed), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
   rollbackOnly.push(disposeBlocks);
   const caption = (word?: string, button?: string, error?: unknown) => {
+    if (life.signal.aborted) return;
     if (!word && notice) status.innerHTML = notice;
     else captionHomeStatus(status, word, button, error);
   };
@@ -587,6 +588,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     if (held && !bar.contains(document.activeElement)) (bar.querySelector<HTMLElement>(`[data-home-control="${CSS.escape(held)}"]`) ?? bar.querySelector<HTMLElement>('[data-home-control="layout:done"]'))?.focus({ preventScroll: true });
   }
   function paint(result: SurfaceHomeDisplay, refresh = false) {
+    if (life.signal.aborted) return;
     // A cell in hand is not drawn away from under it: the page is drawn once it is let go.
     if (arranging.busy()) { late = true; return; }
     if (asking.take()) queueMicrotask(showProposal);
@@ -627,7 +629,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     const cell = sought ? groups.querySelector(`[data-home-cell="${CSS.escape(sought)}"]`) : null;
     if (cell && visible()) { sought = null; cell.scrollIntoView({ block: "center" }); }
   }
-  const repaint = (next: SurfaceHomeDisplay) => { if (releasing) return; paint(next); primary.apply(); corrections.afterPaint(); };
+  const repaint = (next: SurfaceHomeDisplay) => { if (releasing || life.signal.aborted) return; paint(next); primary.apply(); corrections.afterPaint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
     error => { if (unsafeError(error)) denied(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
@@ -703,6 +705,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     return { ...read, layout: { layout: unsaved.layout, can_undo: true }, pieces: { ...read.pieces, ...Object.fromEntries((unsaved.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
   }
   const tell = (line: string, buttons: string) => {
+    if (life.signal.aborted) return;
     const next = (unsaved ? '<p data-home-unsaved role="alert">' : '<p role="alert">') + escapeHtml(line) + "</p>" + buttons;
     if (notice !== next) status.innerHTML = next;
     notice = next;
@@ -720,6 +723,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     redraw();
   }
   const arrange = async (change: LayoutChange, focus?: string, drawn?: () => void) => {
+    if (life.signal.aborted && change.change !== "save") return;
     const original = shared[0]?.layout?.layout ?? null;
     if (change.change === "save") undone = false;
     holdingText = change.change === "save" ? null : new Map();
@@ -728,7 +732,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     await arrangeHomeLayout(host, groups, status, shared, change, focus, {
       // A conflict retires the live drawing when we undo the preview. A subsequent refresh may remove its block.
       superseded(change) { if (writing?.state !== "failed") superseded(change); },
-      sync: async () => { if (!releasing) await sync(); }, repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
+      signal: life.signal, sync: async () => { if (!releasing && !life.signal.aborted) await sync(); }, repaint, drop: denied, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}),
       settled(layout) {
         if (change.change === "save") { layoutRevision++; drawingWrite = undefined; }
         finishTyping();
@@ -750,6 +754,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       },
     });
     drawingWrite = undefined;
+    if (life.signal.aborted) return;
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.
@@ -798,7 +803,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   /** Notices and retries compare edits with what the person saw. Never repeat an undo or reset without a receipt. */
   async function readLayout(mode: "refresh" | "retry" | "discard") {
     const refresh = mode === "refresh", discard = mode === "discard";
-    if (!shared[0] || shared[3] || (refresh ? unsaved || needsCheck : !unsaved && !needsCheck)) return;
+    if ((refresh && life.signal.aborted) || !shared[0] || shared[3] || (refresh ? unsaved || needsCheck : !unsaved && !needsCheck)) return;
     const before = shared[0], request = shared[3] = new AbortController();
     layoutMoved = false;
     const submitted = unsaved, typed = refresh ? null : new Map<string, TextChoice>();
@@ -807,14 +812,14 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     try {
       latest = await host.read<HomeLayoutAnswer>("", { layout: { change: "read" } }, request.signal);
     } catch (error) {
-      if (request.signal.aborted) { holdingText = null; return; }
+      if (request.signal.aborted || (life.signal.aborted && !unsaved)) { holdingText = null; return; }
       if (refresh ? accessDenied(error) : unsafeError(error)) { denied(); caption("workbench.home.refresh-failed", "refresh", error); return; }
       failure = error;
     } finally { if (shared[3] === request) shared[3] = null; }
     // Neither a result nor an error may redraw the button between pointerdown and click.
     const held = pressing;
-    if (refresh && held) await new Promise<void>(resolve => held.push(resolve));
-    if (request.signal.aborted || !shared[0]) { holdingText = null; return; }
+    if (refresh && held && !life.signal.aborted) await new Promise<void>(resolve => held.push(resolve));
+    if (request.signal.aborted || !shared[0] || (life.signal.aborted && !unsaved)) { holdingText = null; return; }
     if (!latest) {
       finishTyping();
       if (refresh) base = before.layout?.layout ?? null;
@@ -843,7 +848,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       result = !discard || edited ? recover() : null;
       if (review(result, edited)) {
         if (edited) redraw();
-        if (discard && changedRows && !releasing) await sync();
+        if (discard && changedRows && !releasing && !life.signal.aborted) await sync();
         return;
       }
     }
@@ -860,6 +865,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
         if (!refresh || result) caption(result ? "workbench.home.layout.saved" : undefined);
       }
     }
+    if (life.signal.aborted) return;
     if (changedRows && !releasing) await sync();
     if (layoutMoved) await rereadLayout();
   }
@@ -1126,8 +1132,8 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
       const piece_id = crypto.randomUUID();
       edit({ kind: "piece", id, piece_id, name }, undefined, () => {
         if (!accept(piece_id)) return;
-        // Wait for the actual write, even if edit itself waited for another change or for the page to return.
-        void inTurn(() => settled(!unsaved && !needsCheck));
+        // Already in the layout queue. Run after this save without starting a second drain.
+        waiting.push(() => settled(!unsaved && !needsCheck));
         return [{ piece_id, content }];
       });
     },
@@ -1332,6 +1338,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     ready: () => shared[0] && !releasing ? undefined : reading,
     show(block: string) { sought = block; reveal(); },
     dispose() {
+      if (life.signal.aborted) return;
       disposeAll(); shown = false; cancel();
     },
   };

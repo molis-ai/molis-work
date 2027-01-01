@@ -325,8 +325,9 @@ async function run({ spec, current }: CliCall, args: readonly string[], signal?:
 function failedApiAnswer({ type, subtype, code }: CliProblem): { status: number; body: object } {
   if (type === "authentication" || type === "config") return { status: 401, body: {} };
   if (subtype === "rate_limit") return { status: 429, body: {} };
+  if (type === "authorization") return { status: 403, body: {} };
   if (typeof code === "number" && code !== 0) return { status: 200, body: { code } };
-  return { status: type === "authorization" ? 403 : 502, body: {} };
+  return { status: 502, body: {} };
 }
 
 /** Like `fetch`, a service that was not reached rejects. An answer over the limit rejects with `ProgramStopped`. */

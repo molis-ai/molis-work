@@ -39,7 +39,7 @@ import {
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation, type SurfaceProjectContext } from "./surface-project-read.js";
 import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
 import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, sendHomePicture } from "./surface-home-pictures.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
 
 // --- Recent events read ---
@@ -125,17 +125,14 @@ export function confirmPositionOffer(host: HostHomeParts, reference: LocalHostPr
 }
 
 export async function withSurfaceResponse(request: IncomingMessage, response: ServerResponse, use: (signal: AbortSignal) => Promise<boolean | null>) {
-  const controller = new AbortController();
-  const stop = () => { if (!response.writableEnded) controller.abort(new ActionError("actions.cancelled", "Presentation request ended", { text_key: "common.error.cancelled" })); };
-  response.once("close", stop);
+  const disconnected = requestAbortSignal(request, response, "Presentation request ended");
   try {
     if (request.method !== "POST" || pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Position requires the workbench owner", { text_key: "common.error.forbidden" });
-    if (response.destroyed || request.aborted) stop();
-    controller.signal.throwIfAborted();
-    if (!await use(controller.signal)) throw new ActionError("actions.unavailable", "Project not open", { text_key: "workbench.local.error.open-project" });
+    disconnected.signal.throwIfAborted();
+    if (!await use(disconnected.signal)) throw new ActionError("actions.unavailable", "Project not open", { text_key: "workbench.local.error.open-project" });
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
-  } finally { response.off("close", stop); }
+  } finally { disconnected.dispose(); }
   return true;
 }
 

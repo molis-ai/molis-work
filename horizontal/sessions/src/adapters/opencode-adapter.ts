@@ -2,7 +2,7 @@ import type { ExternalToolAccess } from "@molis-ai/molis-work-contracts/platform
 import { sessionsErrors as errors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord, recordItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { sessionSourceFailure, type AdapterDiscoveryBatch, type AdapterSourceContext, type ExternalSessionSourceAdapter } from "../ports.js";
-import { buildCliResumeTarget, isValidNativeId, makeEntry, newsOfWhole, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript, type ParsedTranscriptResult } from "./shared.js";
+import { buildCliResumeTarget, isValidNativeId, makeEntry, newsOfWhole, normalizeIsoTimestamp, normalizeTitle, paginateAndSearchTranscript, unreadAttachmentNote, type ParsedTranscriptResult } from "./shared.js";
 
 const recordAt = (value: unknown, key: string): Record<string, unknown> => (isRecord(value) && isRecord(value[key]) ? value[key] : {});
 
@@ -22,7 +22,7 @@ async function ask(context: AdapterSourceContext, route: ExternalToolAccess, sig
 
 type Said = Omit<ExternalSessionEntry, "position" | "truncated" | "at"> & { segments?: string[] };
 const words = (role: "you" | "tool", text: unknown): Said[] => (typeof text === "string" && text.trim() ? [{ role, text }] : []);
-const NOT_READ: Said = { role: "note", text: "[附件未读取]" };
+const unreadAttachment = (): Said => ({ role: "note", text: unreadAttachmentNote() });
 /** A tool's step: what it was given and what came of it, one after the other. */
 const step = (name: unknown, status: unknown, given: unknown, output: string): Said => {
   const segments = [JSON.stringify(given ?? {}), output].filter(Boolean);
@@ -32,7 +32,7 @@ const step = (name: unknown, status: unknown, given: unknown, output: string): S
 /** One message as 2.x exports it. */
 function said(message: Record<string, unknown>): Said[] {
   switch (message.type) {
-    case "user": return [...words("you", message.text), ...recordItems(message.files).map(() => NOT_READ)];
+    case "user": return [...words("you", message.text), ...recordItems(message.files).map(unreadAttachment)];
     case "shell": return [step("shell", message.status, { command: message.command }, typeof message.output === "string" ? message.output : "")];
     case "assistant": return recordItems(message.content).flatMap(part => {
       if (part.type !== "tool") return part.type === "text" ? words("tool", part.text) : [];
@@ -50,7 +50,7 @@ function saidBefore(message: Record<string, unknown>): Said[] {
     // Added by the program to what the person wrote.
     if (part.synthetic === true) return [];
     if (part.type === "text") return words(person ? "you" : "tool", part.text);
-    if (part.type === "file") return [NOT_READ];
+    if (part.type === "file") return [unreadAttachment()];
     if (part.type !== "tool") return [];
     const state = recordAt(part, "state");
     return [step(part.tool, state.status, state.input, typeof state.output === "string" ? state.output : typeof state.error === "string" ? state.error : "")];

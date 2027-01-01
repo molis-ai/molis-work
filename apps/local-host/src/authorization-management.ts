@@ -46,6 +46,7 @@ import { heldInstalls, type HeldInstall } from "./plugin-callers.js";
 import type { HostActionDirectory, HostHomeParts, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
+import { isVettedFolderPushAction } from "./sends-ahead.js";
 import { declarationText, directoryWordResolver, installationText, manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
@@ -127,6 +128,19 @@ function actionTitle(ports: AuthorizationManagementPorts, target: ExactActionRef
   return resolveManifestText(pluginTextOwner(manifest), declared.action.title, declared.action.title_text, manifestWordResolver(reader));
 }
 
+/** Whether an action grant may be titled "Push" (S-push-standing): known actions must satisfy the vetted folder-push contract so non-push plugins cannot spoof it. */
+function isPushGrantAction(ports: AuthorizationManagementPorts, target: ExactActionReference, projectId: string | null): boolean {
+  const installed = installedProjectPlugins(ports.home).find(entry => entry.plugin_id === target.provider_id);
+  const manifest = installed?.manifest;
+  const declared = manifest?.actions?.find(row => row.capability_id === target.capability_id);
+  if (declared) return isVettedFolderPushAction(declared, manifest);
+  const ref = projectId ? ports.projects.get(projectId) : undefined;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "agent" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
+  const live = ports.host.inspectActionMetadata(caller, ref).find(view => isExactAction(view, target));
+  if (live) return isVettedFolderPushAction(live, manifest);
+  return !manifest;
+}
+
 // ── Kinds of rows ────────────────────────────────────────────────────────────────────────────────────
 
 const PLUGIN_PREFIX = "plugin:";
@@ -158,7 +172,8 @@ const KINDS: readonly Kind[] = [
     answers: grant => grant.scope.kind === "home" && !isClient(grant) && grant.effect !== "allow" ? ["ask", "deny"] : ANSWERS,
     tell: (grant, ports) => {
       const target = actionReferenceOfGrant(grant.capability)!, sends = target.object === undefined ? undefined : repositoryOfAnswer(target.object);
-      return { title: sends?.pushes ? t.text("workbench.agent-review.send-push") : actionTitle(ports, target, grantProjectId(grant)), scope: [target.provider_id],
+      const projectId = grantProjectId(grant);
+      return { title: sends?.pushes && isPushGrantAction(ports, target, projectId) ? t.text("workbench.agent-review.send-push") : actionTitle(ports, target, projectId), scope: [target.provider_id],
         ...(sends ? { reason: t.text("workbench.authorization.one-place", { place: sends.repository }) } : target.object === undefined ? {} : { reason: t.text("workbench.authorization.one-account") }) };
     } },
   { owner: "mcp-tool", holds: grant => grant.capability.startsWith("mcp-tool:") && said(grant.coverage?.tool) !== undefined, answers: () => ANSWERS,

@@ -501,7 +501,7 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
       ? [{ capability_id: "materials.read" }, { ref: item.ref, mode: "head" }]
       : [{ capability_id: "knowledge.read" }, { subject: item.ref.subject, max_lines: 1 }];
     try {
-      await molisWorkRequest(route("/api/host/plugin-page-actions"), { body: { reference, input }, headers: { "x-molis-plugin-page": pageId }, scope, signal });
+      await molisWorkRequest(route("/api/host/plugin-page-actions"), { body: { reference, input }, headers: { "x-molis-plugin-page": pageId }, readOnly: true, scope, signal });
       return true;
     } catch { return false; }
   };

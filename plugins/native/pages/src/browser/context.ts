@@ -132,7 +132,7 @@ export function bindGoals(page: PagesPage) {
     retry?.setAttribute("aria-disabled", "true");
     let goals: PagesPage["goals"] | undefined;
     try {
-      const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {});
+      const payload = await page.host.invokeAction<GoalsAnswer>({ capability_id: "goals.collection.read" }, {}, { readOnly: true });
       goals = payload.goals.map((item) => ({
         id: item.goal?.goal_id || item.goal_id || "",
         title: item.goal?.title || item.title || "",

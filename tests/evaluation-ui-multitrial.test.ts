@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { setImmediate as flush } from "node:timers/promises";
+import { FakeEvent } from "./fixtures/fake-page.js";
 import { host, installDom, makeRoot } from "./fixtures/evaluation-page.js";
 import test from "node:test";
 import type {
@@ -745,10 +746,11 @@ test("form save-and-try blocks double-click concurrent samples/put + rounds/star
   // Double-click Save and try while samples/put is still in flight.
   const saveTryBtn = root.querySelector('[data-ev-save="try"]')!;
   saveTryBtn.click();
-  assert.equal(root.querySelector('[data-ev-save="try"]')?.hasAttribute("disabled"), true, "button must be disabled while samples/put is in flight");
+  const busyTry = root.querySelector('[data-ev-save="try"]')!;
+  assert.equal(busyTry.hasAttribute("disabled"), true, "button must be disabled while samples/put is in flight");
   assert.equal(root.querySelector('[data-ev-save=""]')?.hasAttribute("disabled"), true, "just-save must also be disabled while in flight");
   // Even a programmatic second click while disabled must be ignored by the saving lock.
-  root.querySelector('[data-ev-save="try"]')!.click();
+  busyTry.dispatchEvent(new FakeEvent("click", { bubbles: true, cancelable: true }));
   await flush();
   assert.equal(putCalls, 1, "double-click must not fire a second samples/put");
 

@@ -74,7 +74,10 @@ export async function homeController(t: TestContext, locale = "en", text?: HomeL
   });
   const home = vm.runInNewContext(bundle + "\nhome", {
     window, document: doc, navigator: { platform: "MacIntel" }, location, innerWidth: 1200, HTMLElement: Node, Element: Node, Node, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLTextAreaElement: Area,
-    molisWorkRequest: { show: (at: Node, _error: unknown, text: string) => Object.assign(at, { textContent: text }) },
+    molisWorkRequest: Object.assign(async (url: string) => {
+      assert.ok(url.endsWith("/api/sessions/list"), url);
+      return { sessions: [], sources: [], total: 0 };
+    }, { show: (at: Node, _error: unknown, text: string) => Object.assign(at, { textContent: text }) }),
     createImageBitmap: async (file: File) => { await source.decode(file); return { width: 60, height: 30, close: () => released.push(file.name) }; },
     MutationObserver: Observer, IntersectionObserver: Observer, crypto, Event, CustomEvent, AbortController, AbortSignal, DOMException, URL, URLSearchParams, TextEncoder, TextDecoder,
     CSS: { escape: (word: string) => word }, queueMicrotask, requestAnimationFrame: (run: () => void) => { queueMicrotask(run); return 1; }, setTimeout, clearTimeout, console,

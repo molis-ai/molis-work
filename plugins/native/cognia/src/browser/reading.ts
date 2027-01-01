@@ -415,8 +415,12 @@ function keepAfterSave(page: CogniaPage, editing: Editing, material: Material, s
     // The directory can already show the new item. Never replace words written there before the receipt arrived.
     const target = page.drafts.entry(draftKey(material.id));
     const choice = page.drafts.entry(domainKey(material.id));
-    if (target.saved || target.value !== null || choice.saved || choice.value !== null) return Promise.resolve();
     keepDomain(page, editing.id);
+    if (target.saved || target.value !== null || choice.saved || choice.value !== null) {
+      const cleared = editing.kept.clear();
+      editing.kept.stop();
+      return cleared;
+    }
   }
   const cleared = created ? editing.kept.clear() : Promise.resolve();
   editing.kept.stop();

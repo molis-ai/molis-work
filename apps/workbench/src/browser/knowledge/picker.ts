@@ -621,6 +621,8 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   function controls() {
     submit.disabled = !!active || (kind() === "online" ? !accounts.selection() : !picked.length);
     address.disabled = active?.kind === "online";
+    // A local batch can keep importing while the person looks at the online sources.
+    dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => { input.disabled = address.disabled; });
     accounts.lock(address.disabled);
     cancel.disabled = active?.phase === "stopping";
     cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");

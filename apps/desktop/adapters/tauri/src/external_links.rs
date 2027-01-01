@@ -86,30 +86,78 @@ fn spawn_opener(target: std::ffi::OsString) -> std::io::Result<std::process::Chi
         .spawn()
 }
 
+#[cfg(any(target_os = "macos", test))]
+const MACOS_OPENER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+#[cfg(any(not(target_os = "macos"), test))]
+const XDG_OPEN_STARTUP_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn reap_in_background(mut child: std::process::Child) {
+    let _ = std::thread::Builder::new()
+        .name("molis-open-external".into())
+        .spawn(move || match child.wait() {
+            Ok(status) if !status.success() => {
+                eprintln!("system opener exited with {status}")
+            }
+            Ok(_) => {}
+            Err(error) => eprintln!("system opener wait error: {error}"),
+        });
+}
+
 /// Only workers call this. A successful spawn alone does not mean the system accepted the target.
+///
+/// On macOS, `/usr/bin/open` only submits a LaunchServices request and exits, so we wait with a
+/// finite timeout and kill/reap a stalled helper. On Linux, `xdg-open` may stay alive as long as
+/// the launched browser remains open, so we poll briefly for immediate startup failure and then
+/// hand off reaping to a background thread.
 pub(crate) fn confirmed_open(target: std::ffi::OsString) -> bool {
-    spawn_opener(target)
-        .and_then(|mut child| child.wait())
-        .is_ok_and(|status| status.success())
+    let child = match spawn_opener(target) {
+        Ok(child) => child,
+        Err(error) => {
+            eprintln!("system opener spawn error: {error}");
+            return false;
+        }
+    };
+    #[cfg(target_os = "macos")]
+    {
+        wait_bounded_confirmed(child, MACOS_OPENER_TIMEOUT)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        wait_startup_then_detach(child, XDG_OPEN_STARTUP_POLL)
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn wait_bounded_confirmed(mut child: std::process::Child, timeout: std::time::Duration) -> bool {
+    wait_bounded(&mut child, timeout).is_ok_and(|status| status.success())
 }
 
 /// macOS `open` only submits a request. Bound that helper, never Finder or a program
 /// launched by xdg-open (which may run for as long as its window is open).
 pub(crate) fn open_folder(target: std::ffi::OsString) -> std::io::Result<()> {
-    let mut child = spawn_opener(target)?;
+    let child = spawn_opener(target)?;
     #[cfg(target_os = "macos")]
-    let status = wait_for_folder(&mut child, std::time::Duration::from_secs(10))?;
+    {
+        let mut child = child;
+        let status = wait_bounded(&mut child, MACOS_OPENER_TIMEOUT)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("system folder opener failed"))
+        }
+    }
     #[cfg(not(target_os = "macos"))]
-    let status = child.wait()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other("system folder opener failed"))
+    {
+        if wait_startup_then_detach(child, XDG_OPEN_STARTUP_POLL) {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("system folder opener failed"))
+        }
     }
 }
 
-#[cfg(target_os = "macos")]
-fn wait_for_folder(
+#[cfg(any(target_os = "macos", test))]
+fn wait_bounded(
     child: &mut std::process::Child,
     timeout: std::time::Duration,
 ) -> std::io::Result<std::process::ExitStatus> {
@@ -129,21 +177,38 @@ fn wait_for_folder(
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+fn wait_startup_then_detach(
+    mut child: std::process::Child,
+    startup_window: std::time::Duration,
+) -> bool {
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("system opener poll error: {error}");
+                reap_in_background(child);
+                return false;
+            }
+        }
+        let remaining = startup_window.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            reap_in_background(child);
+            return true;
+        }
+        std::thread::sleep(remaining.min(std::time::Duration::from_millis(40)));
+    }
+}
+
 /// Hands `target` to the system opener and returns at once; a thread of its own waits for the
 /// opener to finish so no IPC call or window event waits on it (BLIND-05). False only when the
 /// opener could not be started.
 pub(crate) fn open_with_system(target: std::ffi::OsString) -> bool {
     match spawn_opener(target) {
-        Ok(mut child) => {
-            let _ = std::thread::Builder::new()
-                .name("molis-open-external".into())
-                .spawn(move || match child.wait() {
-                    Ok(status) if !status.success() => {
-                        eprintln!("system opener exited with {status}")
-                    }
-                    Ok(_) => {}
-                    Err(error) => eprintln!("system opener wait error: {error}"),
-                });
+        Ok(child) => {
+            reap_in_background(child);
             true
         }
         Err(error) => {
@@ -184,24 +249,86 @@ mod tests {
     use super::{new_window_target, validated_external_url};
     use tauri::Url;
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn folder_opener_observes_failure_and_reaps_a_stalled_helper() {
+    fn opener_wait_bounds_are_finite() {
+        use std::time::Duration;
+        assert!(super::MACOS_OPENER_TIMEOUT > Duration::ZERO);
+        assert!(super::MACOS_OPENER_TIMEOUT <= Duration::from_secs(15));
+        assert!(super::XDG_OPEN_STARTUP_POLL > Duration::ZERO);
+        assert!(super::XDG_OPEN_STARTUP_POLL <= Duration::from_secs(1));
+    }
+
+    #[test]
+    fn bounded_opener_observes_failure_and_reaps_a_stalled_helper() {
         use std::process::Command;
         use std::time::Duration;
 
         for (program, success) in [("/usr/bin/true", true), ("/usr/bin/false", false)] {
             let mut child = Command::new(program).spawn().unwrap();
-            let status = super::wait_for_folder(&mut child, Duration::from_secs(5)).unwrap();
+            let status = super::wait_bounded(&mut child, Duration::from_secs(5)).unwrap();
             assert_eq!(status.success(), success);
+            let child = Command::new(program).spawn().unwrap();
+            assert_eq!(
+                super::wait_bounded_confirmed(child, Duration::from_secs(5)),
+                success
+            );
         }
         let mut stalled = Command::new("/bin/cat")
             .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let error = super::wait_for_folder(&mut stalled, Duration::ZERO).unwrap_err();
+        let error = super::wait_bounded(&mut stalled, Duration::ZERO).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
         assert!(stalled.try_wait().unwrap().is_some());
+
+        let stalled_confirmed = Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        assert!(!super::wait_bounded_confirmed(
+            stalled_confirmed,
+            Duration::from_millis(50)
+        ));
+    }
+
+    #[test]
+    fn startup_poll_detects_immediate_failure_and_detaches_long_running_helper() {
+        use std::io::Write;
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+
+        let ok_child = Command::new("/usr/bin/true").spawn().unwrap();
+        assert!(super::wait_startup_then_detach(
+            ok_child,
+            Duration::from_secs(5)
+        ));
+
+        let fail_child = Command::new("/usr/bin/false").spawn().unwrap();
+        assert!(!super::wait_startup_then_detach(
+            fail_child,
+            Duration::from_secs(5)
+        ));
+
+        // Simulate `xdg-open` staying alive with the browser window: must return true promptly
+        // without killing the child, and hand reaping to the background thread.
+        let mut long_lived = Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdin = long_lived.stdin.take().unwrap();
+        let started = Instant::now();
+        assert!(super::wait_startup_then_detach(
+            long_lived,
+            Duration::from_millis(50)
+        ));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "long-lived opener must not block past startup poll window"
+        );
+        // The child stays alive (not killed) until its stream closes, then the reaper thread reaps it.
+        stdin.write_all(b"alive\n").unwrap();
+        drop(stdin);
     }
 
     #[test]

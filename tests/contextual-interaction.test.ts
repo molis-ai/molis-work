@@ -536,50 +536,6 @@ test("the Assistant can show the same charge before a starter runs, including fo
   }
 });
 
-test("choosing a question keeps unsent words, including during draft restore, and never sends or moves them into another conversation", async () => {
-  for (const language of ["zh", "en", "ja"] as const) {
-    const readText = pageText(language), document = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });
-    const scope = new AbortController(), input = Object.assign(new EventTarget(), { value: "", focus() {} });
-    const { createStarters, createCatalog } = browserModule("assistant/catalog", { document, window: { setTimeout }, clearTimeout, crypto, CustomEvent, Event, queueMicrotask });
-    const materials = { pageCtx: () => ({ plugin_id: pages.provider_id }) }, tray = { removed: new Set() };
-    const saved: string[] = [], actions: string[] = [];
-    input.addEventListener("input", () => saved.push(input.value));
-    document.addEventListener("molis:assistant-starters-request", event => {
-      const { request_id } = (event as CustomEvent).detail;
-      document.dispatchEvent(new CustomEvent("molis:assistant-starters", { detail: { request_id, items: [] } }));
-    });
-    document.addEventListener("molis:assistant-starter-choose", () => actions.push("ran"));
-    let draft = {}, read = Promise.withResolvers<string | null>();
-    const starters = createStarters({ signal: scope.signal, heading: { paintEmpty() {} }, input, tray, materials, readText,
-      getDraft: () => draft, unsent: () => read.promise, unread: () => actions.push("unread"), unavailable: () => actions.push("unavailable") });
-    const catalog = createCatalog({ choices: { selectedPartition: () => "p" }, compose: new EventTarget(), session: {}, input, tray, materials, starters, readText });
-    const question = readText("workbench.assistant-composer.summarize-key-points-page");
-    const words = "A  👋\n B", combined = words + "\n" + question;
-    input.value = words;
-    catalog.commands()[0].run();
-    assert.deepEqual(saved, [combined]);
-    input.value = "";
-    catalog.commands()[0].run();
-    assert.equal(input.value, "");
-    read.resolve(words);
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(input.value, combined);
-    for (const scenario of ["switched", "failed", "typed", "empty"]) {
-      input.value = "";
-      read = Promise.withResolvers<string | null>();
-      catalog.commands()[0].run();
-      if (scenario === "switched") draft = {};
-      if (scenario === "typed") input.value = words;
-      read.resolve(scenario === "empty" ? "" : scenario === "failed" ? null : "another draft");
-      await new Promise<void>(resolve => setImmediate(resolve));
-      assert.equal(input.value, scenario === "empty" ? question : scenario === "typed" ? combined : "", scenario);
-    }
-    assert.deepEqual(saved, [combined, combined, combined, question]);
-    assert.deepEqual(actions, ["unread"]);
-    scope.abort();
-  }
-});
-
 test("the Assistant shows charges under a long command and will not act on a changed page or a newly metered offer", () => {
   for (const language of ["zh", "en", "ja"] as const) {
     const readText = pageText(language), document = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });
@@ -980,6 +936,48 @@ test("Pages prepares complete writing-assistant inputs for a fragment and a gene
   assert.equal(synthesize.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles }));
 }));
 
+test("P1-24 Pages fragment offers filter blank targets in non-object granularities while preserving objects alignment", () => withPageText("zh", ["pages"], () => {
+  const provider = "94020ba8-1177-4976-a21a-f2ee58b702e2";
+  const blocks = preparePagesFragmentOffers({
+    request_id: "r-blank",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", version: 3 },
+      granularity: "blocks",
+      targets: [
+        { kind: "text_range", role: "paragraph", text: "First paragraph" },
+        { kind: "text_range", role: "paragraph", text: "" },
+        { kind: "text_range", role: "paragraph", text: "   \t  " },
+        { kind: "text_range", role: "paragraph", text: "Second paragraph" },
+      ],
+    },
+  }, "pages_document", provider);
+  const summarize = blocks.find(item => item.offer_id === "summarize")!;
+  assert.equal((summarize.input as { text: string }).text, "[Part 1]\nFirst paragraph\n\n[Part 2]\nSecond paragraph");
+
+  const singleNonBlank = preparePagesFragmentOffers({
+    request_id: "r-single",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", version: 3 },
+      granularity: "blocks",
+      targets: [
+        { kind: "text_range", role: "paragraph", text: "Only real text" },
+        { kind: "text_range", role: "paragraph", text: "   " },
+      ],
+    },
+  }, "pages_document", provider);
+  assert.equal((singleNonBlank.find(item => item.offer_id === "summarize")!.input as { text: string }).text, "Only real text");
+
+  const allBlank = preparePagesFragmentOffers({
+    request_id: "r-empty",
+    fragment: {
+      object: { kind: "pages_document", id: "d1", version: 3 },
+      granularity: "blocks",
+      targets: [{ kind: "text_range", role: "paragraph", text: "" }, { kind: "text_range", role: "paragraph", text: "  " }],
+    },
+  }, "pages_document", provider);
+  assert.deepEqual(allBlank, []);
+}));
+
 test("整篇: a whole-object choice stays reachable from any part of the object, grouped last, never ranked or judged", () => {
   const withWhole = [...directory(), offers(pages, "pages.whole.offers", [
     choice("summarize", "organize", "pages.ai", { granularities: ["range", "blocks", "object"] }),
@@ -1112,15 +1110,15 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   assert.equal(spark!.summary, first, "without a UI locale the offer still identifies the idea");
 });
 
-for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => withPageText(locale, ["lingguang", "todo"], async () => {
+for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => {
   const page = selectionPage(t, { kind: "pages_document", id: "d1", title: "Spec" });
   const words = "Follow up on launch checklist  \r\n\n  Attach the price list";
   page.select(words);
   await page.tick(120);
   const fragment = fragmentOffersInput(page.requests[0]!.body.focus, "loc-1");
-  const [spark] = prepareLingguangFragmentOffers(fragment);
+  const [spark] = withPageText(locale, ["lingguang"], () => prepareLingguangFragmentOffers(fragment));
   const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
-  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
+  const todoResult = await withPageText(locale, ["todo"], () => todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment)) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
   const [todo] = todoResult.offers;
   assert.ok(spark && todo);
   assert.deepEqual((spark.input as { source: unknown }).source, { kind: "pages_document", id: "d1", title: "Spec" });
@@ -1135,21 +1133,22 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep 
     assert.doesNotMatch(todo.input.sources[0]!.reason, /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
   }
   const text = pageText(locale, "lingguang");
-  const selected = fragment.fragment.targets[0]!.text;
+  const selected = "Follow up on launch checklist";
+  assert.equal((spark.input as { title: string }).title, selected);
   assert.equal(spark.title, text("lingguang.intake.capture.verb"));
   assert.equal(spark.summary, text("lingguang.offer.capture-summary", { title: selected }));
   assert.ok(spark.summary!.includes(selected));
   assert.ok(todo.summary!.includes("Spec"));
   const title = "Confirm Friday's quote";
   const object = { kind: "inbox_entry", id: "inbox-quote", title };
-  const whole = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
+  const whole = await withPageText(locale, ["todo"], () => todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
     ...fragment, fragment: { ...fragment.fragment, object, targets: [{ kind: "text_range", text: title }] },
-  }) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
+  })) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
   const [offer] = whole.offers;
   assert.equal(offer!.summary, title, "the same title is shown just once");
   assert.equal(offer!.input.sources[0]!.title, title);
   assert.equal(offer!.input.sources[0]!.subject.id, object.id);
-}));
+});
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>

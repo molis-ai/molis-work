@@ -46,7 +46,7 @@ function createAcceptanceReader(route: (path: string) => string, request: UiRequ
     if (!batch.length) return;
     queued.clear();
     let reply: AcceptanceReadResult | undefined, failure: unknown;
-    try { reply = await request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) } }) as AcceptanceReadResult; }
+    try { reply = await request(route("/api/acceptance/read"), { body: { subjects: batch.map(one => one.target) }, readOnly: true }) as AcceptanceReadResult; }
     catch (error) { failure = error; }
     batch.forEach(({ key, target, result }, index) => {
       // A later read or a local write already supplied this caller's answer.

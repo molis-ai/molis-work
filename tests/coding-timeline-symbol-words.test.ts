@@ -84,7 +84,7 @@ test("B9: an action left waiting for approval did not run, while a failed action
     const waiting = { ...write, target: "pending.ts", call_id: "w", ended_by: "round-ended" as const };
     input.run.phase = "stopped";
     input.run.activity = [waiting, { ...write, target: "broken.ts", call_id: "b" }];
-    const page = createRoundReading(words).read(input.run, { goesOn: false, planOpen: false, writing: false, commits: false,
+    const page = createRoundReading(words).read(input.run, { newest: true, goesOn: false, planOpen: false, writing: false, commits: false,
       children: new Map(), answers: new Map(), lines: null, checksHref: "/settings/my-checks" });
     const notRun = read("common.reading.step-not-run");
     assert.ok(words.subtaskActivity(waiting, false).includes(notRun));

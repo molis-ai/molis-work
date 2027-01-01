@@ -297,7 +297,7 @@ export function mountConcernReferences(pane: HTMLElement, host: Host, signal: Ab
     status.textContent = globalThis.t.text("goals.references.loading");
     const current = () => !signal.aborted && pane.contains(picker) && searches.get(picker) === seq;
     try {
-      const answer = await host.invokeAction<{ candidates: Candidate[] }>({ capability_id: "search.references" }, { kinds: [kind], query, limit: 8 });
+      const answer = await host.invokeAction<{ candidates: Candidate[] }>({ capability_id: "search.references" }, { kinds: [kind], query, limit: 8 }, { readOnly: true });
       if (!current()) return;
       status.textContent = answer.candidates.length ? "" : globalThis.t.text("goals.references.empty");
       latestCandidates.set(picker, answer.candidates);

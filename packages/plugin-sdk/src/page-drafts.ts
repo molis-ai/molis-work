@@ -135,21 +135,30 @@ export class DraftStore {
   read<T>(key: string): Promise<DraftEntry<T>> {
     const entry = this.#slot<T>(key), bases = this.#inside.bases;
     const saved = entry.saved;
-    // A form can reopen before the previous clear knows whether it left another view's draft in place.
+    // A form can reopen before the previous clear knows whether it left another view's draft in place or failed.
     if (entry.value === null && saved && this.#writing.has(saved)) {
-      return saved.then(() => entry.saved === saved ? this.read<T>(key) : entry, () => entry);
+      return saved.then(
+        () => entry.saved === saved ? this.read<T>(key) : entry,
+        () => {
+          if (entry.saved !== saved) return entry;
+          this.#reads.delete(key);
+          return this.read<T>(key);
+        },
+      );
     }
     const existing = this.#reads.get(key);
     if (existing) return existing as Promise<DraftEntry<T>>;
+    const failedClear = entry.value === null && Boolean(this.#failures.get(key)?.write);
     const reopening = entry.value === null && bases.get(key) === STALE && !this.#failures.get(key)?.write;
     const fetched = bases.has(key) ? this.#storage.read(key) : this.#bringing.get(key) ?? this.#bring(key);
     const reading: Promise<DraftEntry<T>> = fetched.then(raw => {
       if (this.#reads.get(key) !== reading) return entry;
       this.#readFailed.delete(key);
-      if (entry.saved === null || (reopening && entry.saved === saved)) {
+      if (entry.saved === null || ((reopening || failedClear) && entry.saved === saved)) {
         entry.value = parsed<T>(raw);
         bases.set(key, raw);
         this.#latest.delete(key);
+        if (failedClear) this.#failures.delete(key);
       }
       if (!this.#failures.get(key)?.write) this.#failures.delete(key);
       this.#draw();
@@ -216,7 +225,10 @@ export class DraftStore {
       const latest = this.#latest.get(key)?.token === token;
       if (result.kind === "failed") {
         // The write was not made: the next one builds on what the key holds, as it would have without this one.
-        if (latest) { if (result.back === undefined) bases.delete(key); else bases.set(key, result.back); }
+        if (latest) {
+          if (result.back === undefined) bases.delete(key); else bases.set(key, result.back);
+          if (value === null) this.#reads.delete(key);
+        }
         throw result.error;
       }
       // Taking a draft away leaves another view's text where it is: nothing of this view's is lost, and nothing is known to build on.

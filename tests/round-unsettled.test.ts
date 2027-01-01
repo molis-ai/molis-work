@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { agentHostNoticeText, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { unsettledNow } from "@molis-ai/molis-work-service-agent-host/testing";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { codingWithChild } from "./fixtures/coding-child.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { LIMIT, afterWriteRound, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
+
+// 115-7: before a conversation's round ends, the platform tells the model once what its records still show of the files changed since the person last
+// wrote. The model is a script here; commands and the person's checks are real processes.
+
+const TOOLS = ["read-file", "write", "run-command"];
+/** What the platform told the round before it ended, by what each note listed. */
+const told = (view: AgentRunView) => view.turns.flatMap(turn => turn.reminder?.kind === "unsettled" ? [turn.reminder.items] : []);
+/** The commands the round asks for are allowed, as well as its files. */
+async function done(round: Awaited<ReturnType<typeof afterWriteRound>>, ref: AgentRunView["ref"]) {
+  const view = await round.written(ref);
+  assert.equal(view.phase, "completed", view.stop_reason);
+  return view;
+}
+const open = (t: Parameters<typeof afterWriteRound>[0], turns: readonly Turn[], more: Partial<Parameters<typeof afterWriteRound>[1]> = {}) => afterWriteRound(t, { tier: "efficient", execution: "operate", turns, ...more });
+
+test("a round that is about to end with a command that did not succeed is told so once, goes on, and ends once it did", LIMIT, async t => {
+  const round = await open(t, [write("a.txt", "one"), run("test -f fixed"), say("Fixed."), write("fixed", "yes"), run("test -f fixed"), say("Fixed, and the test passes now.")]);
+  const view = await done(round, (await round.start(TOOLS, 20)).ref);
+  assert.equal(round.requests.length, 6, "the note reached the model, which went on");
+  const sent = JSON.stringify(round.requests[3]!.messages);
+  assert.match(sent, /You are about to end your turn/);
+  assert.match(sent, /test -f fixed/);
+  assert.deepEqual(told(view).map(items => items.map(item => item.what === "command" ? [item.command, item.end] : item.what)), [[["bash -c 'test -f fixed'", 1]]]);
+  assert.equal(view.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, "Fixed, and the test passes now.");
+});
+
+const unchecked = (files: number) => ({ what: "unchecked" as const, files });
+const failing = (command: string, more: object = {}) => ({ what: "command" as const, command: `bash -c ${command.includes(" ") ? `'${command}'` : command}`, end: 1, ...more });
+
+test("files changed and nothing run since: said once, and a reason is enough to end", LIMIT, async t => {
+  const round = await open(t, [write("README.md", "typo fixed"), say("Done."), say("Only a typo was fixed, so nothing needs to run. Done.")]);
+  const view = await done(round, (await round.start(TOOLS, 20)).ref);
+  assert.deepEqual([round.requests.length, told(view)], [3, [[unchecked(1)]]]);
+  assert.equal(agentHostNoticeText(view.turns.find(turn => turn.reminder)!, key => key), "common.agent.note.unsettled\ncommon.agent.note.unsettled-unchecked");
+});
+
+test("what was said is not said again: a command that still fails after the fix is left to the answer", LIMIT, async t => {
+  const round = await open(t, [write("a.txt", "one"), run("false"), say("Done."), write("a.txt", "two"), run("false"), say("It still fails."), say("never asked for")]);
+  const view = await done(round, (await round.start(TOOLS, 20)).ref);
+  assert.deepEqual([round.requests.length, told(view)], [6, [[failing("false")]]]);
+});
+
+test("a round with nothing to say ends as it did: one that changed no file, and one whose last change was looked at", LIMIT, async t => {
+  const asked = await open(t, [run("false"), say("It fails today already.")]);
+  assert.deepEqual(told(await done(asked, (await asked.start(TOOLS, 20)).ref)), []);
+  const checked = await open(t, [write("a.txt", "one"), run("true"), say("Done.")]);
+  assert.deepEqual([told(await done(checked, (await checked.start(TOOLS, 20)).ref)), checked.requests.length], [[], 3]);
+});
+
+test("a command that had failed before the change asks for no reply of its own, and goes along with what does", LIMIT, async t => {
+  const alone = await open(t, [run("false"), write("a.txt", "one"), run("false"), say("It failed before too.")]);
+  assert.deepEqual([told(await done(alone, (await alone.start(TOOLS, 20)).ref)), alone.requests.length], [[], 4]);
+  const along = await open(t, [run("false"), write("a.txt", "one"), run("false"), write("b.txt", "two"), say("Done."), say("Nothing more to run.")]);
+  assert.deepEqual(told(await done(along, (await along.start(TOOLS, 20)).ref)), [[unchecked(1), failing("false", { changed_since: true, failed_before: true })]]);
+});
+
+test("a check of the person's that did not pass is told to a role that runs no command, and nothing else is", LIMIT, async t => {
+  const check = { display_name: "Types", command: "test -f ok", when: "after-changes" as const, pace: "batch" as const };
+  const round = await open(t, [write("a.txt", "one"), say("Done."), write("ok", "yes"), say("The check passes now.")], { checks: [check] });
+  const view = await done(round, (await round.start(["read-file", "write"], 20)).ref);
+  assert.deepEqual(told(view).map(items => items.map(item => item.what === "check" ? [item.name, item.state, item.end] : item.what)), [[["Types", "failed", 1]]]);
+  const bare = await open(t, [write("a.txt", "one"), say("Done.")]);
+  assert.deepEqual([told(await done(bare, (await bare.start(["read-file", "write"], 20)).ref)), bare.requests.length], [[], 2], "it could not run anything if it were asked to");
+});
+
+test("a command the person declined is not asked for again", LIMIT, async t => {
+  const round = await open(t, [write("a.txt", "one"), run("true"), say("You declined the check, so nothing was run.")], { tier: "cautious" });
+  const handle = await round.start(TOOLS, 20);
+  await round.approve(await round.pending("text-edit"));
+  await round.reject(await round.pending("command"));
+  const view = await round.ended(handle.ref);
+  assert.deepEqual([view.phase, told(view), round.requests.length], ["completed", [], 3]);
+});
+
+test("a later round of the person's starts afresh: what an earlier one left is not brought up again", LIMIT, async t => {
+  const round = await open(t, [write("a.txt", "one"), say("Done."), say("Nothing to run."), say("It is a text file.")]);
+  await done(round, (await round.start(TOOLS, 20)).ref);
+  assert.deepEqual([told(await done(round, (await round.start(TOOLS, 20, undefined, "carry")).ref)), round.requests.length], [[], 4]);
+});
+
+// ---- A whole piece of work: the rounds the platform went on with, and the sub-tasks ----
+
+const at = (second: number) => new Date(second * 1_000).toISOString();
+const wrote = (path: string, second: number): TrailActivity => ({ call_id: `w${second}`, name: "write", activity_kind: "file-change", target: path, state: "completed", at: at(second) });
+const ran = (target: string, end: number, second: number): TrailActivity => ({ call_id: `c${second}`, name: "run-command", activity_kind: "command", target, state: "completed", command_end: end, at: at(second) });
+type Round = { readonly activity: readonly TrailActivity[]; readonly by_itself?: true; readonly turns?: readonly object[]; readonly children?: readonly Partial<AgentSubagentView>[]; readonly checks?: readonly Partial<AgentCheckRun>[] };
+/** What the last of these rounds would be told. `childChecks`: what the person's checks came to in the sub-tasks' rounds. */
+const now = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckRun>[] = []) => unsettledNow({
+  rounds: async () => rounds.map((one, n) => ({ run_id: `r${n}`, ...(one.by_itself ? { by_itself: true as const } : {}) })),
+  read: async ref => { const one = rounds[Number(ref.run_id.slice(1))]!; return { ref, frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
+  children: async ref => (rounds[Number(ref.run_id.slice(1))]!.children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...child }) as AgentSubagentView),
+  checksOf: async () => childChecks.length ? { runs: childChecks as AgentCheckRun[] } : undefined,
+}, { session_id: "talk", run_id: `r${rounds.length - 1}` });
+
+test("what the platform goes on with is one piece of work: changed in one round and looked at in the next, and said in one is said for all", async () => {
+  const changed = { activity: [wrote("a.ts", 1)] };
+  assert.deepEqual(await now([changed, { by_itself: true, activity: [ran("pnpm test", 0, 2)] }]), []);
+  assert.deepEqual(await now([changed, { by_itself: true, activity: [] }]), [unchecked(1)], "the change of the round before is still not looked at");
+  const said = { turns: [{ kind: "notice", reminder: { kind: "unsettled", items: [unchecked(1)] } }] };
+  assert.deepEqual(await now([{ ...changed, ...said }, { by_itself: true, activity: [wrote("b.ts", 2)] }]), []);
+  assert.deepEqual(await now([{ ...changed, ...said }, { activity: [wrote("b.ts", 2)] }]), [unchecked(1)], "the person wrote since: this is another piece of work");
+  assert.deepEqual(await now([changed, { activity: [] }]), [], "and an answer to them is not held to what an earlier one left");
+});
+
+const sent = (second: number, ended = second): TrailActivity => ({ call_id: "subagent-1", name: "subagent", target: "", child_run: { session_id: "child", run_id: "c" }, state: "completed", at: at(ended), sequence: second });
+/** As a sub-task's own record reads: its steps in order, with no times. */
+const untimed = (...steps: TrailActivity[]) => ({ activity: steps.map(step => ({ ...step, at: null })) as never });
+
+test("a sub-task's work counts where it was done in the same folder; in a worktree or another plugin it shows nothing of this folder", async () => {
+  const tested = untimed(ran("pnpm test", 0, 9)), mine = [wrote("a.ts", 1), sent(2, 4)];
+  assert.deepEqual(await now([{ activity: mine, children: [tested] }]), []);
+  assert.deepEqual(await now([{ activity: [...mine, wrote("a.ts", 3)], children: [tested] }]), [unchecked(1)], "changed while it tested: it may not have seen that");
+  for (const elsewhere of [{ workspace_path: "/app-worktree" }, { workspace_path: null }, { works_in: { title: "Other", session: { kind: "k", id: "i" } } }]) assert.deepEqual(await now([{ activity: mine, children: [{ ...tested, ...elsewhere }] }]), [unchecked(1)], JSON.stringify(elsewhere));
+  const written = untimed(wrote("b.ts", 9));
+  assert.deepEqual(await now([{ activity: [sent(1, 3), ran("pnpm test", 0, 2)], children: [written] }]), [unchecked(1)], "tested before its change was there");
+  assert.deepEqual(await now([{ activity: [sent(1, 2), ran("pnpm test", 0, 3)], children: [written] }]), []);
+  assert.deepEqual(await now([{ activity: [sent(1)], children: [untimed(wrote("b.ts", 8), ran("pnpm test", 1, 9))] }]), [{ what: "command", command: "pnpm test", end: 1 }], "what it left is the round's to settle");
+  assert.deepEqual(await now([{ activity: [sent(1)], children: [written] }], [{ run_id: "k", check_id: "types", display_name: "Types", when: "after-changes", state: "passed", files: ["b.ts"], call_id: "w9", at: at(1) }]), [], "the person's own check looked at it there");
+});
+
+test("a check of the person's: passed and changed since, came to nothing, or turned off by them", async () => {
+  const check = (state: AgentCheckRun["state"], more: object = {}) => ({ run_id: state, check_id: "types", display_name: "Types", when: "after-changes" as const, state, files: ["a.ts"], call_id: "w1", at: at(1), ...more });
+  const two = [wrote("a.ts", 1), wrote("b.md", 2), ran("true", 0, 3)];
+  assert.deepEqual(await now([{ activity: two, checks: [check("passed")] }]), [{ what: "check", check_id: "types", name: "Types", state: "stale" }]);
+  assert.deepEqual(await now([{ activity: two, checks: [check("passed", { endings: [".ts"] })] }]), [], "what changed since is no file it looks at");
+  assert.deepEqual(await now([{ activity: two, checks: [check("not-run", { reason: "timed-out" })] }]), [{ what: "check", check_id: "types", name: "Types", state: "not-run" }]);
+  assert.deepEqual(await now([{ activity: two, checks: [check("not-run", { reason: "turned-off" })] }]), []);
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)], checks: [check("not-run", { reason: "turned-off" })] }]), [unchecked(1)], "then nothing looked at the change");
+});
+
+test("a sub-task that tests in the round's own folder is seen by the round that handed it out", LIMIT, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "unsettled-child-"))), home = await mkdtemp(join(tmpdir(), "unsettled-home-"));
+  let parent = 0, child = 0;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(init.body), text = JSON.stringify(body.messages);
+    if (JSON.stringify(body.messages.find((one: { role: string }) => one.role === "user")).includes("RUN_THE_TEST")) return ++child === 1 ? cogniaScriptedResponse({ name: "run-command", input: { executable: "true", argv: [] } }) : cogniaModelResponse("It passes.");
+    parent++;
+    if (parent === 1) return cogniaScriptedResponse({ name: "write", input: { path: "a.txt", text: "one" } });
+    if (parent === 2) return cogniaScriptedResponse({ name: "dispatch-subagent", input: { instruction: "RUN_THE_TEST and report.", character: JSON.stringify(body.system).match(/molis-child-[0-9a-f-]{36}/u)![0], idempotencyKey: "test-it" } });
+    if (parent === 3) return cogniaScriptedResponse({ name: "await-subagents", input: { refs: [text.match(/sub-[a-z0-9-]+/)![0]], mode: "all", timeoutMs: 20_000 } });
+    return cogniaModelResponse("Changed, and the test passes.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "98181599-4bed-4249-83a5-9f3ac7b4f735", appVersion: "1.0.0" }, storageRoot: join(root, "..", `${root.split("/").at(-1)}-sdk`), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  t.after(async () => { await adapter.close(); await Promise.all([root, home, `${root}-sdk`].map(path => rm(path, { recursive: true, force: true }))); });
+  const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), reviews: queue });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "Parent" });
+  const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "Change it and have it tested." } as never, { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
+  let view = await adapter.read(ref);
+  for (const until = Date.now() + 40_000; !["completed", "failed", "cancelled", "stopped"].includes(view.phase); view = await adapter.read(ref)) {
+    assert.ok(Date.now() < until, JSON.stringify(view.phase));
+    for (const review of queue.list("b", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }).catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(view.phase, "completed", view.stop_reason);
+  assert.deepEqual([(await adapter.subagents!.list(ref))[0]?.workspace_path, child, told(view)], [root, 2, []]);
+});

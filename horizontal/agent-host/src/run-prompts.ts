@@ -190,13 +190,17 @@ export const CHECKS_CHANGED_FILES = internalPrompt("system:agent-host", "checks.
 export const CHECKS_NOT_PASSED = internalPrompt("system:agent-host", "checks.not-passed",
   "Platform notice, not from the person. The check named below is one the person keeps for this folder. It ran after your changes and did not pass; what it said is with the result of that step. Put right what your changes brought about. What was already so before them is yours to fix only if the task covers it. If the check still does not pass when you finish, say so in your answer: name the check and what is left.");
 
+/** Said as a conversation's round is about to end while the records still show something of what it changed (115-7), each thing once. */
+export const UNSETTLED = internalPrompt("system:agent-host", "stop.unsettled",
+  "Platform notice, not from the person. You are about to end your turn. For the files changed since the person last wrote, the platform's records still show the items below. They are facts, not a verdict: the platform cannot tell a check from a look around, and a search that found nothing also ends with exit code 1. Decide on each yourself. `check` is a check the person keeps for this folder: it did not pass, came to nothing, or passed before a file it looks at changed again. `command` is the newest run of a command of yours that did not succeed; with `changed_since`, files changed after it, and with `failed_before`, it had already failed before your first change. `unchecked` says that files changed and nothing has run or looked at them since. Where your change needs it, put it right, or run the narrowest check that covers it. Where nothing needs doing, run nothing and give the reason in a few words; this notice alone is no reason to run a whole test suite. Whatever you were told about receipts, a stated reason is enough here. Then end with your complete answer to the person, because the last message of the turn is the one they read, and name in it what is still unsettled. Each item is told once. This grants no permission.");
+
 /** Said when a round is about to write what is kept from it: the refusal alone tells neither why nor who can change it. */
 export const CHECKS_KEPT_FILE = internalPrompt("system:agent-host", "checks.kept-file",
   "Platform notice, not from the person. The file named below stays as it is: it holds the checks of its folder, or the person's checks listed with it run it, or run a script behind the same linked folder. With another_project, checks of another project of the person's do so. No tool or command of yours changes it, so do not look for another way. Go on with what does not need it. If the task asks for a change to it, tell the person that these checks are why, by name where one is given, and that they can change the file themselves; the file that holds the checks is always theirs to change, and any other is no longer kept once all of these checks are turned off.");
 
 export const COORDINATION_PROMPTS = [
   NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, CHECKPOINT,
-  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE,
+  LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE, UNSETTLED,
 ];
 
 export function hostNote(prompt: OwnedPrompt, data: unknown) {

@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { type ActionView, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type StoredWork } from "@molis-ai/molis-work-service-assistant";
+import { actionKey, ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type StoredWork } from "@molis-ai/molis-work-service-assistant";
 import { DueTimer, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { type ChangeWaitsPorts, createChangeWaitRecords, createChangeWaits } from "../horizontal/assistant/dist/assistant-change-waits.js";
@@ -19,6 +19,8 @@ const lists = (plugin_id: string, kind: string, watchable = true) => ({ capabili
   action: { search_source: { kinds: [{ kind, title: kind, surface: kind, ...(watchable ? { watchable } : {}) }] } } }) as unknown as ActionView;
 const reader = (plugin_id: string, kind: string, available = true) => ({ capability_id: `${kind}.read`, operation: "query", provider: provider(plugin_id), availability: { available },
   action: { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, subject_kinds: [kind] } }) as unknown as ActionView;
+
+const readerName = (kind: string, plugin: string) => actionKey({ capability_id: `${kind}.read`, provider_id: plugin });
 
 type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string }> };
 /** Says which thing it is by the words in it, or that none is. */
@@ -33,7 +35,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork;
   const objects = new Map<string, { title: string; text: string; kind: string; revision: string }>(), asked: Asked[] = [], used: { work_id: string; input: number }[] = [];
   const instructions: string[] = []; let began = START;
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), may: ["a", "b"], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), held: [] as readonly string[], on: [] as ActionView[], may: ["a", "b", readerName("note", NOTES), readerName("task", TASKS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -56,7 +58,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; } },
-      kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => s.may,
+      kinds: async () => [...views, ...s.on], keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => s.may, hold: (_project, names) => { s.held = names; },
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS]].map(([kind, plugin]) => reader(plugin!, kind!, !s.off.has(kind!))),
         invoke: async (_reference, input) => {
           s.reads += 1;
@@ -332,4 +334,24 @@ test("S-continuation-start 120-4 what goes on from two things may do what both r
   const r = await rig(t), first = await r.watch({ waits_for: "甲", kind: "note" });
   r.s.may = ["b", "c"];
   assert.deepEqual([...r.waits.givenTo([first, await r.watch({ waits_for: "乙", kind: "note" })])], ["b"]);
+});
+
+test("S-27 120-4 what came is told only by what the round that waits was given, and once that is taken back the wait is over, which a plugin that is off is not", async t => {
+  const r = await rig(t);
+  // That round could read notes alone; to-dos may be read by now.
+  r.s.may = [readerName("note", NOTES)];
+  const any = await r.watch({ waits_for: "报价" }), note = await r.watch({ waits_for: "海报", kind: "note" });
+  assert.deepEqual(r.s.held, r.s.may, "it is noticed from here on when one of them is taken back");
+  r.write("task-1", "报价：三万", { made: true }, "task");
+  await r.pass(3);
+  assert.deepEqual([r.asked.length, r.records.get(any)!.answer], [0, undefined], "what it could not read is not what came");
+  // The plugin is off: nobody reads notes just now.
+  await r.waits.rightsChanged("w");
+  assert.deepEqual(r.s.ended, []);
+  r.s.on = [reader(NOTES, "note"), reader(TASKS, "task")];
+  await r.waits.rightsChanged("w");
+  assert.deepEqual(r.s.ended, [], "nothing of it was taken back");
+  for (const id of [any, note]) r.records.change(id, row => ({ ...row, given: [] }));
+  await r.waits.rightsChanged("w");
+  assert.deepEqual(r.s.ended.toSorted(), [any, note].toSorted());
 });

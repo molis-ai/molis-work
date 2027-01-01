@@ -17,7 +17,7 @@ export function endingWith(state: Pick<WorkspaceState, "panes" | "side">, closin
     || state.side.blocks.some(block => block.kind === "pane" && block.plugin === plugin && block.item === item);
   return tasks.flatMap(task => {
     const { open } = task, command = task.commands.find(one => one.role === "end");
-    if (!command || open?.kind !== "item" || elsewhere(open.surface, open.id)) return [];
+    if (!command || open?.kind !== "item" || open.id === null || elsewhere(open.surface, open.id)) return [];
     return closing.some(tab => tab.kind === "item" && tab.plugin === open.surface && tab.itemId === open.id) ? [{ task, command }] : [];
   });
 }

@@ -124,8 +124,8 @@ export function paintReading(target: HTMLElement, markup: string): boolean {
 }
 
 export interface ReadingChanges {
-  /** The markup of what changed, from the owner that keeps it: the platform's comparison, already escaped. */
-  read(id: string, signal: AbortSignal): Promise<string>;
+  /** The markup of what changed, from the owner that keeps it: the platform's comparison, already escaped. `button` is the one that was pressed. */
+  read(id: string, signal: AbortSignal, button: HTMLElement): Promise<string>;
   /** What the button says is its row's own (`changes.label`, `changes.closeLabel`). */
   readonly words: { readonly loading: string; readonly failed: (error: unknown) => string;
     /** Its owner has nothing to show for it. */
@@ -134,20 +134,25 @@ export interface ReadingChanges {
   opening?(button: HTMLElement): void;
 }
 
-/** 「查看改动」: opens what changed under its own row and leaves the focus on the button. Read once; a read that failed says so there, and the next press asks again. */
+/**
+ * What is behind a row or a word of a turn (`data-made-changes`) opens under it and leaves the focus on what was pressed. Read once; a read that failed
+ * says so there, and the next press asks again. Of the words of one line only one stands open.
+ */
 export function bindReadingChanges(root: HTMLElement, changes: ReadingChanges): { dispose(): void } {
   const lifetime = new AbortController(), reads = new Map<Element, AbortController>();
   const label = (button: HTMLElement, open: boolean) => { const slot = button.querySelector("[data-slot=button-label]"); if (slot) slot.textContent = (open ? button.dataset.closeLabel : button.dataset.openLabel) ?? ""; };
   root.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("[data-made-changes]");
     if (!button || !root.contains(button)) return;
-    const region = button.closest(".mw-made__item")?.querySelector<HTMLElement>(":scope > .mw-made__changes");
+    const region = root.querySelector<HTMLElement>(`#${CSS.escape(button.getAttribute("aria-controls") ?? "")}`);
     if (!region) return;
     const show = (open: boolean) => { button.setAttribute("aria-expanded", String(open)); label(button, open); };
     const open = button.getAttribute("aria-expanded") !== "true";
     if (open) changes.opening?.(button);
+    if (open && button.dataset.oneAtATime !== undefined) for (const other of button.parentElement!.querySelectorAll<HTMLElement>(":scope > [data-made-changes][aria-expanded=true]")) other.click();
     region.hidden = !open;
     show(open);
+    if (open) region.querySelector<HTMLElement>("[data-opens-along][aria-expanded=false]")?.click();
     if (!open) { reads.get(region)?.abort(); reads.delete(region); return; }
     if (region.childNodes.length && region.dataset.failed === undefined) return;
     const read = new AbortController(), signal = AbortSignal.any([lifetime.signal, read.signal]);
@@ -160,7 +165,7 @@ export function bindReadingChanges(root: HTMLElement, changes: ReadingChanges): 
     line.textContent = changes.words.loading;
     region.replaceChildren(line);
     const done = (write: () => void) => { if (signal.aborted) return; reads.delete(region); region.removeAttribute("aria-busy"); write(); };
-    void changes.read(button.dataset.madeChanges!, signal).then(html => done(() => { if (html.trim()) region.innerHTML = html; else line.textContent = changes.words.empty; }),
+    void changes.read(button.dataset.madeChanges!, signal, button).then(html => done(() => { if (html.trim()) region.innerHTML = html; else line.textContent = changes.words.empty; }),
       (error: unknown) => done(() => { region.dataset.failed = ""; line.textContent = changes.words.failed(error); show(false); }));
     signal.addEventListener("abort", () => { if (region.getAttribute("aria-busy")) { region.removeAttribute("aria-busy"); region.replaceChildren(); } }, { once: true });
   }, { signal: lifetime.signal });

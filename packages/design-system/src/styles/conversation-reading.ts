@@ -97,6 +97,49 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
   @container (max-width: 560px) {${STACKED(".mw-made__row--counted")}
   }
 
+  /* How it came out (115-7): what is left in two lines each, then one quiet line of words. Weight, alignment and room set them apart; the one colour is the dot and the word of what went wrong. */
+  .mw-turn-end { min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .mw-turn-end :is(ul, li) { margin: 0; padding: 0; list-style: none; }
+  .mw-turn-end button:is(.mw-turn-end__fact, .mw-turn-end__name, .mw-turn-end__row) { margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .mw-turn-end button:is(.mw-turn-end__fact, .mw-turn-end__name, .mw-turn-end__row):focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  .mw-turn-end__line { display: flex; flex-wrap: wrap; gap: 0 22px; }
+  .mw-turn-end__fact { display: inline-flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 7px; min-width: 0; min-height: 28px; box-sizing: border-box; padding-block: 4px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  .mw-turn-end button.mw-turn-end__fact { padding-block: 4px; }
+  .mw-turn-end button.mw-turn-end__fact:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
+  .mw-turn-end button :is(.mw-turn-end__what > b, b), .mw-turn-end button.mw-turn-end__fact > span:first-child { text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 4px; }
+  .mw-turn-end button:is(:hover, [aria-expanded="true"]) :is(.mw-turn-end__what > b, b), .mw-turn-end button.mw-turn-end__fact:is(:hover, [aria-expanded="true"]) > span:first-child { text-decoration-color: var(--line-strong); }
+  .mw-turn-end__left { display: grid; gap: 12px; padding-top: 4px; }
+  .mw-turn-end__item { position: relative; min-width: 0; }
+  .mw-turn-end .mw-turn-end__item { padding-inline-start: 20px; }
+  .mw-turn-end__item::before { content: ""; position: absolute; inset-inline-start: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+  .mw-turn-end__item[data-failed]::before { background: var(--red); }
+  .mw-turn-end__name { display: grid; width: 100%; min-width: 0; }
+  .mw-turn-end__name > b { color: var(--ink); font-weight: 560; overflow-wrap: anywhere; }
+  .mw-turn-end__name > small { font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+  .mw-turn-end__act, .mw-turn-end__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .mw-turn-end__act { margin: 14px 0 6px 20px; }
+  .mw-turn-end__acts { margin-top: 8px; }
+  .mw-turn-end__left + .mw-turn-end__line { margin-top: 10px; }
+  .mw-turn-end__behind { min-width: 0; padding: 2px 0 12px; }
+  .mw-turn-end__behind[hidden] { display: none; }
+  .mw-turn-end__behind > p { margin: 0; max-width: 60ch; }
+  .mw-turn-end__behind > :is(p, ul, pre, .mw-diff) + .mw-turn-end__foot { margin-top: 6px; }
+  .mw-turn-end__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; margin-inline-start: -8px; }
+  .mw-turn-end__foot > .mw-btn--ghost { border-color: transparent; background: none; box-shadow: none; color: var(--muted); font-weight: 400; }
+  .mw-turn-end__foot > .mw-btn--ghost:hover { background: var(--nav-hover); color: var(--ink); }
+  .mw-turn-end__list { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; }
+  .mw-turn-end__list > li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
+  .mw-turn-end__row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: baseline; gap: 0 24px; min-width: 0; min-height: 28px; box-sizing: border-box; }
+  .mw-turn-end :is(button, span).mw-turn-end__row { padding-block: 4px; }
+  .mw-turn-end__row > .mw-turn-end__what { min-width: 0; overflow-wrap: anywhere; }
+  .mw-turn-end__what > b { color: var(--ink); font-weight: 400; }
+  .mw-turn-end__what[data-code] > b { font: 12px/20px var(--font-mono, ui-monospace, monospace); }
+  .mw-turn-end__what > small { margin-inline-start: 10px; font-size: 12px; }
+  .mw-turn-end__value { font-size: 12px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mw-turn-end__value[data-failed] { color: var(--red); }
+  .mw-turn-end__list .mw-turn-end__behind { grid-column: 1 / -1; }
+  .mw-turn-end__behind > .mw-process__tail { margin: 0; padding: 2px 0 2px 16px; border-inline-start: 1px solid var(--line-strong); border-radius: 0; background: none; color: var(--ink-soft); line-height: 1.7; }
+
   /* Not known yet: it stays in the open until it is. */
   .mw-unsettled { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-height: 44px; box-sizing: border-box; margin-top: 2px; padding: 4px 8px 4px 14px; border-radius: 12px; background: var(--amber-soft); color: var(--ink); font-size: 13px; line-height: 20px; }
   .mw-unsettled > .mw-state-ring { flex: none; }
@@ -132,8 +175,15 @@ export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_I
     summary.mw-process__line, [data-reading-original] > summary, .mw-made__acts > .mw-btn, .mw-unsettled > .mw-btn, .mw-materials__main, .mw-materials__turn { min-height: 44px; }
     button.mw-made__name { min-height: 44px; }
     .mw-made__acts > .mw-btn--icon-only { min-width: 44px; }
+    .mw-turn-end :is(button.mw-turn-end__fact, button.mw-turn-end__row, button.mw-turn-end__name, .mw-btn) { min-height: 44px; }
+    .mw-turn-end button.mw-turn-end__name { align-content: center; }
+    .mw-turn-end button :is(.mw-turn-end__what > b, b), .mw-turn-end button.mw-turn-end__fact > span:first-child { text-decoration-color: var(--line-strong); }
   }
   @media (prefers-reduced-motion: no-preference) {
     .mw-process__line > i > svg:not(.mw-state-ring) { transition: transform var(--dur-hover) var(--ease-quint); }
+    .mw-turn-end__behind:not([hidden]) { animation: mw-turn-end-in var(--dur-move) var(--ease-quint); }
+    .mw-turn-end button :is(b, span) { transition: text-decoration-color var(--dur-hover) var(--ease-quint); }
+  }
+  @keyframes mw-turn-end-in { from { opacity: 0; translate: 0 6px; }
   }
 `;

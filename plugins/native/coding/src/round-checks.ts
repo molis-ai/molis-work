@@ -28,27 +28,44 @@ export const checkTitle = ({ origin, display_name }: Pick<AgentCheckRun, "origin
 /** One check and what it came to, in one phrase. */
 export const ownCheckName = ({ state, run }: { readonly state: OwnCheck["state"]; readonly run: Pick<AgentCheckRun, "origin" | "display_name" | "waiting"> }): string => uiText.text(state === "running" && run.waiting ? "coding.checks.waiting" : FAILED[state], { name: checkTitle(run) });
 
+/** What the language server found, where and how much, by the record of its look. */
+function foundErrors({ errors }: Pick<AgentCheckRun, "errors">): { readonly name: string; readonly meta: string } | undefined {
+  if (!errors) return undefined;
+  const { count, files, first } = errors, file = first.path.split("/").at(-1)!;
+  return files > 1 ? { name: uiText.text("coding.outcome.errors-in-files", { files: uiText.text("coding.reading.files", { count: files }), count }), meta: uiText.text("coding.outcome.error-in", { file, line: first.line, text: first.text }) }
+    : { name: uiText.text("coding.outcome.errors", { file, count }), meta: uiText.text("coding.outcome.error-at", { line: first.line, text: first.text }) };
+}
+
+/** One line of what the person's own checks came to. `checks`: those a line of several speaks for. */
+export interface OwnCheckLine { readonly key: string; readonly kind: "failed" | "not-run" | "stale" | "passed"; readonly name: string; readonly meta: string; readonly check?: Pick<OwnCheck, "state" | "run">; readonly checks?: readonly OwnCheck[]; readonly loosened?: string }
+
 /**
  * What the person's own checks came to, as the rows under the answer and the saved report both say it: each that did not pass by itself, the rest in one.
  * The language server's look is among them only while it found something: that it found nothing is no check of what the change does.
  */
-export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "broke" | "clear">): readonly { readonly key: string; readonly kind: "failed" | "not-run" | "stale" | "passed"; readonly name: string; readonly meta: string; readonly check?: Pick<OwnCheck, "state" | "run"> }[] {
+export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "broke" | "clear">): readonly OwnCheckLine[] {
   const amiss = own.filter(one => one.state === "failed" || one.state === "not-run"), good = own.filter(one => one.state === "passed" && one.run.origin !== "platform"), fresh = good.filter(one => !one.stale), stale = good.filter(one => one.stale);
-  const names = (checks: readonly OwnCheck[]) => format.list.text(checks.map(one => checkTitle(one.run))), loosened = [...new Set(fresh.flatMap(one => one.run.loosened_by ?? []))];
-  const facts = (one: OwnCheck) => [one.state === "not-run" ? checkReasonText(one.run.reason) : one.run.exit_code === undefined ? "" : endWords(one.run.exit_code), one.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ");
-  return [...amiss.map(one => ({ key: one.check_id, kind: one.state as "failed" | "not-run", name: ownCheckName(one), meta: facts(one), check: one })),
+  const names = (checks: readonly OwnCheck[]) => format.list.text(checks.map(one => checkTitle(one.run))), files = [...new Set(fresh.flatMap(one => one.run.loosened_by ?? []))], loosened = files.length ? uiText.text("coding.checks.loosened", { files: format.list.text(files) }) : "";
+  const facts = (one: OwnCheck, first = "") => [first || (one.state === "not-run" ? checkReasonText(one.run.reason) : one.run.exit_code === undefined ? "" : endWords(one.run.exit_code)), one.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ");
+  return [...amiss.map((one): OwnCheckLine => { const found = one.state === "failed" ? foundErrors(one.run) : undefined; return { key: one.check_id, kind: one.state as "failed" | "not-run", name: found?.name ?? ownCheckName(one), meta: facts(one, found?.meta), check: one }; }),
     ...broke.map(one => ({ key: one.check_id, kind: "not-run" as const, name: uiText.text("coding.checks.let-by", { name: one.display_name }), meta: one.exit_code === undefined ? "" : endWords(one.exit_code), check: { state: "not-run" as const, run: one } })),
-    ...(stale.length ? [{ key: "stale", kind: "stale" as const, name: names(stale), meta: uiText.text("coding.reading.check-stale") }] : []),
+    ...(stale.length ? [{ key: "stale", kind: "stale" as const, name: names(stale), meta: uiText.text("coding.reading.check-stale"), checks: stale }] : []),
     ...(fresh.length ? [{ key: "passed", kind: "passed" as const, name: clear ? uiText.text("coding.checks.all-passed") : uiText.text("coding.checks.passed", { name: names(fresh) }),
-      meta: [clear ? names(fresh) : "", loosened.length ? uiText.text("coding.checks.loosened", { files: format.list.text(loosened) }) : ""].filter(Boolean).join(" · ") }] : [])];
+      meta: [clear ? names(fresh) : "", loosened].filter(Boolean).join(" · "), checks: fresh, ...(loosened ? { loosened } : {}) }] : [])];
 }
 
-/** What the AI is told for one of them to be put right: only what still stands of it, none of what it has mended since. */
-export function fixWords(runs: readonly AgentCheckRun[], checkId: string): string | undefined {
-  const found = standingCheckRuns(runs, "after-changes").get(checkId)?.filter(one => one.state === "failed") ?? [];
-  if (!found.length) return undefined;
-  const name = checkTitle(found[0]!), said = [...new Set(found.flatMap(one => one.output?.trim() ? [one.output.trim()] : []))].join("\n\n");
-  return said ? uiText.text("coding.checks.fix-prompt", { name, said }) : uiText.text("coding.checks.fix-prompt-bare", { name });
+/** A command that did not pass, as what is left of a round says it. One that had failed before the round changed anything is none of it. */
+export const failedName = ({ command }: Pick<CommandCheck, "command">): string => uiText.text("coding.outcome.failed", { name: command || uiText.text("coding.round.command") });
+
+/**
+ * What the AI is told for what is left of a round to be put right: each thing by the words the page has for it, and what the checks wrote that only the
+ * page may have read. Only what still stands is said, none of what was mended since; a command's own end it has seen.
+ */
+export function fixWords(checks: Pick<RoundChecks, "failed" | "own">, runs: readonly AgentCheckRun[]): string | undefined {
+  const own = checks.own.filter(one => one.state === "failed"), standing = standingCheckRuns(runs, "after-changes");
+  const names = [...checks.failed.filter(one => !one.failed_before).map(failedName), ...own.map(one => foundErrors(one.run)?.name ?? ownCheckName(one))];
+  const said = own.flatMap(one => [...new Set((standing.get(one.check_id) ?? []).flatMap(run => run.state === "failed" && run.output?.trim() ? [run.output.trim()] : []))]);
+  return names.length ? [uiText.text("coding.outcome.fix-prompt", { what: format.list.text(names) }), ...said].join("\n\n") : undefined;
 }
 
 /** What of the round's changes nothing of the person's looked at, and why. */

@@ -18,8 +18,6 @@
     "coding.review.rework": "Turn {number} was returned. Describe the changes in the composer and send them.",
     "coding.review.revisit": "Review again",
     "coding.review.changed": "The review or file changes have been updated. Reopen this turn to review it.",
-    "coding.review.output": "Show output",
-    "coding.review.hide-output": "Hide output",
     "coding.review.missing": "No check results available",
     "coding.review.unavailable": "Review is available once the turn is complete and all its text edits have been applied.",
     "coding.review.pending": "Saving review…",
@@ -44,6 +42,43 @@
         "other": "Ran {count} checks"
       }
     },
+    "coding.outcome.failed": "{name} failed",
+    "coding.outcome.failed-before": "Already failing before the changes",
+    "coding.outcome.checks": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} check",
+        "other": "{count} checks"
+      }
+    },
+    "coding.outcome.all-passed": "All passed",
+    "coding.outcome.yours": "Your check",
+    "coding.outcome.errors": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} code error in {file}",
+        "other": "{count} code errors in {file}"
+      }
+    },
+    "coding.outcome.errors-in-files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} code error in {files}",
+        "other": "{count} code errors in {files}"
+      }
+    },
+    "coding.outcome.error-at": "Line {line} · {text}",
+    "coding.outcome.error-in": "{file}, line {line} · {text}",
+    "coding.outcome.left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} thing didn’t pass",
+        "other": "{count} things didn’t pass"
+      }
+    },
+    "coding.outcome.fix": "Have it fix this",
+    "coding.outcome.fix-prompt": "{what}. Keep going and fix this.",
+    "coding.outcome.said-then": "What it said then",
     "coding.checks.unseen": {
       "plural_arg": "count",
       "forms": {
@@ -59,10 +94,7 @@
     "coding.checks.stopped-step-bare": "Stopped by “{name}”",
     "coding.checks.stopped-step": "Stopped by “{name}”: {said}",
     "coding.checks.held-step": "“{name}” could not run, so this step is on hold: {reason}",
-    "coding.checks.fix": "Have the AI fix it",
     "coding.checks.see-setting": "See settings",
-    "coding.checks.fix-prompt": "“{name}” failed. Fix what it found. It said:\n\n{said}",
-    "coding.checks.fix-prompt-bare": "“{name}” failed. Fix what it found.",
     "coding.checks.go-on-prompt": "Go on with the step that was held back.",
     "coding.reading.check-stale": "Passed, but files changed afterward",
     "coding.reading.check-failed": "Failed · {end}",
@@ -89,16 +121,10 @@
     "coding.reading.checked-failed": "Verified as failed · {what}",
     "coding.reading.checked-not-run": "Verified as not run · {what}",
     "coding.reading.check": "Check",
-    "coding.reading.changed": "Changed",
-    "coding.reading.and-more": "{names} and more",
-    "coding.reading.see-changes": "View changes",
-    "coding.reading.hide-changes": "Hide changes",
     "coding.reading.reading-changes": "Reading the changes…",
     "coding.reading.changes-failed": "Couldn’t load the changes. Try again.",
     "coding.reading.more": "More",
     "coding.reading.show-detail": "Show details",
-    "coding.reading.see-commits": "View commits",
-    "coding.reading.hide-commits": "Hide commits",
     "coding.reading.cut-off": "This turn was interrupted. Check the outcome before resuming.",
     "coding.reading.can-go-on": "You can resume where this turn stopped.",
     "coding.reading.go-on": "Resume",
@@ -1934,7 +1960,6 @@
     "coding.material.status.unreadable": "Unreadable",
     "coding.round.card.rerun-check": "Read-only check",
     "coding.round.card.read-project": "Review the current project without running tests or editing files.",
-    "coding.round.card.read-previous": "{result} · Compare this check with the current code without rerunning the command or editing files.",
     "coding.round.card.read-result": "No test commands ran and no files were changed.",
     "coding.round.card.check-folder": "Switch back to the folder used for this turn before starting a read-only check.",
     "coding.round.card.check-worktree": "Switch back to the worktree used for this turn before starting a read-only check.",

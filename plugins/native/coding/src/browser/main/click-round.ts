@@ -200,9 +200,9 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
   (row ?? section.querySelector<HTMLElement>("summary"))?.focus({ preventScroll: Boolean(!row) });
 }
 
-/** A check run after the round had ended told the AI nothing: what it found goes with the person's word to put it right. */
-function fixCheck(page: Page, target: HTMLButtonElement) {
-  const { codingFixRun, codingFixCheck = "" } = target.dataset, said = fixWords(page.s.allRuns.find(one => one.ref.run_id === codingFixRun)?.checks?.runs ?? [], codingFixCheck);
+/** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
+function fixLeft(page: Page, target: HTMLButtonElement) {
+  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(roundChecks(run), run.checks?.runs ?? []) : undefined;
   if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
 }
 
@@ -211,7 +211,7 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-skill-pick]", openSkillPick],
   ["[data-coding-mcp-settings-link],[data-coding-mcp-close]", page => page.q<HTMLDialogElement>("[data-coding-mcp-dialog]").close()],
   ["[data-coding-read-check]", readOnlyCheck],
-  ["[data-coding-fix-check]", fixCheck],
+  ["[data-coding-fix-run]", fixLeft],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {
     page.q<HTMLDialogElement>("[data-coding-method-dialog]").close();

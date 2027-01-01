@@ -1528,7 +1528,7 @@
     "workbench.catalog-reading.title": "对话阅读组件",
     "workbench.catalog-reading.specimen-process": "过程行：执行中、待确认、结束后展开（用户拒绝不标红）",
     "workbench.catalog-reading.specimen-made": "结果行：新建、更新、查看变更、已删除；变更行数；检查结果",
-    "workbench.catalog-reading.specimen-turn-end": "一轮的收尾：都好了只有一行字；有没过的先列出来，一个按钮",
+    "workbench.catalog-reading.specimen-turn-end": "一轮的收尾：都好了只有一行字；有未通过的先列出来，一个按钮",
     "workbench.catalog-reading.specimen-unsettled": "待核实条：结果未确认、核实中、已确认执行、已确认未执行",
     "workbench.catalog-reading.specimen-materials": "资料列表：本次对话生成、用户附加（同名不同版本）、仅关联",
     "workbench.catalog-reading.live": "正在运行单元测试",

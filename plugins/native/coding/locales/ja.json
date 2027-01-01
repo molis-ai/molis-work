@@ -38,6 +38,7 @@
     "coding.checks.tally": "{count} 件のチェックを実行",
     "coding.outcome.failed": "{name} が失敗",
     "coding.outcome.checks": "チェック {count} 件",
+    "coding.outcome.passed": "通過",
     "coding.outcome.all-passed": "すべて通過",
     "coding.outcome.helper-ran": "サブタスクが実行",
     "coding.outcome.helper-wrote": "サブタスクが作成",

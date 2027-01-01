@@ -3652,7 +3652,7 @@
     "common.agent.note.unsettled-unchecked": "変更後、コマンドの実行もチェックも行われていません",
     "common.agent.note.unsettled-command": "「{command}」は成功しませんでした",
     "common.agent.note.unsettled-check-failed": "「{name}」は失敗しました",
-    "common.agent.note.unsettled-check-not-run": "「{name}」は完了しませんでした",
+    "common.agent.note.unsettled-check-not-run": "「{name}」を実行できませんでした",
     "common.agent.note.unsettled-check-stale": "「{name}」の通過後にファイルが変更されました",
     "common.agent.note.reminder-places": "「{path}」とほか {count} か所の新しい場所に変更が及びました。この手順の範囲内か確認するよう AI に伝えました",
     "common.board.add": "ステップを追加",

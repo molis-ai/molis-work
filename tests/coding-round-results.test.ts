@@ -554,6 +554,13 @@ test("what a sub-task ran counts for the round, with whose it was; what the roun
   assert.deepEqual(ending(sent(0), { helpers: helpers(command("y", "pnpm test", 1)) }).left, ["pnpm test 未通过 子任务跑的 · 退出码 1"]);
 });
 
+test("a sub-task that went on after its round and put it right: the page draws it as done by now, and judges by the round's own record", () => {
+  const at = (minute: number) => `2026-09-21T00:0${minute}:00Z`, helpers = [{ session_id: "c", run: { activity: [wrote("x", "b.ts"), command("y", "pnpm test", 0)] } }];
+  const own = ended([{ ...wrote("w"), at: at(1) }, step("s", "subagent", "修", "started", { child_run: { session_id: "c", run_id: "c1" }, at: at(2) } as never), command("t", "pnpm test", 1, { at: at(4) })]);
+  const { left, act, line: said } = ending({ ...own, activity: own.activity.map(item => item.name === "subagent" ? { ...item, state: "completed" } : item) }, { helpers, checks: roundChecks(own, helpers) });
+  assert.deepEqual([left, act, said], [[], [], ["2 个文件", "pnpm test 通过"]]);
+});
+
 test("a file a sub-task wrote is among the round's, with whose it is, and is read where it was written", () => {
   const run = ended([wrote("w"), step("s", "subagent", "补测试", "completed", { child_run: { session_id: "c", run_id: "c1" } } as never)]), lines = { added: 3, removed: 1, files: [{ path: "a.ts", added: 3, removed: 1 }] };
   const context = { lines, children: new Map([["s", "sub-1"]]), helpers: [{ session_id: "c", run: { activity: [wrote("x", "b.test.ts"), wrote("y")] } }] }, { line: said, html } = ending(run, context);

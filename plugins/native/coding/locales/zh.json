@@ -38,6 +38,7 @@
     "coding.checks.tally": "已运行 {count} 项检查",
     "coding.outcome.failed": "{name} 未通过",
     "coding.outcome.checks": "{count} 项检查",
+    "coding.outcome.passed": "通过",
     "coding.outcome.all-passed": "都通过",
     "coding.outcome.helper-ran": "子任务跑的",
     "coding.outcome.helper-wrote": "子任务写的",

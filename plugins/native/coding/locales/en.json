@@ -50,6 +50,7 @@
         "other": "{count} checks"
       }
     },
+    "coding.outcome.passed": "Passed",
     "coding.outcome.all-passed": "All passed",
     "coding.outcome.helper-ran": "Run by a sub-task",
     "coding.outcome.helper-wrote": "Written by a sub-task",

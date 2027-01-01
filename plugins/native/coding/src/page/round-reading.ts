@@ -56,6 +56,8 @@ export interface ReadContext {
   readonly answers: ReadonlyMap<string, StepAnswer>;
   /** What its sub-tasks did in the same folder, as far as their records are at hand. */
   readonly helpers?: WorkRound["children"];
+  /** What its checks came to, where the page has judged that already: by the round's own record, which its steps as drawn here are filled in from. */
+  readonly checks?: ReturnType<typeof roundChecks>;
   readonly lines: { readonly added: number; readonly removed: number; readonly files?: readonly { readonly path: string; readonly added: number; readonly removed: number }[] } | null;
   /** Where the person's checks and hooks are kept: this plugin's page in the settings of the project. */
   readonly checksHref: string;
@@ -300,7 +302,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     // Going to the setting is by the check itself, where it can be changed or turned off.
     const settings = (id?: string) => acts ? { foot: [settingOf(context, id)] } : {};
     const mine = ownCheckLines({ own: own.filter(one => one.state !== "running"), broke, clear }).map(({ key, kind, name, meta, check, checks: several = [], loosened }): RoundRow => {
-      const output = acts && check && check.state !== "passed" ? (check.run.output ?? "").trim() : "", word = uiText.text("coding.reading.check-passed");
+      const output = acts && check && check.state !== "passed" ? (check.run.output ?? "").trim() : "", word = uiText.text("coding.outcome.passed");
       const list = several.length ? renderEndList(several.map(one => ({ name: checkTitle(one.run), note: uiText.text("coding.outcome.yours"), ...(kind === "passed" ? { value: word } : {}) }))) : "";
       return { name, meta, told: true, ...OWN_MARK[kind], ...(output || list && acts ? { behind: output ? shownText(output) : list } : {}), ...(check?.run.origin === "platform" ? {} : settings(check?.run.check_id)),
         ...(kind === "passed" && !loosened ? { brief: several.length > 1 ? { name: uiText.text("coding.outcome.checks", { count: several.length }), value: uiText.text("coding.outcome.all-passed") } : { name: checkTitle(several[0]!.run), value: word } }
@@ -390,14 +392,16 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return matched ? { title: matched.title, hint: matched.hint } : null;
   }
 
+  const checksOf = (run: ReadRun, { checks, helpers }: ReadContext) => checks ?? roundChecks(run, helpers);
+
   /** The round's parts, before they are markup: its line, what it changed, what its checks and failures came to, and what is not known. */
   function read(run: ReadRun, context: ReadContext): RoundParts {
-    const turn = turnOf(run, context, roundChecks(run, context.helpers)), drawn = readTurn(turn), parts = context.asked ? { ...drawn, unsettled: drawn.unsettled.filter(one => one.state === "settled") } : drawn, on = isTerminalOrReconcilingAgentPhase(run.phase) ? wayOn(run, context, turn.steps) : undefined;
+    const turn = turnOf(run, context, checksOf(run, context)), drawn = readTurn(turn), parts = context.asked ? { ...drawn, unsettled: drawn.unsettled.filter(one => one.state === "settled") } : drawn, on = isTerminalOrReconcilingAgentPhase(run.phase) ? wayOn(run, context, turn.steps) : undefined;
     return { ...parts, results: [...parts.results, ...(on ? [on] : [])] };
   }
   function draw(run: ReadRun, context: ReadContext): DrawnRound {
     const parts = read(run, context), { process, after, originalReply } = renderTurn({ ...parts, made: parts.made.filter(isUndo), results: [] }), over = isTerminalOrReconcilingAgentPhase(run.phase);
-    return { process, after: (over ? endOf(run, context, parts, roundChecks(run, context.helpers)) : "") + after, ...(originalReply ? { originalReply } : {}), now: parts.process?.state === "live" ? parts.process.text : "", amiss: parts.process?.amiss ?? "" };
+    return { process, after: (over ? endOf(run, context, parts, checksOf(run, context)) : "") + after, ...(originalReply ? { originalReply } : {}), now: parts.process?.state === "live" ? parts.process.text : "", amiss: parts.process?.amiss ?? "" };
   }
   return { read, draw, explainFailure };
 }

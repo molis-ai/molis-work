@@ -15,11 +15,24 @@ import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { AssistantStore, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
-import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { openDetails, openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, type SendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
 const answer = "document.querySelector('[data-assistant-thread] .assistant-msg--assistant')";
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+
+async function openProject(browser: SendBrowser) {
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor(input);
+}
+
+async function sendFromEmptyProject(browser: SendBrowser, text: string) {
+  await browser.waitFor("document.body.hasAttribute('data-home-start')");
+  await putInput(browser, text);
+  await browser.click("[data-assistant-composer] [data-composer-send]");
+  await browser.waitFor(`${CURRENT_WORK} && document.querySelector('[data-assistant-thread] [data-round]')`, 20_000);
+  return browser.evaluate<string>(CURRENT_WORK);
+}
 
 test("PWA-134: pause at a model boundary, resume the same round and stop only the selected work", { timeout: 120_000 }, async t => {
   const boundary = Promise.withResolvers<void>(), independent = Promise.withResolvers<void>();
@@ -46,8 +59,7 @@ test("PWA-134: pause at a model boundary, resume the same round and stop only th
   const visible = (kind: string) => `document.querySelector('${button(kind)}')?.checkVisibility()`;
   const shown = (key: string) => `${state}?.checkVisibility() && ${state}.textContent === ${JSON.stringify(word("common.run-state." + key))}`;
   await browser.setViewport(1440, 960);
-  await browser.navigate(() => command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/" }, sessionId));
-  await waitFor(input);
+  await openProject(browser);
   const task = "列出项目可用的操作。", otherTask = "独立核对周报。";
   await putInput(browser, task);
   await click("[data-assistant-composer] [data-composer-send]");
@@ -189,8 +201,7 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   }));
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.errors = []; addEventListener('error', e => errors.push(e.message)); addEventListener('unhandledrejection', e => errors.push(String(e.reason)));` }, sessionId);
   await browser.setViewport(1440, 960);
-  await browser.navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, sessionId));
-  await waitFor(input);
+  await openProject(browser);
   // Feed two packets within one animation and close an inline delimiter. This
   // deliberately runs synchronously, independent of network and CI speed.
   const motion = await evaluate(`(() => {
@@ -225,12 +236,7 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   const original = "回答本周的上线情况\n" + "请检查统计口径。\n".repeat(45) + "原始记录的末句";
   const user = "document.querySelector('[data-assistant-thread] .assistant-msg--user')";
   const thread = "document.querySelector('[data-assistant-thread]')";
-  // The project has nothing in it yet: its input stands in the middle of the page, and the first words go with the method that sets a space up (decision 147).
-  await waitFor("document.body.hasAttribute('data-home-start')");
-  await putInput(browser, original);
-  await browser.click("[data-assistant-composer] [data-composer-send]");
-  await waitFor(`${CURRENT_WORK} && document.querySelector('[data-assistant-thread] [data-round]')`, 20_000);
-  const id = await evaluate<string>(CURRENT_WORK), path = "/api/assistant/works/" + id;
+  const id = await sendFromEmptyProject(browser, original), path = "/api/assistant/works/" + id;
   const count = (end: string) => paths.filter(p => p.endsWith(end)).length;
   assert.equal(count(path + "/stream"), 1);
   const prelude = "**周五已上线。**\n\n" + "周五 14 时，已核验。\n\n".repeat(500);
@@ -336,8 +342,12 @@ test("a proposed project template shows its parts before the first task, then co
   });
   const browser = await sendBrowser(t, true, [], { script: [proposal, { text: "可以用编写代码模板。" }] });
   if (!browser) return;
-  const id = await seedWork(browser, "我要维护报名网站，先介绍一下怎么运行。");
-  await openWork(browser, id);
+  await openProject(browser);
+  const request = "我要维护报名网站，先介绍一下怎么运行。";
+  const id = await sendFromEmptyProject(browser, request);
+  const initial = await waitWork(browser, id, view => view.work.state === "completed");
+  assert.deepEqual(initial.rounds.map(round => round.text), [request]);
+  assert.equal(browser.model!.requests.length, 2, "propose a template, then explain it");
   const adopt = '[data-setup-act="adopt"]:enabled';
   await browser.waitFor(`document.querySelector('${adopt}')?.checkVisibility()`);
   const chosen = () => browser.evaluate(`molisWorkRequest('/projects/${browser.projectId}/api/blueprints/library').then(r => r.adoptions.map(a => a.request.part_ids))`);
@@ -356,6 +366,7 @@ test("a proposed project template shows its parts before the first task, then co
   await browser.evaluate(toggleOthers);
   await browser.click(adopt);
   await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+  assert.equal(browser.model!.requests.length, 3, "start the first task once, after confirmation");
   assert.deepEqual(await chosen(), [["coding", "diff", "git", "source-control"]]);
 });
 

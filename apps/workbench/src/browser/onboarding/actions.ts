@@ -80,16 +80,22 @@ function createSourceActions(host: ActionHost, change: Changer) {
     }
     if (asProject) { page.opened = true; await flow.toMaterials(); }
   }
-  // Ticks share the selection write queue. Keep reading disabled until the last choice is saved.
-  let pendingChoices = 0;
+  // A large file list needs only the latest selection after each write in flight.
+  let revision = 0;
   async function choose(edit: () => void, focus?: string) {
-    if (page.busy && !pendingChoices) return;
+    if (page.busy && !revision) return;
     edit();
-    page.busy = true; page.error = ""; pendingChoices++;
+    page.busy = true; page.error = "";
     host.render(focus);
-    try { await host.saves.save(); }
-    catch (error) { if (pendingChoices === 1) page.error = keepFailure(error); }
-    finally { if (!--pendingChoices) { page.busy = false; host.render(); } }
+    if (++revision > 1) return;
+    let sent;
+    do {
+      sent = revision;
+      try { await host.saves.save(); }
+      catch (error) { if (revision === sent) page.error = keepFailure(error); }
+    } while (sent !== revision);
+    revision = 0; page.busy = false;
+    host.render();
   }
   return { source, removeSource, bringing, take, choose };
 }

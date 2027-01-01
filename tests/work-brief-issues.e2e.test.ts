@@ -73,7 +73,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await until("the rhythm to be on", async () => (await view()).rhythms[0]!.enabled);
 
     // Said in the issue too, and it leads to where that is chosen.
-    assert.match(await read(".wi-gap"), /Not read for this one: feeds and mail/iu);
+    assert.match(await read(".wi-gap"), /Excluded from this brief: feeds and mail/iu);
     await frame.click(".wi-gap [data-wb-act=choose-reads]");
     await frame.waitFor("document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']:focus\")");
     const mail = "document.querySelector(\".wi-fold[data-open] [data-wi-read='feed:read']\")";

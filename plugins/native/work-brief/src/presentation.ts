@@ -1,4 +1,4 @@
-import { t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, textArgs, uiTextOrFallback } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindTitleDirectoryHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -121,7 +121,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
     bindActionHandler(entries, (input, caller) => read(store => {
       const cursor = pageCursor(["text"], pageCaller(caller), ["work-brief.search.entries"]);
       const page = store.searchable({ cursor: cursor.decode(input.cursor)?.[0] ?? null, page_size: input.limit });
-      return { entries: page.items.map(brief => ({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || "Work Brief",
+      return { entries: page.items.map(brief => ({ subject: { kind: BRIEF_KIND, id: brief.brief_id }, revision: String(brief.revision), title: brief.title || uiTextOrFallback("Work Brief", () => t.text("work-brief.presentation.home-title")),
         summary: searchText(store.version(brief)?.claims.map(claim => claim.text).join(" ") ?? "", 400), updated_at: brief.updated_at, content: "context" as const, open: open(brief) })),
         next_cursor: page.next_cursor === null ? null : cursor.encode(page.next_cursor), collection_revision: store.searchRevision() };
     })),
@@ -133,7 +133,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
       });
       const visible = stored.version ? (await briefReader(ports.directory(), stored.version))(stored.version) : null;
       return subjectContextPage({ subject: { kind: BRIEF_KIND, id: stored.brief.brief_id }, revision: String(stored.brief.revision),
-        title: stored.brief.title || "Work Brief", content: contentOf(visible), open: open(stored.brief) }, input, caller);
+        title: stored.brief.title || uiTextOrFallback("Work Brief", () => t.text("work-brief.presentation.home-title")), content: contentOf(visible), open: open(stored.brief) }, input, caller);
     }),
   ];
 }

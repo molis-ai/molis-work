@@ -31,7 +31,8 @@ test("the first time a check does not pass in a round the model hears that it is
     turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "2;\n", "w2"), say("done")] });
   await round.written((await round.start(["read-file", "write"])).ref);
   const heard = round.requests.map(({ messages }) => JSON.stringify(messages)), times = heard.map(text => text.split("one the person keeps for this folder").length - 1);
-  assert.deepEqual(times, [0, 1, 1], "with the result of the step, and once");
+  assert.deepEqual(times, [0, 1, 1, 1], "with the result of the step, and once");
+  assert.match(heard[3]!, /You are about to end your turn.*Page rules/u, "and as it is about to end with the check still not passed (115-7)");
   assert.match(heard[1]!, /Page rules\W+command\W+exit 1\b/u, "by its name and its command, which is what the result is known by");
   assert.ok(!heard[1]!.includes("Format"), "one that passed is not named");
 });

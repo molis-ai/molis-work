@@ -45,9 +45,9 @@ const MODEL_SETTINGS_BODY = `
 .model-settings-document .model-resume { margin-top:20px; }
 .model-fallback-note { display:block; color:var(--muted); }
 .model-uses { margin-top:10px; }
-.model-judgment-key { display:flex; gap:8px; max-width:420px; margin:0 0 12px; }
+.model-judgment-key { display:flex; flex-wrap:wrap; gap:8px; max-width:420px; margin:0 0 12px; }
 .model-judgment-key[hidden] { display:none; }
-.model-judgment-key .mw-input { flex:1; min-width:0; }
+.model-judgment-key .mw-input { flex:1 1 160px; min-width:0; }
 .model-fallback-facts { display:grid; gap:12px; margin:0; }
 .model-fallback-fact { display:grid; grid-template-columns:minmax(88px,max-content) minmax(0,1fr); gap:16px; align-items:baseline; }
 .model-fallback-fact dt { color:var(--muted); }
@@ -171,9 +171,11 @@ const MODEL_SETTINGS_BODY = `
   .model-choices .model-templates--custom { --columns:1; }
   .model-templates--custom .model-option:nth-child(2)::before { display:block; }
   .model-templates { --inset:8px; --gap:7px; --mark:19px; }
-  .model-settings-head .settings-heading-title { flex-basis:max-content; }
+  .model-settings-head .settings-heading-title { flex:1 1 auto; min-width:0; }
   .model-settings-head .model-settings-actions { margin-left:auto; }
   .model-save-buttons { gap:4px; }
+  .model-fallback-fact { grid-template-columns:minmax(0,1fr); gap:2px; }
+  .model-provider-detail-head .mw-check-row { white-space:normal; }
 }
 .model-settings-document .mw-settings-section.model-managed-track,
 .model-settings-document .model-custom-track,
@@ -346,7 +348,10 @@ const CONNECTOR_EXPERIENCE_BODY_1 = /* @__PURE__ */ (() => `  .settings-connecto
   @container connection-facts (max-width: 600px) {
     [data-connectors-settings] .connection-facts .mw-setting-row { flex-direction: column; align-items: stretch; gap: 4px; }
     .connection-facts .mw-setting-row__copy { flex: none; }
+    .connection-facts .mw-setting-row__copy > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
     .connection-facts .mw-setting-row__control { max-width: 100%; justify-content: flex-start; text-align: start; }
+    .connection-facts .mw-setting-row__control > :is(strong, span),
+    .connection-facts .mw-status > span:last-child { white-space: normal; overflow-wrap: anywhere; }
   }`)();
 export const CONNECTOR_EXPERIENCE_STYLES = /* @__PURE__ */ (() => CONNECTOR_EXPERIENCE_BODY_0 + CONNECTOR_EXPERIENCE_BODY_1 + "\n")();
 
@@ -403,6 +408,7 @@ export const CAPABILITIES_STYLES = `
   .capability-fields { margin: 0; }
   .capability-fields > div { padding: 6px 0; }
   @container kit (max-width: 420px) {
+    .capability-status { white-space: normal; overflow-wrap: anywhere; }
     .capability-facts { grid-template-columns: minmax(0,1fr); gap: 4px; }
     .capability-facts dd:not(:last-child) { margin-bottom: 12px; }
     .capability-detail section { margin-top: 20px; }
@@ -433,19 +439,21 @@ export const CAPABILITIES_STYLES = `
   .mcp-access [hidden] { display: none !important; }
   .mcp-access-row .mw-object-row__state { max-width: 45%; white-space: normal; overflow-wrap: anywhere; }
   .mcp-access-row .mw-object-row__action { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
-  .mcp-access-row .mw-object-row__action button { white-space: nowrap; }
+  .mcp-access-row .mw-object-row__action button { max-width: 100%; white-space: normal; }
   .mcp-access-feedback { color: var(--ink-soft); line-height: 1.6; overflow-wrap: anywhere; }
   .mcp-access-feedback[data-tone="error"] { color: var(--red); }
   @media (max-width: 760px) {
     :is(.settings-page, .settings-stage) .mcp-access input { min-height: 44px; }
     :is(.settings-page, .settings-stage) .mcp-access button { min-height: var(--compact-h); }
     .mcp-access-row :is(summary,button) { min-height: var(--compact-h); }
+    .mcp-access-row .mw-object-row__action button { white-space: normal; max-width: 100%; }
 
     .capabilities-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }
     .capability-filters :is(input, select) { min-height: 44px; max-width: none; }
     .capability-filters button { min-height: var(--compact-h); max-width: none; }
+    .capability-status { white-space: normal; overflow-wrap: anywhere; }
     .capability-back { min-height: var(--compact-h); }
     .capability-contract summary { min-height: 44px; }
   }

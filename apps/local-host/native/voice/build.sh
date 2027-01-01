@@ -37,8 +37,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Molis Work listens only while you dictate, and turns what you say into text in the input you are in.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Molis Work turns what you dictate into text on this Mac.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Molis Work uses the microphone only while you dictate and inserts what you say into the active input field.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Molis Work converts your dictation into text on this Mac.</string>
 </dict>
 </plist>
 PLIST
@@ -46,9 +46,9 @@ words() {
   mkdir -p "$APP/Contents/Resources/$1.lproj"
   printf '"NSMicrophoneUsageDescription" = "%s";\n"NSSpeechRecognitionUsageDescription" = "%s";\n' "$2" "$3" > "$APP/Contents/Resources/$1.lproj/InfoPlist.strings"
 }
-words en "Molis Work listens only while you dictate, and turns what you say into text in the input you are in." "Molis Work turns what you dictate into text on this Mac."
-words zh-Hans "只在你听写时使用麦克风，把你说的话转成文字，放进你正在用的输入框。" "在这台 Mac 上把你的听写转成文字。"
-words ja "音声入力の間だけマイクを使い、話した内容を文字にして入力欄に入れます。" "この Mac で音声入力を文字に変換します。"
+words en "Molis Work uses the microphone only while you dictate and inserts what you say into the active input field." "Molis Work converts your dictation into text on this Mac."
+words zh-Hans "仅在你听写时使用麦克风，将你说的话转为文字并填入当前输入框。" "在这台 Mac 上将你的听写转为文字。"
+words ja "音声入力中のみマイクを使用し、話した内容を文字に変換して現在の入力欄に入力します。" "この Mac で音声入力を文字に変換します。"
 
 bash "$HERE/../sign-helper.sh" "$APP" "$BUNDLE_ID" "$HERE/voice.entitlements"
 echo "$APP"

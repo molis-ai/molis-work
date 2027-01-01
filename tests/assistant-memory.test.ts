@@ -21,6 +21,7 @@ import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contract
 import { registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import type { AgentMemoryExecutionControl, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MemoryService, type MemoryServicePorts, memoryInputSnapshots } from "@molis-ai/molis-work-service-memory";
+import { assistantMemoryTools } from "../horizontal/assistant/dist/assistant-memory-bridge.js";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
@@ -350,7 +351,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
 
     // Declined: it goes, and the same one is refused if suggested again.
     script.push(() => reply({ name: "suggest-memory", input: { ...lesson, text: "项目甲的周报用表格" } }), () => reply(undefined, "好的。"));
-    await sendAsPerson(service, { work_id: first.work.work_id, text: "这次用表格", request_id: "req-candidate-3" }, {});
+    await sendAsPerson(service, { work_id: first.work.work_id, text: `这次用表格，接口的密钥是 ${["sk-", "a1b2".repeat(8)].join("")}`, request_id: "req-candidate-3" }, {});
     const third = await until(async () => { const v = await service.read(first.work.work_id); return v.rounds.length === 3 && v.work.state === "completed" ? v : undefined; }, "third");
     await actions.invoke(person, memoryActions.discard, { candidate_id: third.memory_candidates![0]!.candidate_id, expected_version: third.memory_candidates![0]!.version });
     script.push(() => reply({ name: "suggest-memory", input: { ...lesson, text: "项目甲的周报用表格" } }), () => reply(undefined, "好的。"));
@@ -981,6 +982,31 @@ test("MEM-WITHDRAWN-01/02: a withdrawn supplement is neither remembered as said 
     assert.equal(candidates.find(item => item.text === withdrawn)?.basis, "inferred", "the model's unsupported claim remains a suggestion, not the person's words");
     assert.match(candidates.find(item => item.text === withdrawn)?.hold_reason ?? "", /verbatim/i);
   } finally { held.resolve(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("MEM-WITHDRAWN-03: taking back a message stops a remember that quotes it, also where that message is left out for the key in it", async () => {
+  const said = "以后周报都用要点", key = ["sk", "a1b2".repeat(8)].join("-"), space = "project-a";
+  const message = (event_id: string, text: string) => ({ event_id, version: "1", text, speaker: { kind: "person", id: LOCAL_PERSON_ACTOR_ID }, derivation: "original", occurred_at_ms: 1 });
+  for (const during of ["the look for keys", "the write"]) for (const [taken, stopped] of [["keyed", true], ["other", false]] as const) {
+    let withdraw: (eventId: string) => void = () => {};
+    const work = { work_id: "work", session_id: "session", scope: { kind: "project", project_id: space }, project_ref: { project_id: space } };
+    const prefs = { enabled: true, remember: true, form: true, learn_from_work: true, auto: true, learn_from_ui: true };
+    const tools = assistantMemoryTools({ work, projectId: space, actorId: LOCAL_PERSON_ACTOR_ID, currentWork: () => work, currentInput: () => true, sources: { check: async () => true },
+      caller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: space, consumer: "assistant", spaces: [space] },
+      spoken: async () => [message("other", "今天先整理会议记录"), message("keyed", `${said}，接口的密钥是 ${key}`)],
+      onSourceWithdrawal: (listener: typeof withdraw) => { withdraw = listener; return () => {}; },
+      memory: { bindableSpaces: () => [space], prefsFor: () => prefs, conversation: () => ({ incognito: false }), keeps: () => true, sourceAllowed: () => true,
+        withoutKeys: async (_caller: unknown, all: readonly { text: string }[]) => { if (during === "the look for keys") withdraw(taken); return all.filter(one => !one.text.includes(key)); } },
+      controlled: (control: AgentMemoryExecutionControl) => ({ write: async (caller: { signal: AbortSignal }, _request: unknown, options: { sources?: readonly unknown[] }) => {
+        assert.equal(options.sources?.length ?? 0, 0, "the message with the key is no source");
+        if (during === "the write") withdraw(taken);
+        caller.signal.throwIfAborted(); await control.beforeEffect(); control.assert_current();
+        return { outcome: "candidate", candidate: { candidate_id: "suggested" } };
+      } }),
+    } as unknown as Parameters<typeof assistantMemoryTools>[0])!;
+    const asked = tools.remember!({ text: "周报一律写成要点列表", said } as never, { signal: new AbortController().signal, operation_id: `${during}-${taken}` } as never);
+    if (stopped) await assert.rejects(asked, /withdrawn/u, `taken back during ${during}`); else await asked;
+  }
 });
 
 test("remember keeps what the person wrote and nothing the model changed: a superscript or an invisible character in the text, and a message that differs from an automatic memory by a comma, a symbol or a question mark, never make a memory theirs that says something else", { timeout: 120_000 }, async t => {

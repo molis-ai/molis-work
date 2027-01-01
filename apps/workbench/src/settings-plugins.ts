@@ -127,7 +127,8 @@ export function renderUpdateSettings(view: MolisWorkSettingsView, href: (path: s
   const links = UPDATE_SETTINGS_PAGES.map(({ id }) => {
     const name = settingsPageTitle(id);
     return renderSettingRow({ name, hint: hints[id], control: renderButton({
-      label: open, variant: "secondary", size: "sm", href: href(settingsSectionPath(id)), attrs: { "aria-label": `${open} ${name}` },
+      label: open, variant: "secondary", size: "sm", href: href(settingsSectionPath(id)),
+      attrs: { "aria-label": uiText.text("workbench.settings-update.open-page", { name }) },
     }) });
   });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>

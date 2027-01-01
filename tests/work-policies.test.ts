@@ -158,6 +158,7 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
       read(path), () => cogniaModelResponse(revised),
       read(target), () => cogniaScriptedResponse({ name: "write", input: { path: target, text: "4\n" } }),
       () => cogniaModelResponse("Set the worker count to four."),
+      () => cogniaModelResponse("Set the worker count to four. Nothing was run on it."),
       read(target), () => cogniaModelResponse("The file now contains two."),
     ];
     const { adapter, home, host, queue, register, requests } = await policyRuntime(t, () => {
@@ -199,7 +200,10 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
       const view = await terminal;
       assert.equal(view.phase, "completed", view.stop_reason);
       const wires = requests.slice(start);
-      assert.equal(wires.length, edit ? 3 : 2);
+      // Nothing has looked at what the edit changed, so the round hears that once before it ends; a round that changed nothing does not.
+      assert.equal(wires.length, edit ? 4 : 2);
+      const told = wires.map(wire => JSON.stringify(wire.messages).split("You are about to end your turn").length - 1);
+      assert.deepEqual(told.map(times => times - told[0]!), edit ? [0, 0, 0, 1] : [0, 0]);
       for (const wire of wires) {
         const system = wire.system.map(part => part.text).join("\n");
         assert.ok(system.endsWith(replyLanguageLine(replyLanguage(lang).name)));

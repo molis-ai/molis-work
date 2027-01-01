@@ -217,7 +217,7 @@ fn take(app: &AppHandle, cargo: Cargo) {
         return;
     };
     if let Err(error) = shelf_http::record_clip(text, &cargo.types) {
-        eprintln!("Molis Work 没能记下剪贴板：{error}");
+        eprintln!("Molis Work failed to record clipboard: {error}");
     }
 }
 

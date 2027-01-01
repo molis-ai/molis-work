@@ -19,7 +19,7 @@ import type { MemoryCardsApi } from "./cards.js";
 import { viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { learnedInSession } from "./forgetting.js";
 import { cardMemorySpaces, reachesPlugin, readableBy, sameSpaces, spaceOf, usedIn } from "./spaces.js";
-import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { carriesVendorKey, isErrorCode, memoryErrors, optSignal, personOnly, refusedAsNothing, vendorKeyRefused, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 import { suggestionFingerprint } from "./storage/memory-ledger.js";
 import { looksLikeInstruction, sameText, sameWords } from "./text.js";
 
@@ -291,6 +291,7 @@ export function createMemoryCandidates(ports: {
       }
       // Only the words the person changed: the suggestion itself was checked when it was made.
       if (text !== record.text && (await backend.screen?.(text))?.vendor_key) throw vendorKeyRefused("Accepted words carry a provider key");
+      const named = await withoutKeyedTitle(ports.backend, holder);
       const targetId = candidate?.replacement?.memory_id ?? original?.memory_id ?? record.supersedes;
       const target = targetId ? entries.find(one => one.entry.memory_id === targetId)
         : original ? undefined : entries.find(one => one.meta.kind === record.kind && one.meta.expires_at === record.formal_expires_at
@@ -314,7 +315,7 @@ export function createMemoryCandidates(ports: {
       const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
       if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
-      const at = decision.at, origin = formatOrigin({ ...holder, project_id: record.spaces[0]! }, record.spaces, "accepted", ports.date(at), { why: record.why });
+      const at = decision.at, origin = formatOrigin({ ...named, project_id: record.spaces[0]! }, record.spaces, "accepted", ports.date(at), { why: record.why });
       if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
       // An ordinary correction changes the words under the limits the person has chosen since.
       const limits = record.supersedes && !candidate?.replacement ? target?.meta : undefined;

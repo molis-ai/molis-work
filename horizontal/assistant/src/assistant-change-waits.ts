@@ -620,7 +620,11 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     if (named && account !== undefined && account !== named.account) throw noneHere();
     const connection_id = await ports.services!.account(work, of, named?.account ?? account), subject = name === undefined ? undefined : { plugin_uuid, kind, id: serviceSubjectId(connection_id, name) };
     const there = subject && may(subject) ? await readThing(reads!, views, workPartition(work), subject, undefined, plugin_uuid) : undefined, found = there === "gone" ? undefined : there;
-    if (subject && !found) throw noneHere();
+    if (subject && !found) {
+      // It may be there for an account that was granted more: that is asked for then, as for any call that needs it.
+      if (there === "gone" && of.private_scopes) await ports.services!.account(work, { ...of, use: { ...of.use, scopes: [...of.use.scopes ?? [], ...of.private_scopes] } }, connection_id);
+      throw noneHere();
+    }
     const title = found ? found.title : kind;
     if (states && !states.every(one => of.states?.includes(one))) throw stateNone(title, of.states ?? []);
     const heard = await hearOf(ports.services!, work, of, { integration_id, connection_id, ...(target ? { target: name! } : {}), cursor: null, first: true, since: began }, randomUUID(), now, stopped.signal), { failed } = heard;

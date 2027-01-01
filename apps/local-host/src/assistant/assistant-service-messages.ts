@@ -17,16 +17,16 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
     kinds: () => (syncIntegrationRegistry(home)?.listIntegrations("source") ?? []).flatMap(({ plugin_id: plugin_uuid, declaration }) => {
       const { integration_id, service_id, messages = [] } = declaration;
       const actions = messages.length ? installedPluginDeclaration(home, plugin_uuid)?.manifest?.actions ?? [] : [];
-      return messages.flatMap(({ kind, target, states, scopes = [] }) => {
+      return messages.flatMap(({ kind, target, states, scopes = [], private_scopes }) => {
         const use = actions.find(({ action }) => action?.account?.service_id === service_id && isSubjectReader(action) && action.subject_kinds.includes(kind))?.action?.account;
-        return use ? [{ plugin_uuid, integration_id, kind, ...(target ? { target } : {}), ...(states ? { states } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
+        return use ? [{ plugin_uuid, integration_id, kind, ...(target ? { target } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
       });
     }),
     account: async (work, of, account) => chosen(await caller(work), of, account),
     async pull(work, of, { connection_id, target }, at, signal) {
       const partitionId = workPartition(work), asking = await caller(work), { integration_id, use: { service_id } } = of;
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
-        { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { target } }) }, at, { signal, may: () => { chosen(asking, of, connection_id); } }));
+        { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may: () => { chosen(asking, of, connection_id); } }));
     },
   };
 }

@@ -457,18 +457,21 @@ export interface SourceReadPost {
 }
 
 /**
- * One kind of thing a source tells of, so that it can be waited for (120-4, S-97): a pull gives `ConnectorRawEvent.message` for each. What is in it is read by the same
- * plugin's subject reader of that kind (`serviceSubject`), with the account and the permission of whoever reads.
+ * One kind of thing a source tells of, so that it can be waited for (120-4, S-97): a pull gives `ConnectorRawEvent.message` for each of them that something became of since
+ * its cursor, and not for what it only lists once more. What is in it is read by the same plugin's subject reader of that kind (`serviceSubject`), with the account and the
+ * permission of whoever reads.
  */
 export interface PluginMessageDeclaration {
   /** As the plugin's subject reader names it. */
   readonly kind: string;
-  /** One of them is waited for by its name in the service, and only that one is asked about: the pull gets the name as the setting `target`. None: whatever of the kind the account is told of. */
+  /** One of them is waited for by its name in the service, and only that one is asked about: the pull gets the settings `kind` and `target`, and a first one says where it stands now. None: whatever of the kind the account is told of. */
   readonly target?: true;
   /** The plain words for where one can stand, when it has any. */
   readonly states?: readonly string[];
   /** What the account must have granted for it. */
   readonly scopes?: readonly string[];
+  /** What it must have granted besides for one that is not open to everybody: without it the service only says that there is none. Asked for once one is not found. */
+  readonly private_scopes?: readonly string[];
 }
 
 /** A site reader claims public hostnames. Document and mail readers use a service of their own. */

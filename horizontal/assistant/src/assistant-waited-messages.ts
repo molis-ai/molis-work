@@ -14,6 +14,8 @@ export interface ServiceKind {
   readonly states?: readonly string[];
   /** What it is read with, and what the account must have granted for it to be heard of. */
   readonly use: Pick<ActionAccount, "service_id" | "methods" | "scopes">;
+  /** What it must have granted besides for one that is not open to everybody. */
+  readonly private_scopes?: readonly string[];
 }
 /** What one wait hears of, with which account, and how far it has heard. Its name there, and nothing of what is in it or who sent it. */
 export interface HearsFrom {

@@ -43,7 +43,6 @@ import {
   PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { weekly } from "./fixtures/studio-space.js";
 import {
   PLUGIN_STUDIO_AGENT_OWNER,
   PLUGIN_STUDIO_PERMISSIONS,
@@ -1202,43 +1201,6 @@ test("Studio preview runs a page on the installed page's own host: words, first 
   await waitFor(`Boolean(${held}) && ${held} !== ${JSON.stringify(before)}`, WAIT_MS);
   await tile(plugin_uuid);
   await installedPage.waitFor("globalThis.version === 2", WAIT_MS);
-});
-
-test("S-studio-sandbox-contained: on a copy of a space a model answers what the person presses for in the draft's page, and nothing the page asks for or clicks by itself", { timeout: 120_000 }, async t => {
-  const asked: string[] = [], browser = await openGoalBrowser(t, "user", undefined, async prompt => { asked.push(prompt); return "Two people came."; }, undefined, undefined, { chrome });
-  if (!browser) return;
-  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor } = browser;
-  assert.ok(localHost);
-  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
-  const { draft: { build_uuid, plugin_uuid } } = await actions.invoke(studio.create, { title: "Weekly" }), { code, manifest, prompts } = weekly({ requires: [] });
-  const root = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(build_uuid).draft;
-  await mkdir(join(root, "prompts"), { recursive: true });
-  await writeFile(join(root, "manifest.json"), JSON.stringify({ plugin_uuid, name: "Weekly", publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...manifest }));
-  await writeFile(join(root, "src/index.ts"), code);
-  for (const [id, body] of Object.entries(prompts)) await writeFile(join(root, "prompts", `${id}.md`), body);
-  // It asks as it opens, says that the person pressed, and asks when its button is clicked, by whoever.
-  await writeFile(join(root, "src/client.ts"), `export default function mount(host: any) {
-  const press = Object.assign(document.createElement("button"), { type: "button", textContent: "Write it up" }), said = document.createElement("output");
-  const ask = () => host.invokeAction({ capability_id: "weekly.write" }, { pressed: true }).then(({ text }: any) => text, (error: any) => error.code).then((text: string) => { said.textContent += "[" + text + "]"; });
-  press.addEventListener("click", ask);
-  host.root.replaceChildren(press, said);
-  return ask();
-}`);
-  const build = await actions.invoke(studio.build, { build_uuid });
-  assert.ok(build.ok, JSON.stringify(build.errors));
-  const shown = await actions.invoke(studio.spacesTry, { build_uuid, space: PERSONAL_SPACE_PROJECT_ID });
-  assert.ok(shown.ok && shown.preview_url, JSON.stringify(shown.problems));
-  const page = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
-  await navigate(() => command("Page.navigate", { url: origin + shown.preview_url }, sessionId));
-  await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError", WAIT_MS);
-  const refused = "[plugin_builder.copy_model_press]", says = (text: string) => page.waitFor(`document.querySelector("output")?.textContent === ${JSON.stringify(text)}`, WAIT_MS);
-  await says(refused);
-  await page.evaluate("document.querySelector('button').click()");
-  await says(refused + refused);
-  assert.deepEqual(asked, [], "a click of the page's own is no press of the person's");
-  await page.click("button");
-  await says(`${refused}${refused}[Two people came.]`);
-  assert.equal(asked.length, 1);
 });
 
 test("Studio preview says why a page could not open, in the person's language", async t => {

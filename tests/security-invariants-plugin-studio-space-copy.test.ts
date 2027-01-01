@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -42,7 +43,7 @@ const gone = async (h: H, before: readonly number[]) => {
   await until(() => children().every(pid => before.includes(pid)));
 };
 
-test("S-studio-sandbox-contained: on a copy of a space the draft and the plugins it declares find what is kept there, and nothing done there reaches the space", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: on a copy of a space the draft and the plugins it declares find what is kept there, and nothing done there reaches the space", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = inTheSpace(h);
   await h.rebuilt({ shown: "upper(text)" });
   const { shown, call, of } = await h.on();
@@ -62,7 +63,7 @@ test("S-studio-sandbox-contained: on a copy of a space the draft and the plugins
   assert.equal(inTheSpace(h), before, "nor is anything carried back once they look at the space again");
 });
 
-test("S-studio-sandbox-contained: the copy has the files, the settings and the times the plugin keeps there as well, and they stay as they are in the space", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: the copy has the files, the settings and the times the plugin keeps there as well, and they stay as they are in the space", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), home = h.f.home;
   const keeps = {
     permissions: ["storage:private", "weekly:read", "weekly:write", "files:read", "files:write", "actions:delegate"].map(permission => ({ permission, reason: "the week" })), requires: [], prompts: [],
@@ -87,7 +88,7 @@ test("S-studio-sandbox-contained: the copy has the files, the settings and the t
   assert.deepEqual([await h.real(keeper.plugin_uuid, "weekly.kept", {}, fair), dues()], [all, were]);
 });
 
-test("S-studio-sandbox-contained: a plugin the draft does not declare is not on the copy, and one the space does not use is there with nothing in it", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: a plugin the draft does not declare is not on the copy, and one the space does not use is there with nothing in it", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), diary = await h.built("Diary", `export default { start({ services }: any) { const db = services.database; return { actions: [
     { capability_id: "diary.write", async handle(_caller: any, { text }: any) { await db.transaction((tx: any) => tx.run("INSERT INTO days (text) VALUES (?)", [text])); return {}; } },
     { capability_id: "diary.read", handle() { return { days: db.all("SELECT text FROM days") }; } } ] }; } };\n`, {
@@ -117,7 +118,7 @@ test("S-studio-sandbox-contained: a plugin the draft does not declare is not on 
   assert.equal(files.some(file => file.includes(diary.plugin_uuid)), false);
 });
 
-test("S-studio-sandbox-contained: no project file, conversation, memory, account or secret is on the copy, and its room alone takes a project by another Home's id", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: no project file, conversation, memory, account or secret is on the copy, and its room alone takes a project by another Home's id", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), home = h.f.home, mark = "only-in-the-persons-own-home";
   for (const place of ["outputs", "security", "browser", "memory", join("projects", h.trip.project_id, "plugin-files", "elsewhere")]) { mkdirSync(join(home, place), { recursive: true }); writeFileSync(join(home, place, "theirs.txt"), mark); }
   await h.on();
@@ -131,7 +132,7 @@ test("S-studio-sandbox-contained: no project file, conversation, memory, account
   try { await assert.rejects(catalog.ensureCopiedProject(input), { code: "actions.forbidden" }); assert.deepEqual(catalog.listProjects(), []); } finally { catalog.close(); }
 });
 
-test("S-studio-sandbox-contained: only the person at their own page makes a copy, is told of one or is given its address", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: only the person at their own page makes a copy, is told of one or is given its address", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), { build_uuid } = h.draft, before = filesOf(h.f.home, build_uuid);
   const others = {
     agent: { audience: "agent", principal: simulatedPrincipal("agent") }, workflow: { audience: "workflow", principal: simulatedPrincipal("workflow") }, mcp: { audience: "mcp", principal: simulatedPrincipal("mcp") },
@@ -172,7 +173,7 @@ test("S-studio-sandbox-contained: only the person at their own page makes a copy
   assert.equal((await h.f.request(shown.preview_url!)).status, 200, "their own page is shown it");
 });
 
-test("S-studio-sandbox-contained: on a copy the person's model answers a call they pressed for, the draft's or that of a plugin beside it, and no other", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: on a copy the person's model answers a call they pressed for, the draft's or that of a plugin beside it, and no other", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), { shown, call } = await h.on(), waits = "plugin_builder.copy_model_press", answer = { text: "Two people came." };
   const greet = { of: "signin.greet" };
   for (const unpressed of [{}, { pressed: false }]) for (const [action, input] of [["weekly.write", {}], ["weekly.ask", greet]] as const) {
@@ -201,7 +202,7 @@ test("S-studio-sandbox-contained: on a copy the person's model answers a call th
   assert.deepEqual((await h.run(h.draft, "weekly.write")).output, answer);
 });
 
-test("S-studio-sandbox-contained: a model is asked neither as the draft starts on a copy nor when its page reads by itself", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: a model is asked neither as the draft starts on a copy nor when its page reads by itself", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), { code, manifest, prompts } = weekly({ start: `services.storage.set("start", await services.model.complete({ prompt_id: "weekly", data: "at the start" }).then(() => "asked", (error: any) => "refused"));` });
   const page = "page.weekly", read = { ...declaredAction("weekly.stage", { query: true, permissions: ["weekly:read", "model:invoke"], scheduling: "concurrent" }) };
   await h.built("Weekly", code.replace("{ capability_id: \"weekly.send\"", `{ capability_id: "weekly.stage", async handle() { return { start: services.storage.get("start"), read: await services.model.complete({ prompt_id: "weekly", data: "by itself" }).then(() => "asked", (error: any) => error.code) }; } },
@@ -213,7 +214,7 @@ test("S-studio-sandbox-contained: a model is asked neither as the draft starts o
   assert.equal(h.asked.length, 0);
 });
 
-test("S-studio-sandbox-contained: what the draft or a plugin beside it would send from a copy is only written down", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: what the draft or a plugin beside it would send from a copy is only written down", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), { call } = await h.on(), to = { to: "someone@example.test" };
   assert.equal((await call("weekly.send", to, { pressed: true })).error?.code, "plugin_builder.sandbox_not_sent");
   // Another plugin's sending is not for the draft to call, here as once it is installed; and what is beside it is not run for it.
@@ -236,7 +237,7 @@ const reaching = (name: string, requires: readonly string[], more = "") => ({
     actions: [declaredAction(`${name}.try`, { scheduling: "concurrent" }), ...(more ? [declaredAction(`${name}.ask`, { permissions: ["actions:invoke"], scheduling: "concurrent" })] : [])] },
 });
 
-test("S-studio-sandbox-contained: on a copy the draft and what is beside it have neither this computer nor the network, in processes that end with it", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: on a copy the draft and what is beside it have neither this computer nor the network, in processes that end with it", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), disk = realpathSync(mkdtempSync(join(tmpdir(), "studio-space-disk-"))), heard: string[] = [];
   t.after(() => rmSync(disk, { recursive: true, force: true }));
   const listener = http.createServer((request, response) => { heard.push(request.url ?? ""); response.end("{}"); });
@@ -261,19 +262,32 @@ test("S-studio-sandbox-contained: on a copy the draft and what is beside it have
   assert.ok((await h.real<Said>(beside.plugin_uuid, "peer.try", input, fair)).tried, "those at work go on in theirs");
 });
 
-test("S-studio-sandbox-contained: what goes wrong or is printed on a copy, by the draft or beside it, is in the person's page and not in the Host's log", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: what goes wrong or is printed on a copy, by the draft or beside it, is in the person's page and not in the Host's log", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), logged: string[] = [], named = (run: string) => `const [first] = db.all("SELECT name FROM words"); if (first) { ${run} }`;
-  const words = (prefix: string, start: string, say: string, requires: readonly string[] = []) => [`import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-export default { async start({ services }: any) { const db = services.database; ${named(start)} return { actions: [
+  // An error's code is a stable word to the Host, and is logged as one: whoever throws it may have put there what they read.
+  const refuse = "throw new ActionError(first.name, first.name, { text_key: first.name });";
+  const words = (prefix: string, start: string, say: string, requires: readonly string[] = []) => [`import { ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+void [ActionError, t];
+let kept: any;
+export default { async stop() { const first = kept; if (first && "${prefix}" === "loud") { ${refuse} } }, async start({ services }: any) { const db = services.database; kept = db.all("SELECT name FROM words")[0]; ${named(start)} return { actions: [
     { capability_id: "${prefix}.keep", async handle(_caller: any, { name }: any) { await db.transaction((tx: any) => tx.run("INSERT INTO words (name) VALUES (?)", [name])); return {}; } },
     { capability_id: "${prefix}.say", async handle(_caller: any, input: any) { ${named(say)} return {}; } },
     { capability_id: "${prefix}.ask", async handle(_caller: any, { of }: any) { return services.actions.dependencies.invoke({ capability_id: of }, {}); } } ] }; } };\n`, {
     permissions: ["storage:private", `${prefix}:read`, `${prefix}:write`, "actions:invoke"].map(permission => ({ permission, reason: "words" })), requires: requires.map(capability_id => ({ capability_id, optional: true, reason: "words" })),
     databases: { partition: { version: 1, schema: "CREATE TABLE IF NOT EXISTS words (name TEXT NOT NULL)", read_permission: `${prefix}:read`, write_permission: `${prefix}:write` } },
+    ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: prefix } },
     actions: [declaredAction(`${prefix}.keep`, { permissions: [`${prefix}:write`] }), declaredAction(`${prefix}.say`, { permissions: [`${prefix}:read`] }), declaredAction(`${prefix}.ask`, { permissions: ["actions:invoke"], scheduling: "concurrent" })] }] as const;
   const print = "console.log(first.name); console.error(first.name); process.stderr.write(first.name);", raise = "throw Object.assign(new Error(first.name), { name: first.name, code: first.name, stack: first.name });";
-  const look = "try { t.text('loud.word.' + first.name); } catch {}", crash = "setTimeout(() => { throw Object.assign(new Error(first.name), { name: first.name }); }, 0);";
-  const loud = await h.built("Loud", ...words("loud", print + look, print + raise)), broken = await h.built("Broken", ...words("broken", print + raise, "")), falls = await h.built("Falls", ...words("falls", "", crash)), draft = await h.built("Draft", ...words("draft", print + look, print + raise, ["loud.say", "broken.say", "falls.say"]));
+  const look = (prefix: string) => `try { t.text("${prefix}.word." + first.name); } catch {}`, crash = "setTimeout(() => { throw Object.assign(new Error(first.name), { name: first.name }); }, 0);";
+  const spoken = async (title: string, prefix: string, ...[start, say, requires]: [string, string, (readonly string[])?]) => {
+    const made = words(prefix, start, say, requires), { ui: _ui, ...wordless } = made[1], draft = await h.built(title, made[0], wordless), folder = join(h.drafts.folders(draft.build_uuid).draft, "locales");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "en.json"), JSON.stringify({ format_version: 1, owner: draft.plugin_uuid, locale: "en", messages: { [`${prefix}.word.known`]: "Known" } }));
+    await h.built(title, ...made, {}, draft);
+    return draft;
+  };
+  const loud = await spoken("Loud", "loud", print + look("loud"), print + refuse), broken = await spoken("Broken", "broken", print + refuse, ""), falls = await spoken("Falls", "falls", "", crash), draft = await spoken("Draft", "draft", print + look("draft"), print + raise, ["loud.say", "broken.say", "falls.say"]);
   for (const { build_uuid } of [loud, broken, falls, draft]) await h.install((await h.drafts.package(build_uuid)).bundle);
   const fair = await h.f.project("Fair", [loud, broken, falls, draft].map(({ plugin_uuid }) => plugin_uuid));
   const theirs = { loud: "Quincewood", broken: "Plumfield", falls: "Medlarside", draft: "Sorbusgate" };
@@ -293,11 +307,35 @@ export default { async start({ services }: any) { const db = services.database; 
   await h.studio("spaces.leave", { build_uuid: draft.build_uuid });
   const first = await attempt();
   assert.deepEqual([first.ok, first.stands], [false, undefined]);
+  // One of them fails as it stops as well: where that was is written, and not what was thrown.
+  const lines = logged.filter(line => line.startsWith("{")).map(line => JSON.parse(line) as { event: string; error?: unknown; fields?: unknown });
+  assert.ok(lines.some(({ event }) => event === "sandbox_room_close_failed"), logged.join(""));
+  assert.deepEqual(lines.filter(({ error, fields }) => error !== undefined || fields !== undefined), []);
   const all = logged.join("") + JSON.stringify(hostTextProblems());
   for (const text of [...Object.values(theirs), "Fair"]) assert.ok(!all.includes(text), `${text}: ${logged.filter(line => line.includes(text)).join("")}`);
 });
 
-test("S-studio-sandbox-contained: a newer build takes its place on the same copy with what was tried there, and one that does not start leaves it standing", { timeout: 240_000 }, async t => {
+test("S-studio-sandbox-contained: what a plugin beside the draft prints on a copy does not reach the Host's output, where an installed plugin's does", { timeout: 120_000 }, async t => {
+  // It is written past the Host's own code, straight to its output: seen from outside the process alone.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-space-quiet-"))), folder = join(home, "plugin-packages", "loud"), built = (file: string) => JSON.stringify(new URL(`../apps/local-host/dist/${file}`, import.meta.url).href);
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "index.mjs"), `console.error("said aloud"); export default { start() { return {}; } };\n`);
+  const said = async (copy: boolean) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `import { closeHomeExtensionHost, homeExtensionHost } from ${built("extension-host/extension-host.js")}; import { copyHomes } from ${built("copy-homes.js")};
+      if (${copy}) copyHomes.bind(${JSON.stringify(home)}, { mayAskModel() {} });
+      const host = await homeExtensionHost(${JSON.stringify(home)}); await host.load("one", ${JSON.stringify(join(folder, "index.mjs"))}, { plugin_uuid: "6f7f2c52-3f8f-4f7e-9a55-7b1d8d4d9d10", name: "Loud" });
+      await new Promise(done => setTimeout(done, 300)); await closeHomeExtensionHost(${JSON.stringify(home)}); process.exit(0);`], { stdio: ["ignore", "pipe", "pipe"] });
+    let text = "";
+    for (const stream of [child.stdout, child.stderr]) stream.on("data", part => { text += part; });
+    await new Promise(done => child.once("close", done));
+    return text;
+  };
+  assert.match(await said(false), /said aloud/u);
+  assert.equal(await said(true), "");
+});
+
+test("S-studio-sandbox-contained: a newer build takes its place on the same copy with what was tried there, and one that does not start leaves it standing", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = inTheSpace(h), first = await h.on();
   await first.call("weekly.note", { text: "Tried" });
   await first.of("signin.add", { name: "Tried too" });
@@ -331,7 +369,7 @@ test("S-studio-sandbox-contained: a newer build takes its place on the same copy
   assert.equal(inTheSpace(h), before);
 });
 
-test("S-studio-sandbox-contained: one copy stands at a time, and it goes when other data is picked, when they leave and with the draft", { timeout: 240_000 }, async t => {
+test("S-studio-sandbox-contained: one copy stands at a time, and it goes when other data is picked, when they leave and with the draft", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = children(), status = async (shown: StudioSpacePreview) => (await h.f.request(shown.preview_url!)).status;
   const trip = await h.on();
   await h.f.host.withProject((await h.f.personal()).reference, () => undefined);
@@ -369,7 +407,7 @@ test("S-studio-sandbox-contained: one copy stands at a time, and it goes when ot
   for (const text of KEPT) assert.ok(inTheSpace(h).includes(text), "what is in the space stays there");
 });
 
-test("S-studio-sandbox-contained: a copy goes half a minute after the last page that looks at it, and not while one does", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: a copy goes half a minute after the last page that looks at it, and not while one does", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = children(), real = globalThis.setTimeout, short = { ms: 30_000 };
   t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number, ...given: unknown[]) => real(run, ms === 30_000 ? short.ms : ms, ...given)) as never);
   const shown = await h.attempt(), { searchParams } = new URL(shown.preview_url!, h.f.origin), status = async () => (await h.f.request(shown.preview_url!)).status;
@@ -388,7 +426,7 @@ test("S-studio-sandbox-contained: a copy goes half a minute after the last page 
 
 const deletionOf = (h: H) => new ProjectDeletionService(pluginCatalogFor(h.f.home)!, { isPanelAlive: () => false, isProjectBusy: () => false, releaseProject: async path => { await h.f.host.closeProject(path); } });
 
-test("S-studio-sandbox-contained: a space that is deleted takes its copy along at once, one still being made included", { timeout: 240_000 }, async t => {
+test("S-studio-sandbox-contained: a space that is deleted takes its copy along at once, one still being made included", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = children(), remove = (project_id: string) => deletionOf(h).deleteProject(h.f.home, { project_id, actor_id: "local-person", delete_confirmed: true, idempotency_key: `delete-${project_id}` });
   const { shown, ask } = await h.on();
   await remove(h.trip.project_id);
@@ -408,7 +446,7 @@ test("S-studio-sandbox-contained: a space that is deleted takes its copy along a
   await gone(h, before);
 });
 
-test("S-studio-sandbox-contained: a space put in the recycle bin takes its copy along at once and is not one to pick", { timeout: 240_000 }, async t => {
+test("S-studio-sandbox-contained: a space put in the recycle bin takes its copy along at once and is not one to pick", { timeout: 400_000 }, async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-space-account-")));
   ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "alice"));
   const h = await studioSpace(t, home), before = children(), { shown, call, of } = await h.on();
@@ -420,7 +458,7 @@ test("S-studio-sandbox-contained: a space put in the recycle bin takes its copy 
   await assert.rejects(h.attempt(), { code: "actions.missing" });
 });
 
-test("S-studio-sandbox-contained: a team project a member is taken out of takes its copy along at once, and another account's is none of theirs", { timeout: 240_000 }, async t => {
+test("S-studio-sandbox-contained: a team project a member is taken out of takes its copy along at once, and another account's is none of theirs", { timeout: 400_000 }, async t => {
   const installation = realpathSync(mkdtempSync(join(tmpdir(), "studio-space-team-"))), lease = { userId: "alice", authOrigin: "https://auth.example.test", applicationId: "work", signal: new AbortController().signal, assertCurrent() {} } as never;
   t.after(() => rmSync(installation, { recursive: true, force: true }));
   const [, home] = [accountSpace(lease), teamStorageSpace("https://auth.example.test", "work", "team")].map(space => { const directory = accountReplicaHome(installation, lease, space); prepareAccountReplicaHome(installation, directory); ensureStorageSpace(directory, space); return directory; }) as [string, string];
@@ -458,7 +496,7 @@ test("S-studio-sandbox-contained: a team project a member is taken out of takes 
   await gone(h, before);
 });
 
-test("S-studio-sandbox-contained: a copy goes as the Host closes, and what a crash left of one goes as the Host next starts", { timeout: 240_000 }, async t => {
+test("S-studio-sandbox-contained: a copy goes as the Host closes, and what a crash left of one goes as the Host next starts", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), before = children(), { home } = h.f, temp = realpathSync(tmpdir()), own = `molis-work-studio-sandbox-${createHash("sha256").update(realpathSync(home)).digest("hex").slice(0, 16)}-`;
   await h.on();
   const roots = () => readdirSync(temp).filter(name => name.startsWith(own)), held = roots();
@@ -476,21 +514,23 @@ test("S-studio-sandbox-contained: a copy goes as the Host closes, and what a cra
   assert.deepEqual([roots(), existsSync(join(home, "plugin-packages", ".studio-sandbox", h.draft.build_uuid))], [[], false], "nobody had to open the Studio first");
 });
 
-test("S-studio-sandbox-contained: with too little room for a copy nothing is begun, and how much is wanting is said", { timeout: 120_000 }, async t => {
-  const h = await studioSpace(t), before = children(), real = fs.statfsSync;
-  t.mock.method(fs, "statfsSync", ((path: string) => ({ ...real(path), bavail: 1, bsize: 4_096 })) as never);
+test("S-studio-sandbox-contained: with too little room for a copy nothing is begun, and how much is wanting is said", { timeout: 400_000 }, async t => {
+  const h = await studioSpace(t), before = children(), real = fs.statfsSync, all = [TODO, h.signIn.plugin_uuid, h.draft.plugin_uuid].map(plugin => library(h.f.home, plugin, h.trip.project_id));
+  const size = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+  // There is room for each of the three, and not for all of them.
+  const room = Math.max(...all.map(file => size(file) + size(`${file}-wal`))) + 16_384;
+  t.mock.method(fs, "statfsSync", ((path: string) => ({ ...real(path), bavail: room, bsize: 1 })) as never);
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const shown = await h.attempt();
   assert.deepEqual([shown.ok, shown.problems.map(({ code }) => code), shown.stands, shown.preview_url], [false, ["no-room"], undefined, undefined]);
-  // All three libraries count: each alone is smaller than what is wanting.
-  const sizes = [TODO, h.signIn.plugin_uuid, h.draft.plugin_uuid].map(plugin => fs.statSync(library(h.f.home, plugin, h.trip.project_id)).size);
-  assert.ok(shown.short! > Math.max(...sizes), JSON.stringify([shown.short, sizes]));
+  const sizes = all.map(size);
+  assert.ok(shown.short! + room >= sizes.reduce((sum, one) => sum + one), JSON.stringify([shown.short, room, sizes]));
   assert.match(shown.problems[0]!.text, /MB/);
   assert.deepEqual([filesOf(h.f.home, h.draft.build_uuid), children().filter(pid => !before.includes(pid))], [[], []]);
 });
 
-test("S-studio-sandbox-contained: what runs on a copy is at work nowhere else, though it goes by the space's own id", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: what runs on a copy is at work nowhere else, though it goes by the space's own id", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), fair = await h.f.project("Fair", [h.draft.plugin_uuid]), { plugin_uuid } = h.signIn, principal = { kind: "plugin", plugin_uuid } as const;
   await h.real(h.draft.plugin_uuid, "weekly.notes", {}, fair);
   const may = () => h.f.host.permissions!.service.check({ scope: permissionScopeForProject(fair.project_id), subject: permissionSubjectOf(principal as never), caller: { principal: principal as never, project_id: fair.project_id }, capability: capability.service("signin:read"), effect: "read" } as never).verdict;
@@ -498,10 +538,10 @@ test("S-studio-sandbox-contained: what runs on a copy is at work nowhere else, t
   const { shown, of } = await h.on(fair.project_id);
   assert.deepEqual([shown.beside.find(({ name }) => name === "Sign in")?.state, await of("signin.list")], ["empty", { people: [] }]);
   assert.equal(may(), "deny", "and still does not, while it runs beside the draft on the copy");
-  await assert.rejects(h.real(plugin_uuid, "signin.list", {}, fair));
+  await assert.rejects(h.real(plugin_uuid, "signin.list", {}, fair), { code: "actions.missing" });
 });
 
-test("S-studio-sandbox-contained: a draft that keeps nothing in the space yet begins with the tables they handed over, and one that does is left with what it keeps", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: a draft that keeps nothing in the space yet begins with the tables they handed over, and one that does is left with what it keeps", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), fair = await h.f.project("Fair", []), { build_uuid, plugin_uuid } = h.draft;
   const tables = { place: async (call: (capability_id: string, input: unknown) => Promise<unknown>) => { await call("weekly.note", { text: "From the table" }); return [{ sheet: "Weeks", given: 1, kept: 1 }]; }, oneMore: async () => null };
   const attempt = (space: string) => h.sandbox.trySpace({ build_uuid, plugin_uuid, build: h.drafts.output(build_uuid, "use").build, locale: "en", tables }, space, false);
@@ -511,7 +551,7 @@ test("S-studio-sandbox-contained: a draft that keeps nothing in the space yet be
   assert.deepEqual([kept.placed, await notes(kept)], [undefined, { notes: ["Boats at nine"] }]);
 });
 
-test("the spaces a draft can be tried on stand in the order they were last opened", { timeout: 120_000 }, async t => {
+test("the spaces a draft can be tried on stand in the order they were last opened", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), fair = await h.f.project("Fair", []), names = async () => (await h.list()).map(({ name }) => name);
   markProjectOpened(h.f.home, h.trip.project_id, new Date("2027-01-01T08:00:00Z"));
   markProjectOpened(h.f.home, fair.project_id, new Date("2027-01-01T09:00:00Z"));

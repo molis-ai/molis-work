@@ -1,5 +1,6 @@
 import type { AgentBoardChangeResult, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantRelatedWork, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import { boardGoesOn, boardHand, carryFit, escapeHtml, keepHand, renderButton, renderRecordTabs, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
@@ -419,8 +420,9 @@ export function taskBoard(options: TaskBoardOptions) {
   const changes = () => boardHand(rows, state.hand, { redraw: draw, explain: error => globalThis.molisWorkRequest.text(error),
     change: change => api<AgentBoardChangeResult>(works("/steps"), "POST", { change }),
     goOn: () => api("/send", "POST", goOnRequest(session)) });
+  // A step's choices are menus anchored under their words.
+  installAnchoredMenu();
   rows.addEventListener("click", event => { if (changes().click(event)) event.stopPropagation(); }, { signal });
-  rows.addEventListener("change", event => changes().choose(event), { signal });
   rows.addEventListener("submit", event => changes().submit(event), { signal });
   rows.addEventListener("keydown", event => { if (changes().keydown(event)) event.stopPropagation(); }, { signal });
   bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") state.information = tab === "info"; draw(); }, terminal, unfold, records.openTask,

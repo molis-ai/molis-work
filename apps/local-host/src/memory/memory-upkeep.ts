@@ -71,8 +71,8 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
   slot_id: { type: "string" }, text: { type: "string" },
   applies_when: { type: "object", properties: { task: { type: "string" } } },
   suggested_basis: { type: "string", description: "explicit or inferred" }, card: { type: "string", description: "id from cards, or omitted" },
-  until: { type: "string", description: "YYYY-MM-DD, the last day it holds, or omitted" }, check_first: { type: "boolean", description: "true when it may have changed by the time it is used" },
-  evidence: { type: "array", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
+  until: { type: "string", description: "YYYY-MM-DD, the last day it holds, in every draft that holds only for a while; otherwise omitted" }, check_first: { type: "boolean", description: "true when it may have changed by the time it is used" },
+  evidence: { type: "array", description: "in every draft: the source and the words copied from it; a draft without it is thrown away", items: { type: "object", properties: { source_id: { type: "string" }, quote: { type: "string" } } } },
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
 /** The same for the account of a matter: each is checked on its own below, and one that is not of this shape is left out alone. */
@@ -91,15 +91,22 @@ const matterFormed = compileActionSchema({ type: "object", properties: {
 /** "None" is often written as null or a blank: the field is then not there, and the rest stands. */
 const saidOf = (one: unknown) => one && typeof one === "object" ? Object.fromEntries(Object.entries(one).filter(([, value]) => value !== null && value !== "")) : one;
 
+/** Those of the right shape. How many were not is written in the log, never their words: an answer that reads well and is dropped would show nowhere. */
+function shaped<T>(all: readonly unknown[], fits: (one: unknown) => one is T): T[] {
+  const kept = all.map(saidOf).filter(fits);
+  if (kept.length < all.length) hostLog.warn("memory", "drafts_left_out", undefined, { count: all.length - kept.length });
+  return kept;
+}
+
 /** What each of the two is asked, shown and taken for: what one round brought, and what took several (`app-scheduled`). */
 function extractionOf(input: AgentMemoryExtractionRequest) {
   if (input.trigger === "app-scheduled") return { structured: { name: "memory_matters", schema: MATTERS_SCHEMA }, payload: prepareMatterAccounts(input),
-    drafts: (structured: unknown) => projectMatterAccounts(input, ((structured as { accounts: unknown[] } | undefined)?.accounts ?? []).map(saidOf).filter((one): one is MatterModelAccount => matterFormed(one))) };
+    drafts: (structured: unknown) => projectMatterAccounts(input, shaped((structured as { accounts: unknown[] } | undefined)?.accounts ?? [], (one): one is MatterModelAccount => matterFormed(one))) };
   // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
   // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
   const { slots, payload } = prepareMemoryExtraction(input), wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
   return { structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, payload,
-    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, ((structured as { drafts: unknown[] } | undefined)?.drafts ?? []).map(saidOf).filter((draft): draft is MemoryExtractionModelDraft => wellFormed(draft))) };
+    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, shaped((structured as { drafts: unknown[] } | undefined)?.drafts ?? [], (draft): draft is MemoryExtractionModelDraft => wellFormed(draft))) };
 }
 
 /** The model a Home learns with where it is not one of its own: an evaluation question's Home has none saved. */

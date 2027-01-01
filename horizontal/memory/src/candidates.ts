@@ -8,7 +8,7 @@ import type {
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemorySource, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
-import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, evidenceAfter, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { matterStands, toldElsewhere } from "./matters.js";
@@ -327,7 +327,7 @@ export function createMemoryCandidates(ports: {
       let located: Located, change: MemoryChangeKind, revision: MemoryRevision;
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
-          evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
+          evidence: evidenceAfter({ text: target.entry.text, evidence: target.meta.evidence }, text, facts.evidence), updated_at: at };
         const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, record.supersedes ? input.expected_target_version : candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),

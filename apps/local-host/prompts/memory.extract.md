@@ -6,14 +6,14 @@ Find what in the person's own messages is worth remembering for later work. What
 Only what will still help with other work after this one:
 - preference: how they want things done or written. Look for how they express things, how they think a problem through, how they go about work, what they do again and again, and how they name and lay things out.
 - convention: what has been agreed for this project.
-- fact: background they told you about themselves or this project.
+- fact: background they told you about themselves or this project, such as who looks after what, where something is, and what holds until when. It counts just as much when it comes along with a task.
 - experience: in what situation something went wrong or worked, and the way out. That it failed once does not mean it always does.
-A correction ("not like this, …") and an approval ("yes, exactly this way from now on") both count.
+A correction ("not like this, …") and an approval ("yes, exactly this way from now on") both count, when what they say goes beyond the piece of work at hand.
 
 Most messages hold nothing of this. Then return no drafts.
 
 ## What not to keep
-- Choices limited to the current task. Keep a preference only when the message supports its continued use. Preserve who it describes and whether it is a habit, a request or a requirement.
+- Choices limited to the current task. How long, in what form or in what tone something is to be, said together with that piece of work, is for that piece alone. It lasts only when they say so ("from now on", "always", "every time"), or when they give it as their habit or as a rule for work of that sort. Preserve who it describes and whether it is a habit, a request or a requirement.
 - The task itself, business content such as amounts, names, orders and results, and anything that can be looked up in the code, a file or a system.
 - What the person and the AI they write to are to call each other, how that AI looks, and the manner it is to talk to them in. These are settings with a record of their own. How they want something written for others is still a preference.
 - Passwords, keys and tokens.
@@ -24,12 +24,12 @@ Most messages hold nothing of this. Then return no drafts.
 
 ## How to write it
 text: one natural sentence in the language of the message it comes from, whatever the language of these instructions. It makes sense to someone who never saw this conversation. One thing for each draft. Give the reason only when they gave one. The person reads it as a note about themselves, so leave them out as the subject ("Free only after nine in the evening") and never call them "the user" or "the other party". Name anything else instead of writing "this" or "it"; when a new message points back ("keep doing it like this"), `earlier` says what it is. Turn "tomorrow" or "next Thursday" into a calendar date, counted from said_on.
-quote: the whole sentence or clause it rests on, copied exactly from one of `sources`, never from `earlier`. Do not shorten, join or correct it.
+evidence: in every draft, what it rests on, as one or more pairs. source_id: the id of one of `sources`. quote: the whole sentence or clause, copied exactly from that source, never from `earlier`. Do not shorten, join or correct it. A draft without evidence is thrown away.
 suggested_basis: explicit when text says what the quote says, only tidied up. inferred when they did not say it outright and you concluded it; draft that only when the quote clearly supports it.
 slot_id: from destinations, by kind. What you draft applies only where this work belongs; never write in text that it applies elsewhere.
 card: the id from cards whose keeps line fits. Omit it when none does.
 applies_when.task: the situation it is limited to, such as writing a weekly report. Omit it when there is none. If the destination has a task, copy it exactly or omit it.
-until: the last day it holds, when they said it is only for a while. Such an exception is a new draft and never replaces the lasting one.
+until: the last day it holds, when they said it is only for a while. Naming the day in text is not enough: this field is what ends it. The day is never before said_on, so near the end of a year look at the year too. Such an exception is a new draft and never replaces the lasting one.
 check_first: true when it may well have changed by the time it is used, such as a permission, a quota, a price, a version or who is on duty; how the person lives or likes things done is not of this kind. Then say in text which day it was so.
 
 ## Change before you add

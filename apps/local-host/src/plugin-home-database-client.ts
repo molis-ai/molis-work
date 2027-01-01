@@ -326,13 +326,15 @@ function ledgerDatabaseAdapter(db: PartitionLibrary["reader"]): ContextLedgerDat
 /**
  * The tables that a version's declared steps copy from (`databases.partition.moved`) are the version's before: once their rows are copied this one has no use for
  * them, and the person may have them emptied for good (S-plugin-earlier-version). So none of its statements gets to one but those of the copying itself
- * (`moveRows`): the one that asks which rows there are, and what runs in a transaction that has asked which of them a step copied already.
+ * (`moveRows`): the one that asks which rows there are, and what runs in a transaction that has asked which of them a step copied already. A statement gets to a
+ * table only by its name. One that does not name it is no use of it: SQLite itself looks there for what refers to a row that goes, or for the row a new one refers to.
  */
 function earlierTables(steps: readonly RowMove[]) {
   const tables = new Set(steps.map(({ from }) => from.toLowerCase())), keys = new Set(steps.map(step => movedKeys(step).toLowerCase())), operations = new Set(steps.map(movedOperation));
+  const names = (sql: string, table: string) => new RegExp(`(?<![\\w$\\u{80}-\\u{10ffff}])${table}(?![\\w$\\u{80}-\\u{10ffff}])`, "iu").test(sql);
   let copying = false;
   return {
-    closed: !tables.size ? undefined : (table: string, sql: string) => !tables.has(table) || copying || keys.has(sql.toLowerCase()) ? undefined
+    closed: !tables.size ? undefined : (table: string, sql: string) => !tables.has(table) || copying || keys.has(sql.toLowerCase()) || !names(sql, table) ? undefined
       : new ActionError("actions.forbidden", `Table ${table} belongs to the version before: databases.partition.moved copies from it, and only moveRows reads it`, { text_key: "common.error.forbidden" }),
     asked: (operation: string) => { copying ||= operations.has(operation); },
     ended: () => { copying = false; },

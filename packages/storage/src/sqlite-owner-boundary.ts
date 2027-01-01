@@ -19,7 +19,7 @@ const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count
 
 /**
  * SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. `closed`: why a statement does not get to
- * one of `tables` now, by its folded name, all the same.
+ * one of `tables` now, by its folded name, all the same. It is asked with the text that goes there: the statement, or the declared trigger it sets off.
  */
 export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), closed?: (table: string, sql: string) => Error | undefined): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
@@ -65,7 +65,7 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
       // Only the exact baseline trigger checked above may reach the platform journal; package-created views/triggers do not inherit it.
       if (origin && schemaOrigins.has(fold(origin)) && !trusted.has(fold(origin)) && !businessTriggers.has(origin)) return denied;
       const technical = origin !== null && trusted.has(fold(origin));
-      if (!technical && first && own.has(fold(first)) && (refused ??= closed?.(fold(first), sql))) return denied;
+      if (!technical && first && own.has(fold(first)) && (refused ??= closed?.(fold(first), origin && businessTriggers.get(origin) || sql))) return denied;
       if (action === codes.SQLITE_SELECT) return allowed;
       if (action === codes.SQLITE_FUNCTION) return second && safeFunctions.has(fold(second)) ? allowed : denied;
       if (action === codes.SQLITE_READ) {

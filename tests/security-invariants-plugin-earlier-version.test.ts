@@ -231,6 +231,23 @@ test("S-plugin-earlier-version a copy may look up what it needs in any of the ol
   assert.deepEqual([(await h.clear()).held, h.rows("entries"), h.rows("kinds"), h.rows("entries_2")], [[], [], [], ALL]);
 });
 
+test("S-plugin-earlier-version what refers to an old row, or an old row refers to, goes on as before: SQLite looks that up, and not the version", slow, async t => {
+  const trips = "CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, name TEXT NOT NULL)", under = (table: string) => `CREATE TABLE IF NOT EXISTS ${table} (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT, trip TEXT REFERENCES trips (id) ON DELETE CASCADE)`;
+  const acts = ([["trips.delete", "DELETE FROM trips WHERE id = ?"], ["trips.put", "INSERT OR REPLACE INTO trips (id, name) VALUES (?, 'again')"]] as const).map(([id, sql]) => ({ declared: declaredAction(id, { permissions: ["money:write"] }),
+    code: `{ capability_id: "${id}", async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run(${JSON.stringify(sql)}, [id])); return {}; } },` }));
+  const kept: Money = { actions: acts.map(({ declared }) => declared), more: acts.map(({ code }) => code).join("\n") }, h = await inUse(t, { schema: `${trips}; ${under("entries")}`, ...kept });
+  h.sql("INSERT INTO trips VALUES ('t1', 'Osaka'), ('t2', 'Kobe'); UPDATE entries SET trip = 't1' WHERE id = 'r1'");
+  await h.replace({ ...SECOND, ...kept, schema: `${trips}; ${under("entries")}; ${under("entries_2")}`, start: moves().replace("(id, title, amount, note) VALUES (?, ?, ?, ?)", "(id, title, amount, note, trip) VALUES (?, ?, ?, ?, ?)").replace("row.note]", "row.note, row.trip]") });
+  await h.installed(h.id, "money.list");
+  await h.installed(h.id, "trips.put", { id: "t3" });
+  await h.installed(h.id, "trips.delete", { id: "t2" });
+  assert.deepEqual([h.rows("trips"), h.rows("entries"), h.rows("entries_2")], [["t1", "t3"], ALL, ALL]);
+  // With the trip goes what is of it, in the old table as in the new one.
+  await h.installed(h.id, "trips.delete", { id: "t1" });
+  assert.deepEqual([h.rows("trips"), h.rows("entries"), h.rows("entries_2")], [["t3"], ALL.slice(1), ALL.slice(1)]);
+  assert.deepEqual([(await h.clear()).held, h.rows("entries"), h.rows("entries_2")], [[], [], ALL.slice(1)]);
+});
+
 test("S-plugin-earlier-version a clearing that could not finish goes on with the next press, and every space is looked at once more as it is cleared", slow, async t => {
   const h = await inUse(t);
   await h.replace(SECOND);

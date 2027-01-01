@@ -8,7 +8,7 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 
 const readText = pageTextForPacks("zh", chinesePagePacks());
 
-for (const after of ["stay", "stopped", "switch", "another project", "new round", "busy", "back", "undo interrupted"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
+for (const after of ["stay", "finishing", "stopped", "switch", "another project", "new round", "busy", "back", "undo interrupted"]) test(`adopting a setup continues only its own round and keeps undo there: ${after}`, async () => {
   const original = assistantViewFixtures.running;
   const view = (work_id: string, run_id: string) => ({ ...original, work: { ...original.work, work_id, state: "completed" },
     rounds: [{ ...original.rounds[0], run_id, phase: "completed", activity: work_id === "a" || after === "switch" ? [{ capability_id: "arrangement.proposal.save", state: "completed" }] : [] }] });
@@ -59,7 +59,7 @@ for (const after of ["stay", "stopped", "switch", "another project", "new round"
     session.curId = next.work.work_id; session.project.id = next.work.scope.project_id; session.view = next; ui.sync(); await tick();
   };
   const click = (act: string) => { assert.ok(card.isConnected && card.innerHTML.includes(`data-setup-act="${act}"`)); card.dataset.setupAct = act; card.dispatchEvent(new Event("click")); };
-  await show(a);
+  await show(after === "finishing" ? { ...a, work: { ...a.work, state: "running" } } : a);
   assert.ok(card.innerHTML.includes('data-setup-part="doors"'));
   if (source.kind === "saved") assert.ok(card.innerHTML.includes("校对") && card.innerHTML.includes(readText("workbench.skill-picks.state-off")));
   click("adopt");
@@ -68,11 +68,12 @@ for (const after of ["stay", "stopped", "switch", "another project", "new round"
     assert.ok(!card.isConnected, "the same project proposal cannot be taken again from an older conversation");
   }
   if (after === "new round") await show(view("a", "later"));
+  if (after === "finishing") await show(a);
   apply.resolve(); await tick();
   if (after === "back") { await show(a); read.resolve(); await tick(); }
   assert.deepEqual(effects, ["a", "blueprints.adoption.apply"]);
   assert.deepEqual(opened, away ? ["fixture-project/api/assistant/works/a"] : []);
-  if (after === "new round" || after === "stopped" || busy) return assert.deepEqual(sent, []);
+  if (after === "new round" || after === "stopped" || after === "finishing" || busy) return assert.deepEqual(sent, []);
   assert.deepEqual(sent, [["/send", "POST", "fixture-project/api/assistant/send", "a", "first", true, "page", readText("workbench.assistant-setup.go-on")]]);
   if (!away) await show(b);
   reply.resolve(); await tick();

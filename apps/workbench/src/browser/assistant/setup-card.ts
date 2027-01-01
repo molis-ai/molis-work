@@ -17,10 +17,8 @@ interface Adoption {
   names: Map<string, string>; undoNotes?: string[];
 }
 interface Options { thread: HTMLElement; session: Session; readText: ReadText; signal: AbortSignal; api: Api; inPartition(id: string, path: string): string }
-type TextRef = { literal: string } | { key: string; owner?: string };
 
 const scenes = (project: string) => "/projects/" + encodeURIComponent(project) + "/api/blueprints/";
-const words = (ref: TextRef | undefined) => !ref ? "" : "literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref } as Parameters<typeof globalThis.say.text>[0]);
 const possible = (part: BlueprintPreviewPart) => part.decision !== "skip" && part.decision !== "needs_install";
 const sameProposal = (a: Open, b: Open) => a.id === b.id && JSON.stringify(a.proposal) === JSON.stringify(b.proposal);
 
@@ -46,7 +44,8 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   const chosen = (part: BlueprintPreviewPart) => possible(part) && !left.has(part.part_id);
   const partName = ({ title, proposal, part_id }: BlueprintPreviewPart) => {
     const own = proposal.kind === "role" ? proposal.template.title : proposal.kind === "connection" ? proposal.purpose : proposal.name;
-    return words((title ?? own) as TextRef | undefined) || part_id;
+    const ref = title ?? own;
+    return (ref && ("literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref }))) || part_id;
   };
   const row = (part: BlueprintPreviewPart) => {
     const { proposal } = part, { kind } = proposal, name = partName(part);
@@ -60,7 +59,8 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
     return `<li class="assistant-setup__part"${possible(part) ? "" : " data-missing"}><label>${tick}<b>${esc(name)}</b><span>${esc(readText(what))}</span></label></li>`;
   };
 
-  const adoptLabel = () => readText(session.view && canContinue(session.view) ? "workbench.assistant-setup.adopt" : "workbench.arrange.plan.go");
+  const continuesTask = () => session.view && canContinue(session.view);
+  const adoptLabel = () => readText(continuesTask() ? "workbench.assistant-setup.adopt" : "workbench.arrange.plan.go");
   function paint() {
     const state = adopted?.state ?? "idle";
     let html = "";
@@ -131,7 +131,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
   async function adopt() {
     const here = project(), work_id = session.curId, run = session.view?.rounds.at(-1)?.run_id;
     if (!here || !work_id || !run || !open || !preview || adopted) return;
-    const taken = open, names = new Map(preview.parts.filter(chosen).map(part => [part.part_id, partName(part)]));
+    const resume = continuesTask(), taken = open, names = new Map(preview.parts.filter(chosen).map(part => [part.part_id, partName(part)]));
     if (!names.size) return;
     const receipt: Adoption = { work_id, project: here, title: taken.proposal.title, proposal: taken.id, offers, names, state: "adopting" };
     receipts.set(work_id, receipt); adopted = receipt; ++seq; problem = ""; paint();
@@ -142,7 +142,7 @@ export function createSetupCard({ thread, session, readText, signal, api, inPart
       receipt.adoption_id = applied.adoption_id; receipt.state = "done";
       if (adopted === receipt) { open = null; preview = null; paint(); }
       changed(receipt, "blueprints.adoption.apply");
-      void goOn(receipt, run).catch(() => { /* The setup stands; they can say it themselves. */ });
+      if (resume) void goOn(receipt, run).catch(() => { /* The setup stands; they can say it themselves. */ });
     } catch (error) {
       if (receipts.get(work_id) !== receipt || signal.aborted) return;
       receipts.delete(work_id);

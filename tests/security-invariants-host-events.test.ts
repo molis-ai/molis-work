@@ -678,3 +678,28 @@ test("117-2 S-54 a conversation a plugin's time opened is told to that plugin al
   await running.runtime.stop(installOf(KEEPER).install_id);
   assert.deepEqual([await told(work_id, "succeeded"), keeper.state.starts], [nobody, starts], "a stopped plugin is not started for it");
 });
+
+test("P2-8 scheduledTellings delivers a post-restart waiting -> running transition while still suppressing a fresh work's initial running", async t => {
+  const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", home = "/home-of-restarted-scheduled-works";
+  const keeper = probe(KEEPER, [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }]);
+  const { running, settled } = await platform(t, [keeper]);
+  const project = { ports: { homeDirectory: home, projectId: DEMO_PROJECT_ID }, ready: Promise.resolve({ partitions: { platforms: () => [running] } }) };
+  noteProjectOpened(project); t.after(() => { noteProjectReleased(project); });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db); t.after(() => { db.close(); });
+  const open = () => store.create({ actor_id: "person", title: "重启恢复", scope: DEMO_PROJECT_ID, origin: null, project_ref: { project_id: DEMO_PROJECT_ID, database_path: "" } as never, scheduled_by: KEEPER }).work_id;
+  // Already stored before Host restart (e.g. previously waiting for approval, now resumed into running).
+  const resumed = open();
+  let state: "running" | "waiting" = "running";
+  const tell = scheduledTellings(home, store, "person", async () => state);
+  const fresh = open();
+  const told = async (work: string, now: typeof state) => {
+    const from = keeper.heard().length;
+    state = now; tell(work);
+    await new Promise(resolve => setImmediate(resolve)); await settled();
+    return keeper.heard().slice(from).map(record => record.payload);
+  };
+  assert.deepEqual(await told(resumed, "running"), [{ work_id: resumed }], "first running after restart is delivered instead of swallowed");
+  assert.deepEqual(await told(resumed, "running"), [], "subsequent duplicate running is still suppressed");
+  assert.deepEqual(await told(fresh, "running"), [], "newly opened work after startup still suppresses its initial running");
+  assert.deepEqual(await told(fresh, "waiting"), [{ work_id: fresh }]);
+});

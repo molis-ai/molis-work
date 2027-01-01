@@ -163,9 +163,16 @@ test("S-push-standing what goes out from there is let with the same yes or left 
 
 test("S-agent-handover set in a conversation, the Assistant asks the person there", { timeout: 60_000 }, async t => {
   let work_id = "";
-  const answers: unknown[] = [], b = await once(t, { assistant: [async () => { await choose(b, undefined, {}); answers.push(await b.service.scheduled.let({ line: LINE, title: "每晚检查" }, PROJECT.project_id, call(), { work_id })); return "设好了。"; }], maker: [] });
+  const answers: unknown[] = [], b = await once(t, { assistant: [async () => {
+    b.taker.folders.push({ workspace_id: "docs", name: "Docs" } as never);
+    await choose(b, { plugin_id: TAKER, folder: "docs" }, {});
+    answers.push(await b.service.scheduled.let({ line: LINE, title: "每晚检查" }, PROJECT.project_id, call(), { work_id }));
+    return "设好了。";
+  }], maker: [] });
   work_id = await b.say("每晚检查按钮，不对就让工坊改");
-  assert.match(JSON.stringify(await b.card(work_id)), /Workshop/u);
+  const shown = JSON.stringify(await b.card(work_id));
+  assert.match(shown, /Workshop/u);
+  assert.match(shown, /Docs/u, "conversation handover approval card displays the chosen hand_to.folder");
   assert.equal((await b.read(work_id)).reviews[0]!.hand_over?.lasting_only, true);
   await b.allow(work_id);
   await b.ended(work_id, 1);

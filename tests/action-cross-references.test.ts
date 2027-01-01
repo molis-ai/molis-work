@@ -77,6 +77,14 @@ test("an undo command that is a query, or lives in another scope, is refused", (
   assert.deepEqual(problems(add(), remove({ scope: "home" })), ["Action notes.add: undo command notes.remove is not a command of the same scope"]);
 });
 
+test("an undo command that runs a program, sends out, or deletes irreversibly is refused", () => {
+  assert.deepEqual(problems(add(), remove({ effect: "read" })), []);
+  assert.deepEqual(problems(add(), remove({ effect: "local_write" })), []);
+  for (const effect of ["exec", "external_send", "destructive"] as const) {
+    assert.deepEqual(problems(add(), remove({ effect })), ["Action notes.add: undo command notes.remove must only make a local change"], effect);
+  }
+});
+
 test("an undo fills exactly the inputs its command takes: no field it does not take, none left out that it requires", () => {
   assert.deepEqual(problems(add({ undo: undo({ input: { note_id: "note.id", extra: "note.id" } }) }), remove()), ["Action notes.add: undo input field extra is not an input of notes.remove"]);
   assert.deepEqual(problems(add(), remove({ input_schema: { ...REMOVE_INPUT, properties: { note_id: ID, version: ID }, required: ["note_id", "version"] } })),

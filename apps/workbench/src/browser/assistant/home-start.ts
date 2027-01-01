@@ -56,6 +56,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   const standing = () => {
     const home = page(), body = document.body;
     return Boolean(home && !home.closest("[hidden], [data-surface-pool]") && wide.matches && starts().length && body.dataset.desktopSurface === "home" && body.dataset.projectId !== PERSONAL_SPACE_PROJECT_ID
+      && body.dataset.projectReadOnly !== "true"
       && !maximized() && panel.hidden && !session.curId && !session.curEvent
       && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]"));
   };
@@ -163,7 +164,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     if (changes.some(({ attributeName, target }) => attributeName !== "hidden" || target === panel ||
       (target instanceof HTMLElement && (target.dataset.workSurface === "home" || target.contains(page()))))) ask();
   });
-  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
+  watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title", "data-project-read-only"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
   watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive", "hidden"] });
   document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });

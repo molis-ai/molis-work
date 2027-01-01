@@ -41,6 +41,8 @@ export async function announceAssistantWorkChanged(homeDirectory: string, store:
  */
 export function scheduledTellings(homeDirectory: string, store: Pick<AssistantStore, "get" | "list">, actorId: string, read: (workId: string, projectId: string, pluginId: string) => Promise<AssistantScheduledWork["state"]>): (workId: string) => void {
   const stood = new Map<string, { readonly project: string; readonly plugin: string; readonly state: AssistantScheduledWork["state"] }>();
+  /** Scheduled works already on disk before this process started: their first `"running"` change here may be a post-restart `waiting -> running` recovery. */
+  const preExisting = new Set(store.list(actorId, { archived: "any", limit: -1 }).flatMap(work => work.scheduled_by ? [work.work_id] : []));
   /** Looked at now: whether to look once more after that. */
   const looking = new Map<string, boolean>();
   const opened = (workId: string) => {
@@ -61,7 +63,8 @@ export function scheduledTellings(homeDirectory: string, store: Pick<AssistantSt
     if (state !== "gone") stood.set(workId, { ...whose, state });
     // One told of again after a thousand others is looked at again by the plugin, and nothing more.
     if (stood.size > 1000) stood.delete(stood.keys().next().value!);
-    if (!before && state === "running") return;
+    const resuming = preExisting.delete(workId);
+    if (!before && !resuming && state === "running") return;
     partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone", state });
     await tellPages(whose, workId);
   };

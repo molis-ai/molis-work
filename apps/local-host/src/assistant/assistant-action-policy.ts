@@ -2,11 +2,12 @@ import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, pu
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { resolveActionLibraryWords } from "../action-words.js";
-import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, ActionError, exactBoundActionView, bindActionClient, exactActionView, undoesHere, workExecutorRoleOf, type ActionDefinition, type ActionNamedSkills, type BoundActionClient, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { openHomeSqliteDatabase, homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -34,7 +35,7 @@ type Metadata = Omit<ActionView, "availability">;
 
 function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>, words: ReturnType<typeof resolveActionLibraryWords<Metadata>>) {
   const action = actionReferenceOf(view);
-  const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
+  const key = actionKey(action), reversible = view.operation === "command" && undoesHere(view) && Boolean(view.action.undo || view.action.nothing_to_undo);
   return { ...action, ...policies.forAction(key), reversible,
     provider: words.providers.get(view) ?? view.provider.title, title: words.titles.get(view) ?? view.action.title,
     description: words.descriptions.get(view) ?? view.action.description,
@@ -99,9 +100,13 @@ async function withConnectionActions<T>(home: string, localHost: HostActionClien
     if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
       || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
     const grants = () => JSON.stringify([...store.disabledActions(scope.actor_id)].sort()), expectedGrants = grants();
-    // Any change of the work counts, a draft the person types as well: this look says nothing then, and the next one reads the work as it is.
+    const nonDraftState = ({ revision: _r, draft_revision: _dr, updated_at: _u, draft: _d, draft_base: _db, draft_view_base: _dvb, held_drafts: _hd, question_drafts: _qd, ...rest }: StoredWork) => rest;
+    const expectedState = nonDraftState(work);
+    // Pure draft saves do not alter work authority or state; any non-draft work change or grant change still fences the check.
     const current = () => {
-      if (store.get(scope.actor_id, work.work_id).revision !== work.revision || grants() !== expectedGrants) throw new ActionError("actions.conflict", "Work or grants changed during wait", { text_key: "workbench.assistant.error.work-permissions-changed" });
+      if (!isDeepStrictEqual(nonDraftState(store.get(scope.actor_id, work.work_id)), expectedState) || grants() !== expectedGrants) {
+        throw new ActionError("actions.conflict", "Work or grants changed during wait", { text_key: "workbench.assistant.error.work-permissions-changed" });
+      }
     };
     // The role this work carries is the round's own: its pinned version is checked by the round's guards, not again here.
     const authority = assistantRoundActions(localHost, work);

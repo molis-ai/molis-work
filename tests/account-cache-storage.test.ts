@@ -398,3 +398,46 @@ test("P1-10 C-11 installAccountCache owns, partitions, fences, and clears molis-
     "revoked account page must fence out late writes to molis-memory-side",
   );
 });
+
+test("P1-17 C-11 installAccountCache owns, partitions, fences, and clears molis-work:entering and molis.directory:* across account leave", async t => {
+  const { session } = installFakeBrowserStorage(t), openPage = pageOpener();
+  const enteringKey = "molis-work:entering";
+  const directoryKey = "molis.directory:proj-1";
+  const enteringValue = JSON.stringify({ id: "proj-1", at: Date.now() });
+  const directoryValue = JSON.stringify({ owner: "pages", q: "roadmap" });
+
+  for (const key of [enteringKey, directoryKey]) {
+    assert.equal(isAccountStorageOwned(key), true, `${key} must be account-owned`);
+  }
+
+  const ownerA = installAccountCache("acct-a");
+  session.setItem(enteringKey, enteringValue);
+  session.setItem(directoryKey, directoryValue);
+  assert.equal(await ownerA.hasDrafts(), false, "entering and directory UI state must not trigger unsaved-draft prompts");
+  assert.ok(Object.keys(session).includes(`molis-account-cache:acct-a:${enteringKey}`));
+  assert.ok(Object.keys(session).includes(`molis-account-cache:acct-a:${directoryKey}`));
+  assert.equal(Object.hasOwn(session, enteringKey), false);
+  assert.equal(Object.hasOwn(session, directoryKey), false);
+
+  openPage();
+  const ownerB = installAccountCache("acct-b");
+  assert.equal(session.getItem(enteringKey), null, "account B must not read account A's entering transition key");
+  assert.equal(session.getItem(directoryKey), null, "account B must not read account A's directory state");
+  await ownerB.clear();
+
+  openPage();
+  const ownerA2 = installAccountCache("acct-a");
+  assert.equal(session.getItem(enteringKey), enteringValue);
+  assert.equal(session.getItem(directoryKey), directoryValue);
+  await ownerA2.clear();
+  assert.equal(session.getItem(enteringKey), null);
+  assert.equal(session.getItem(directoryKey), null);
+  assert.equal(Object.keys(session).some(k => k.includes(enteringKey) || k.includes("molis.directory:")), false);
+  session.setItem(enteringKey, enteringValue);
+  session.setItem(directoryKey, directoryValue);
+  assert.equal(
+    Object.keys(session).some(k => k.includes(enteringKey) || k.includes("molis.directory:")),
+    false,
+    "revoked account page must fence out late writes to molis-work:entering and molis.directory:*",
+  );
+});

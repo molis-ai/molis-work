@@ -243,12 +243,15 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(jsonBody(await bodyOf(ports, artifact, caller))) : undefined;
       const scope = { kind: "personal" as const, id: ports.projectId };
       const currentProject = (project: string | null | undefined) => project == null || project === ports.projectId;
-      const edges = ports.ledger.list({ actor_id: caller.actor_id, scope });
-      const attached = edges.filter(edge => { const kind = linkKindOf(ports.linkKinds, edge); return kind !== null && !kind.proposal
+      let edges: ReturnType<typeof ports.ledger.list> | null;
+      // The version itself is still there to read when what links to it is not.
+      try { edges = ports.ledger.list({ actor_id: caller.actor_id, scope }); }
+      catch (error) { if (!(error instanceof ActionError) || error.code !== "artifacts.links_unread") throw error; edges = null; }
+      const attached = edges?.filter(edge => { const kind = linkKindOf(ports.linkKinds, edge); return kind !== null && !kind.proposal
         && edge.target.module === "artifacts" && edge.target.id === reference.version_uuid
         && currentProject(edge.target.project_id) && currentProject(edge.source.project_id) && edge.source.object_type !== undefined; })
         .map(edge => ({ kind: edge.source.object_type!, id: edge.source.id }));
-      return artifactAnalysisContext(artifact, attached, { request: input, caller }, kept);
+      return artifactAnalysisContext(artifact, attached ?? null, { request: input, caller }, kept);
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
       return Promise.all(newestReadable(ports).map(async (record): Promise<SearchEntry> => {

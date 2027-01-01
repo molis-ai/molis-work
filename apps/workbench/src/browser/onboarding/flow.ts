@@ -262,7 +262,7 @@ function createFlowActions(
     page.at = "ask";
     if (!selecting) return;
     journey.previewed = false;
-    if (from === "materials") { for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
+    page.unticked.clear();
     delete journey.pick;
     await saves.save();
   }

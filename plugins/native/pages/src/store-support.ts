@@ -82,7 +82,7 @@ export const pagesPresentation: PresentationDeclaration = {
 const valuesReader = definePresentationValuesAction("pages.presentation.values",
   [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹的名称和修改时间", ["pages:read"]);
 
-// Pages grants metadata access for up to 50 targets in a single delegated read (S-pages-delegation).
+// Pages grants metadata access for up to 50 targets in a single batch read (S-pages-pins).
 export const pagesPresentationValues: typeof valuesReader = { ...valuesReader, action: { ...valuesReader.action,
   input_schema: { ...PRESENTATION_VALUES_INPUT_SCHEMA, properties: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties,
     subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };

@@ -203,7 +203,7 @@ function heldProject() {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const store = { load: async () => ({}), save: async (_project: string, scopes: Record<string, { task: string }>) => { saves.push(structuredClone(scopes)); if (saves.length === 1) await held; } };
-  const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, { read: async () => ({ owner: { project_id: "p" } }) } as never, store, () => true);
+  const boards = createConversationBoards({ boards: { open: async () => { throw new Error("no boards here"); } } } as never, { read: async (id: string) => ({ ref: { kind: "session", id, revision: 1 }, owner: { project_id: "p" } }) } as never, store, () => true);
   const first = boards.project.begin("a", { run_id: "run-a", task: "first", directory: "/w", paths: [] }, () => undefined);
   const storedNowhere = (text: string) => saves.every(scopes => !JSON.stringify(scopes).includes(text));
   return { saves, release, boards, first, storedNowhere };

@@ -62,7 +62,7 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
           document.querySelector('[data-form-pane=${tab}]')?.checkVisibility()`);
         await idle();
         if (tab === "preview") assert.ok(await child.evaluate(`(() => {
-          const progress = document.querySelector('[data-form-progress]');
+          const progress = document.querySelector('[data-form-stage-workspace] > .plugin-stage-detail-bar [data-form-progress]');
           return progress.checkVisibility() && progress.textContent.trim() && progress.scrollWidth <= progress.clientWidth + 1;
         })()`));
         // Include a painted frame of the selected tab in the position history.
@@ -73,10 +73,35 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
     assert.equal(seen.length, 1, `${plugin} at ${width}px: the buttons moved\n${seen.join("\n")}`);
     const shown = await child.evaluate<{ title: number; status: boolean; overflow: number }>(`(() => {
       const workspace = document.querySelector('[data-${plugin}-stage-workspace]'), bar = workspace.querySelector(':scope > .plugin-stage-detail-bar');
-      const title = workspace.querySelector('${plugin === "form" ? "[data-form-title]" : ".plugin-stage-detail-bar h1"}');
-      const status = workspace.querySelector('[data-${plugin}-editor-status]');
-      return { title: title.clientWidth, status: status.scrollWidth <= status.clientWidth + 1, overflow: bar.scrollWidth - bar.clientWidth };
+      const info = ${plugin === "form"} ? workspace.querySelector('[data-form-pane=editor]') : bar;
+      const title = info.querySelector('${plugin === "form" ? "[data-form-title]" : "h1"}');
+      const status = info.querySelector('[data-${plugin}-editor-status]');
+      const fits = status.scrollWidth <= status.clientWidth + 1 && (!status.textContent.trim() || status.checkVisibility());
+      return { title: title.clientWidth, status: fits, overflow: bar.scrollWidth - bar.clientWidth };
     })()`);
     assert.ok(shown.title >= 60 && shown.status && shown.overflow <= 1, `${plugin} at ${width}px: title, status and the bar's width ${JSON.stringify(shown)}`);
+  }
+  if (plugin === "form") {
+    // With a question, the primary action can push More onto the next line. Its menu opens towards the left.
+    await browser.setViewport(320, 950);
+    await child.click("[data-form-add-row] summary");
+    await child.click("[data-form-add-question=text]");
+    await child.waitFor("document.querySelector('[data-form-publish]').checkVisibility()");
+    await idle();
+    await child.click(".form-tools summary");
+    assert.ok(await child.evaluate(`(() => {
+      const menu = document.querySelector('.form-tools .plugin-stage-more-actions').getBoundingClientRect();
+      return menu.width > 0 && menu.left >= 0 && menu.right <= innerWidth;
+    })()`));
+    await child.click(".form-tools summary");
+    const morePosition = () => child.evaluate(`(() => {
+      const { x, y } = document.querySelector('.form-tools summary').getBoundingClientRect();
+      return [x, y];
+    })()`);
+    const before = await morePosition();
+    await child.click("[data-form-tab=preview]");
+    await child.waitFor("document.querySelector('[data-form-pane=preview]').checkVisibility()");
+    await idle();
+    assert.deepEqual(await morePosition(), before);
   }
 });

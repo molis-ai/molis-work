@@ -63,8 +63,22 @@ export function keepConclusion(db: Db, messageId: string, { open, sourceIds }: C
   sourceIds.forEach((id, position) => source.run(messageId, id, position));
 }
 
-export function conclusionSourceIds(db: Db, messageId: string): string[] {
-  return db.prepare<unknown[], { source_id: string }>("SELECT source_id FROM im_conclusion_sources WHERE message_id=? ORDER BY position").all(messageId).map(row => row.source_id);
+type ReadMessages = (ids: readonly string[]) => ImMessage[];
+
+/** A source cannot itself be a conclusion. Read each once and restore the order chosen for each conclusion. */
+export function conclusionSources(db: Db, ids: string[], read: ReadMessages) {
+  const sources = new Map<string, ImMessage[]>();
+  if (!ids.length) return sources;
+  const links = db.prepare<[string], { message_id: string; source_id: string }>(
+    "SELECT message_id,source_id FROM im_conclusion_sources WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY message_id,position",
+  ).all(JSON.stringify(ids));
+  const messages = new Map(read([...new Set(links.map(link => link.source_id))]).map(message => [message.id, message]));
+  for (const { message_id, source_id } of links) {
+    const items = sources.get(message_id) ?? [];
+    items.push(messages.get(source_id)!);
+    sources.set(message_id, items);
+  }
+  return sources;
 }
 
 // CROSS JOIN keeps this order: there are few conclusions, and starting from the messages would walk the whole discussion.
@@ -79,9 +93,9 @@ export function conclusionHeads(db: Db, roomId: string): ImConclusionHead[] {
 /** Open questions come before what is settled, and in each the last saved first. */
 const RANK = "c.open*1099511627776+m.sequence";
 /** The newest version of each conclusion in that order, `size` at a time; the cursor is the last returned rank. */
-export function listConclusions(db: Db, roomId: string, before: number | null, size: number, read: (messageId: string) => ImMessage): ImConclusionPage {
+export function listConclusions(db: Db, roomId: string, before: number | null, size: number, read: ReadMessages): ImConclusionPage {
   const rows = db.prepare<unknown[], { id: string; rank: number }>(`SELECT m.id,${RANK} AS rank ${NEWEST} AND (? IS NULL OR ${RANK}<?) ORDER BY rank DESC LIMIT ?`)
     .all(roomId, before, before, size + 1);
   const page = finishCursorPage(rows, size, last => String(last.rank));
-  return { items: page.items.map(row => read(row.id)), next_cursor: page.next_cursor };
+  return { items: read(page.items.map(row => row.id)), next_cursor: page.next_cursor };
 }

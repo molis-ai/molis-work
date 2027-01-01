@@ -19,6 +19,7 @@ export const STUDIO_STANDARD_NAMES = {
   "core-path-tests": "plugin-builder.settings.standard.core-path-tests",
   "preview-self-check": "plugin-builder.settings.standard.preview-self-check",
   "manifest-capabilities": "plugin-builder.settings.standard.manifest-capabilities",
+  "assistant-can-use": "plugin-builder.settings.standard.assistant-can-use",
   "ai-by-declaration": "plugin-builder.settings.standard.ai-by-declaration",
   "refresh-discipline": "plugin-builder.settings.standard.refresh-discipline",
   "pagination-and-streaming": "plugin-builder.settings.standard.pagination-and-streaming",

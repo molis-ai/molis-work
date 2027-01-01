@@ -407,6 +407,7 @@
     "work-brief.request.joined": "也看看这些项目的概况：{names}。",
     "work-brief.issues.unsaved": "没存上",
     "work-brief.error.issue-source": "这一期有一处来源认不出来，没有收下。",
+    "work-brief.error.read-not-held": "还没有这项权限，请先在设置里打开后再开启。",
     "work-brief.request.later": "上一期以后没有新变化，就直说没有。",
     "work-brief.issues.choose-reads": "选读什么",
     "work-brief.issues.reads-all": "对这里的每一条定时都一样。关掉的不读，写好的那期会写明没读。",

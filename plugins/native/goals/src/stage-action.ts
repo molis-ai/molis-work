@@ -22,7 +22,7 @@ import { goalDocumentAction, type GoalAcceptanceViews } from "./document-model.j
 import { emptyGoalsDocumentCollection, type GoalsDocumentCollectionView, type GoalsMembership } from "./document-model.js";
 import { treeDecisionVersion, eventDecisionVersion } from "./decision-offers.js";
 import { goalStagePresentation } from "./collection-model.js";
-import { GOAL_NOT_FOUND, resolveGoalsPageCollection, type GoalDocumentCollection } from "./document-routes.js";
+import { GOAL_NOT_FOUND, goalsReadCollection, resolveGoalsPageCollection, type GoalDocumentCollection } from "./document-routes.js";
 import { goalAcceptanceStatus, goalPresentationStates, type CaptureGoalPresentationStatus, type GoalPresentationStatus } from "./presentation.js";
 
 export interface MolisWorkSnapshotPorts {
@@ -272,10 +272,6 @@ function isCollection(value: string): value is GoalDocumentCollection {
   return value === "current" || value === "archive" || value === "trash";
 }
 
-function visibleList(membership: GoalsMembership, selection: GoalDocumentCollection) {
-  return selection === "trash" ? membership.trashed_goals : selection === "archive" ? membership.archived_goals : membership.goals;
-}
-
 /**
  * Both reads run in the same Goals database window, with the existing collection and document owners. The selection needs only which
  * list each Goal is in, so the selected document is read before the whole collection is projected from the same membership.
@@ -302,7 +298,7 @@ export function createGoalsStageActionHandler(ports: {
       const requested = input.view ?? input.collection ?? "current";
       if (!isCollection(requested)) return stageError(projectId, { status: 400, error: t.text("goals.error.goal-view") });
       selection = requested;
-      const visible = visibleList(membership, selection);
+      const visible = goalsReadCollection(membership, selection);
       if (input.route_kind === "document") {
         goalId = input.goal_id ?? "";
         if (!goalId || !visible.some(item => item.goal.goal_id === goalId)) {
@@ -323,11 +319,11 @@ export function createGoalsStageActionHandler(ports: {
         selection = resolved.route.collection;
         // The current board highlights its active Goal, but opens a document only when one was requested.
         if (selection === "current" && !input.goal_id) loadDocument = false;
-        const visible = visibleList(membership, selection);
+        const visible = goalsReadCollection(membership, selection);
         goalId = input.goal_id ?? (selection === "current" ? membership.active_goal_id ?? undefined : visible[0]?.goal.goal_id);
       }
     }
-    const visible = visibleList(membership, selection);
+    const visible = goalsReadCollection(membership, selection);
     const item = goalId ? visible.find(candidate => candidate.goal.goal_id === goalId) : undefined;
     const document = loadDocument && item ? ports.document(item.goal.goal_id, acceptance) : null;
     const selected = document && item ? { goal_id: item.goal.goal_id, document, review_version: eventDecisionVersion(document.state) } : null;

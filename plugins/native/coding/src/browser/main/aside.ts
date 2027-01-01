@@ -211,7 +211,7 @@ async function bring(page: Page, button: HTMLButtonElement): Promise<void> {
   try {
     await api(page, sessionPath(aside.id) + "/excerpts", "POST", { bring: true, source: { kind: "coding_session", id: aside.id, title: uiText.text("coding.aside.title") },
       text: asked.map(({ question, answer }) => uiText.text("coding.aside.pair", { question, answer: answer! })).join("\n\n") });
-    if (asked.length === aside.asked.length) { close(page, aside, { show: { itemId: aside.id, title: aboutOf(page, aside.id) } }); return; }
+    if (asked.length === aside.asked.length && !page.input.value) { close(page, aside, { show: { itemId: aside.id, title: aboutOf(page, aside.id) } }); return; }
     aside.asked.splice(0, aside.asked.length, ...aside.asked.filter(one => !asked.includes(one)));
     keep(page, aside);
     draw(page);

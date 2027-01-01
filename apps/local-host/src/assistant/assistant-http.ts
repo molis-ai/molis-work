@@ -70,7 +70,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { arriveAtProject, changeProactive, lookedLately, startSuggestion } from "./assistant-proactive-http.js";
+import { arriveAtProject, changeProactive, recentChanges, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
 import { assistantAcquaintance } from "./assistant-acquaintance.js";
 import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 
@@ -224,12 +224,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     defaultFolder, chosenFolder,
     scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
-      // Told by what has a new version since: a look only reads, so it is never the change itself. Without the records, or with a stretch of them missing, nobody can tell.
-      changedSince: async (project, at) => {
-        const found = await ports.localHost.observation?.layer.objectTouches(await personContext(project), at, { changed: true });
-        return !found ? null : found.touches.length > 0 || (found.missing.length ? null : false);
-      },
-      lately: async (project, since) => lookedLately(ports.localHost.observation?.layer, await personContext(project), since) },
+      changes: async (project, since) => recentChanges(ports.localHost.observation?.layer, await personContext(project), since),
+      byHand: async (project, since) => repeatedByHand(ports.localHost.observation?.layer, await personContext(project), since) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });

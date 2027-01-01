@@ -50,7 +50,7 @@ import {
   type ResolvedDerivedSnapshot,
   type SessionsCaller,
 } from "./runtime-view.js";
-import { readFollowCounts, readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
+import { readFiledSessions, readFollowCounts, readSessionPage, sessionScopeCapability, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 export interface ActiveSessionOperationTarget {
   readonly entry_id: ExternalToolId | null;
@@ -184,10 +184,8 @@ export function followCounts(project_id: string, store: SessionsStore, ports: Se
 
 /** Every session that may be read and is filed in the project. */
 export function filedSessions(project_id: string, store: SessionsStore, ports: SessionsPorts): Promise<StoredExternalSessionRow[]> {
-  return ports.projects.read(snapshot => readSessionPage(store.db, snapshot, {
-    ...readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), project: project_id,
-    view: "project", entries: [], needle: "", position: null, limit: Number.MAX_SAFE_INTEGER - 1,
-  }).sessions);
+  return ports.projects.read(snapshot => readFiledSessions(store.db, snapshot,
+    readableSources(store, ports, resolveDerivedSnapshot(snapshot, store, ports)), project_id));
 }
 
 /** What an adapter needs to read a session's record, as the read scope is now. Who may have what it reads is the caller's to ask. */

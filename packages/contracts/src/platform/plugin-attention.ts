@@ -68,6 +68,8 @@ export interface PluginAttentionDeclaration {
    * declaring a kind never shows another plugin's entries.
    */
   readonly waiting?: readonly AttentionSubjectType[];
+  /** Which kinds of the person's own content these entries tell of, so reads with `reads_without` leave them out. */
+  readonly tells_of?: readonly string[];
 }
 
 /** One type of subject: the object kind its entries refer to (the kind the owner's actions use for it), and why one may need the person. */

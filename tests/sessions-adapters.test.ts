@@ -148,7 +148,8 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
     const ports: SessionsPorts = {
       ...base,
-      projects: { read: async op => op(EMPTY_SNAPSHOT) },
+      clock: () => new Date("2026-11-10T03:00:00Z"),
+      projects: { read: async op => op({ ...EMPTY_SNAPSHOT, projects: [{ project_id: "demo", display_name: "Demo" }] }) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     };
 
@@ -209,12 +210,20 @@ test("SRB-01 SRB-02 SRB-10 SRB-13 local file adapters (Claude, Gemini, Pi, Qoder
       assert.ok(gemHist.entries.some(e => e.text === "Visible answer"));
       assert.ok(gemHist.entries.some(e => e.text === "[附件未读取]"));
 
-      const piRow = rows.find(r => r.tool.entry_id === "pi-agent")!;
-      const piHist = await svc.historyRead({ session_key: piRow.session_key }, PERSON);
+      const { session_key } = rows.find(r => r.tool.entry_id === "pi-agent")!;
+      const person = { ...PERSON, project_id: "demo" };
+      await svc.attributionSet({ session_key, decision: { kind: "project", project_id: "demo" } }, PERSON);
+      await svc.follows.set({ following: true }, person);
+      await svc.follows.check();
+      const piHist = await svc.historyRead({ session_key }, person);
+      assert.equal("news" in piHist.session && piHist.session.news?.new_count, 1);
       const stepEntry = piHist.entries.find(e => e.role === "tool_step");
       assert.equal(stepEntry?.step?.name, "bash");
       assert.equal(stepEntry?.step?.status, "ok");
       assert.match(stepEntry?.text ?? "", /README\.md/u);
+      await svc.follows.seen({ session_key, position: piHist.entries.at(-1)!.position }, person);
+      const seen = (await svc.list({ view: "project" }, person)).sessions.find(row => row.session_key === session_key);
+      assert.equal(seen && "news" in seen && seen.news?.new_count, 0);
 
       const kimiRow = rows.find(r => r.tool.entry_id === "kimi-code")!;
       assert.equal(kimiRow.title, "Kimi Metadata Title");

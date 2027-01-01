@@ -281,6 +281,7 @@
     "plugin-builder.settings.standard.core-path-tests": "最要紧的几步写成测试",
     "plugin-builder.settings.standard.preview-self-check": "页面自己先看一遍",
     "plugin-builder.settings.standard.manifest-capabilities": "只接上用得着的地方",
+    "plugin-builder.settings.standard.assistant-can-use": "你能用插件做的，{assistant}也能做",
     "plugin-builder.settings.standard.ai-by-declaration": "交给 AI 的事由工作台来管",
     "plugin-builder.settings.standard.refresh-discipline": "数据变了页面自己更新",
     "plugin-builder.settings.standard.pagination-and-streaming": "内容再长也不卡"

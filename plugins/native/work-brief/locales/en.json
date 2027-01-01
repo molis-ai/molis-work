@@ -479,6 +479,7 @@
     "work-brief.request.joined": "Look at the overview of these projects too: {names}.",
     "work-brief.issues.unsaved": "Not saved",
     "work-brief.error.issue-source": "One source of this brief could not be recognized, so it was not taken.",
+    "work-brief.error.read-not-held": "This permission is turned off in Settings. Allow it there first.",
     "work-brief.request.later": "If nothing changed since the edition before, just say so.",
     "work-brief.issues.choose-reads": "Choose",
     "work-brief.issues.reads-all": "The same for every schedule here. What is off is not read, and the brief says so.",

@@ -22,7 +22,7 @@ import type { GoalHistoryQueryPorts } from "./stage-action.js";
 export interface GoalsDocumentReadPorts {
   snapshot(projectId: string): BoardSnapshot;
   events(projectId: string): GoalsDecisionEvent[];
-  goals: Pick<GoalReadApplication, "listWorkEventGoalLinks" | "getResolvedGoalPolicy" | "listTrashedGoals">;
+  goals: Pick<GoalReadApplication, "listWorkEventGoalLinks" | "getResolvedGoalPolicy">;
   inputs: Pick<GoalInputBindingsApi, "list" | "register" | "deactivate" | "reactivate" | "accept">;
   eventWork: Pick<GoalEventApplication, "readState">;
   batchReader?: GoalsPresentationBatchReader;
@@ -223,36 +223,27 @@ export function projectGoalDocument(goal: GoalRecord, input: {
   };
 }
 
-/**
- * Which list each of the project's Goals is in, read from the snapshot and the trash before any Goal is projected: the collection
- * projects from it, and a stage read selects from it first.
- */
+/** Select the document and display the lists from the same snapshot, including the trash. */
 export function readGoalsMembership(ports: GoalsDocumentReadPorts, projectId: string) {
   const snapshot = ports.snapshot(projectId);
-  // Trash is intentionally absent from both the ordinary Tree and the
-  // completed-only archive. The dedicated trash view selects it through the
-  // shared coordinator read service instead of leaking it into normal work.
-  const trashedGoalIds = new Set(
-    ports.goals.listTrashedGoals(projectId).map((goal) => goal.goal_id),
-  );
-  return { snapshot, trashedGoalIds, ...placeGoals(snapshot.goals.map((goal) => ({ goal })), snapshot, trashedGoalIds) };
+  return { snapshot, ...placeGoals(snapshot.goals.map(goal => ({ goal })), snapshot) };
 }
 
 export type GoalsMembership = ReturnType<typeof readGoalsMembership>;
 
-function placeGoals<T extends { goal: BoardSnapshot["goals"][number] }>(allGoals: readonly T[], snapshot: BoardSnapshot, trashedGoalIds: ReadonlySet<string>) {
+function placeGoals<T extends { goal: GoalRecord }>(allGoals: readonly T[], snapshot: BoardSnapshot) {
   const goals = allGoals.filter((item) => !item.goal.archived_at && !item.goal.trashed_at);
   const archivedGoals = allGoals.filter((item) => Boolean(item.goal.archived_at) && !item.goal.trashed_at);
-  const trashedGoals = allGoals.filter((item) => trashedGoalIds.has(item.goal.goal_id));
+  const trashedGoals = allGoals.filter((item) => item.goal.trashed_at !== null);
   const activeGoalId = goals.some((item) => item.goal.goal_id === snapshot.board.active_goal_id)
     ? snapshot.board.active_goal_id
     : null;
   return { active_goal_id: activeGoalId, goals, archived_goals: archivedGoals, trashed_goals: trashedGoals };
 }
 
-export function buildGoalsDocumentCollection(ports: GoalsDocumentReadPorts, projectId: string, membership = readGoalsMembership(ports, projectId),
+export function buildGoalsDocumentCollection(ports: GoalsDocumentReadPorts, projectId: string, membership?: GoalsMembership,
   capturePresentation?: CaptureGoalPresentationStatus) {
-  const { snapshot } = membership;
+  const snapshot = membership?.snapshot ?? ports.snapshot(projectId);
   const inputBindings = ports.inputs.list()
     .map(({ project_id: _projectId, ...binding }): GoalsInputBinding => binding);
   const events = ports.events(projectId);
@@ -279,7 +270,7 @@ export function buildGoalsDocumentCollection(ports: GoalsDocumentReadPorts, proj
       resolvedPolicy,
     });
   });
-  const { active_goal_id, goals, archived_goals, trashed_goals } = placeGoals(allGoals, snapshot, membership.trashedGoalIds);
+  const { active_goal_id, goals, archived_goals, trashed_goals } = placeGoals(allGoals, snapshot);
   const counts = Object.fromEntries(GOALS_PRESENTATION_STATES.map((status) => [status, 0])) as Record<GoalPresentationState, number>;
   for (const goal of goals) counts[goal.status]++;
   return {

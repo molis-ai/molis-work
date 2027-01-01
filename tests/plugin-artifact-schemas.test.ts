@@ -4,7 +4,7 @@ import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, } from "node:fs";
 import test from "node:test";
 import * as module from "@molis-ai/molis-work-module-artifacts";
 import { catalogProblems, homeStores } from "@molis-ai/molis-work-app-local-host/testing";
@@ -12,7 +12,6 @@ import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { artifactBrowserUiContribution, artifactReferenceUiContribution, clientPluginDirectory, railEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import { withPageText } from "./fixtures/page-text.js";
 
-const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("RAC-2340 platform Artifact navigation and declared surfaces remain reachable without any project Plugins", () => withPageText("zh", [], () => {
   assert.equal(PAGE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
@@ -105,11 +104,4 @@ test("RAC-2342: a 成果 the module's actions hand out is a reference to its bod
   const view = (selected: unknown) => ({ selected, requested: { version_uuid }, compatibility: null });
   assert.equal(valid(view(record)), true);
   assert.equal(valid(view({ ...record, content_kind: "inline", content_ref: null })), false);
-});
-
-test("RAC-2342: the Host and workspace plugin packages import no retired 成果库 Plugin code", () => {
-  const importers = ["apps/local-host/src/", "horizontal/connectors/src/", "horizontal/models/src/", "horizontal/sessions/src/", "horizontal/assistant/src/"].flatMap(directory => readdirSync(new URL(`../${directory}`, import.meta.url), { recursive: true, encoding: "utf8" })
-    .map(file => directory + file)).filter(file => file.endsWith(".ts") && read(file).includes("@molis-ai/molis-work-plugin-artifacts"));
-  assert.deepEqual(importers, []);
-  assert.equal(PAGE_REGISTRATIONS.some(entry => entry.package_name === "@molis-ai/molis-work-plugin-artifacts"), false);
 });

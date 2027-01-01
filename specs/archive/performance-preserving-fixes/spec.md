@@ -38,7 +38,7 @@
 
 **写入边界单独验证。** 保留事务、提交顺序和幂等回执，不对整个 async 业务动作重试。本步首先解决普通读抢写锁；并发真实写操作也要注入锁竞争检查。如果真实写等待仍阻塞 HTTP 事件循环，继续在原 owner 的提交边界处理获取锁：只在副作用尚未派出、原事务未提交且 owner 确认可重试时异步等待；已派出或未知结果保留原恢复语义。不得靠调小全局 busy_timeout、丢写入或伪报成功通过验收。具体写边界在实施第 1 步中确定，不把“普通读已恢复”当成全部阻塞已消除。
 
-主要边界：[catalog](../../../apps/local-host/src/project-catalog.ts)、[migrations](../../../apps/local-host/src/catalog-migrations.ts)、[Web 装配](../../../apps/local-host/src/web-server.ts)、[桌面目录适配](../../../apps/desktop/src/project-catalog.ts)、[ContextLedger](../../../modules/context-ledger/src/repository.ts)。必要时改公开构造选项及对应 README，不深入导入其他 owner 的实现。
+主要边界：[catalog](../../../apps/local-host/src/project-catalog.ts)、[migrations](https://github.com/molis-ai/molis-work/blob/e11206fdea816a3ece395e1c2e099e208ec42755/apps/local-host/src/catalog-migrations.ts)、[Web 装配](../../../apps/local-host/src/web-server.ts)、[桌面目录适配](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/desktop/src/project-catalog.ts)、[ContextLedger](../../../modules/context-ledger/src/repository.ts)。必要时改公开构造选项及对应 README，不深入导入其他 owner 的实现。
 
 ### 2. 原生命令
 
@@ -54,7 +54,7 @@ Workbench 页面创建一个 Host 生命周期 scope，将 `refreshBoard` 的定
 
 恢复可见立即检查游标；输入、搜索、拖动等原 deferred refresh 规则继续生效，忙时保留尚未消费的变化。写请求沿用原挂载/业务生命周期，不能因隐藏页面取消服务端执行。本轮先修缺失的可见性判断；跨 pane 游标去重留待实测仍有必要时，避免额外引入消息总线。
 
-边界：[全局刷新](../../../apps/workbench/src/scripts/client/refresh-decisions.ts)、[初始化](../../../apps/workbench/src/scripts/client/initialization.ts)、[已有 UI 生命周期](../../../packages/ui-host/src/client-lifecycle.ts)。保留原分屏 frame 数量、恢复和持久化逻辑。
+边界：[全局刷新](https://github.com/molis-ai/molis-work/blob/bc5be0cdab58a064fb4c8e6463c2ec265ea0572a/apps/workbench/src/scripts/client/refresh-decisions.ts)、[初始化](https://github.com/molis-ai/molis-work/blob/bc5be0cdab58a064fb4c8e6463c2ec265ea0572a/apps/workbench/src/scripts/client/initialization.ts)、[已有 UI 生命周期](../../../packages/ui-host/src/client-lifecycle.ts)。保留原分屏 frame 数量、恢复和持久化逻辑。
 
 ### 4. 静态资源
 
@@ -82,7 +82,7 @@ Workbench 页面创建一个 Host 生命周期 scope，将 `refreshBoard` 的定
 
 CSS 公共/全局规则保留在 shell；本轮核对后保留整份 CSS 及原 asset order，因为既有样式仍含全局层叠，没有可独立证明安全的拆分边界。页面体积改善来自客户端和 Pages 编辑器的按需加载，不宣称 CSS 已缩减。后续只有确认 surface 作用域后才延迟对应规则，不能按网络返回先后改变层叠。HTML/client/资源必须来自同一构建，检查现有 CSP 和声明边界。全局搜索、设置直达、插件深链接、拖拽分屏、伴随 Files/Git/Diff 等不能依赖未创建的隐藏 DOM；需要数据的入口走原公开查询，而不是为搜索重新提前挂载所有插件。
 
-依赖第 3、4 步；不依赖第 5 步，但仍串行实施。边界：[页面 renderer](../../../apps/workbench/src/goals-page-renderer.ts)、[插件资源投影](../../../apps/workbench/src/plugin-workbench.ts)、[tab workspace](../../../apps/workbench/src/scripts/client/tab-workspace.ts)、原插件 UI 贡献及公开 factory。涉及插件实现时按原插件开发规则补必要依赖声明与测试，不夹带设计重做。
+依赖第 3、4 步；不依赖第 5 步，但仍串行实施。边界：[页面 renderer](https://github.com/molis-ai/molis-work/blob/6d2361652bd167d07815d930cd04f802967292a3/apps/workbench/src/goals-page-renderer.ts)、[插件资源投影](../../../apps/workbench/src/plugin-workbench.ts)、[tab workspace](https://github.com/molis-ai/molis-work/blob/bc5be0cdab58a064fb4c8e6463c2ec265ea0572a/apps/workbench/src/scripts/client/tab-workspace.ts)、原插件 UI 贡献及公开 factory。涉及插件实现时按原插件开发规则补必要依赖声明与测试，不夹带设计重做。
 
 ## 验收：正确性先于提速
 
@@ -179,7 +179,7 @@ node scripts/run-tests.mjs tests/agent-host.test.ts tests/agent-host-wiring.test
 
 用户要求复查后，读取六项改动及相关调用链，并在隔离 Home 注入真实锁竞争、连接重建和资源挂起。确认 P1：并发恢复同一新项目时失败调用删除另一调用已登记的数据库（新增回归）；示例重置提交超时后原库与新库均被删除（旧版已有、本轮遗漏）。确认 P2：外部 Host 复用重建 Web Server 后个人规划保存仍引用关闭的 runner；首次 warm 锁超时后仅探活无法自行恢复；插件资源一直不返回时界面持续 inert 且没有重试出口。
 
-并发误删已用两个真实 Catalog 和真实 SQLite 锁复现；示例重置、连接重建与启动恢复均与旧版对照。挂起资源在真实 Chrome 复现。详细触发条件、影响边界、修正方向、复现命令与日志见 [复查报告](../../../docs/reviews/performance-fix-review-2026-10-01.md)。这些场景未被此前通过的工程集合覆盖。复查阶段未修改生产源码；随后用户授权修复，实施结果见下节。保留此前性能和回退证据，不把局部回归通过等同于全部内部验收通过。
+并发误删已用两个真实 Catalog 和真实 SQLite 锁复现；示例重置、连接重建与启动恢复均与旧版对照。挂起资源在真实 Chrome 复现。详细触发条件、影响边界、修正方向、复现命令与日志见 [复查报告](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/reviews/performance-fix-review-2026-10-01.md)。这些场景未被此前通过的工程集合覆盖。复查阶段未修改生产源码；随后用户授权修复，实施结果见下节。保留此前性能和回退证据，不把局部回归通过等同于全部内部验收通过。
 
 ## 缺陷修正实施与验收（2026-10-01）
 

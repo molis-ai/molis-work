@@ -6,11 +6,11 @@
 
 > 归档（2026-10-01，合入后梳理）：判定为**已实现**。创作台 v3 经 #88 合 main 并已验收，#100 页面组合与视觉复查合 main。剩余事项已移到[统一待办清单](../../BACKLOG.md)：BL-055。
 
-状态：2026-09-23 已实现本地数据插件的正式闭环，使用 Host AgentHost 的 Prologue 角色、PluginPlatform 和隔离的 SQLite 私有存储。定向工程与浏览器验证通过；真实模型/Jev 联调和最终用户验收未完成，尚不声明内部完整。当前实现边界与证据见 [Prologue 执行需求](work-items/prologue-runtime/spec.md)。构建过程的可视化协作、规格板 + Jev 零件选择、逐个接通与指着修改见 [看得见的协作构建](work-items/live-collaboration/spec.md)。下文保留完整产品方向；多页面、任意代码、外部分发仍未实现。
+状态：2026-09-23 已实现本地数据插件的正式闭环，使用 Host AgentHost 的 Prologue 角色、PluginPlatform 和隔离的 SQLite 私有存储。定向工程与浏览器验证通过；真实模型/Jev 联调和最终用户验收未完成，尚不声明内部完整。当前实现边界与证据见 [Prologue 执行需求](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/work-items/prologue-runtime/spec.md)。构建过程的可视化协作、规格板 + Jev 零件选择、逐个接通与指着修改见 [看得见的协作构建](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/work-items/live-collaboration/spec.md)。下文保留完整产品方向；多页面、任意代码、外部分发仍未实现。
 
-规划阶段历史：新建 `codex/plugin-builder-plan` 分支并形成方案。本次在隔离分支 `codex/plugin-builder-ui` 落地[高保真演示](ui/README.md)，产品完整范围保持不变。代码核对基线为 `721e13198611e220b91461699c52be0e755b91f6`。本文是本功能的需求与验收依据；实现接缝见 [技术设计](design.md)。方案中的“采用”“需要”表示拟议决定，不表示现有能力。
+规划阶段历史：新建 `codex/plugin-builder-plan` 分支并形成方案。本次在隔离分支 `codex/plugin-builder-ui` 落地[高保真演示](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/ui/README.md)，产品完整范围保持不变。代码核对基线为 `721e13198611e220b91461699c52be0e755b91f6`。本文是本功能的需求与验收依据；实现接缝见 [技术设计](design.md)。方案中的“采用”“需要”表示拟议决定，不表示现有能力。
 
-整页设计扩展与当前验证记录见 [页面组合与视觉复查](work-items/visual-composition/spec.md)：首次生成先让体验阶段重组部件草图并提供代表性使用场景，主线细化、校验绑定与验收后冻结；UI 阶段再组织整页，Jev 在整页上下文内选择控件；保留平台渲染器与功能合同。
+整页设计扩展与当前验证记录见 [页面组合与视觉复查](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/work-items/visual-composition/spec.md)：首次生成先让体验阶段重组部件草图并提供代表性使用场景，主线细化、校验绑定与验收后冻结；UI 阶段再组织整页，Jev 在整页上下文内选择控件；保留平台渲染器与功能合同。
 
 ## 1. 要做成什么
 
@@ -28,7 +28,7 @@
 
 ### 2026-09-22 交互修订 · V3
 
-用户已批准 [视觉基准图](ui/design/approved-comp.png)：“可以，这个路子对了，按这个出高保真”。以下作为当前交互约束，产品完整范围保持不变：
+用户已批准 [视觉基准图](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/ui/design/approved-comp.png)：“可以，这个路子对了，按这个出高保真”。以下作为当前交互约束，产品完整范围保持不变：
 
 - 整体左右分栏：左侧连续呈现协同对话、需求与设计依据、三张方案小样及共享主线，右侧始终为实际插件预览；摄影素材进入真实卡片，不用整张概念图代替页面。
 - 候选前可见需求解析、使用过程、范围与设计依据的摘要；据此产出少量在交互和必要行为上不同的方案。真实模型接入后展示可检查的决策摘要，不暴露内部推理。
@@ -36,7 +36,7 @@
 - 两个 Agent 在画布上表现为具名鼠标：移动到对应元素、执行操作，界面随之更新。功能接通后在相关元素旁打勾；双轨进度条不作为主要反馈。
 - 动画必须对应实际装配或接通状态，未接通仍明确标注。完成判据仍是完整旅程和真实数据试用，不能以动画播完代替。
 
-当前 `ui/` 默认在第 8 步暂停展示已批准的构建现场，可从空画布重播 13 步。模型解析、Jev 选择与 Agent 调度为 Mock，保存、筛选和 CSV 导出是实际本地行为；V3 草稿、使用版本与素材使用独立存储键。有效桌面图、当前实操记录及未验证项见 [演示说明](ui/README.md)。这段描述仅针对 ui/ 演示。正式实现已另行接入 Prologue 与独立插件；真实模型和 Jev 调用仍待本机模型配置后的验证。
+当前 `ui/` 默认在第 8 步暂停展示已批准的构建现场，可从空画布重播 13 步。模型解析、Jev 选择与 Agent 调度为 Mock，保存、筛选和 CSV 导出是实际本地行为；V3 草稿、使用版本与素材使用独立存储键。有效桌面图、当前实操记录及未验证项见 [演示说明](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/plugin-builder/ui/README.md)。这段描述仅针对 ui/ 演示。正式实现已另行接入 Prologue 与独立插件；真实模型和 Jev 调用仍待本机模型配置后的验证。
 
 ## 2. 用户实际如何使用
 

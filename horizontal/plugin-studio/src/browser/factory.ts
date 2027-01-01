@@ -1,4 +1,4 @@
-import { agentRoundOver, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -163,7 +163,7 @@ function studioPage(host: StudioHost): void {
     parts.turns.hidden = turns.length < 2;
     parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live) };
+    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live), live };
     paintReading(parts.head, headView(facts, state));
     paintReading(parts.panel, panelView(facts, state));
     drawSketches(parts.head, facts.plan.plan);
@@ -254,7 +254,7 @@ function studioPage(host: StudioHost): void {
   async function stop(one: Open): Promise<void> {
     const facts = one.facts, latest = facts && latestRound(facts, one.following.live);
     if (!latest) return;
-    await call("session.control", { build_uuid: one.id, run_id: latest.ref.run_id, control: { kind: agentRoundOver(latest) ? "stop-waiting" : "stop" } });
+    await call("session.control", { build_uuid: one.id, run_id: latest.ref.run_id, control: { kind: "stop" } });
     await refresh();
   }
   async function answer(one: Open, question: AskedQuestion, given: { readonly text?: string; readonly answers?: unknown }): Promise<string | null> {

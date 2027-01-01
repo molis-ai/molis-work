@@ -15,7 +15,7 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
   }
 
   [data-form-stage-workspace], .form-fill-sheet {
-    --form-inset: max(24px, (100% - var(--measure-form, 760px)) / 2);
+    --form-inset: var(--mw-form-insets, max(24px, (100% - var(--measure-form, 760px)) / 2));
     --form-number: 34px;
     --form-space: 20px;
     --form-rule: inset 0 -1px var(--hairline, var(--line));
@@ -36,7 +36,7 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
   [data-form-stage-workspace]:not([data-view=preview]) [data-form-progress],
   [data-form-stage-workspace][data-view=preview] :is([data-form-publish], [data-form-fill]),
   [data-form-stage-workspace]:not([data-view=results]) :is([data-form-import], [data-form-export-csv]) { display: none; }
-  .form-status-note { flex: none; margin: 4px var(--form-inset) 8px; font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+  .form-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--form-inset); font-size: 13px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
   .form-status-note.is-error { color: var(--red); }
   .form-workspace {
     display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
@@ -227,7 +227,7 @@ export const FORM_STYLES = `${RECORD_LIST_STYLES}
     box-sizing: border-box; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; border: 0; overflow: auto;
     padding: 0; background: var(--paper); color: var(--ink); container: form-fill / inline-size;
   }
-  .form-fill-sheet { display: grid; gap: 0; box-sizing: border-box; padding: 14px var(--form-inset) 40px; margin: 0 auto; }
+  .form-fill-sheet { display: grid; gap: 0; box-sizing: border-box; padding-block: 14px 40px; padding-inline: var(--form-inset); margin: 0 auto; }
   .form-fill-sheet > h1 { margin: 64px 0 8px; }
   .form-fill-sheet > * { min-width: 0; }
   .form-fill-kicker, .form-fill-lede { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }

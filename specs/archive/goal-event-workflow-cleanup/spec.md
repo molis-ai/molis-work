@@ -1,8 +1,8 @@
 # Goal 事件工作流收敛
 
-状态：执行完成，主验收通过，2026-09-11；验收见[acceptance.md](acceptance.md)。完成等级：4（内部完整）。基线 `8d2abd3`；分支 `feature/goal-event-workflow-cleanup`。
+状态：执行完成，主验收通过，2026-09-11；验收见[acceptance.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/goal-event-workflow-cleanup/acceptance.md)。完成等级：4（内部完整）。基线 `8d2abd3`；分支 `feature/goal-event-workflow-cleanup`。
 
-用户要求处理 [新流程逻辑审查](../goal-timeline-redesign/new-flow-audit.md) F1–F9；不以旧逻辑兼容作为保留理由，优先新流程干净、MCP 简洁、使用清楚。此要求替代上一轮保留 legacy_claim_run 作为正常 Runtime 路径的边界。生产实施继续使用直接 Grok CLI `grok-4.6 / xhigh / no-subagents`；主 Session 管需求、复现与验收，一个 writer 串行推进。
+用户要求处理 [新流程逻辑审查](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/goal-timeline-redesign/new-flow-audit.md) F1–F9；不以旧逻辑兼容作为保留理由，优先新流程干净、MCP 简洁、使用清楚。此要求替代上一轮保留 legacy_claim_run 作为正常 Runtime 路径的边界。生产实施继续使用直接 Grok CLI `grok-4.6 / xhigh / no-subagents`；主 Session 管需求、复现与验收，一个 writer 串行推进。
 
 ## 用户结果与边界
 

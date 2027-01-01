@@ -102,8 +102,8 @@ ${waysInColumn(".as-work[data-beside]")}
 .as-work[data-beside] .as-talk{padding-top:24px}
 /* What it is, small, at the left of what there is to say of it. */
 .as-row>h2{display:flex;align-items:baseline;justify-content:space-between;gap:9px;margin-bottom:6px;color:var(--muted);font-size:13px;font-weight:400;letter-spacing:.03em}
-.as-work[data-stage=pick]:not([data-beside]) :is(.as-thread,.as-panel){--small:168px}
-.as-work[data-stage=pick]:not([data-beside]) :is(.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:calc(var(--small) + 32px);max-width:680px}
+.as-work[data-stage=pick]:not([data-beside]) :is(.as-head,.as-thread,.as-panel){--small:168px}
+.as-work[data-stage=pick]:not([data-beside]) :is(.as-head>.as-look,.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:calc(var(--small) + 32px);max-width:680px}
 .as-work[data-stage=pick]:not([data-beside]) .as-row{display:grid;grid-template-columns:var(--small) minmax(0,680px);column-gap:32px;align-items:baseline}.as-work[data-stage=pick]:not([data-beside]) .as-row>h2{justify-content:flex-end;margin:0;text-align:end;text-wrap:balance}
 .as-head>:is([data-sheet],[data-pad]):empty{display:none}
 .as-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -158,7 +158,7 @@ ${waysInColumn(".as-work[data-beside]")}
 .as-start{--axis:minmax(0,1fr);padding-inline:18px}.as-start>:is(h1,.as-note){grid-column:1}.as-start h1{font-size:27px}.as-settings{padding-inline:16px}.as-start .as-credit{grid-template-columns:minmax(0,1fr);row-gap:1px}.as-credit__small{justify-self:start;text-align:start}.as-name{font-size:20px}.as-drafts h2{margin-inline-start:0}
 .as-pair{grid-template-columns:18px minmax(0,1fr);gap:1px 6px}.as-pair .as-was{grid-column:1/-1;font-size:13px}.as-pair--head{display:none}
 ${waysInColumn(".as-work")}
-.as-work[data-stage=pick]:not([data-beside]) .as-row{display:block}.as-work[data-stage=pick]:not([data-beside]) .as-row>h2{justify-content:flex-start;margin-bottom:6px;text-align:start}.as-work[data-stage=pick]:not([data-beside]) :is(.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:0}
+.as-work[data-stage=pick]:not([data-beside]) .as-row{display:block}.as-work[data-stage=pick]:not([data-beside]) .as-row>h2{justify-content:flex-start;margin-bottom:6px;text-align:start}.as-work[data-stage=pick]:not([data-beside]) :is(.as-head>.as-look,.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:0}
 .as-lead,.as-work[data-stage=make] .as-head>.as-now{font-size:21px}
 .as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work>.as-sash{display:none}
 .as-bar{display:flex;gap:6px;padding-inline-end:48px}.as-bar__talk{flex:1;padding-inline-end:0}.as-bar__tool{padding:0}.as-work[data-beside] .as-sides{display:flex}

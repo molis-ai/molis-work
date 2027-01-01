@@ -145,7 +145,12 @@ function loadClient(): Promise<FeedClient> {
 /** The page's words stay their keys, so an assertion names which sentence was said and not how it reads. */
 const words = { text: (key: string, args?: Record<string, unknown>) => args ? key + " " + JSON.stringify(args) : key };
 
-async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { capability_id: string }, input: unknown) => Promise<unknown> = async () => ({})) {
+async function feedPage(
+  t: TestContext,
+  controls: Node[],
+  invokeAction: (ref: { capability_id: string }, input: unknown) => Promise<unknown> = async () => ({}),
+  actionAvailability: (ref: { capability_id: string }) => Promise<{ available: boolean; code?: string }> = async () => ({ available: true }),
+) {
   const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
   const reads = { count: 0 };
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
@@ -191,7 +196,7 @@ async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { 
     route: (path: string) => path, pluginRoute: (path: string) => path, mount: { surface: "workbench" }, placeKey: "tab-1", search: "",
     showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: () => {}, openItem: () => {}, openPlugin: () => {}, recordSelected: (...record: string[]) => void named.push(record),
     connectionSlot: async () => null, connectionNeed: () => need.promise, confirm: async () => true,
-    invokeAction, actionAvailability: async () => ({ available: true }),
+    invokeAction, actionAvailability,
   };
   (await loadClient())(host);
   await settle();
@@ -427,4 +432,88 @@ test("a source opened from a notification, the search or the running panel is ch
   await open("feeditem-1");
   assert.equal(page.root.dataset.selectedSource, "all");
   assert.equal(page.named.length, 1);
+});
+
+test("P2-11 natural-mode preview does not check dead functions.authoring.preview availability", async t => {
+  const natural = new Node("button", { "data-feed-rule-mode": "natural" }), preview = new Node("button", { "data-feed-rule-preview-run": "" });
+  const field = new Node("textarea", { "data-feed-rule-instructions": "" });
+  const result = new Node("section", { "data-feed-rule-preview": "" });
+  const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, result]);
+  const checked: string[] = [];
+  const page = await feedPage(
+    t,
+    [new Node("section", { "data-feed-out-rules": "source-1" }, [editor])],
+    async () => ({ function: { id: "r1", function_key: "refunds" } }),
+    async ({ capability_id }) => {
+      checked.push(capability_id);
+      return { available: capability_id !== "functions.authoring.preview", code: "actions.unavailable" };
+    },
+  );
+  await page.click(natural); field.value = "Match refund requests";
+  await page.click(preview);
+  page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "Refund #1" }] });
+  await settle();
+  page.underWay("POST", "/out-rules/preview-judgment").answer({ status: "ok", suggested_behavior_ids: ["inbox.admit"] });
+  await settle();
+  assert.equal(checked.includes("functions.authoring.preview"), false, "preview never checks dead functions.authoring.preview");
+  assert.equal(result.querySelector("[data-match]")?.dataset.match, "true");
+});
+
+test("P2-11 createdSourceId stays escapable via back/close, clears on delete, and clears on 404 schedule failure", async t => {
+  const back = new Node("button", { "data-feed-setup-back": "" });
+  const close = new Node("button", { "data-feed-sources-close": "" });
+  const addToggle = new Node("button", { "data-feed-add-toggle": "" });
+  const register = new Node("button", { "data-feed-source-register": "web_query" });
+  const name = new Node("input", { "data-feed-add-name": "" });
+  const query = new Node("input", { "data-feed-source-value": "web_query" });
+  const setupPanel = new Node("div", { "data-feed-setup-kind": "web_query" }, [query]);
+  const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["manual", "60"], "60", "manual");
+  const addError = new Node("p", { "data-feed-add-error": "" });
+  const form = new FormNode("form", { "data-feed-add-form": "" }, [register, name, setupPanel, frequency, addError]);
+  const del = new Node("button", { "data-source-delete": "keep_local_history", "data-source-id": "src-del" });
+  const choices = new Node("section", { "data-feed-source-choices": "" });
+  const setup = new Node("section", { "data-feed-source-setup": "" }, [back, form]);
+  const dialog = new Node("section", { "data-feed-sources-dialog": "", "data-setup-kind": "web_query" }, [close, choices, setup]);
+  let resets = 0;
+  form.reset = () => { resets += 1; query.value = ""; name.value = ""; };
+  const page = await feedPage(t, [addToggle, del, dialog]);
+
+  // 1. After schedule save fails, back stays visible and clicking it clears createdSourceId and returns to choose.
+  query.value = "first query";
+  await page.submit(form);
+  page.underWay("POST", "/sources").answer({ source: { source_id: "src-1" } });
+  await settle();
+  page.underWay("PUT", "/sources/src-1/schedule").refuse(Object.assign(new Error("temporary 500"), { status: 500 }));
+  await settle();
+  assert.equal(form.dataset.createdSourceId, "src-1");
+  assert.equal(back.hidden, false, "back button stays visible so user can exit createdSourceId state");
+  assert.equal(name.disabled, true);
+  assert.equal(query.disabled, true);
+  await page.click(back);
+  assert.equal(form.dataset.createdSourceId, undefined, "going back clears createdSourceId");
+  assert.equal(choices.hidden, false, "dialog returns to source choices");
+  assert.equal(resets, 1);
+
+  // 2. Deleting a source that matches createdSourceId clears createdSourceId.
+  form.dataset.createdSourceId = "src-del";
+  await page.click(del);
+  page.underWay("DELETE", "/sources/src-del").answer({});
+  await settle();
+  assert.equal(form.dataset.createdSourceId, undefined, "deleting the created source clears createdSourceId");
+
+  // 3. A 404 when retrying saveSchedule clears createdSourceId and re-enables inputs.
+  query.value = "gone query";
+  await page.submit(form);
+  page.underWay("POST", "/sources").answer({ source: { source_id: "src-404" } });
+  await settle();
+  page.underWay("PUT", "/sources/src-404/schedule").refuse(Object.assign(new Error("temporary 500"), { status: 500 }));
+  await settle();
+  assert.equal(form.dataset.createdSourceId, "src-404");
+  await page.submit(form);
+  page.underWay("PUT", "/sources/src-404/schedule").refuse(Object.assign(new Error("Not found"), { status: 404 }));
+  await settle();
+  assert.equal(form.dataset.createdSourceId, undefined, "404 schedule failure clears createdSourceId");
+  assert.equal(name.disabled, false, "name input is unlocked after 404");
+  assert.equal(query.disabled, false, "detail input is unlocked after 404");
+  assert.equal(register.textContent, "feed.sources.add-source", "button returns to Add source");
 });

@@ -1021,8 +1021,8 @@ stateDiagram-v2
 | [系统级个人工作助理需求说明](../system-assistant/spec.md)；`feature/system-assistant` 分支上的 `specs/archive/system-assistant/spec.md` 与 `implementation.md` | 助理的通用要求；10.1 的能力现状；写入逐次确认的授权规则；Character 只限项目工作；Skill 没接通；提醒与定时跟进 |
 | [Onboarding：来源清单、OAuth 与有内容的项目](../molis-work-context-onboarding/spec.md) | Onboarding 现状：一轮一个项目建议；没有模型时的路径；中断恢复；采用时不重复创建 |
 | `apps/local-host/src/context-onboarding-service.ts` 的概览生成要求 | “下一步最多 3 项，并标明是建议” |
-| [Jelly 插件](../jelly-plugin/spec.md)、[对照矩阵](../jelly-plugin/parity.md) | Jelly 已有可完成的日历任务，以及“拆解并安排” |
+| [Jelly 插件](../jelly-plugin/spec.md)、[对照矩阵](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/jelly-plugin/parity.md) | Jelly 已有可完成的日历任务，以及“拆解并安排” |
 | [Inbox／Feed 拆分](../inbox-feed-plugin-split/spec.md)、[Inbox 插件说明](../../../plugins/native/inbox/README.md) | Inbox 管注意力，Feed 是事实流，二者各有处理状态 |
 | [Schedule 插件说明](../../../plugins/native/schedule/README.md) | 本地服务没开时闹钟不响 |
-| [Onboarding 设计方案](../../../docs/design/molis-work-onboarding/proposal.md) | 旧邮件的“请周五回复”不能直接变成今天的待办 |
-| [界面改版共识](../../../docs/design/ui-renewal-2026-09-21/design-consensus.md)、[首页开页](../home-open-page/spec.md) | 不把所有信息都变成待办；说明理由，不堆数字 |
+| [Onboarding 设计方案](../../../docs/design/archive/molis-work-onboarding/proposal.md) | 旧邮件的“请周五回复”不能直接变成今天的待办 |
+| [界面改版共识](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/ui-renewal-2026-09-21/design-consensus.md)、[首页开页](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/home-open-page/spec.md) | 不把所有信息都变成待办；说明理由，不堆数字 |

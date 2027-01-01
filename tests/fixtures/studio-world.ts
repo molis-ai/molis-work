@@ -58,7 +58,7 @@ export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise
 
 /** What the rest of Molis Work offers here: one action, and one service a plugin can ask for. */
 export const STUDIO_CATALOG: StudioCatalogPort = {
-  offers: async () => [], elsewhere: () => [], made: () => ({ pages: [], does: [], offers: [], reasons: {} }),
+  offers: async () => [], elsewhere: () => [], made: () => ({ pages: [], does: [], offers: [], reasons: {}, titles: {} }),
   actions: async () => [{ capability_id: "todo.create", provider_id: "todo", provider: "Todos", title: "Add a todo", description: "Adds one todo.", effect: "local_write", available: true, input_schema: { type: "object", properties: { title: { type: "string" } } } }],
   permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined,
 };
@@ -101,7 +101,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     running: ref => sandboxes.get(keyOf(ref)) ?? null,
     instance: ref => sandboxes.has(keyOf(ref)) ? keyOf(ref) : null,
     observePage: async () => { throw new Error("Unexpected page check"); },
-    reopen: async ref => sandboxes.has(keyOf(ref)),
+    reopen: async () => null,
     clear: async build_uuid => { for (const key of [...sandboxes.keys()]) if (key.startsWith(build_uuid)) { cleared.push(key); sandboxes.delete(key); } },
   };
   const attachments = pluginStudioAttachments(home);

@@ -6,6 +6,7 @@ import { partitionReachesPlugin, pluginReachDirectory, type PluginDeclaration } 
 import { everyShippedPluginWithoutCatalog, fixtureDeclarationsFor, pluginCatalogFor } from "./home-side.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import { pluginStopReason } from "./partition-plugin-scope.js";
+import { DISABLED_IN_PROJECT, pluginOffHere, pluginsHeldBack } from "./plugin-install-records.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -152,12 +153,14 @@ const projectReachCache = new WeakMap<object, Map<string, { stamp: string; value
 
 /** Assembly, installed packages and action discovery use the same membership, only while its live catalog stamp agrees. */
 export function projectMembership(catalog: ReachCatalog, projectId: string): ProjectMembership | null {
-  const before = catalog.catalogDataStamp?.();
+  // What the Home holds back here is no change of the catalog's.
+  const stampNow = () => { const stamp = catalog.catalogDataStamp?.(); return stamp == null || catalog.homeDirectory === undefined ? stamp : [stamp, ...pluginsHeldBack(catalog.homeDirectory, projectId)].join(" "); };
+  const before = stampNow();
   const cached = projectReachCache.get(catalog)?.get(projectId);
   if (cached && cached.stamp === before) return cached.value;
   const value = readProjectMembership(catalog, projectId);
   // A catalog inside a transaction has no stamp and must always be read directly.
-  if (before != null && catalog.catalogDataStamp?.() === before) {
+  if (before != null && stampNow() === before) {
     let entries = projectReachCache.get(catalog);
     if (!entries) projectReachCache.set(catalog, entries = new Map());
     entries.set(projectId, { stamp: before, value });
@@ -214,14 +217,12 @@ export function projectPluginJudge(catalog: ReachCatalog, projectId: string, hom
   };
 }
 
-const DISABLED_IN_PROJECT: ActionAvailability = { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled in this project", text_key: "common.error.plugin-disabled" };
-
 /** Installation failures belong to the runtime. Only a project membership refusal is reported as a project switch. */
 export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, homeDirectory: string) {
   const projectPolicy = (projectId: string) => withCatalog({ homeDirectory }, catalog => {
     const judge = projectReachState(catalog, projectId, homeDirectory);
     return ({ provider }: Pick<ActionView, "provider">): ActionAvailability =>
-      provider.plugin_id && judge(provider.plugin_id) === "outside" ? DISABLED_IN_PROJECT : { available: true };
+      provider.plugin_id && judge(provider.plugin_id) === "outside" ? pluginOffHere(homeDirectory, projectId, provider.plugin_id) : { available: true };
   });
   const homePolicy = () => {
     let directory: ReadonlyMap<string, PluginDeclaration> | undefined;

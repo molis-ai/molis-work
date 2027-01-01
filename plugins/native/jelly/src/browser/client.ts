@@ -582,7 +582,7 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
         signal: AbortSignal.any([host.scope.signal, life.signal]), timeElsewhere: true,
         preview: proposed => repeatPreview(draft, proposed),
         onChange: () => { const done = view.querySelector<HTMLButtonElement>('[data-jelly-act="repeat-done"]'); if (done) done.disabled = !editor?.usable(); },
-        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }) } : {}),
+        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }, { readOnly: true }) } : {}),
       });
     },
     close(outcome: "back" | "done" | "stop"): void {

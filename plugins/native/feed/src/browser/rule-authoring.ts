@@ -28,9 +28,9 @@ export function feedRules(page: FeedPage) {
   };
   const status = (section: HTMLElement, message: unknown) => { const node = q("[data-feed-rule-status]", section); if (!node) return; node.hidden = !message; node.dataset.error = String(Boolean(message) && typeof message !== "string"); if (typeof message === "string") node.textContent = message; else molisWorkRequest.show(node, message); };
   const mode = (section: HTMLElement, next: string) => { section.dataset.ruleMode = next; all("[data-feed-rule-mode]", section).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.feedRuleMode === next))); all("[data-feed-rule-field]", section).forEach(field => field.hidden = field.dataset.feedRuleField !== next); };
-  const authoring = (name: "list" | "get" | "create" | "update" | "preview") => ({ capability_id: "functions.authoring." + name, provider_id: "system.functions" });
+  const authoring = (name: "list" | "get" | "create" | "update") => ({ capability_id: "functions.authoring." + name, provider_id: "system.functions" });
   // Neither of these asks whether the person is still here: saving a rule is a write and runs to its end. A preview asks after each.
-  const requireAuthoring = async (name: "preview" | "update") => {
+  const requireAuthoring = async (name: "update") => {
     const available = await host.actionAvailability(authoring(name));
     if (!available.available) {
       const details = available as { code?: string; reason?: string; text_key?: string; text_args?: TextArgs };
@@ -175,7 +175,7 @@ export function feedRules(page: FeedPage) {
         const result = await page.api<Preview>("/out-rules/preview", "POST", { source_id: section.dataset.feedOutRules, contains: rule.contains }); check();
         if (!result.samples.length) throw new Error(uiText.text("feed.rule-authoring.no-messages-preview-yet-pull-source-then-try"));
         if (rule.mode === "natural") {
-          await requireAuthoring("preview"); check(); await ensureDraft(section, rule); check();
+          await ensureDraft(section, rule); check();
         }
         const output = q("[data-feed-rule-preview]", section), rows: Array<{ title: string; matched: boolean; review: boolean }> = [];
         for (const sample of result.samples) {

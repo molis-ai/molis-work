@@ -844,7 +844,7 @@ test("CUI-27 the same step ID on another board cannot inherit files or commands 
   const thread = Object.assign(new MiniElement(), { before: (...nodes: MiniElement[]) => panel.append(...nodes) });
   panel.append(head, thread);
   const document = { documentElement: { lang: "en" }, activeElement: null, createElement: (tag: string) => new MiniElement(tag) };
-  const globals = { document, window: {} };
+  const globals = { document, window: {}, AbortController };
   runInNewContext(pageTextScript("en"), globals);
   const { taskRecords } = assistantModule("task-records", globals);
   const sessionFor = (id: string) => ({

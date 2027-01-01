@@ -6,6 +6,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { copySqliteInUse, ensureStorageSpace, ownerFilesBase, pluginLibraryFile, readStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionPluginScope } from "../partition-plugin-scope.js";
+import { pluginsHeldBack } from "../plugin-install-records.js";
 import { type InstalledPlugin, type SpaceKept, spacesKept } from "../plugin-rows.js";
 import { copyPersonSettings } from "../person-settings/index.js";
 
@@ -13,8 +14,8 @@ import { copyPersonSettings } from "../person-settings/index.js";
 // temporary folder, with what one plugin keeps in one space of the person's and nothing else of theirs. It is laid out as a Home is, so what
 // opens a library, a file, a setting or a due entry of an installed plugin opens it here too, and finds only the copy.
 
-/** A space in which the plugin keeps something. */
-export type CopiedSpace = Pick<SpaceKept, "partition_id" | "name">;
+/** A space in which the plugin keeps something. `held_back`: it does not run there for now (`pluginsHeldBack`). */
+export type CopiedSpace = Pick<SpaceKept, "partition_id" | "name"> & { readonly held_back?: true };
 
 export interface PluginCopy {
   readonly home: string;
@@ -31,7 +32,8 @@ export class NoRoomForCopy extends Error { constructor(readonly short: number) {
 const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 /** The spaces a version is tried for. One in the recycle bin is left as it is until it is taken out. */
-export const spacesCopied = (home: string, plugin: InstalledPlugin): CopiedSpace[] => spacesKept(home, plugin).flatMap(({ partition_id, name, recycled }) => recycled ? [] : [{ partition_id, name }]);
+export const spacesCopied = (home: string, plugin: InstalledPlugin): CopiedSpace[] => spacesKept(home, plugin).flatMap(({ partition_id, name, recycled }) => recycled ? []
+  : [{ partition_id, name, ...(pluginsHeldBack(home, partition_id).has(plugin.plugin_uuid) ? { held_back: true as const } : {}) }]);
 
 /** Every file of a folder of the plugin's. Only files and folders are taken: a link leads out of what is the plugin's. */
 function* filesUnder(folder: string, below = ""): Generator<string> {

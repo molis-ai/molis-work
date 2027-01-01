@@ -23,10 +23,10 @@
 
 | 工作项 | 主责 | 边界与依赖 |
 | --- | --- | --- |
-| [个人助理](work-items/personal-assistant/spec.md) | 工作上下文关联、触发、建议、打扰策略、反馈与用户偏好 | 使用 Connector 数据和既有动作；消费复用服务返回的历史成果，不负责成果存储或再造方法库 |
-| [成果与方法复用](work-items/work-reuse/spec.md) | 合适成果发现、时效与适用性、方法确认/维护、下一次任务使用与收益验证 | 沿用 Artifact 与 Alchemist 已有模式；不实现全局建议队列、提醒或个人画像；向助理提供候选与证据 |
-| [跨端与团队](work-items/cross-device-team/spec.md) | Server、设备配对、成员权限、共享进度、断线接续和可迁移工作资产 | 以已有项目/Artifact/动作语义为边界；不复制模型运行时或共享私人 Connector 凭据 |
-| [现有 AI 统一至 Prologue](work-items/prologue-convergence/spec.md) | 迁移旧推理入口，实施共享推理端口与SDK必要扩展，保持现有业务行为 | 已明确移交inference适配/resolver及既有Runtime装配；原动作owner保留Action权限/Character/Workflow和project-host生命周期，不另建Runtime |
+| [个人助理](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/bp-delivery-parallel/work-items/personal-assistant/spec.md) | 工作上下文关联、触发、建议、打扰策略、反馈与用户偏好 | 使用 Connector 数据和既有动作；消费复用服务返回的历史成果，不负责成果存储或再造方法库 |
+| [成果与方法复用](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/bp-delivery-parallel/work-items/work-reuse/spec.md) | 合适成果发现、时效与适用性、方法确认/维护、下一次任务使用与收益验证 | 沿用 Artifact 与 Alchemist 已有模式；不实现全局建议队列、提醒或个人画像；向助理提供候选与证据 |
+| [跨端与团队](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/bp-delivery-parallel/work-items/cross-device-team/spec.md) | Server、设备配对、成员权限、共享进度、断线接续和可迁移工作资产 | 以已有项目/Artifact/动作语义为边界；不复制模型运行时或共享私人 Connector 凭据 |
+| [现有 AI 统一至 Prologue](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/bp-delivery-parallel/work-items/prologue-convergence/spec.md) | 迁移旧推理入口，实施共享推理端口与SDK必要扩展，保持现有业务行为 | 已明确移交inference适配/resolver及既有Runtime装配；原动作owner保留Action权限/Character/Workflow和project-host生命周期，不另建Runtime |
 
 原动作任务继续唯一负责动作定义/发现/权限/执行、Agent 和 Character 工具统一，以及工作流映射/中断恢复。原 Connector 任务负责连接、授权、取数与真实调用。原 Builder 任务负责插件生成、沙箱和 Cognia 2。原体验与 Onboarding 任务负责共同工作台入口和渐进委托的用户旅程。
 

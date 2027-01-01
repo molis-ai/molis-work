@@ -754,6 +754,7 @@ class StudioSandbox implements StudioSandboxPort {
   }
   #spaceNot(draft: SandboxDraftRef, problems: readonly StudioSandboxProblem[], short?: number): StudioSpacePreview {
     return { ...failedSandboxPreview(draft, problems), beside: [], ...(short === undefined ? {} : { short }), ...(this.#space ? { space_name: this.#space.space.name, stands: true } : {}) };
+  }
 
   /** Each is found out on a copy. What could not be, for want of room or of time, is not said: nobody waits long for the sheet, and it can be kept either way. */
   async shutOut(pluginUuid: string, signal: AbortSignal): Promise<readonly string[]> {

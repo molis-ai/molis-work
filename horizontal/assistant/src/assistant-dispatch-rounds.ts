@@ -378,7 +378,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
-          : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" || intent?.given ? { queued: "leave" as const } : {}),
+          : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
         { ...authority, ...intent?.folder?.authority, ...(agentWork ? { work: agentWork } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => true } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),

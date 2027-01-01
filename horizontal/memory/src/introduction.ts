@@ -6,7 +6,7 @@ import { keepGuess } from "./patterns.js";
 import type { MemoryCaller } from "./support.js";
 
 /**
- * What the person said of themselves when they first met the Assistant, kept whole because no model was there to sort it (117-6, decision 154 ②).
+ * What the person said of themselves when they first met the Assistant, kept whole because no model was there to sort it (117-6, decision 157 ②).
  * The first night there is one, it becomes a note for each thing said. The whole stays, switched off, so nothing they wrote is lost.
  */
 const PROFILE = "introduction", WAITING = "waiting";

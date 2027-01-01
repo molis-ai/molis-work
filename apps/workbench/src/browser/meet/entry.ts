@@ -38,7 +38,7 @@ const SUGGESTED = ["workbench.meet.suggested-1", "workbench.meet.suggested-2", "
 const today = () => { const now = new Date(); return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); };
 
 /**
- * The first meeting (117-6, decision 154): seven acts on one plain ground. The caret at the end of the opening is the Assistant. It is given a
+ * The first meeting (117-6, decision 157): seven acts on one plain ground. The caret at the end of the opening is the Assistant. It is given a
  * name, stands up, learns how to talk, then asks who the person is. Nothing here waits for an animation, every act can be passed over, and what
  * each act settled is kept as it is left, so a closed window goes on from the first act without an answer.
  */

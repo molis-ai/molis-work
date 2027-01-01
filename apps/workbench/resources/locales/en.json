@@ -260,6 +260,13 @@
       }
     },
     "workbench.assistant-reading.hide-changes": "Hide changes",
+    "workbench.assistant-reading.files-more": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{names} and others, {n} file in all",
+        "other": "{names} and others, {n} files in all"
+      }
+    },
     "workbench.assistant-reading.changes-failed": "Couldn’t load changes. Select “See changes” to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
     "workbench.assistant-reading.held-by": "Stopped by “{name}”: {said}",
@@ -2206,7 +2213,7 @@
     "workbench.memory.error.card-missing": "This card couldn’t be found. It may have been deleted.",
     "workbench.memory.error.card-name": "Enter a card name first.",
     "workbench.memory.error.card-words": "Keep the name and each description on a single line.",
-    "workbench.memory.error.incognito": "Incognito is on, so this wasn’t added to memory. To save it, turn off incognito and ask again.",
+    "workbench.memory.error.incognito": "Messages sent in incognito mode aren’t added to long-term memory. To save this, ask again with incognito off.",
     "workbench.memory.error.skip-follows": "This task came from a conversation that leaves this memory out. To use it here, first bring it back in the original conversation.",
     "workbench.memory.error.incognito-follows": "This task came from a conversation in incognito mode. To save memories here, first turn off incognito in the original conversation.",
     "workbench.plugin-vcs.error.call-ended": "This operation has ended and can’t continue.",
@@ -4058,14 +4065,13 @@
     "workbench.personal-access.allow": "Always allow",
     "workbench.personal-access.could-not-save": "Couldn’t save your choice. Please try again.",
     "workbench.first-run.title": "Ready to start a project?",
-    "workbench.first-run.why": "Bring in your existing materials and turn them into an organized project in a few steps.",
+    "workbench.first-run.why": "Describe what you want to do or start from a template.",
     "workbench.first-run.start": "Get started",
     "workbench.first-run.resume-title": "Setup is incomplete",
     "workbench.first-run.resume-named": "Finish setting up “{title}”",
     "workbench.first-run.resume-why": "Your progress has been saved.",
     "workbench.first-run.resume-ready-why": "Review the project settings before creating the project.",
     "workbench.first-run.resume": "Continue setup",
-    "workbench.first-run.own": "Create project manually",
     "workbench.first-run.later": "Not now",
     "workbench.jot.placeholder": "Quick note — press Enter to save",
     "workbench.jot.label": "Quick note",
@@ -5646,11 +5652,11 @@
     "workbench.agent-review.deck-title": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} item from this turn needs your decision",
-        "other": "{n} items from this turn need your decision"
+        "one": "Review {n} card",
+        "other": "Review {n} cards"
       }
     },
-    "workbench.agent-review.deck-chosen": "{n} chosen",
+    "workbench.agent-review.deck-chosen": "{n} answered",
     "workbench.agent-review.deck-collapse": "Collapse",
     "workbench.agent-review.deck-expand": "Expand",
     "workbench.agent-review.deck-in-project": "In the project folder",
@@ -5735,11 +5741,11 @@
     "workbench.agent-review.deck-other-send": "Skip and send this note to the AI",
     "workbench.agent-review.deck-later": "Decide later",
     "workbench.agent-review.deck-later-title": "Leave this item pending for now",
-    "workbench.agent-review.deck-prev": "Previous item",
-    "workbench.agent-review.deck-next": "Next item",
+    "workbench.agent-review.deck-prev": "Previous page",
+    "workbench.agent-review.deck-next": "Next page",
     "workbench.agent-review.deck-page": "{i} of {n}",
-    "workbench.agent-review.deck-pager": "Browse pending items",
-    "workbench.agent-review.deck-pip": "Item {i}: {state}",
+    "workbench.agent-review.deck-pager": "Browse review cards",
+    "workbench.agent-review.deck-pip": "Card {i}: {state}",
     "workbench.agent-review.deck-state-none": "Not chosen",
     "workbench.agent-review.deck-quote": "“{text}”",
     "workbench.agent-review.deck-state-approve": "Approve",
@@ -5787,8 +5793,8 @@
     "workbench.agent-review.deck-returned": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} item wasn’t submitted. Review the returned card.",
-        "other": "{n} items weren’t submitted. Review the returned cards."
+        "one": "{n} item wasn’t submitted. Review it again.",
+        "other": "{n} items weren’t submitted. Review them again."
       }
     },
     "workbench.agent-review.deck-returned-changed": "This item changed, so your earlier choice wasn’t applied to the new version. Review it again.",
@@ -10835,7 +10841,7 @@
     "workbench.settings-assistant.plugin-integration-diagnostics": "Plugin integration diagnostics",
     "workbench.settings-assistant.read": "Read",
     "workbench.settings-assistant.readable-objects": "readable objects: {kinds}",
-    "workbench.settings-assistant.reads-used-directly-each-change-asks-confirm-its": "Reads run directly. Undoable changes run directly and can be undone anytime. Other changes ask you to confirm what they do, and irreversible ones always require confirmation.",
+    "workbench.settings-assistant.reads-used-directly-each-change-asks-confirm-its": "Reads run directly. Undoable changes run directly and can be undone anytime. Files in read-write folders are changed directly and listed under the reply. Other changes ask you to confirm what they do, and irreversible ones always require confirmation.",
     "workbench.settings-assistant.remove": "Remove",
     "workbench.settings-assistant.result-links": "Result links",
     "workbench.settings-assistant.scope": "Scope",
@@ -13652,9 +13658,10 @@
     },
     "workbench.settings-work-records.st-kept": "Retention period sufficient",
     "workbench.settings-work-records.st-will-lose": "Retention period too short",
-    "workbench.settings-work-records.period-warning": "Keeping only the last {days} days may delete older records.",
+    "workbench.settings-work-records.period-warning": "Keep work records for {days} days?",
+    "workbench.settings-work-records.period-scope": "Cleanup starts immediately and covers expired work records in all projects and outside projects. Deleted records can’t be recovered. Records protected for evaluation, original content and saved briefs are kept.",
     "workbench.settings-work-records.period-cancel": "Keep current setting",
-    "workbench.settings-work-records.period-apply": "Change to {days} days",
+    "workbench.settings-work-records.period-apply": "Apply and clean up",
     "workbench.settings-work-records.clean-done-title": {
       "plural_arg": "count",
       "forms": {
@@ -14542,8 +14549,8 @@
     "workbench.settings-help.memory.how": "Browse memories by category and card. Open any memory to edit or forget it; you have up to one minute to undo.",
     "workbench.settings-help.memory.scope": "Each memory shows where it is available: everywhere, My Workbench only, or selected projects. Unselected spaces cannot read it.",
     "workbench.settings-help.work-records.title": "Work records",
-    "workbench.settings-help.work-records.what": "Review recent Assistant and plugin activity, including Skills and sources used, and manage retention periods.",
-    "workbench.settings-help.work-records.how": "Filter by time or kind to trace tasks; shorter retention clears older records.",
+    "workbench.settings-help.work-records.what": "See what’s recorded and how much space it takes, and set how long to keep records.",
+    "workbench.settings-help.work-records.how": "Check for gaps by source under Coverage and gaps. For manual cleanup, choose a date range and record types to see the estimated count and size before confirming.",
     "workbench.settings-help.work-records.scope": "Work records stay on this device and may include action summaries, references, and protected evidence records. Private external text is never copied into the full-text index.",
     "workbench.settings-help.connectors.title": "External connections",
     "workbench.settings-help.connectors.what": "Connect external email, code, or document accounts and choose the web search source for the Assistant and plugins.",

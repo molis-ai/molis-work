@@ -24,7 +24,7 @@ import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { awaitPluginStopHook, type HostPluginDefinition, type PluginStopExecution } from "./installed-code-definition.js";
 import { forgetInstallationAttachments } from "@molis-ai/molis-work-service-materials";
 import { observationPluginDataCleared } from "./observation-host.js";
-import { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
+import { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetObjectChanges, forgetPartitionAttentionHandling, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { type InstallHolders, type InstallScope, pluginHeldElsewhereExcluding, readHolders, sameInstallScope } from "./plugin-callers.js";
@@ -84,6 +84,7 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
     forgetAttentionHandlingEverywhere(home, record.plugin_id);
   }
   const installedElsewhere = installedElsewhereExcluding(holders, record.install_id, excludeScopes);
+  forgetObjectChanges(home, record.plugin_id, projectId ?? undefined);
   forgetRetainedPlatformRecords(home, record.install_id, projectId ?? undefined, installedElsewhere);
   return forgetInstallationAttachments(home, record.plugin_id, record.install_id, projectId);
 }

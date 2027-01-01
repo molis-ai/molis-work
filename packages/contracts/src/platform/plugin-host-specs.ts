@@ -34,8 +34,8 @@ export interface PluginPrivateStorage {
 
 /** What a plugin says changed: for the pages that show it, and for whatever waits for one of `subjects` (`services.due.watch`). */
 export interface PluginInvalidateTarget extends InvalidateTarget {
-  /** What became of `subjects`; left out, they changed. `gone`: they were deleted. `same`: only something kept beside them moved on, such as when they were last fetched. */
-  readonly objects?: "gone" | "same";
+  /** What became of `subjects`; left out, they changed. `made`: they are there only now, new or put back. `gone`: they were deleted. `same`: only something kept beside them moved on, such as when they were last fetched. */
+  readonly objects?: "made" | "gone" | "same";
 }
 
 export interface PluginUiClient {

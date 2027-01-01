@@ -32,7 +32,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { UsageStats } from "./assistant-usage-ledger.js";
 import { assistantSessionLifecycleProblem } from "./assistant-work-lifetimes.js";
 
-export { readRoundChanges, roundModel, roundSkillPicks, workView } from "./assistant-round-projection.js";
+export { readRoundChanges, readRoundFiles, roundModel, roundSkillPicks, workView } from "./assistant-round-projection.js";
 
 /**
  * The one offered role a Plugin id (its `plugin_uuid`) and role id name in this scope. The same role offered twice, as when the Plugin

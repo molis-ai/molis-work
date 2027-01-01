@@ -39,7 +39,7 @@ interface Place {
   readonly session: string;
   /** None: outside a round, by the person's own hand or at a conversation's end. */
   readonly run?: string;
-  /** The conversation has the person see every change, and is asked about every check too (`S-assistant-round-folder`). */
+  /** What works there was handed to the Assistant by a plugin: the person sees every change, and is asked about every check too (`S-assistant-round-folder`). */
   readonly each?: true;
   /** The round that handed this one its work: what this one changed while checks wait to be seen is asked about there. */
   readonly parent?: { readonly session_id: string; readonly run_id: string };

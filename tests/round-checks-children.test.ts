@@ -1,4 +1,5 @@
-// What a sub-task changed, and the person's checks of it: asked about in the conversation the person looks at (115-3).
+// What a sub-task changed, and the person's checks of it: asked about in the conversation the person looks at (115-3). And what the round that
+// sent a sub-task hears when the person stops it.
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -20,4 +21,17 @@ test("what a sub-task changed while the repository's checks wait to be seen is a
   await checks.catchUp(ref, shown);
   const main = (await adapter.read(ref)).checks;
   assert.deepEqual([main?.unseen, main?.runs.map(one => [one.state, one.files]), await text(join(project, "ran.txt"))], [undefined, [["passed", ["a.txt"]]], "ran\n"]);
+});
+
+test("the round that sent a sub-task hears that it was the person who stopped it, and nothing of the person when it was not", LIMIT, async t => {
+  for (const by_person of [true, false]) await t.test(by_person ? "the person" : "the Host", LIMIT, async t => {
+    const { project, adapter, ref, helper, heard } = await handedOut(t, { checks: [{ display_name: "Guard", when: "before-step", steps: "edit", command: "echo start >> guard.log; until [ -f .go ]; do sleep 0.05; done" }] });
+    await until(async () => (await text(join(project, "guard.log"))) === "start\n");
+    const { subagent_id, child_run } = (await helper())!;
+    await adapter.subagents!.command!(ref, subagent_id, { kind: "stop", child_run: child_run!, request_id: "stop" }, { actor_id: "user", ...(by_person ? { by_person } : {}), execution: {} } as never);
+    await until(async () => (await adapter.read(ref)).phase === "completed");
+    const last = heard.at(-1)!;
+    assert.match(last, /cancelled/);
+    assert.deepEqual([last.includes("The person themselves stopped the subtask"), last.split(subagent_id).length - 1 > 1], [by_person, by_person], "with which one it was");
+  });
 });

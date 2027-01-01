@@ -221,6 +221,15 @@ function madeRow(round: Round, made: AssistantRoundResult, own: ReadonlySet<stri
     attrs: { "data-reading-key": id } };
 }
 
+const FILES_NAMED = 3;
+/** The files the round wrote in its folder, in one row: they were changed without asking, so what was done to them is a press away. */
+function filesRow(round: Round, wrote: readonly AssistantActivity[]): MwMadeRow[] {
+  const names = [...new Set(wrote.map(item => item.target))].map(path => path.slice(path.lastIndexOf("/") + 1)), some = globalThis.format.list.text(names.slice(0, FILES_NAMED)), id = `files:${round.run_id}`;
+  if (!round.folder || !names.length) return [];
+  return [{ verb: madeVerb("updated"), icon: "code", name: names.length > FILES_NAMED ? say("workbench.assistant-reading.files-more", { names: some, n: names.length }) : some, meta: round.folder.name,
+    changes: { id: `${id}@${wrote.length}`, label: say("workbench.assistant-reading.see-changes"), closeLabel: say("workbench.assistant-reading.hide-changes") }, attrs: { "data-reading-key": id } }];
+}
+
 const PHASE: Readonly<Record<string, ReadingTurn["phase"]>> = { "awaiting-review": "waiting", "awaiting-input": "waiting", paused: "paused", completed: "ended", stopped: "stopped", cancelled: "stopped", failed: "broken", "reconcile-required": "ended", unknown: "broken" };
 
 /** A round as both ends read one. `activity` is its own steps with its background sub-tasks' latest word joined to them. */
@@ -228,11 +237,12 @@ function assistantTurn(round: Round, activity: readonly AssistantActivity[], con
   const phase = round.phase === "reconcile-required" && round.stop_reason_code === "person" ? "stopped" : round.phase === "stopped" && round.stop_reason_code === "host" ? "broken" : PHASE[round.phase] ?? "live";
   const over = phase === "ended" || phase === "stopped" || phase === "broken", own = new Set(activity.map(item => item.call_id));
   const made = (round.made ?? []).flatMap(item => { const row = madeRow(round, item, own, context); return row ? [{ item, row }] : []; });
-  const shown = new Set(made.flatMap(({ item }) => item.change ? item.call_ids : []));
+  const wrote = activity.filter(item => item.verb === "file-change" && item.state === "completed" && item.target), files = filesRow(round, wrote);
+  const shown = new Set([...made.flatMap(({ item }) => item.change ? item.call_ids : []), ...files.length ? wrote.map(item => item.call_id) : []]);
   const steps = activity.map(item => stepOf(round, item, phase === "waiting" && item === activity.at(-1), shown.has(item.call_id) && item.state === "completed", context));
   const seconds = round.ended_at ? (Date.parse(round.ended_at) - Date.parse(round.started_at)) / 1000 : undefined;
   return { id: round.run_id, phase, steps: [...memoryStep(round), ...skillStep(round), ...steps.filter((_, at) => !saidByMemoryStep(round, activity[at]!))], writing: round.turns.at(-1)?.kind === "assistant" && !activity.some(item => item.state === "started"),
-    ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: made.map(({ row }) => row), ...(over ? { checks: checkRows(round) } : {}) };
+    ...(over && seconds !== undefined && Number.isFinite(seconds) ? { seconds } : {}), made: [...made.map(({ row }) => row), ...files], ...(over ? { checks: checkRows(round) } : {}) };
 }
 
 /** The markup of a round's own parts, either empty when there is nothing to say, and whether one of its steps is still in doubt. */

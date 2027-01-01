@@ -151,7 +151,7 @@ export class HostHomeCatalog {
             ...(folder.state === "not_created" ? { prepareFolder: async () => { await catalog.access.withCatalog({ homeDirectory: catalog.home }, now => now.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write")); } } : {}), directories: {
             revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
             folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
-            instructions_trusted: false, review_each_change: true as const,
+            instructions_trusted: false,
           } } : {}) };
       });
       if (!selected) {

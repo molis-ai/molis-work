@@ -288,6 +288,18 @@ export async function readRoundChanges(actions: PersonActions, made: Pick<Stored
   return { changes: changes.filter(change => change.before !== change.after) };
 }
 
+/** What a round left of each file it wrote, from the Host's own record of every write that was made: the edits of one file shown as one. */
+export async function readRoundFiles(host: AgentHost, work: StoredWork, run_id: string): Promise<AssistantChanges> {
+  await host.reviews.refresh(ownerOf(work)).catch(() => undefined);
+  const files = new Map<string, AssistantChanges["changes"][number]>();
+  for (const { review_id, run, document } of host.reviews.list(ownerOf(work), "approved")) {
+    if (document.kind !== "text-edit" || run?.run_id !== run_id || run.session_id !== work.session_id || !host.reviews.receipt(review_id)?.effect_settled) continue;
+    const { target_path: name, before_text, after_text: after } = document;
+    files.set(name, { name, before: files.get(name)?.before ?? before_text ?? "", after });
+  }
+  return { changes: [...files.values()].filter(change => change.before !== change.after) };
+}
+
 /** What an owner answered after the round had stopped waiting stands on the step that asked. A call id the round used twice names neither. */
 function withLateAnswers(activity: AssistantActivity[], run_id: string, late: readonly Pick<AssistantUnsettledChange, "step" | "state">[]): AssistantActivity[] {
   const mine = late.filter(change => change.step?.run_id === run_id);

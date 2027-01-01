@@ -145,7 +145,7 @@ test("a conversation whose first round only reads runs its start all the same", 
 test("where each run is asked about, what runs beside a round's own steps is asked about too and runs on that word, whatever the round may do itself", LIMIT, async t => {
   let goOn = () => {};
   const asked = new Promise<void>(resolve => { goOn = resolve; });
-  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [check("conversation", "echo start >> moments.log", { edge: "start" })], turns: [say("done")], beforeDispatch: () => asked });
+  const round = await afterWriteRound(t, { tier: "efficient", unsandboxed: true, checks: [check("conversation", "echo start >> moments.log", { edge: "start" })], turns: [say("done")], beforeDispatch: () => asked });
   const starting = round.start(["read-file"]);
   await round.approve(await round.pending("command"));
   await round.until(async () => (await lines(join(round.project, "moments.log"))).length === 1, "the start");
@@ -154,7 +154,7 @@ test("where each run is asked about, what runs beside a round's own steps is ask
 });
 
 test("a question about what ran beside a round, left unanswered, keeps no other from being listed once the Host starts again", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [check("step-failed", "true")], turns: [run("exit 3", "c1"), run("sleep 30", "c2"), say("done")] });
+  const round = await afterWriteRound(t, { tier: "efficient", unsandboxed: true, checks: [check("step-failed", "true")], turns: [run("exit 3", "c1"), run("sleep 30", "c2"), say("done")] });
   const { ref } = await round.start(TOOLS), first = await round.pending("command");
   await round.approve(first);
   await round.until(() => round.pendingNow().find(row => row.document.kind === "command" && row.document.check), "the check's own question");

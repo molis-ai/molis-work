@@ -472,8 +472,9 @@ async function onlyAsksThePerson(runtime: Runtime, session: string, run: string)
 }
 
 /**
- * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round whose
- * every file change waits for the person does not hold one while it only waits for their answer to a question.
+ * Before a workspace is merged: no unfinished run may still write to, wait on, or hold an unknown outcome in those directories. A round that only
+ * waits for the person's answer to a question does not hold the project's folder it works in: it writes nothing until they answer, and the runtime
+ * has it read again a file that changed meanwhile. It does hold a worktree of its own, which may be removed with the merge.
  */
 export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
   // The SDK lists live runs before it finishes reading waits and effects. Keep the exact starts overlapping
@@ -510,7 +511,7 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
       if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run || saved!.ref.id !== session);
       const run = item.kind === "run" ? item.id : item.kind === "pending" ? item.origin.run : undefined;
-      if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.review_each_change
+      if (run && session === saved.ref.id && attempts.find(attempt => attempt.run_id === run)?.frozen.directories?.execution.kind === "folder"
         && await onlyAsksThePerson(runtime, session, run)) continue;
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }

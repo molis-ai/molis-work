@@ -8,7 +8,7 @@ import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { appliedSupplements, runControls, steerNotice } from "./prologue-subagents.js";
 import { MEMORY_TOOLS } from "../gateway-prompts.js";
-import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
+import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER, SUBTASK_STOPPED, hostNote } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
@@ -413,6 +413,11 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
       stopping: run => sayStopping(run),
+      // The round at work where it was sent from, which may be a later one than sent it. One that ends without reading it leaves it to the next.
+      stoppedByPerson: async ({ ref, parentSession, parentRun }) => {
+        const active = deps.state.activeRuns.get(deps.state.liveSessions.get(parentSession.id) ?? parentRun.id);
+        if (active?.live() && active.selectPrompt) await active.steer(hostNote(SUBTASK_STOPPED, { source: "subtask-stopped", subagent: ref.id }), SUBTASK_STOPPED, { note: { notice: "host-note" } }).catch(() => undefined);
+      },
       waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,
       readQuestion: async (parent, child, id, revision) => readPendingQuestion(deps, { session_id: child.session.id, run_id: child.run.id }, id, revision, await childQuestionScope(deps.index, parent, child)),

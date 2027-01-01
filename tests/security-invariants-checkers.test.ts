@@ -199,8 +199,8 @@ test("S-42 turning a check off while what a round had changed is checked stops t
   assert.deepEqual((await round.adapter.read(ref)).checks?.runs.map(one => [one.display_name, one.state, one.reason]), [["one", "not-run", "turned-off"], ["two", "not-run", "turned-off"]]);
 });
 
-test("S-42 a conversation that asks about each change asks about a check at every moment, and runs none when there is nobody to ask", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [{ display_name: "Start", when: "conversation", command: "echo $PPID >> ran.txt" }], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+test("S-42 on a computer without a command sandbox a check is asked about at every moment, and none runs when there is nobody to ask", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", unsandboxed: true, checks: [{ display_name: "Start", when: "conversation", command: "echo $PPID >> ran.txt" }], turns: [write("a.js", "1;\n", "w1"), say("done")] });
   const { ref } = await round.start(TOOLS), asked = await round.pending("command");
   assert.equal(await exists(join(round.project, "ran.txt")), false, "it waits for the person");
   await round.approve(asked);
@@ -209,7 +209,7 @@ test("S-42 a conversation that asks about each change asks about a check at ever
   const before = await text(join(round.project, "ran.txt"));
   await round.adapter.sessionLifecycle!.end(round.session);
   const last = await round.until(async () => { const [row] = (await round.checks()).checks; return row?.last?.state === "not-run" ? row.last : undefined; }, "the end of the conversation");
-  assert.deepEqual([last.reason, await text(join(round.project, "ran.txt"))], ["nobody-to-ask", before]);
+  assert.deepEqual([last.reason, await text(join(round.project, "ran.txt"))], ["no-sandbox", before]);
 });
 
 test("S-42 a guard of the repository holds the step when its file cannot be read, and lets it go on once the person turns it off", LIMIT, async t => {
@@ -287,7 +287,7 @@ test("S-42 a script one project's check names is kept from an AI that works in t
 
 test("S-42 a check the person refused starts no process, and one still asked about when the round is stopped is asked about no more", LIMIT, async t => {
   for (const end of ["refused", "stopped"] as const) {
-    const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [MARK], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+    const round = await afterWriteRound(t, { tier: "efficient", unsandboxed: true, checks: [MARK], turns: [write("a.js", "1;\n", "w1"), say("done")] });
     const { ref } = await round.start(TOOLS);
     await round.approve(await round.pending("text-edit"));
     const asked = await round.pending("command");
@@ -301,8 +301,8 @@ test("S-42 a check the person refused starts no process, and one still asked abo
 });
 
 test("S-42 what the person turns on for what a round had changed is all that runs over it", LIMIT, async t => {
-  await t.test("each: true records nobody-to-ask without spawning", LIMIT, async t => {
-    const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  await t.test("without a command sandbox it is asked about, and with nobody to ask it starts nothing", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", unsandboxed: true, checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
     const { ref } = await round.start(TOOLS);
     await round.approve(await round.pending("text-edit"));
     await round.reject(await round.pending("command"));
@@ -311,9 +311,9 @@ test("S-42 what the person turns on for what a round had changed is all that run
     await round.change({ decide: shown, shown });
     await round.adapter.checks!.catchUp(ref, shown);
     assert.deepEqual([await exists(join(round.project, "repo.txt")), await exists(join(round.project, "ran.txt"))], [false, false]);
-    assert.deepEqual((await round.adapter.read(ref)).checks?.runs.filter(one => shown.includes(one.check_id)).map(one => [one.state, one.reason]), [["not-run", "nobody-to-ask"]]);
+    assert.deepEqual((await round.adapter.read(ref)).checks?.runs.filter(one => shown.includes(one.check_id)).map(one => [one.state, one.reason]), [["not-run", "no-sandbox"]]);
   });
-  await t.test("sandboxed without each runs only the shown checks", LIMIT, async t => {
+  await t.test("with one only the shown checks run", LIMIT, async t => {
     const round = await afterWriteRound(t, { tier: "efficient", checks: [MARK], files: { ".molis/hooks.json": hooks("echo repo >> repo.txt") }, turns: [write("a.js", "1;\n", "w1"), say("done")] });
     const [markRow] = (await round.checks()).checks.filter(row => row.origin === "own");
     await round.change({ turn: markRow!.check_id, on: false });
@@ -457,7 +457,7 @@ test("S-42 stopping a sub-task, or the conversation it belongs to, stops the che
   };
   for (const [how, stop] of [["the sub-task", stopIt], ["the conversation", endIt]] as const) {
     await t.test(`${how}, while it runs`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard] }); await until(() => wrote(log(work), "start\n")); await stop(work); await nothing(work, "start\n"); });
-    await t.test(`${how}, while the person is asked about it`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard], each: true }); await until(async () => work.queue.list("b", "pending").length === 1); await stop(work); await nothing(work, undefined); });
+    await t.test(`${how}, while the person is asked about it`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard], unsandboxed: true }); await until(async () => work.queue.list("b", "pending").length === 1); await stop(work); await nothing(work, undefined); });
   }
   await t.test("the sub-task, while the folder is still read for it", LIMIT, async t => {
     let looks = false, go = () => {};
@@ -487,7 +487,7 @@ test("S-42 stopping a sub-task, or the conversation it belongs to, stops the che
 });
 
 test("S-42 a check turned off before it has run, or while it runs or is asked about, is neither run nor asked about, and holds nothing", LIMIT, async t => {
-  const each = { tier: "efficient", each: true, turns: [write("a.js", "1;\n", "w1"), say("done")] } as const;
+  const each = { tier: "efficient", unsandboxed: true, turns: [write("a.js", "1;\n", "w1"), say("done")] } as const;
   const named = (display_name: string, when: "before-step" | "after-changes", command: string): AgentCheckInput => ({ display_name, when, command, ...(when === "before-step" ? { steps: "edit" } : { pace: "batch" }) });
   for (const when of ["before-step", "after-changes"] as const) {
     await t.test(`${when}, while the person is asked about it`, LIMIT, async t => {

@@ -246,6 +246,8 @@ function subagentConversation(
         }
         if (input.kind === "stop") {
           hooks.stopping?.(current.run.id);
+          // Told ahead of the end, so the round that sent it reads both together.
+          if (control.by_person && !["completed", "failed", "cancelled"].includes(current.state)) await hooks.stoppedByPerson?.(current);
           await runtime.subagents.cancel(current.ref);
           return { state: "applied", run: input.child_run };
         }
@@ -307,6 +309,8 @@ export interface PrologueSubagentHooks {
   unconfirmedQueues?: WeakSet<SubagentHandle>;
   /** Said right before the runtime is asked to stop this attempt. */
   stopping?(run: string): void;
+  /** The person themselves stops this child, which has not ended yet. */
+  stoppedByPerson?(child: SubagentHandle): Promise<void>;
   waitingForSlot?(session: string): boolean;
   defaultMaxTurns?: number;
   readQuestion?(parent: AgentRunRef, child: SubagentHandle, id: string, revision: number): Promise<AgentPendingQuestion | null>;

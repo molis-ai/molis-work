@@ -259,6 +259,7 @@
       }
     },
     "workbench.assistant-reading.hide-changes": "Hide changes",
+    "workbench.assistant-reading.files-more": "{names} and others, {n} files in all",
     "workbench.assistant-reading.changes-failed": "Couldn’t load changes. Select “See changes” to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
     "workbench.assistant-reading.held-by": "Stopped by “{name}”: {said}",
@@ -3904,7 +3905,6 @@
     "common.agent.check.not-started": "It did not start",
     "common.agent.check.asks-to-rewrite": "It asked to rewrite the step, which is not supported here",
     "common.agent.check.no-sandbox": "No command sandbox, so it does not run without your approval",
-    "common.agent.check.nobody-to-ask": "This conversation asks you before each check, and by then there was no way to ask",
     "common.agent.check.file-unreadable": ".molis/hooks.json can't be read",
     "common.agent.compaction.target": "Progress summary",
     "common.agent.compaction.started": "Summarizing progress and open items",

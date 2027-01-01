@@ -173,7 +173,7 @@ test("what others change while a check waits or runs is not said to be the check
 });
 
 test("the model hears of a changed file when the check that changed it is over, whatever comes of the next one", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", each: true, checks: [batch("echo '// f' >> a.ts", { display_name: "Format" }), batch("true", { display_name: "Lint" })], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const round = await afterWriteRound(t, { tier: "efficient", unsandboxed: true, checks: [batch("echo '// f' >> a.ts", { display_name: "Format" }), batch("true", { display_name: "Lint" })], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
   const { ref } = await round.start(["read-file", "write"]), ended = round.written(ref);
   const first = await round.pending("command");
   await round.approve(first);

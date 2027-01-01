@@ -49,7 +49,7 @@ export const AGENT_CHECK_STATES = ["running", "passed", "failed", "stopped-step"
 export type AgentCheckState = typeof AGENT_CHECK_STATES[number];
 
 /** Why a check has no result. A code, never words: who shows it says it from the dictionary. */
-export const AGENT_CHECK_REASONS = ["timed-out", "program-missing", "turned-off", "cancelled", "not-started", "asks-to-rewrite", "no-sandbox", "nobody-to-ask", "file-unreadable"] as const;
+export const AGENT_CHECK_REASONS = ["timed-out", "program-missing", "turned-off", "cancelled", "not-started", "asks-to-rewrite", "no-sandbox", "file-unreadable"] as const;
 export type AgentCheckReason = typeof AGENT_CHECK_REASONS[number];
 
 /** One run of one check, kept with the round it belongs to. */

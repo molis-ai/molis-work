@@ -810,7 +810,7 @@ test("118-2 writing is never interrupted: the field stays the same one through a
   assert.deepEqual(await evaluate("[window.field.isConnected, document.activeElement === window.field, window.field.value]"), [true, true, "十二月mo"]);
 });
 
-test("118-2 retrying a lost final adoption response opens the original project exactly once", { timeout: 90_000 }, async t => {
+test("118-2 losing both project creation and final adoption replies still opens just the original project", { timeout: 90_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
   const { go, waitFor, evaluate, click } = page;
@@ -820,22 +820,27 @@ test("118-2 retrying a lost final adoption response opens the original project e
   // Let the Host finish the real request, then lose its reply before the page can read it.
   await evaluate(`(() => {
     const send = window.fetch;
+    let lose = "/api/blueprints/apply";
     window.fetch = async (at, ...rest) => {
       const reply = await send(at, ...rest);
-      if (reply.ok && new URL(reply.url).pathname.endsWith("/adopt")) {
-        window.fetch = send;
+      if (reply.ok && new URL(reply.url).pathname.endsWith(lose)) {
+        if (lose === "/adopt") window.fetch = send; else lose = "/adopt";
         await reply.arrayBuffer();
         throw new TypeError("lost response");
       }
       return reply;
     };
   })()`);
-  await click("[data-action=adopt]");
-  await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
-  const completed = page.round(id);
-  assert.equal(completed.phase, "complete");
+  const applyAndWaitForRetry = async () => {
+    await click("[data-action=adopt]");
+    await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
+  };
+  await applyAndWaitForRetry();
   const created = await page.projects();
   assert.equal(created.length, before.length + 1);
+  await applyAndWaitForRetry();
+  const completed = page.round(id);
+  assert.equal(completed.phase, "complete");
   assert.ok(created.some(project => project.id === completed.project_id));
   await click("[data-action=adopt]");
   await enter(page);

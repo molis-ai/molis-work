@@ -7,7 +7,9 @@ import type {
   BlueprintAdoptionTarget,
   BlueprintAdoptionUndoResult,
   BlueprintApplyStep,
+  BlueprintLibraryResult,
 } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readEventStream } from "../browser-utils.js";
 import { ONBOARDING_ADOPTING_PREFIX, forgetFirstTask, keepFirstTask, keepOpening, readFirstTask } from "../first-task.js";
 import { openingWith } from "../../setup-parts.js";
@@ -222,6 +224,15 @@ export function createAdoption(ctx: AdoptionContext) {
     leaving = true; setting(adopting.state); render();
     if (adopting.state === "materials") void goOnceTaken();
   }
+  // A refusal can come after the Host reserved the project. Only an unclaimed preview is safe to replace.
+  async function canReplace(preview: BlueprintAdoptionPreviewResult, error: unknown) {
+    if (preview.target.kind !== "new_project") return true;
+    const status = statusOf(error);
+    if (!status || status < 400 || status >= 500 || stepOf(error) === "check_result") return false;
+    const record = await api<BlueprintLibraryResult>(scenes() + "library?preview=" + encodeURIComponent(preview.preview_id)).catch(() => null);
+    return record?.adoptions.length === 0;
+  }
+
   async function adopt() {
     page.error = "";
     if (!adopted) {
@@ -229,13 +240,12 @@ export function createAdoption(ctx: AdoptionContext) {
       const { personal: said } = choices;
       choices.personal = personal();
       const target = targetOf();
-      if (!made && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
+      if (adopting.state === "idle" && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
       setting("scene", new Map()); keepUnderwayAdoption(journeyOf().id, preview, applyRequest, choices); render();
       try { adopted = await applyScene(); }
       catch (error) {
         leaving = false;
-        // Its project is there: only the same request goes on with it. Anywhere else the plan is looked at again as things are now.
-        if (made) { setting("stopped"); throw error; }
+        if (made || !await canReplace(preview!, error)) { setting(made ? "stopped" : "unconfirmed"); throw error; }
         setting("idle", new Map()); dropUnderwayAdoption(journeyOf().id); choices.personal = said;
         await readPreview().catch(() => { /* The first refusal is the one that is said. */ });
         throw error;
@@ -263,6 +273,7 @@ export function createAdoption(ctx: AdoptionContext) {
     const kept = readUnderwayAdoption(journeyOf().id);
     if (!kept) return false;
     preview = kept.preview; applyRequest = kept.request; planned = planAt();
+    setting("scene");
     Object.assign(choices, kept.choices, { left: new Set(kept.choices.left), drafts: kept.choices.drafts && new Set(kept.choices.drafts) });
     return true;
   }

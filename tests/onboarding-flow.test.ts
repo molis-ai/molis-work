@@ -24,6 +24,7 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
 } = {}) {
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: space ? "project" : "", existing: !!space }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
+  const applied: unknown[] = [], saved = new Map<string, string>();
   let missed = "";
   const project = space ? "?project=project" : "";
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
@@ -46,7 +47,7 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
       return send ? send(message, accept) : accept();
     }
     if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
-    if (path.endsWith("/apply")) throw new Error("not now");
+    if (path.endsWith("/apply")) { applied.push(body); throw new Error("not now"); }
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
     if (path === (space ? "/projects/project/api/assistant/works/work" : "/api/assistant/works/work")) return talk;
     if (path === "/api/onboarding/context/round" + project) return host;
@@ -54,7 +55,7 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
   };
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
-    document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
+    document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) },
     location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (space ? "&project=project&tidy" : named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
     molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)),
   };
@@ -79,7 +80,7 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
   };
   const opened = open(), { flow, selection, page } = opened;
   return {
-    ...opened, previews, said, open,
+    ...opened, previews, applied, said, open,
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
@@ -320,6 +321,17 @@ test("118-3 a folder that gives nothing is left behind and the scene goes on, wi
     assert.deepEqual([page.at, flow.title(), selection.picked().length], ["plan", "放映站网站", 0]);
     await flow.back();
   }
+});
+
+test("a new project whose creation reply was lost keeps its original request on retry and reload", async t => {
+  const round = openRound(t);
+  await round.start("办放映会");
+  await round.proposes(draft("screening"), { opens: [CODING] });
+  await assert.rejects(round.flow.adopt(), /not now/);
+  await assert.rejects(round.flow.adopt(), /not now/);
+  await round.open().flow.load();
+  assert.equal(round.previews.length, 1);
+  assert.deepEqual(round.applied, Array(3).fill(round.applied[0]));
 });
 
 test("118-3 a plan that could not be carried out leaves where the next one goes to the next one", async t => {

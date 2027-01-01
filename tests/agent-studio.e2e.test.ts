@@ -53,6 +53,7 @@ import {
   StudioPlans,
   StudioQa,
   type StudioDraft,
+  type StudioQaState,
   type StudioSandboxCall,
   type StudioSandboxReport,
   type StudioSettingsView,
@@ -257,7 +258,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   const requests: ModelRequest[] = [];
   let buildUuidForModel = "";
   let readFrom: number | undefined;
-  let turn = 0;
+  let turn = 0, passedByQa = async () => {};
 
   const modelServer = createServer(async (request, response) => {
     let raw = "";
@@ -280,6 +281,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
       } else if (current === 1 || current === 2) {
         result = cogniaScriptedResponse(studioCallOf(current === 1 ? "plugin_builder.build" : "plugin_builder.sandbox.test"));
       } else {
+        if (current === 3) await passedByQa();
         result = cogniaModelResponse("Draft built and verified in the isolated sandbox.");
       }
     }
@@ -351,6 +353,12 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   // 3. Pillar 1: Live Coding Agent round on the Home's Prologue AgentHost.
   const { draft } = await studioCall<{ draft: StudioDraft }>("plugin_builder.drafts.create", { title: "Pocket Ledger" });
   buildUuidForModel = draft.build_uuid;
+  // A round that built is over once QA has passed the build.
+  passedByQa = async () => {
+    const qa = new StudioQa(browser.homeDirectory), [need] = qa.save(draft.build_uuid, [{ via: "action", statement: "It starts", expected: "The sandbox runs it" }]);
+    const { version } = await studioCall<StudioQaState>("plugin_builder.requirements.get", { build_uuid: draft.build_uuid });
+    qa.record(draft.build_uuid, version!, "qa", [{ requirement_id: need!.requirement_id, result: "passed", evidence: "Seen." }]);
+  };
   const started = await studioCall<{ session_id: string; run_id: string }>("plugin_builder.session.send", {
     build_uuid: draft.build_uuid,
     text: "List the draft files, build the draft, and verify it starts in the isolated sandbox.",

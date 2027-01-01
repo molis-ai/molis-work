@@ -329,9 +329,11 @@ test("a new project whose creation reply was lost keeps its original request on 
   await round.proposes(draft("screening"), { opens: [CODING] });
   await assert.rejects(round.flow.adopt(), /not now/);
   await assert.rejects(round.flow.adopt(), /not now/);
-  await round.open().flow.load();
+  const reloaded = round.open();
+  await reloaded.flow.load();
   assert.equal(round.previews.length, 1);
   assert.deepEqual(round.applied, Array(3).fill(round.applied[0]));
+  assert.equal(reloaded.choices.personal, null, "creating a project did not choose a default for later proposals");
 });
 
 test("118-3 a plan that could not be carried out leaves where the next one goes to the next one", async t => {

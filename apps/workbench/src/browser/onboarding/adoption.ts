@@ -151,8 +151,9 @@ export function createAdoption(ctx: AdoptionContext) {
     const source = proposal()?.source;
     return journeyOf().pick ? pack() : source && source.kind !== "draft" ? packs().find(one => sceneIdOf(one.source) === sceneIdOf(source)) : undefined;
   };
-  /** Where a new space goes: where the person said, naming a new project included, or where the scene in the plan says as long as they did not. */
-  const personal = () => !selection.existing() && (choices.personal ?? (!page.title && scene()?.place === "personal"));
+  /** During adoption, follow the confirmed target without making a scene default a personal choice. */
+  const personal = () => !selection.existing() && (adopting.state !== "idle" && preview
+    ? preview.target.kind === "current_project" : choices.personal ?? (!page.title && scene()?.place === "personal"));
   /** The person took this plugin out of the plan. */
   const leftOut = (plugin: string) => Boolean(preview?.parts.some(part => choices.left.has(part.part_id) && part.proposal.kind === "plugin" && part.proposal.plugin_uuid === plugin));
   /** What the plan opens: the plugins of the scene the person picked, or those the Assistant proposed, as a ready-made scene or of its own choice. */
@@ -236,9 +237,6 @@ export function createAdoption(ctx: AdoptionContext) {
   async function adopt() {
     page.error = "";
     if (!adopted) {
-      // Where it goes is settled with the yes, whatever is read of the round from here.
-      const { personal: said } = choices;
-      choices.personal = personal();
       const target = targetOf();
       if (adopting.state === "idle" && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
       setting("scene", new Map()); keepUnderwayAdoption(journeyOf().id, preview, applyRequest, choices); render();
@@ -246,7 +244,7 @@ export function createAdoption(ctx: AdoptionContext) {
       catch (error) {
         leaving = false;
         if (made || !await canReplace(preview!, error)) { setting(made ? "stopped" : "unconfirmed"); throw error; }
-        setting("idle", new Map()); dropUnderwayAdoption(journeyOf().id); choices.personal = said;
+        setting("idle", new Map()); dropUnderwayAdoption(journeyOf().id);
         await readPreview().catch(() => { /* The first refusal is the one that is said. */ });
         throw error;
       }

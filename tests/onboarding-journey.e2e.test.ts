@@ -836,6 +836,7 @@ test("118-2 losing both project creation and final adoption replies still opens 
     await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=adopt]:enabled')`, 20_000);
   };
   await applyAndWaitForRetry();
+  assert.equal(await evaluate("!!document.querySelector('.ob-ticks [data-state=failed], .cx-error')"), false, "no failed steps or conflicting refresh instruction before setup");
   const created = await page.projects();
   assert.equal(created.length, before.length + 1);
   await applyAndWaitForRetry();

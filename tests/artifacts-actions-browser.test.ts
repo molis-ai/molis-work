@@ -56,8 +56,34 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   const target = JSON.stringify({ kind: "goal", id: "V1" });
   await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`, 20_000);
   await evaluate(`document.querySelector('[data-artifact-attach-target] select').value = ${JSON.stringify(target)}`);
-  await click("[data-artifact-attach-target-form] button[type=submit]");
+  // Keep the write in flight while the same control is folded and opened again.
+  await evaluate(`(() => {
+    const send = window.fetch.bind(window);
+    window.attachCount = window.changes = 0;
+    document.querySelector('[data-artifact-attach-target]').addEventListener('toggle', () => window.changes++);
+    window.fetch = async (input, init) => {
+      const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      if (path.endsWith('/api/placement/attach')) {
+        window.attachCount++;
+        if (window.attachCount === 1) await new Promise(resolve => { window.releaseAttach = resolve; });
+      }
+      return send(input, init);
+    };
+  })()`);
+  const submit = "[data-artifact-attach-target-form] button[type=submit]";
+  await click(submit);
+  await waitFor("typeof window.releaseAttach === 'function'");
+  await click("[data-artifact-attach-target] summary");
+  await waitFor("window.changes === 1 && !document.querySelector('[data-artifact-attach-target]').open");
+  await click("[data-artifact-attach-target] summary");
+  await waitFor("window.changes === 2 && document.querySelector('[data-artifact-attach-target] select').value !== ''");
+  assert.equal(await evaluate(`document.querySelector('${submit}').disabled`), true);
+  assert.equal(await evaluate("document.querySelector('[data-artifact-attach-target] select').value"), target);
+  await evaluate("document.querySelector('[data-artifact-attach-target-form]').requestSubmit()");
+  assert.equal(await evaluate("window.attachCount"), 1);
+  await evaluate("window.releaseAttach()");
   await waitFor(`Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin="${builtinPluginUuid("goals")}"][data-workbench-item-id="V1"]'))`);
+  assert.equal(await evaluate("window.attachCount"), 1);
   // A fixed input is listed with the Goal's other inputs (artifact-positioning 五.1, one entry), opening its exact version.
   const fixedInput = `Boolean(document.querySelector('[data-goal-inputs] [data-placement-input-fixed] [data-workbench-item-id="/artifacts/versions/${exact!.version_uuid}"]'))`;
   await visit("/goals/V1");

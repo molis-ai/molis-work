@@ -356,6 +356,8 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
     async (event) => {
       const box = event.target;
       if (!(box instanceof HTMLDetailsElement) || !box.matches("[data-artifact-attach-target]")) return;
+      // While recording, reopening shows the same choice and the same pending write.
+      if (box.querySelector('button[type=submit][aria-busy=true]')) return;
       targetReads.get(box)?.abort();
       if (!box.open) return;
       const lifetime = new AbortController();
@@ -429,25 +431,30 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
     const form = (event.target as HTMLElement).closest?.<HTMLFormElement>("[data-artifact-attach-target-form]");
     if (!form) return;
     event.preventDefault();
-    const chosen = (form.elements as HTMLFormControlsCollection & { target: HTMLSelectElement }).target.value,
+    const select = form.querySelector("select")!,
+      more = form.querySelector<HTMLButtonElement>("[data-attach-more]"),
       button = form.querySelector<HTMLButtonElement>("button[type=submit]")!,
       status = form.querySelector<HTMLElement>("[data-artifact-attach-target-status]")!;
-    if (!chosen || button.disabled) return;
+    if (!select.value || button.disabled) return;
     const refresh = refreshArtifactAfterWrite(form);
-    button.disabled = true;
-    status.textContent = "";
-    try {
-      await molisWorkRequest(route("/api/placement/attach"), {
-        body: { ...artifactTargetOf(form), target: JSON.parse(chosen), mode: "fixed" },
-        fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"),
-      });
-      // The detail reloads so 「被谁引用」 shows the target.
-      refresh();
-    } catch (error) {
-      showTargetFailure(status, error);
-    } finally {
-      button.disabled = false;
-    }
+    await globalThis.molisBusy(button, async () => {
+      select.disabled = true;
+      if (more) more.disabled = true;
+      status.textContent = "";
+      try {
+        await molisWorkRequest(route("/api/placement/attach"), {
+          body: { ...artifactTargetOf(form), target: JSON.parse(select.value), mode: "fixed" },
+          fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"),
+        });
+        // The detail reloads so 「被谁引用」 shows the target.
+        refresh();
+      } catch (error) {
+        showTargetFailure(status, error);
+      } finally {
+        select.disabled = false;
+        if (more) more.disabled = false;
+      }
+    });
   });
 }
 

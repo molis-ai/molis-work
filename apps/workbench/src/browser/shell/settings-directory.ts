@@ -832,6 +832,11 @@ export function showSettingsPanel(
   restore?: () => void,
 ) {
   if (!body || !node) return;
+  // Reset scroll before mutating DOM when scrolled: preserves synchronous top-reset without forcing style+layout after DOM writes.
+  if (!quiet && !restore && (body.scrollTop || body.scrollLeft)) {
+    body.scrollTop = 0;
+    body.scrollLeft = 0;
+  }
   if (node.ownerDocument !== document) document.adoptNode(node);
   const hadPanel = [...body.children].some((child) => child !== node && child.matches("[data-settings-panel]"));
   [...body.children].forEach((child) => {
@@ -852,7 +857,6 @@ export function showSettingsPanel(
     globalThis.molisCraft?.turn?.(node, turnDirection === "back");
   }
   if (restore) return restore();
-  // Defer scroll reset to the pre-paint animation frame so switching panels never forces a synchronous style+layout pass.
   requestAnimationFrame(() => {
     if (node.parentElement !== body || node.hidden) return;
     body.scrollTop = 0;

@@ -287,7 +287,7 @@ function namesakesIn(db: DatabaseSync, declaredTitle?: (record: JudgmentRuleReco
 /** Read-only namesake check for settings rendering: borrows the shared Home connection without creating an absent database. */
 export function readJudgmentNamesakes(home: string, declaredTitle?: (record: JudgmentRuleRecord) => string | undefined): NamesakeRules[] {
   if (!existsSync(homeSqlitePath(home, FUNCTIONS_HOME_TABLES.block))) return [];
-  return withHomeDatabase(home, FUNCTIONS_HOME_TABLES, ({ reader }) => namesakesIn(reader as unknown as DatabaseSync, declaredTitle));
+  return withHomeDatabase(home, FUNCTIONS_HOME_TABLES, ({ reader }) => namesakesIn(reader, declaredTitle));
 }
 
 export function createFunctionsService(options: FunctionsServiceOptions): FunctionsService {

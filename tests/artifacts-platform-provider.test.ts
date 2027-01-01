@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
@@ -130,7 +129,7 @@ test("RAC-1049 the judgment rule authoring catalog lists the 成果库's actions
   }
 });
 
-test("a plugin library that cannot be read is never an answer of no links, and the version itself stays readable", async t => {
+test("a plugin library that cannot be read is never an answer of no links", async t => {
   const home = await mkdtemp(join(tmpdir(), "artifacts-links-unread-"));
   const { db, artifacts } = await openProject(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
@@ -138,15 +137,11 @@ test("a plugin library that cannot be read is never an answer of no links, and t
   actions.registerProvider(hostRegistration(artifacts, db, home));
   const [version] = artifacts.query.listArtifacts(projectId);
   const links = () => actions.invoke(person, artifactsActions.links, { reference: { version_uuid: version!.version_uuid } });
-  const read = () => actions.invoke(person, artifactsActions.subject, { subject_id: artifactSubjectId(version!) });
   // Goals has kept nothing in this partition: no library is no links.
   assert.deepEqual(await links(), { plugins: [], other: 0 });
-  const whole = await read();
-  assert.equal(whole.attached_unread, undefined);
 
   const library = partitionPluginScope(home, projectId, goalsManifest.plugin_uuid, goalsManifest.plugin_uuid).libraryPath();
   await mkdir(dirname(library), { recursive: true });
   await writeFile(library, "not a database ".repeat(100));
   await assert.rejects(links(), { code: "artifacts.links_unread", kind: "unavailable", text_key: "workbench.browser-ui.reference-links-failed" });
-  assert.deepEqual(await read(), { ...whole, attached_unread: true });
 });

@@ -1,6 +1,6 @@
 {
-  "revision": "661e75ad6207c728afed006464d837c9380b109a",
-  "generatedAt": "2027-01-01T11:42:22Z",
+  "revision": "e27c5e0fb5224ef53e13950207fdfbe073998d53",
+  "generatedAt": "2027-01-01T11:50:24Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9199,7 +9199,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/661e75ad6207c728afed006464d837c9380b109a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e27c5e0fb5224ef53e13950207fdfbe073998d53/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10220,10 +10220,6 @@
       "title": "待办保存后保留结果和撤销，点刷新只重新读取"
     },
     {
-      "number": 5009,
-      "title": "快速记录选好待办后可直接接着写或回车保存"
-    },
-    {
       "number": 5010,
       "title": "无痕对话里准确说明聊天记录和长期记忆的区别"
     },
@@ -10294,6 +10290,26 @@
     {
       "number": 5028,
       "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
+    },
+    {
+      "number": 5029,
+      "title": "助理看项目进展时遵守本人选择的时间，已看过的变化不再重复读取"
+    },
+    {
+      "number": 5030,
+      "title": "刷新失败时保留正在看的内容，并说明没更新"
+    },
+    {
+      "number": 5031,
+      "title": "57 · 关掉对话的最后一个标签前，AI 还在做事就先问"
+    },
+    {
+      "number": 5032,
+      "title": "首页测试只打包一次，关闭时实际检查区块释放"
+    },
+    {
+      "number": 5033,
+      "title": "57 · 三处页面不再定时读，有变化才读"
     }
   ]
 }

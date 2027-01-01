@@ -10,6 +10,7 @@ import { openRiskDatabase } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 test("Risk opens a saved risk in the side panel, edits it there and expands the same record on the stage", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk"] });
@@ -210,12 +211,7 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await stage.click(".rk-bar nav > [data-rk-act=jump][data-rk-value=r-accepted]");
   await stage.waitFor("document.querySelector('.rk-two h1')?.textContent === 'Review moves a day'");
   // On a small touch screen the counter is the only route to another result.
-  const touch = async (enabled: boolean) => {
-    const emulation = { enabled, maxTouchPoints: 1 };
-    await command("Emulation.setTouchEmulationEnabled", emulation, sessionId);
-    await stage.frameCommand("Emulation.setTouchEmulationEnabled", emulation);
-    await stage.waitFor(`matchMedia('(pointer: coarse)').matches === ${enabled}`);
-  };
+  const touch = (enabled: boolean) => setTouchInput(browser, enabled, stage);
   await browser.setViewport(320, 790);
   await touch(true);
   await stage.waitFor("innerWidth <= 360 && document.querySelector('#rk-jump-button')?.checkVisibility()");

@@ -64,6 +64,26 @@ async function askTonight<T>({ step: { ports }, caller, options }: UpkeepRunCont
   try { return await ask(); } catch (error) { caller.signal?.throwIfAborted(); ports.nightly.failed(caller.actor_id, error as { code?: unknown }); throw error; }
 }
 
+/** One as it was compared with the others. */
+const mark = (one: Located): string => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`;
+/** How much of what is kept goes into one question to the model, in characters, as when learning. */
+const TIDY_CHARS = 32_768;
+/**
+ * All of them in one question while they fit. Of more, those that are new or changed since the last time (`before`) go beside each part of the
+ * rest, so that each is compared with every other once.
+ */
+export function tidyPortions<One extends Located>(all: readonly One[], before: ReadonlySet<string>): One[][] {
+  const size = (some: readonly One[]) => some.reduce((sum, { entry }) => sum + entry.text.length, 0);
+  if (size(all) <= TIDY_CHARS) return [[...all]];
+  const cut = (some: readonly One[], room: number): One[][] => {
+    const parts: One[][] = [[]];
+    for (const one of some) { if (parts.at(-1)!.length && size(parts.at(-1)!) + one.entry.text.length > room) parts.push([]); parts.at(-1)!.push(one); }
+    return parts;
+  };
+  const rest = cut(all.filter(one => before.has(mark(one))), TIDY_CHARS / 2);
+  return cut(all.filter(one => !before.has(mark(one))), TIDY_CHARS / 2).filter(part => part.length).flatMap(part => rest.map(others => [...part, ...others]));
+}
+
 async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
   const { ports } = run.step, { caller, options, at, report, failures, aside } = run;
   const mergedAway = new Map<string, Located>();
@@ -103,15 +123,18 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   /** When it got the words it has: it may have been written anew since it was first noted. */
   const wordedAt = (one: Located) => ports.ledger.changesOf(one.entry.memory_id).reduce((last, { kind, at: then }) => WORDED.has(kind) && then > last ? then : last, one.meta.created_at ?? "");
   const active = located.filter(one => one.meta.state === "active");
-  const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
-  if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
-  const byId = new Map(active.map(one => [one.entry.memory_id, one]));
-  const tidy = options.tidy, found = await askTonight(run, "tidy", () => tidy(active.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
-    .catch(error => { if (caller.signal?.aborted) throw error; return null; });
-  caller.signal?.throwIfAborted();
-  if (!found || !on()) return;
+  const fingerprint = located.map(mark).sort().join("|"), before = readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint;
+  if (!options.tidy || !on() || active.length < 2 || before === fingerprint) return;
+  const byId = new Map(active.map(one => [one.entry.memory_id, one])), tidy = options.tidy, found: NonNullable<Awaited<ReturnType<typeof tidy>>> = { duplicates: [], conflicts: [] };
+  for (const portion of tidyPortions(active, new Set(before?.split("|")))) {
+    const told = await askTonight(run, "tidy", () => tidy(portion.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
+      .catch(error => { if (caller.signal?.aborted) throw error; return null; });
+    caller.signal?.throwIfAborted();
+    if (!told || !on()) return;
+    found.duplicates.push(...told.duplicates); found.conflicts.push(...told.conflicts);
+  }
   report.tidied = true;
-  const before = failures.length;
+  const failed = failures.length;
   for (const [x, y] of found.duplicates) {
     await run.attempt(async () => { const a = byId.get(x), b = byId.get(y); if (a && b && a !== b) await handleDuplicate(a, b, tryUiText("workbench.memory.upkeep.duplicate-why") ?? "Same meaning"); });
   }
@@ -126,9 +149,9 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   }
   caller.signal?.throwIfAborted();
   // What could not be settled is asked about again next time.
-  if (on() && failures.length === before) {
+  if (on() && failures.length === failed) {
     saveTask(ports.ledger, "tidy", caller.actor_id, tidyId, {
-      fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|"),
+      fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(mark).sort().join("|"),
     }, at);
   }
 }
@@ -169,12 +192,12 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
       }
     });
   }
-  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces);
+  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces), given = (one: Located) => ports.givenAtNight(caller.actor_id)(one);
   // What sums up others says the same as they do, and is looked after below.
-  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta)), allowed);
+  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta) && given(one)), allowed);
   if (!ask || !allowed()) return;
   // As it stands once the duplicates are merged.
-  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place));
+  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place) && given(one));
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
   const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
     keeps: () => spaces.every(space => ports.preferences.formAllowed(caller.actor_id, space) && ports.preferences.prefsIn(caller.actor_id, space).auto) },

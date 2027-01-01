@@ -249,6 +249,7 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "don't remember this",
     "Please do not keep that in your memory",
     "never remember my temporary token",
+    "I'd rather you don't remember this one",
     // Japanese polite & colloquial forms
     "これは覚えないでください",
     "覚えておかないで",
@@ -290,6 +291,16 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "ログを記録しないで",
     "ファイルを保存しないで",
     "記憶にない事項は確認して",
+    // Asked to be right about it, or about keeping accounts and names, not about remembering
+    "交付日期改到 5 月 8 号，别记错了",
+    "抬头写青石设计，不要记成青山",
+    "两家供应商别记混了",
+    "报销不用记账号",
+    "签到无需记名",
+    "別記錯了，是下午三點",
+    "I don't remember where we put the config. From now on always keep it in /etc/app",
+    "I never remember to add the owner, so always add it",
+    "we do not remember who asked for it",
   ];
   for (const text of allowed) assert.equal(DO_NOT_REMEMBER.test(text), false, `expected no veto: ${text}`);
 });

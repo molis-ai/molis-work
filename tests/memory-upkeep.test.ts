@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
-  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost,
+  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost, tidyPortions,
   type MemoryCaller, type PatternsAsked,
 } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
@@ -428,6 +428,44 @@ test("at night a memory leaves the card it is on only when the AI noted it, the 
   await memory.write(person(), { text: "图片右下角写来源" }).then(({ memory: one }) => env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, one!.memory_id, at));
   await memory.upkeep(person(), options);
   assert.deepEqual([asked, await cards()], [2, [[notices], [notices], [notices]]], "it is not moved again");
+});
+
+test("116-5: what the person closed to the Assistant, by its card or altogether, is in no question of the night", async t => {
+  const shut = new Set<string>(), clock = { now: new Date("2026-09-30T08:00:00Z") }, off = { assistant: false };
+  const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, access: { ...openAccess, mayUse: (space, reader) => !(off.assistant && reader.consumer === "assistant") && openAccess.mayUse(space, reader) },
+    cards: { brought: () => [], opens: (card, reader) => shut.has(card.card_id) && reader.consumer === "assistant" ? "none" : "usual", closed: card => shut.has(card.card_id) } }), memory = await env.open();
+  const category_id = (await memory.changeCards({ ...person(), operation_id: "cat" }, { action: "add-category", name: "生活", keeps: "生活", open_when: "说到生活时" })).id!;
+  const card = async (name: string) => (await memory.changeCards({ ...person(), operation_id: name }, { action: "add-card", category_id, name, keeps: name, open_when: name })).id!, health = await card("健康"), food = await card("吃饭");
+  for (const [at, [text, card_id]] of ([["血压偏高，在吃药", health], ["每周三去复诊", health], ["点菜少放盐", food], ["早饭喝豆浆", food]] as const).entries()) await memory.write({ ...person(), operation_id: `keep-${at}` }, { text, card_id });
+  const night = async () => { const sent: string[] = []; clock.now = new Date(clock.now.getTime() + 86_400_000);
+    await memory.upkeep(person(), { asked: true, tidy: async entries => { sent.push(...entries.map(one => one.text)); return { duplicates: [], conflicts: [] }; },
+      patterns: async asked => { sent.push(...asked.memories.map(one => one.text)); return { patterns: [], file: [], new_cards: [] }; } });
+    return [...new Set(sent)].sort(); };
+  shut.add(health);
+  assert.deepEqual(await night(), ["早饭喝豆浆", "点菜少放盐"].sort());
+  shut.clear();
+  assert.deepEqual(await night(), ["血压偏高，在吃药", "每周三去复诊", "点菜少放盐", "早饭喝豆浆"].sort(), "opened again, they are looked at");
+  off.assistant = true;
+  await memory.write({ ...person(), operation_id: "later" }, { text: "家里有人得糖尿病", card_id: food });
+  assert.deepEqual(await night(), []);
+});
+
+test("116-5: more than one question holds is compared in several, each new one with every other; nothing new asks nothing", () => {
+  const one = (memory_id: string, size: number) => ({ entry: { memory_id, version: 1, text: "字".repeat(size) }, meta: { state: "active" } }) as Parameters<typeof tidyPortions>[0][number], mark = (id: string) => `${id}:1:active`;
+  const ids = (parts: ReturnType<typeof tidyPortions>) => parts.map(part => part.map(({ entry }) => entry.memory_id));
+  const few = [one("a", 10), one("b", 10)], many = ["a", "b", "c", "d"].map(id => one(id, 16_000)), fresh = one("new", 100);
+  assert.deepEqual(ids(tidyPortions(few, new Set([mark("a"), mark("b")]))), [["a", "b"]]);
+  assert.deepEqual(ids(tidyPortions([...many, fresh], new Set(["a", "b", "c", "d"].map(mark)))), [["new", "a"], ["new", "b"], ["new", "c"], ["new", "d"]]);
+  assert.deepEqual(ids(tidyPortions(many, new Set(["a", "b", "c", "d"].map(mark)))), []);
+  assert.deepEqual(ids(tidyPortions(many, new Set())), [["a"], ["b"], ["c"], ["d"]], "the first time, as many questions as they need");
+});
+
+test("116-5: what the night did is listed however much the person did since", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open();
+  const noted = await env.automatic(memory, "noted", "project", "图片放进附件里", "convention");
+  for (let at = 0; at < 6; at++) await memory.write({ ...person(), operation_id: `mine-${at}` }, { text: `本人写的第 ${at} 条` });
+  assert.ok((await memory.changes(person(), { limit: 5 })).every(one => one.by === "person"));
+  assert.deepEqual((await memory.changes(person(), { limit: 5, not_mine: true })).map(one => one.memory_id), [noted.memory_id]);
 });
 
 test("the person's own limit for a night: half is kept for summing up, what is not reached waits for the next night, and what they press for is not held back", async t => {

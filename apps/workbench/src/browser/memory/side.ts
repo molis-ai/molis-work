@@ -20,11 +20,11 @@ const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 const line = (name: string, control: string, hint = "") => `<div class="memory-line"><span>${e(name)}${hint ? `<small>${e(hint)}</small>` : ""}</span>${control}</div>`;
 /** Words the person changes where they stand: saved when they leave them, put back with Escape. */
 const editable = (label: string, field: string, text: string, className = "", mine?: Unsaved) => `<p class="memory-edit ${className}" contenteditable="plaintext-only" role="textbox" aria-multiline="true" spellcheck="false" aria-label="${e(label)}" data-memory-edit="${field}" data-was="${e(text)}">${e(mine?.text ?? text)}</p>${
-    mine ? `<p class="memory-hint" role="alert">${e(mine.why)}</p><div class="memory-actions">${act(say("workbench.memory-page.save-again"), "save-again", field)}${act(say("workbench.memory-page.save-not"), "save-not", field, { variant: "ghost" })}</div>` : ""}`;
+    mine?.why ? `<p class="memory-hint" role="alert">${e(mine.why)}</p><div class="memory-actions">${act(say("workbench.memory-page.save-again"), "save-again", field)}${act(say("workbench.memory-page.save-not"), "save-not", field, { variant: "ghost" })}</div>` : ""}`;
 const toggle = (name: string, act: string, arg: string, checked: boolean, hint = "") => line(name, renderSwitch({ checked, attrs: { "aria-label": name, "data-memory-switch": act, "data-memory-arg": arg } }), hint);
 
-/** What the person wrote and could not be saved, with why. `told`: the person has been told of it where they went on to. */
-interface Unsaved { text: string; why: string; told?: boolean }
+/** What the person wrote and is not saved: on its way while there is no `why`, or refused, with why. `told`: the person has been told of it where they went on to. */
+interface Unsaved { text: string; why?: string; told?: boolean }
 interface Shown {
   target: SideTarget;
   item?: MemoryItem;
@@ -231,7 +231,8 @@ interface SideContext {
   kept(field: string): Unsaved | undefined;
   load(): Promise<void>;
   paint(): void;
-  settled(fn: () => void): void;
+  /** The person is leaving a field: what waited for that is drawn once the keyboard is where it goes next. */
+  paintLate(anyway?: boolean): void;
   editCard(fields: CardSettings, was: CardSettings): void;
   guideInFront(): MemoryCardGuide | undefined;
   after(request: Promise<unknown>, done?: string): Promise<void>;
@@ -301,7 +302,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
 }
 
 function bindMemorySideEvents(ctx: SideContext): void {
-  const { root, unsaved, getShown, target, writtenAt, kept, paint, settled, editCard, after, save } = ctx;
+  const { root, unsaved, getShown, target, writtenAt, kept, paint, paintLate, editCard, after, save } = ctx;
   const actions = createMemoryActions(ctx);
   root.addEventListener("click", event => { const button = (event.target as Element).closest<HTMLElement>("[data-memory-act]"); if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "", button); });
   /** The day chosen for how long it is kept, to the end of that day where the person is. */
@@ -316,7 +317,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
   // Typed, a date is every date on the way to it: it counts once the person leaves the box or presses Enter.
   root.addEventListener("keydown", event => { const field = event.target as HTMLInputElement; if (!field.matches("[data-memory-date]")) return;
     if (event.key === "Enter") { event.preventDefault(); keepToDay(field); } else if (event.key !== "Tab") field.dataset.typed = ""; });
-  root.addEventListener("focusout", event => { const field = event.target as HTMLInputElement; if (field.matches("[data-memory-date][data-typed]") && field.isConnected) keepToDay(field); });
+  root.addEventListener("focusout", event => { const field = event.target as HTMLInputElement; if (field.matches("[data-memory-date][data-typed]") && field.isConnected) { keepToDay(field); paintLate(); } });
   root.addEventListener("change", event => {
     const field = event.target as HTMLInputElement, one = target(), shown = getShown();
     if (field.matches("[data-memory-date]:not([data-typed])")) keepToDay(field);
@@ -343,9 +344,10 @@ function bindMemorySideEvents(ctx: SideContext): void {
     // Drawn anew under the person's hands, it is not them leaving it.
     if (!field?.isConnected) return;
     const next = (field.textContent ?? "").trim(), was = field.dataset.was ?? "", name = field.dataset.memoryEdit!;
-    if (next === was.trim()) { if (unsaved.delete(writtenAt(target(), name))) settled(paint); return; }
-    if (next === kept(name)?.text) return;
-    if (!next && name !== "keeps" && name !== "open_when") { field.textContent = was; return; }
+    const mine = kept(name);
+    if (next === was.trim() && !(mine && !mine.why)) { if (mine) unsaved.delete(writtenAt(target(), name)); paintLate(!!mine); return; }
+    if (next === mine?.text) { paintLate(); return; }
+    if (!next && name !== "keeps" && name !== "open_when") { field.textContent = was; paintLate(); return; }
     void save(name, next, was);
   });
 }
@@ -359,11 +361,14 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   const kept = (field: string) => unsaved.get(writtenAt(target(), field));
   /** Somewhere else by now, the person is told what was not saved: their words are still where they wrote them. */
   const tellUnsaved = (left: SideTarget) => {
-    for (const [at, one] of unsaved) if (!one.told && at.startsWith(writtenAt(left, ""))) { one.told = true; window.molisToast?.(say("workbench.memory-page.not-saved", { why: one.why }), { tone: "error" }); }
+    for (const [at, one] of unsaved) if (one.why && !one.told && at.startsWith(writtenAt(left, ""))) { one.told = true; window.molisToast?.(say("workbench.memory-page.not-saved", { why: one.why }), { tone: "error" }); }
   };
 
   /** An answer that arrives while something here is pressed is drawn once the press is over: drawn at once it would take the press away. */
   const settled = afterPress(target => root.contains(target));
+  /** What is drawn now, and whether something newer waits for the person to leave the field they are in. */
+  let drawn: SideTarget | undefined, behind = false;
+  const paintLate = (anyway = false) => { if (anyway || behind) setTimeout(() => settled(paint)); };
   async function load(): Promise<void> {
     const mine = ++turn, at = shown;
     if (!at) return;
@@ -387,8 +392,9 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
   function paint(): void {
     if (!shown) return;
     const held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    // Someone is writing here: what they write is not drawn over.
-    if (held?.matches("[data-memory-edit]") && held.textContent !== held.dataset.was) return;
+    // Someone is in a field here, writing or about to: their words, what they selected and where the caret stands are not drawn over.
+    if (drawn === shown.target && held?.matches("[data-memory-edit], [data-memory-date][data-typed]")) { behind = true; return; }
+    drawn = shown.target; behind = false;
     const { memoryAct, memoryArg, memorySwitch, memoryEdit, memoryTick } = held?.dataset ?? {};
     const opened = root.querySelector<HTMLDetailsElement>(".memory-setting[open]")?.dataset.setting;
     const same = shown.target.view === "one" && root.querySelector<HTMLElement>("[data-memory-one]")?.dataset.memoryOne === shown.target.id;
@@ -423,22 +429,26 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     await Promise.all([store.load(), load()]);
   };
   const save = async (name: string, text: string, was: string) => {
-    const at = shown, one = target(), written = writtenAt(one, name);
+    const at = shown, one = target(), written = writtenAt(one, name), mine: Unsaved = { text };
     if (!at || one?.view !== "one" && one?.view !== "card" && one?.view !== "category") return;
+    // On its way, it is what the field says: the list still has the words from before.
+    unsaved.set(written, mine);
     try {
       // Reworded by the person, it is theirs: upkeep leaves it alone from now on.
       if (one.view === "one") await applyChange({ memory_id: one.id, action: "update", text }, say("workbench.memory-page.yours-now"));
       else await applyCards({ action: "edit", id: one.id, [name]: text }, say("workbench.memory-page.saved"), { action: "edit", id: one.id, [name]: was });
-      unsaved.delete(written);
+      // Written on since, the later words are on their way too, or still under the person's hands.
+      if (unsaved.get(written) === mine) unsaved.delete(written);
+      const field = shown?.target === one ? root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`) : null;
+      if (field) field.dataset.was = text;
     } catch (error) {
-      unsaved.set(written, { text, why: molisWorkRequest.text(error) });
-      if (shown?.target !== one) tellUnsaved(one);
+      if (unsaved.get(written) === mine) { mine.why = molisWorkRequest.text(error); if (shown?.target !== one) tellUnsaved(one); }
       void store.load();
     }
     if (shown === at) await load();
   };
 
-  bindMemorySideEvents({ root, unsaved, getShown: () => shown, target, writtenAt, kept, load, paint, settled, editCard, guideInFront, after, save });
+  bindMemorySideEvents({ root, unsaved, getShown: () => shown, target, writtenAt, kept, load, paint, paintLate, editCard, guideInFront, after, save });
 
   const show = (next: SideTarget, along = false) => {
     // The conversation it stands beside has gone on: read again where the person is looking.

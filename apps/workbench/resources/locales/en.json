@@ -2005,7 +2005,7 @@
         "other": "Summarized from {count} memories"
       }
     },
-    "workbench.memory-page.pattern-tag": "AI summary · early",
+    "workbench.memory-page.pattern-tag": "AI summary · tentative",
     "workbench.memory-page.places-changed": {
       "plural_arg": "count",
       "forms": {
@@ -9620,7 +9620,7 @@
     "workbench.kit.tool-title.find-symbol": "Find a code symbol",
     "workbench.kit.tool-title.find-tools": "Look up tool parameters",
     "workbench.kit.tool-title.follow-up-delegated-work": "Add instructions to delegated work",
-    "workbench.kit.tool-title.forget-memory": "Delete one memory",
+    "workbench.kit.tool-title.forget-memory": "Switch off one memory",
     "workbench.kit.tool-title.list": "List directory contents",
     "workbench.kit.tool-title.list-mcp-resources": "List MCP resources",
     "workbench.kit.tool-title.list-memories": "List memories",
@@ -9666,7 +9666,7 @@
     "workbench.kit.tool-description.find-tools": "Look up the full schema of a tool offered by name only.",
     "workbench.kit.tool-description.follow-up-delegated-work": "Send additional instructions for delegated work.",
     "workbench.kit.tool-description.erase-from-memory": "Erase a passage from one of the user’s memories.",
-    "workbench.kit.tool-description.forget-memory": "Delete one of the user’s memories.",
+    "workbench.kit.tool-description.forget-memory": "Switch off one of the user’s memories so that AI no longer uses it.",
     "workbench.kit.tool-description.list": "List files and subfolders in this turn’s project folder.",
     "workbench.kit.tool-description.list-mcp-resources": "List resources from MCP servers available this turn.",
     "workbench.kit.tool-description.list-memories": "List the person’s memories.",
@@ -14623,7 +14623,7 @@
     "workbench.settings-help.memory.title": "Memory",
     "workbench.settings-help.memory.what": "Manage how AI stores and uses memories, who can access them, and export, import, or clear them.",
     "workbench.settings-help.memory.how": "Browse memories by category and card. Open any memory to edit or forget it; you have up to one minute to undo.",
-    "workbench.settings-help.memory.scope": "Each memory shows where it is available: everywhere, My Workbench only, or selected projects. Unselected spaces cannot read it.",
+    "workbench.settings-help.memory.scope": "Each memory shows its scope: all spaces, My Workbench, or selected projects. Other spaces can’t read it by default. If My Workbench is linked with a project, each may read the other’s memories.",
     "workbench.settings-help.work-records.title": "Work records",
     "workbench.settings-help.work-records.what": "See what’s recorded and how much space it takes, and set how long to keep records.",
     "workbench.settings-help.work-records.how": "Check for gaps by source under Coverage and gaps. For manual cleanup, choose a date range and record types to see the estimated count and size before confirming.",

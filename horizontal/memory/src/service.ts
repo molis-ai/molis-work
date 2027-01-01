@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
-  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCandidateDecision, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
+  MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCandidateDecision, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind, MemoryChangesQuery,
   MemoryChangeRecord, MemoryChangeRequest, MemoryChangeResult, MemoryConversation, MemoryEvidence, MemoryEvidenceInput, MemoryForgetting, MemoryFormalKind,
   MemoryHistoryResponse, MemoryItem, MemoryKept, MemoryNameGiven, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
@@ -14,7 +15,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type CardReader, createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
-import { lastKnownOf, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memoryNamesSince } from "./facts.js";
+import { lastKnownOf, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memoryNamesSince, workOf } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning, type LocatedMemory } from "./formation.js";
 import { accountsOf, type MatterRound } from "./matters.js";
@@ -27,7 +28,7 @@ import { createMemoryPreferences, type MemoryPreferencesApi } from "./preference
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryRenames, type MemoryRenamesApi, type NamedThing } from "./renames.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
-import { createMemoryScopeCommands, viewedSpaces, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { createMemoryScopeCommands, viewedSpaces, type Located, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
@@ -83,7 +84,7 @@ export class MemoryService {
         actor_id: caller.actor_id, kind: input.kind, memory_id: input.memory_id, spaces: input.spaces, ...(memory_kind ? { memory_kind } : {}), ...(input.character_id !== undefined ? { character_id: input.character_id } : {}),
         text: input.text, by: input.by, rule: input.rule,
         ...(input.policy ? { policy: input.policy } : {}), ...(input.trigger_evidence?.length ? { trigger_evidence: input.trigger_evidence } : {}),
-        reason: input.reason, work: caller.work ?? null, at: now().toISOString(), undoable: !!input.undo, state: "active", undo: input.undo,
+        reason: input.reason, work: workOf(caller), at: now().toISOString(), undoable: !!input.undo, state: "active", undo: input.undo,
         ...(input.content ? { content: input.content } : {}), ...(input.pattern ? { pattern: true as const } : {}), ...(input.filed ? { filed: input.filed } : {}),
       };
       const existing = ports.ledger.change(record.change_id);
@@ -144,8 +145,9 @@ export class MemoryService {
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
-    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit), stands: actorId => this.patternBasis.stands(actorId), now });
+    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, keep: (caller, habit) => keepGuess({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId }, caller, habit), stands: actorId => this.patternBasis.stands(actorId), givenAtNight: actorId => this.givenAtNight(actorId), now });
     this.maintenance = createMemoryUpkeep({
+      givenAtNight: actorId => this.givenAtNight(actorId),
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
@@ -198,19 +200,32 @@ export class MemoryService {
   withoutKeys<Source extends { readonly text: string }>(caller: MemoryCaller, sources: readonly Source[]): Promise<Source[]> { return withoutKeys(this.ports.backend, caller, sources); }
   /**
    * Whether an AI in another conversation may be shown these words of an earlier one: not what was said while that was in 无痕, or before it was
-   * turned off, and not a message of the person's a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.
+   * turned off, or before they had what was learned there forgotten, and not a message of theirs a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.
    */
   mayBeShownLater(said: { actor_id: string; session_id: string; at: string; inputs: readonly Omit<MemoryInputIdentity, "actor_id">[] }): boolean {
     const { actor_id, session_id, at, inputs } = said;
-    return this.conversations.keeps({ actor_id, session_id, said_at: at }) && (!inputs.length || this.promotions.sourceAllowed(actor_id, inputs.map(input => memoryInputSource({ actor_id, ...input }))));
+    return this.conversations.keeps({ actor_id, session_id, said_at: at }) && this.conversations.clearedAt(actor_id, session_id) < Date.parse(at) && (!inputs.length || this.promotions.sourceAllowed(actor_id, inputs.map(input => memoryInputSource({ actor_id, ...input }))));
   }
-  /** Whether a memory the person forgot rests on something said in one of these sessions: what was drawn from the whole of it, as a title is, may tell it. */
+  /** Whether the person forgot what one of these sessions told, or a memory that rests on something said there: what was drawn from the whole of it, as a title is, may tell it. */
   forgottenFrom(actorId: string, sessionIds: readonly string[]): boolean {
-    return this.promotions.forgottenSources(actorId).some(event_id => sessionIds.includes(readMemoryInputSource({ event_id, version: "1" })?.session_id ?? ""));
+    return sessionIds.some(id => this.conversations.clearedAt(actorId, id) > 0) || this.promotions.forgottenSources(actorId).some(event_id => sessionIds.includes(readMemoryInputSource({ event_id, version: "1" })?.session_id ?? ""));
   }
   /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
   bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id"> & { person?: boolean }, automatic = false): string[] {
     return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);
+  }
+
+  /** At night the platform's own model is the Assistant (`MemoryReader`): it is shown what that may open wherever the memory is used. */
+  private givenAtNight(actorId: string): (one: Pick<Located, "entry" | "meta">) => boolean {
+    const readers = new Map<string, ((one: Pick<Located, "entry" | "meta">) => boolean) | undefined>();
+    const readerIn = (space: string) => {
+      if (!readers.has(space)) {
+        const reader = { actor_id: actorId, project_id: space === MEMORY_EVERYWHERE || space === PERSONAL_SPACE_PROJECT_ID ? null : space, consumer: "assistant" as const }, access = this.filing.access(reader);
+        readers.set(space, this.bindableSpaces(reader).includes(space) ? ({ entry, meta }) => readableBy(reader, meta, access(entry.memory_id)) : undefined);
+      }
+      return readers.get(space);
+    };
+    return one => one.meta.spaces.some(space => readerIn(space)?.(one));
   }
 
   /** Where a memory is used, as the log last recorded it; none for one it does not know. */
@@ -336,11 +351,14 @@ export class MemoryService {
   /** Incognito prevents adding long-term memories, including on request. */
   private assertKept(caller: MemoryCaller): void {
     if (!this.conversations.keeps(caller)) throw memoryErrors.off(INCOGNITO_REASON, { key: "workbench.memory.error.incognito" }, { reason: "incognito" });
+    // Heard before the person had what was learned here forgotten, and only now about to be kept.
+    if (this.conversations.clearedSince({ ...caller, space: spaceOf(caller) })) throw memoryErrors.off("What was learned here was cleared since this was said", { key: "workbench.memory.error.learning-changed" });
   }
 
   async write(caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> {
     if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? INCOGNITO_REASON,
       applies_text: "", memory: null, candidate: null, change_id: null };
+    this.assertKept(caller);
     const result = await this.writes.write(caller, request, options);
     this.patternWorded(caller, result.memory);
     return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
@@ -430,7 +448,7 @@ export class MemoryService {
   }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 
-  changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; ids?: ReadonlySet<string>; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
+  changes(caller: MemoryCaller, filter: MemoryChangesQuery & { session_id?: string; since?: string; ids?: ReadonlySet<string> } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
     const id = this.ports.ledger.change(changeId)?.memory_id, before = await this.patternEntry(caller, id), off = before && this.isOff(caller.actor_id, id!), undone = await this.writes.undo(caller, changeId), after = before && await this.patternEntry(caller, id);
     // Taken back altogether, or in the AI's words again, or in the person's; and in earlier ones, which rest on what they did.

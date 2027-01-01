@@ -152,7 +152,8 @@ export interface AgentMemoryCandidateEntry {
 }
 
 /** A memory the Host chose for one run, by the Prologue scope and owner it lives in. `always`: the person has every round given this one, so it is told as this round's own. Without it, an earlier round opened it or its card brings it (`MemoryCard.always`): this round did not look at it. */
-export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number; always?: true }
+/** `bytes`: what its words take. `cards`: it comes with these cards, which are always given; it may stay out where a round has no room for it, and then they are not said to be given. */
+export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number; always?: true; bytes?: number; cards?: string[] }
 /** Those given again because an earlier round of the conversation opened them. */
 export const carriedMemories = ({ pinned }: { readonly pinned: readonly AgentPinnedMemory[] }): string[] => pinned.flatMap(one => one.always ? [] : [one.memory_id]);
 

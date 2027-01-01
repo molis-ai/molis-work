@@ -923,6 +923,7 @@ export async function holdsBind(caller: ActionExecutionContext, client: ActionCl
     ifOpen = item;
   }
   await caller.beforeEffect();
+  if (ifOpen) requireSynchronous(caller.assert_authority_current?.());
   return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject, ifOpen)));
 }
 export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {

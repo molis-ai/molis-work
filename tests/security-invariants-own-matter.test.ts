@@ -6,6 +6,8 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ActionDefinition, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { assistantPersonActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
+import { actionKey } from "../horizontal/assistant/dist/change-undos.js";
 import { ownMatter } from "../horizontal/assistant/dist/assistant-own-matter.js";
 import { AssistantOutcomes } from "../horizontal/assistant/dist/assistant-outcomes.js";
 import { ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration } from "../horizontal/assistant/dist/assistant-work-line.js";
@@ -33,7 +35,7 @@ async function rigged(t: import("node:test").TestContext) {
   const call = <T>(name: "join" | "leave", input: object, who: ActionCallContext) => own.invoke(who, ASSISTANT_WORK_LINE_ACTIONS[name] as never, input as never) as Promise<T>;
   const items = async () => (await person.invoke(mainlineItemActions.read, {}) as { mainline: { items: unknown[] } }).mainline;
   const held = async (item_id: string) => (await person.invoke(mainlineItemActions.contents, { item_id }) as { held: ActionSubject[] });
-  return { store, person, work, round, call, items, held, caller, notes };
+  return { store, person, work, round, call, items, held, caller, notes, rig };
 }
 
 test("S-49 a new conversation is put in the open item it belongs to, says so with its undo, and no name is given for one in 无痕 nor of an item kept from AI", { timeout: 90_000 }, async t => {
@@ -138,6 +140,57 @@ test("122-4 automatic placement respects a take-back, any prior holder and the t
   f.notes.state.notes.set(note.id, { ...note, status: "done" });
   assert.deepEqual(await fromPlugin.answer(), { held: [], undo: [] });
   assert.deepEqual(await fromPlugin.placement.open(), [], "the next naming sees the same completion");
+});
+
+test("122-4 the last word still belongs to the person while the owner is reporting the state of an item", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), A = mainlineItemActions, join = ASSISTANT_WORK_LINE_ACTIONS.join;
+  const key = actionKey({ capability_id: join.capability_id, provider_id: "system.assistant.rules" });
+  const note = { id: "meeting", title: "约场地", status: "open" as const };
+  f.notes.state.notes.set(note.id, note);
+  const item_id = (await f.person.invoke(A.create, { from: { kind: "note", id: note.id } }) as { item: { item_id: string } }).item.item_id;
+  let current = 0;
+  const { personClient } = assistantPersonActions(f.rig.host, async () => f.caller({ assert_authority_current: () => { current++; } }));
+  const client = personClient(f.rig.project("A"), undefined, undefined, new AbortController().signal);
+  const invoke = ActionService.prototype.invoke;
+  let answer: (() => Promise<void>) | undefined;
+  t.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<typeof invoke>) {
+    const result = await invoke.apply(this, args);
+    if (answer && args[1].capability_id === "notes.presentation.values") {
+      const apply = answer;
+      answer = undefined;
+      await apply();
+    }
+    return result;
+  });
+  for (const change of ["private", "ask", "off and on", "undo"] as const) {
+    const work = f.work("场地"), subject = conversation(work);
+    let incognito = false;
+    const placement = ownMatter(work.work_id, { store: f.store, actorId: PERSON, now: () => new Date(),
+      remembering: () => ({ incognito }), runsUnasked: () => true, refused: () => false, keptFromAi: () => false,
+      person: async () => client });
+    const offered = (await placement.open()).find(item => item.item_id === item_id);
+    assert.ok(offered);
+    const joined = change === "undo" && await f.call<Joined>("join", { item_id }, f.round(work.session_id!));
+    const outcomes = new AssistantOutcomes(f.store, { scopeActions: async () => ({ invoke: (_action: unknown, input: object) => f.call("leave", input, f.caller()) }) } as never,
+      PERSON, () => new Date(), { read: async () => ({}) } as never);
+    const turned = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    answer = async () => { turned.resolve(); await release.promise; };
+    const pending = placement.put(offered);
+    await Promise.race([turned.promise, pending.then(() => assert.fail("did not ask the owner"))]);
+    if (joined) {
+      outcomes.recordUndo(work, { ...join, provider: { provider_id: "system.assistant.rules", kind: "system", title: "Assistant" }, availability: { available: true } }, joined);
+      await outcomes.undo(work.work_id, f.store.undos(PERSON, work.work_id)[0]!.undo_id);
+    } else if (change === "private") incognito = true;
+    else if (change === "ask") f.store.policies.setConfirmAlways(key, true);
+    else { f.store.policies.setEnabled(key, false); f.store.policies.setEnabled(key, true); }
+    current = 0;
+    release.resolve();
+    await assert.rejects(pending, { code: "assistant.action_revoked" }, change);
+    assert.ok(current > 0, "the original authority still runs");
+    assert.deepEqual((await f.person.invoke(A.holdsList, { subject }) as { targets: ActionSubject[] }).targets, [], change);
+    assert.deepEqual(f.store.undos(PERSON, work.work_id).map(one => one.state), joined ? ["undone"] : [], change);
+    if (change === "ask") f.store.policies.setConfirmAlways(key, false);
+  }
 });
 
 test("a work item that takes too long to say its name holds up no naming", async () => {

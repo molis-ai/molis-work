@@ -205,8 +205,7 @@ export class ManagedProjectDeletion {
       if (replay.request_fingerprint !== requestFingerprint) {
         throw catalogErrors.deletion_idempotency_conflict("Deletion key was reused with a different request", { key: "common.error.invalid" });
       }
-      const deletion = await this.finishProjectDeletionCleanup(replay);
-      return { deletion, replayed: true, ...this.keptOutput(projectId, deleteOutput) };
+      return this.result(replay, true);
     }
 
     const deletion = await this.commit(() => this.projects.lifecycle.transaction(() => {
@@ -254,11 +253,13 @@ export class ManagedProjectDeletion {
         cleaned_at: null,
       };
       this.projects.lifecycle.insertDeletion(record);
+      // A second project can have linked the folder since confirmation. Only record a removal while it is exclusive.
+      const removeFiles = deleteOutput && !this.projects.lifecycle.outputShared(projectId);
       this.projects.lifecycle.insertDeletionSteps(record.deletion_id,
-        [STAGE_DIRECTORY, ...this.owners.owners().map(owner => owner.id), ...(deleteOutput ? [PROJECT_OUTPUT_DELETION_STEP] : [])]);
+        [STAGE_DIRECTORY, ...this.owners.owners().map(owner => owner.id), ...(removeFiles ? [PROJECT_OUTPUT_DELETION_STEP] : [])]);
       return record;
     }));
-    return { deletion: await this.finishProjectDeletionCleanup(deletion), replayed: false, ...this.keptOutput(projectId, deleteOutput) };
+    return this.result(deletion, false);
   }
 
   /**
@@ -352,18 +353,17 @@ export class ManagedProjectDeletion {
     }
   }
 
-  /**
-   * What the default location of this project id holds, for the deletion dialog: `empty`, `has_files`, or `unknown` when it does not
-   * pass the check (a symbolic link, say). Asked of the id, not of the catalog: the dialog opens again for a deletion whose clean-up is pending.
-   */
-  outputContents(projectId: string): "empty" | "has_files" | "unknown" {
-    return projectOutputContents(this.outputsDirectory, projectId);
+  /** The dialog also opens for a pending deletion whose project is no longer in the catalog. */
+  outputContents(projectId: string) {
+    const contents = projectOutputContents(this.outputsDirectory, projectId);
+    return contents === "has_files" && this.projects.lifecycle.outputShared(projectId) ? "shared" : contents;
   }
 
-  /** Where files were left: the default location, when the person did not choose to delete them and it has some. Never stored. */
-  private keptOutput(projectId: string, deleteOutput: boolean): { kept_output_directory?: string } {
-    if (deleteOutput || this.outputContents(projectId) !== "has_files") return {};
-    return { kept_output_directory: projectOutputDirectoryPath(this.outputsDirectory, projectId) };
+  private async result(record: StoredProjectDeletion, replayed: boolean): Promise<MolisWorkProjectDeletionResult> {
+    const deletion = await this.finishProjectDeletionCleanup(record);
+    if (deletion.owner_steps.some(step => step.owner_id === PROJECT_OUTPUT_DELETION_STEP)
+        || projectOutputContents(this.outputsDirectory, record.project_id) !== "has_files") return { deletion, replayed };
+    return { deletion, replayed, kept_output_directory: projectOutputDirectoryPath(this.outputsDirectory, record.project_id) };
   }
 
   private async recordCleanup(deletionId: string, problems: readonly CleanupFailure[]): Promise<MolisWorkProjectDeletionRecord> {

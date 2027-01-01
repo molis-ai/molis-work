@@ -9,7 +9,7 @@ import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, trialKeepInput, uninstallInput, uninstallTarget, earlierInput } from "./installed-plugin-consent-actions.js";
+import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, trialKeepInput, uninstallInput, uninstallTarget, clearEarlierInput, earlierInput } from "./installed-plugin-consent-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -48,7 +48,7 @@ const earlierKept = { type: "object", required: ["spaces", "clears", "held"], pr
   previous: { type: "object", required: ["replaced_at"], properties: { replaced_at: text } }, went_back: { const: true }, clears: { type: "boolean" },
   spaces: { type: "array", items: { type: "object", required: ["project_id", "name", "state", "tables"], properties: { project_id: text, name: text, recycled: { const: true }, state: { enum: ["moved", "left", "waiting", "unreadable"] },
     tables: { type: "array", items: { type: "object", required: ["table", "to", "rows", "left"], properties: { table: text, to: text, rows: { type: "integer" }, left: { type: "integer" }, at: { type: "array", items: { type: "integer" } } } } } } } },
-  held: { type: "array", items: { type: "object", required: ["reason"], properties: { reason: { enum: ["went_back", "not_all_moved", "unreadable", "referred_to", "numbered", "still_read", "untold"] }, project_id: text, table: text, capability_id: text } } } } };
+  held: { type: "array", items: { type: "object", required: ["reason"], properties: { reason: { enum: ["went_back", "not_all_moved", "unreadable", "referred_to", "numbered", "still_read", "untold"] }, project_id: text, table: text, capability_id: text, background: { const: true } } } } } };
 /** Who is in the middle of something with a plugin. */
 const inUseBy = { type: "object", required: ["by", "project_id"], properties: {
   by: { enum: ["person", "assistant", "workflow", "outside_tool", "plugin", "background"] }, project_id: { type: ["string", "null"] }, plugin_id: text, session_id: text } };
@@ -162,8 +162,8 @@ export const pluginControlActions = {
     action: { ...metadata, scope: "project", scheduling: "concurrent", title: "查看上一版留下的", description: "说明一个已装插件的上一版还在不在、每个空间的旧数据抄过来了没有、没抄过来的是第几条，以及为什么现在不能清掉旧的。只给本人看。",
       kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ], input_schema: earlierInput, output_schema: earlierKept } } as ActionDefinition<InferActionInput<typeof earlierInput>, PluginEarlierKept>,
   clearEarlier: { capability_id: "plugins.installed.earlier.clear", operation: "command",
-    action: { ...controlled("清掉旧的那份", "本人在宿主设置入口，清空一个已装插件上一版的旧表，并删掉上一版的包。不能恢复，之后也不能再换回。有空间没抄完、正用着换回来的那版、旧表还有别的内容连着时不清。"),
-      effect: "destructive", scheduling: "concurrent", input_schema: earlierInput, output_schema: earlierKept } } as ActionDefinition<InferActionInput<typeof earlierInput>, PluginEarlierKept>,
+    action: { ...controlled("清掉旧的那份", "本人在宿主设置入口，清空一个已装插件上一版的旧表，并删掉上一版的包。不能恢复，之后也不能再换回。有空间没抄完、正用着换回来的那版、旧表还有别的内容连着、装着的版本还在用旧表时不清。平台试不出还用不用的动作先列出来，本人看过再按一次才清。"),
+      effect: "destructive", scheduling: "concurrent", input_schema: clearEarlierInput, output_schema: earlierKept } } as ActionDefinition<InferActionInput<typeof clearEarlierInput>, PluginEarlierKept>,
   keepTrial: { capability_id: "plugins.trial.keep", operation: "command",
     action: { ...controlled("把试用中的插件转为正式", "本人在平台自己画的确认处，把试用中的插件留下来正式使用。数据、权限和安装都不变；之后的新版本每次都要本人确认。只认看到的那一份安装。"),
       input_schema: trialKeepInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof trialKeepInput>, { plugin_id: string }>,

@@ -181,7 +181,13 @@ await moveRows(services.database, moved[0], (row, tx) => {
 - **清掉旧的那份**：本人在新的里删掉的，旧表里还有；旧表不清，这段内容就一直在。插件的菜单里给「清掉旧的那份」。三样都满足才能清：所有空间都抄完（没抄完的列出名字）；现在用的是新的那版（换回去以后不给这个入口）；没有别的表还连着旧表，平台清之前当场查，有就不给清，免得连带删掉别的。清之前先写「你正在用的不受影响」，再写明不能恢复、不能再换回。清空旧表、删掉旧包，登记留着，所以不会再抄。
 - 旧包只留一份，下次换上时换成更近的那版。
 
-**③ 做成什么样**：换回是 `plugins.install.preview` 里写 `previous`，包从平台自己的存放处取，后面和换上是同一张单子、同一次确认。反复起不来、已经停住的新版，也只有换回这一条能替换它。清掉旧的是 `plugins.installed.earlier.clear`，比上面三样多拦几种，都是怕新版其实还在用那张旧表：新版第一次抄完以后，旧表里又多了新的行；在副本上把旧表清空，把它的动作挨个叫一遍，由 SQLite 说每条语句动了哪张表，有一个还去旧表，或答的和现在不一样，就不清；有查询怎么问都不答，也不清，并说出是哪一个。只有声明、没有代码的包（技能包）不留上一版，照 `S-content-package`。在留着的数据上装另一个包，分不清谁先谁后，编号是自动数的就当换回过。
+**③ 做成什么样**：换回是 `plugins.install.preview` 里写 `previous`，包从平台自己的存放处取，后面和换上是同一张单子、同一次确认。反复起不来、已经停住的新版，也只有换回这一条能替换它。清掉旧的是 `plugins.installed.earlier.clear`，比上面三样多拦几种，都是怕新版其实还在用那张旧表：
+
+- **还在用，不清**：新版第一次抄完以后，旧表里又多了新的行；在副本上把旧表清空，启动一遍、把动作挨个叫一遍，由 SQLite 说每条语句动了哪张表，有一个还去旧表，或者答的和现在不一样。启动时只许看旧表有哪些编号（`moveRows` 就看这个），多读一列就算还在用：读进内存的，它能一直答到下次重启。
+- **判不了，先列出来**：怎么问都不答的动作、会往外发的动作（副本里发不出去）、后台自己做的事，平台试不出它们还用不用旧表。第一次按，列出是哪几个，一条不清；本人看过再按一次才清（请求里把名字写回来，`despite`）。④ 在原处展开这张单子，不弹窗。
+- 问的话从声明和数据里来：枚举和开关每个值都试；日期、月份取数据里有的；编号从它的每张表各取头、中、尾三条，字段名和列名一样的取那一列。只在特别的输入下才碰旧表的，查不出来，条文里照实写。
+
+只有声明、没有代码的包（技能包）不留上一版，照 `S-content-package`。在留着的数据上装另一个包，分不清谁先谁后，编号是自动数的就当换回过。
 
 
 ### 3.8 导出
@@ -294,6 +300,14 @@ await moveRows(services.database, moved[0], (row, tx) => {
 >
 > **Clearing what is left of the earlier version** cannot be undone. It is the person's own act with the credential of the project settings entry; agents, plugins, a plugin's page, workflows and MCP are refused. It is for exactly the installation they saw. It ends the way back first, and then empties, in every space, the old tables that the installed version's declared steps copy from. The record of what was copied stays, so that none of it comes back. Nothing is cleared where the rows of any space, one in the recycle bin among them, are not all recorded as copied or cannot be read; where the installed version is one the person went back to; where a table that stays refers to an old one or a trigger stands on one; and where the old rows have numbers that SQLite gives and the person has gone back since, as one number may then be two entries. All spaces are looked at before the first is cleared, and each once more in the transaction that clears it.
 
+**写进去时多出来的几句**（评审查出来的，合入前另给本人看）
+
+- D 放宽一处：反复起不来、已经停住的版本，可以换回上一版。原来停住以后什么都换不上。
+- D 收紧：装着的版本还在用旧表就不清；平台判不了的，列出来，本人看过再按一次才清；在留着的数据上装过另一个包的，编号自动数的旧行也不清。只声明、没有代码的包不留上一版。
+- `S-studio-sandbox-contained` 补一句：清掉旧的之前，装着的那版也在副本上跑一遍，回收站里的空间也算。
+- `S-84` 补一句：新版多要的权限，连同读写本机、联网，只记在按下的那个空间，不再记到所有空间（收紧，A 的另一半）。
+- C 补半句：原来有内容的列表整个空了，即使旧版自己每次答得都不一样，也算少了（收紧）。
+
 **守着它们的用例**
 
 | 条文 | 用例（故意违反，要被拒） |
@@ -301,7 +315,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | A | 助理、工作流、MCP、插件页面、没有设置凭证的请求来补，都被拒，权限一样没多；拿上一版的行来补，被拒；没列出来的、包里没写的、本人收回过的，补不上；在甲项目补了，乙项目仍然没有；没人在场时不补 |
 | B | 收回过一样，换上新版，即使请求里写了 `reopen_permissions`，它还关着；换回旧版也一样；没装着时从单子装，照旧能打开 |
 | C | 新版少显示一条、改了一条里的一个数、有一行没登记：都换回原来那版；旧版自己两次答得不一样的，不误判 |
-| D | 写记录前后各断一次电，`previous` 和装着的那版总是对得上；别人来换回、清掉，都被拒；包的内容和记录对不上，不换；有一个项目没抄完（含回收站里的）、正用着换回来的那版、别的表连着旧表、旧表上有触发器、号码是自动编的又换回过：都不清，一条不少；清完重启，删掉的不回来 |
+| D | 写记录前后各断一次电，`previous` 和装着的那版总是对得上；别人来换回、清掉，都被拒；包的内容和记录对不上，不换；有一个项目没抄完（含回收站里的）、正用着换回来的那版、别的表连着旧表、旧表上有触发器、号码是自动编的又换回过（卸载后装回第一版也算）、启动时把旧表读进内存、只在某个枚举值或某个月份下才读旧表：都不清，一条不少；判不了的没写回名字，不清；清完重启，删掉的不回来 |
 
 ## 4. 边界情况
 

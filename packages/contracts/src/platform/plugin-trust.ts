@@ -114,9 +114,9 @@ export interface PluginEarlierKept {
   /**
    * What keeps it. `referred_to`: a table that stays refers to an old one, or a trigger stands on one. `numbered`: its rows have numbers SQLite gives, and the
    * person has gone back since. `still_read`: the installed version still goes to one. `untold`: nothing tells whether it does. `capability_id`: its action by which that was found
-   * out on a copy, or could not be.
+   * out on a copy, or could not be. `background`: what it does without one being called. The person may clear in spite of what is `untold` and names either.
    */
-  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered" | "still_read" | "untold"; readonly project_id?: string; readonly table?: string; readonly capability_id?: string }[];
+  readonly held: readonly { readonly reason: "went_back" | "not_all_moved" | "unreadable" | "referred_to" | "numbered" | "still_read" | "untold"; readonly project_id?: string; readonly table?: string; readonly capability_id?: string; readonly background?: true }[];
 }
 
 /**

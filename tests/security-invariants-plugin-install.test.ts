@@ -576,7 +576,7 @@ test("UUID-02 UUID-03 S-84 identical bytes keep one install and changed code nee
   t.after(h.done);
   const a = codeBundle(), b = codeBundle(packageAuthor(), files => { files["index.mjs"] += "\n// replacement"; });
   await h.service.confirm({ preview_id: (await h.service.preview({ bundle: a }, who)).preview_id, consent: true }, who);
-  const original = h.projectRecords[0]!.package_digest, store = new PluginPackageStore(h.home);
+  const original = h.projectRecords[0]!.package_digest;
   const same = await h.service.preview({ bundle: structuredClone(a) }, who);
   assert.equal(same.already_installed, true);
   assert.equal(same.already_installed_here, true);
@@ -591,7 +591,8 @@ test("UUID-02 UUID-03 S-84 identical bytes keep one install and changed code nee
   assert.equal(h.projectRecords.length, 1);
   assert.equal(h.projectRecords[0]!.install_id, PACKAGE_PLUGIN_ID);
   assert.notEqual(h.projectRecords[0]!.package_digest, original);
-  assert.equal(store.load(PACKAGE_PLUGIN_ID, h.projectRecords[0]!.package_digest).digest, h.projectRecords[0]!.package_digest);
+  // The one it took the place of is kept for the person to go back to (S-plugin-earlier-version).
+  assert.deepEqual((await readdir(join(h.home, "plugin-packages", PACKAGE_PLUGIN_ID))).sort(), [original!, h.projectRecords[0]!.package_digest!].sort());
 });
 test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's build ships is refused at the preview with plugin.id_namespace_conflict, before anything is written", async () => {
   const h = await harness(undefined, true);

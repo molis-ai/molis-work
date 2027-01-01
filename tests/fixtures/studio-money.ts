@@ -25,7 +25,8 @@ export default { async start({ services }: any) { const db = services.database; 
   manifest: {
     permissions: ["storage:private", "money:read", "money:write", ...permissions].map(permission => ({ permission, reason: "what was spent" })),
     databases: { partition: { version: 1, read_permission: "money:read", write_permission: "money:write", schema, ...partition } },
-    actions: [declaredAction("money.add", { permissions: ["money:write"] }), { ...declaredAction("money.list", { query: true, permissions: ["money:read"] }), action: { ...declaredAction("money.list", { query: true, permissions: ["money:read"] }).action,
+    actions: [{ ...declaredAction("money.add", { permissions: ["money:write"] }), action: { ...declaredAction("money.add", { permissions: ["money:write"] }).action,
+      input_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, amount: { type: "number" }, note: { type: "string" } }, required: ["id", "title", "amount"] } } }, { ...declaredAction("money.list", { query: true, permissions: ["money:read"] }), action: { ...declaredAction("money.list", { query: true, permissions: ["money:read"] }).action,
       input_schema: { type: "object", properties: { cursor: { type: "string" } } },
       output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, amount: { type: "number" }, note: { type: ["string", "null"] } } } } } } } }, ...actions],
     ...declared,

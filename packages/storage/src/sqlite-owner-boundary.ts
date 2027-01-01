@@ -19,9 +19,9 @@ const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count
 
 /**
  * SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. `touched` hears of every one of
- * `tables` that a statement reads or writes, by its folded name.
+ * `tables` that a statement goes to, by its folded name, and of the column where it reads one (`""` where it only counts).
  */
-export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), touched?: (table: string) => void): PluginSqlExecution {
+export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map(), touched?: (table: string, column?: string) => void): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
     throw new ActionError('actions.service_unavailable', 'SQLite statement authorization requires Node 24.10 or later', { text_key: 'common.error.unavailable' });
   }
@@ -64,7 +64,7 @@ export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, ta
       // Only the exact baseline trigger checked above may reach the platform journal; package-created views/triggers do not inherit it.
       if (origin && schemaOrigins.has(fold(origin)) && !trusted.has(fold(origin)) && !businessTriggers.has(origin)) return denied;
       const technical = origin !== null && trusted.has(fold(origin));
-      if (touched && first && own.has(fold(first))) touched(fold(first));
+      if (touched && first && own.has(fold(first))) touched(fold(first), action === codes.SQLITE_READ ? fold(second ?? '') : undefined);
       if (action === codes.SQLITE_SELECT) return allowed;
       if (action === codes.SQLITE_FUNCTION) return second && safeFunctions.has(fold(second)) ? allowed : denied;
       if (action === codes.SQLITE_READ) {

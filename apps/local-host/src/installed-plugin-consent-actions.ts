@@ -55,6 +55,9 @@ export type PluginPermissionsInput = InferActionInput<typeof permissionsInput>;
 /** What is kept of the version before the installed one, asked for or cleared for exactly the installation a row named. */
 export const earlierInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;
 export type PluginEarlierInput = InferActionInput<typeof earlierInput>;
+/** `despite`: what an answer named as `untold` and the person read before they pressed once more, by `capability_id`, or `background`. */
+export const clearEarlierInput = { ...earlierInput, properties: { ...earlierInput.properties, despite: { type: "array", maxItems: 1000, items: { type: "string", minLength: 1, maxLength: 200 } } } } as const;
+export type PluginClearEarlierInput = InferActionInput<typeof clearEarlierInput>;
 
 export const trialKeepInput = { type: "object", required: ["plugin_id", "target"], properties: { plugin_id: pluginId, target: uninstallTarget } } as const;
 export type PluginTrialKeepInput = InferActionInput<typeof trialKeepInput>;

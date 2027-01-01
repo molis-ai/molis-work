@@ -524,11 +524,11 @@ class StudioSandbox implements StudioSandboxPort {
    * Whether the installed version has any use left in each of these spaces for the tables that `empty` empties (S-plugin-earlier-version): found out on
    * copies, as what an update does is.
    */
-  stillNeeded(plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, StillNeeded | undefined>> {
+  stillNeeded(plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, readonly StillNeeded[]>> {
     if (this.#closed) return Promise.reject(stopped());
     const control = new AbortController(), either = signal ? AbortSignal.any([signal, control.signal]) : control.signal;
     const tried = outsideCalls(async () => {
-      const release = installedCopy(this.#home, plugin.plugin_uuid), found = new Map<string, StillNeeded | undefined>(spaces.map(({ partition_id }) => [partition_id, { reason: "untold" }]));
+      const release = installedCopy(this.#home, plugin.plugin_uuid), found = new Map<string, readonly StillNeeded[]>(spaces.map(({ partition_id }) => [partition_id, [{ reason: "untold" }]]));
       if (!release) return found;
       const own = this.#folders(plugin.plugin_uuid), folder = () => realpathSync(mkdtempSync(join(own.data, "copy-"))), discard = (gone: string) => rmSync(gone, { recursive: true, force: true }), letGo = this.#holdCopies();
       try {
@@ -859,7 +859,7 @@ export function pluginStudioSandboxFor(home: string, options: StudioSandboxOptio
 }
 
 /** What only the Host itself asks of it. */
-export function tablesStillNeeded(home: string, plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, StillNeeded | undefined>> {
+export function tablesStillNeeded(home: string, plugin: InstalledPlugin, spaces: readonly CopiedSpace[], empty: (library: string) => void, signal?: AbortSignal): Promise<ReadonlyMap<string, readonly StillNeeded[]>> {
   pluginStudioSandboxFor(home);
   return sandboxes.get(home)!.stillNeeded(plugin, spaces, empty, signal);
 }

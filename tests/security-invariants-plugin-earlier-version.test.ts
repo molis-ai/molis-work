@@ -53,7 +53,7 @@ async function inUse(t: TestContext, first: Money = {}) {
     shown: async (space?: Parameters<typeof h.installed>[3]) => (await h.installed(id, "money.list", {}, space) as { items: { id: string }[] }).items.map(one => one.id),
     add: (entry: string, space?: Parameters<typeof h.installed>[3]) => h.installed(id, "money.add", { id: entry, title: entry, amount: 1 }, space),
     earlier: async () => (await post<PluginEarlierKept>("/installed/earlier", await named())).body,
-    clear: async () => { const said = await post<PluginEarlierKept>("/installed/earlier/clear", await named()); assert.equal(said.status, 200, JSON.stringify(said.body)); return said.body; },
+    clear: async (despite?: readonly string[]) => { const said = await post<PluginEarlierKept>("/installed/earlier/clear", { ...await named(), ...(despite ? { despite } : {}) }); assert.equal(said.status, 200, JSON.stringify(said.body)); return said.body; },
     rows: (table: string, space?: string) => readSqliteStore(library(f.home, id, space), db => db.prepare(`SELECT id FROM "${table}" ORDER BY id`).all().map(one => one.id)),
     sql: (statement: string, space?: string) => { const db = openSqliteConnection(library(f.home, id, space)); try { db.exec(statement); } finally { db.close(); } },
   };
@@ -193,31 +193,75 @@ test("S-plugin-earlier-version nothing is cleared that something else holds on t
   assert.deepEqual(h.rows("entries_2"), ALL);
 });
 
-test("S-plugin-earlier-version nothing is cleared that the version still goes to, by whatever action, or of which nothing tells", slow, async t => {
-  const h = await inUse(t), money = (id: string, body: string, input: object = {}, query = true) => ({
-    actions: [query ? declaredAction(id, { query: true, permissions: ["money:read"] }) : declaredAction(id, { permissions: ["money:write"] })].map(one => ({ ...one, action: { ...one.action, input_schema: { type: "object", ...input } } })),
-    more: `{ capability_id: ${JSON.stringify(id)}, ${body} },` });
-  const byId = { properties: { id: { type: "string" } }, required: ["id"] }, byMonth = { properties: { month: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" } }, required: ["month"] };
-  const keeps = async (reason: string, more: Money, capability_id: string | undefined) => {
-    await h.replace({ ...SECOND, ...more });
+/** One action more of the version's own. */
+const more = (id: string, body: string, input: object = {}, given: Parameters<typeof declaredAction>[1] = { query: true, permissions: ["money:read"] }): Money => {
+  const one = declaredAction(id, given);
+  return { actions: [{ ...one, action: { ...one.action, input_schema: { type: "object", ...input } } }], more: `{ capability_id: ${JSON.stringify(id)}, ${body} },` };
+};
+const WRITES = { permissions: ["money:write"] }, MONTH = { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" }, byId = { properties: { id: { type: "string" } }, required: ["id"] };
+/** What the old table alone has of an entry: its note, which this version does not copy. */
+const NOTE = 'db.get("SELECT note FROM entries WHERE id = ?", [id])?.note ?? null', LEAVES = { columns: "id, title, amount" };
+
+test("S-plugin-earlier-version nothing is cleared that the version still goes to, by whatever action and whatever it has to be told", slow, async t => {
+  const h = await inUse(t);
+  const keeps = async (change: Money, capability_id: string | undefined) => {
+    await h.replace({ ...SECOND, ...change });
     await h.installed(h.id, "money.list");
-    const said = await h.clear();
-    assert.deepEqual([said.clears, said.held.map(one => [one.reason, one.capability_id])], [false, [[reason, capability_id]]], capability_id);
+    // Nobody can want it in spite of this.
+    const said = await h.clear([...capability_id ? [capability_id] : [], "background"]);
+    assert.deepEqual([said.clears, said.held.map(one => [one.reason, one.capability_id])], [false, [["still_read", capability_id]]], capability_id);
     assert.deepEqual([h.rows("entries"), h.record().previous !== undefined], [ALL, true]);
   };
   // The list is the new table's, and the page of one entry takes its note from the old one.
-  await keeps("still_read", money("money.detail", `handle(_caller: any, { id }: any) { const row = db.get("SELECT id, title FROM entries_2 WHERE id = ?", [id]); return row ? { ...row, note: db.get("SELECT note FROM entries WHERE id = ?", [id])?.note ?? null } : null; }`, byId), "money.detail");
+  await keeps({ ...LEAVES, ...more("money.detail", `handle(_caller: any, { id }: any) { const row = db.get("SELECT id, title FROM entries_2 WHERE id = ?", [id]); return row ? { ...row, note: ${NOTE} } : null; }`, byId) }, "money.detail");
+  // Only for one of the parts it may be asked for.
+  await keeps({ ...LEAVES, ...more("money.part", `handle: (_caller: any, { id, part }: any) => ({ text: part === "note" ? ${NOTE} : id })`, { properties: { ...byId.properties, part: { enum: ["title", "note"] } }, required: ["id", "part"] }) }, "money.part");
+  // Only for an entry together with a month.
+  await keeps({ ...LEAVES, ...more("money.month", `handle(_caller: any, { id, month }: any) { if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) throw new Error("no month"); if (!db.get("SELECT id FROM entries_2 WHERE id = ?", [id])) return { note: null }; return { note: ${NOTE} }; }`,
+    { properties: { ...byId.properties, month: MONTH }, required: ["id", "month"] }) }, "money.month");
   // Its entries have no id and say another time each time, so that two answers cannot be held against each other.
-  await keeps("still_read", money("money.old", `handle: () => ({ items: db.all("SELECT title FROM entries").map((row: any) => ({ ...row, at: Math.random() })) })`), "money.old");
-  await keeps("still_read", money("money.month", `handle(_caller: any, { month }: any) { if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) throw new Error("no month"); return { count: db.all("SELECT id FROM entries").length }; }`, byMonth), "money.month");
-  await keeps("still_read", money("money.fix", `async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run("UPDATE entries SET title = title WHERE id = ?", [id])); return {}; }`, byId, false), "money.fix");
-  // It took all of it along as it started, and goes nowhere afterwards.
-  await keeps("still_read", { start: `${moves()} const kept = db.all("SELECT id, title FROM entries");`, ...money("money.kept", `handle: () => ({ items: kept })`) }, "money.kept");
-  await keeps("untold", money("money.secret", `handle() { throw new Error("not for you"); }`, byId), "money.secret");
-  // And one that only asks the new one, whatever it has to be told, stands in nobody's way.
-  await h.replace({ ...SECOND, ...money("money.month", `handle(_caller: any, { month }: any) { if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) throw new Error("no month"); return { count: db.all("SELECT id FROM entries_2").length }; }`, byMonth) });
+  await keeps(more("money.old", `handle: () => ({ items: db.all("SELECT title FROM entries").map((row: any) => ({ ...row, at: Math.random() })) })`), "money.old");
+  await keeps(more("money.fix", `async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run("UPDATE entries SET title = title WHERE id = ?", [id])); return {}; }`, byId, WRITES), "money.fix");
+  // It took the notes along as it started, or as it was first asked anything, and goes nowhere afterwards.
+  const kept = more("money.detail", "handle: (_caller: any, { id }: any) => ({ note: notes?.get(id) ?? null })", byId), take = 'notes = new Map(db.all("SELECT id, note FROM entries").map((row: any) => [row.id, row.note]));';
+  await keeps({ ...LEAVES, ...kept, start: `let notes: any; ${take} ${moves()}` }, undefined);
+  await keeps({ ...LEAVES, start: `let notes: any; ${moves()}`, actions: [...kept.actions!, ...more("money.size", "").actions!], more: `${kept.more} { capability_id: "money.size", handle() { if (!notes) { ${take} } return { size: 1 }; } },` }, undefined);
+});
+
+test("S-plugin-earlier-version what nothing tells is named, and nothing is cleared until the person names it back", slow, async t => {
+  const h = await inUse(t, { schema: `${V1}; CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)`, partition: {} }), own = `${V2}; CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
+  h.sql("INSERT INTO tags (id, name) VALUES ('food', 'Food')");
+  const all = (...changes: Money[]): Money => ({ ...SECOND, schema: own, actions: changes.flatMap(({ actions = [] }) => actions), more: changes.map(one => one.more).join("\n") });
+  const found = (table: string) => `handle(_caller: any, { id }: any) { const row = db.get("SELECT * FROM ${table} WHERE id = ?", [id]); if (!row) throw new ActionError("actions.missing", "None", { text_key: "common.error.not-found" }); return row; }`;
+  await h.replace(all(more("money.secret", `handle() { throw new Error("not for you"); }`, byId), more("money.send", "handle: () => ({})", byId, { ...WRITES, effect: "external_send" }), more("money.none", "handle: () => ({ items: [], note: null })", byId)));
   await h.installed(h.id, "money.list");
-  assert.deepEqual([(await h.clear()).held, h.rows("entries"), h.rows("entries_2")], [[], [], ALL]);
+  const names = ["money.secret", "money.none", "money.send"], keeps = async (despite?: readonly string[]) => {
+    const said = await h.clear(despite);
+    assert.deepEqual([said.clears, said.held.map(one => [one.reason, one.capability_id]), said.spaces.length], [false, names.map(name => ["untold", name]), 1]);
+    assert.deepEqual([h.rows("entries"), h.record().previous !== undefined], [ALL, true]);
+  };
+  await keeps();
+  await keeps(names.slice(1));
+  // Entries of two kinds, each found by an id of its own, of which the person deleted all that an old row names first: these tell.
+  await h.replace(all(more("money.detail", found("entries_2"), byId), more("money.tag", found("tags"), byId), more("money.secret", `handle() { throw new Error("not for you"); }`, byId)));
+  await h.installed(h.id, "money.list");
+  h.sql("DELETE FROM entries_2 WHERE id IN ('r1', 'r3', 'r5')");
+  assert.deepEqual((await h.clear()).held.map(one => one.capability_id), ["money.secret"]);
+  assert.deepEqual([(await h.clear(["money.secret"])).held, h.rows("entries"), h.rows("entries_2"), h.record().previous], [[], [], ["r2", "r4"], undefined]);
+});
+
+test("S-plugin-earlier-version what it does without being asked counts: a reminder is tried, and of the rest nothing is taken for granted", slow, async t => {
+  const h = await inUse(t), reminds = `${moves()} services.due.register({ entry_key: "r1", due_at: "2031-01-06T09:00:00.000Z" });`, says = (table: string) => `, onDue: ({ entry_key }: any) => ({ reminder: db.get("SELECT title FROM ${table} WHERE id = ?", [entry_key]) ?? null })`;
+  const held = async (change: Money, ...said: object[]) => {
+    await h.replace({ ...SECOND, ...change });
+    await h.installed(h.id, "money.list");
+    assert.deepEqual((await h.clear()).held, said.map(one => ({ ...one, project_id: PERSONAL_SPACE_PROJECT_ID })));
+    assert.deepEqual(h.rows("entries"), said.length ? ALL : []);
+  };
+  await held({ beside: says("entries_2") }, { reason: "untold", background: true });
+  await held({ start: reminds, beside: says("entries") }, { reason: "still_read" });
+  await held({ start: reminds, beside: says("entries_2"), declared: { background: { jobs: [{ job_id: "tidy", reason: "tidies up", permissions: ["money:read"] }] } } }, { reason: "untold", background: true });
+  assert.deepEqual([(await h.clear(["background"])).held, h.rows("entries"), h.rows("entries_2")], [[], [], ALL]);
 });
 
 test("S-plugin-earlier-version a version that puts new entries in the old table still uses it, and one that only got a row through later does not", slow, async t => {
@@ -318,6 +362,26 @@ test("S-plugin-earlier-version rows that SQLite numbers are kept once the person
   await install(second);
   await h.installed(h.id, "money.list");
   await keeps();
+});
+
+test("S-plugin-earlier-version rows that SQLite numbers are kept where the first version was installed once more over them, and nobody ever went back", slow, async t => {
+  const marks = "CREATE TABLE IF NOT EXISTS marks (id INTEGER PRIMARY KEY, entry TEXT NOT NULL)", h = await inUse(t, { schema: `${V1}; ${marks}` }), step = { from: "marks", key: "id", to: "marks_2", to_key: "id" };
+  const packages = new PluginPackageStore(h.f.home), now = () => packages.bundleOf(h.id, h.record().package_digest!), first = now();
+  h.sql("INSERT INTO marks (entry) VALUES ('r1'), ('r2')");
+  await h.replace({ ...SECOND, schema: `${V2}; ${marks}; ${marks.replace("marks", "marks_2")}`, partition: { moved: [ONCE, step] },
+    start: moves(undefined, `await moveRows(db, ${JSON.stringify(step)}, (row: any, tx: any) => { tx.run("INSERT INTO marks_2 (id, entry) VALUES (?, ?)", [row.id, row.entry]); });`) });
+  await h.installed(h.id, "money.list");
+  const second = now();
+  assert.equal((await h.post("/installed/uninstall", { plugin_id: h.id, keep_data: true, target: (await h.row()).uninstall_target })).status, 200);
+  for (const bundle of [first, second]) {
+    const shown = await h.post<{ preview_id: string }>("/install/preview", { bundle });
+    assert.equal((await h.post("/install/confirm", { preview_id: shown.body.preview_id, consent: true })).status, 200);
+    // The second mark goes and another comes under its number, while the first version stands there.
+    if (bundle === first) h.sql("DELETE FROM marks WHERE id = 2; INSERT INTO marks (entry) VALUES ('r5')");
+  }
+  await h.installed(h.id, "money.list");
+  const said = await h.clear();
+  assert.deepEqual([said.clears, said.held.map(({ reason, table }) => [reason, table]), h.rows("marks")], [false, [["numbered", "marks"]], [1, 2]]);
 });
 
 test("S-plugin-earlier-version a version that fails again and again is left only for the one before it, which has all that was there", slow, async t => {

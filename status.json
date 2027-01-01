@@ -1,6 +1,6 @@
 {
-  "revision": "28508fd2279a5aa8444613d06c280c126a27c962",
-  "generatedAt": "2027-01-01T18:50:49Z",
+  "revision": "aa5d466483a8be932d22c0b86b3d8e7b0c98516f",
+  "generatedAt": "2027-01-01T19:04:17Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9211,7 +9211,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/28508fd2279a5aa8444613d06c280c126a27c962/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/aa5d466483a8be932d22c0b86b3d8e7b0c98516f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10202,14 +10202,6 @@
     {
       "number": 5063,
       "title": "115-7 ③ · 一轮做完收成一行，步骤在记录里验收，去掉那个窗口"
-    },
-    {
-      "number": 5070,
-      "title": "回到已选项目的对话时，省去一次全项目列表读取"
-    },
-    {
-      "number": 5072,
-      "title": "搜索和清空待办只读列表，在待确认建议里收起无效搜索框"
     },
     {
       "number": 5075,

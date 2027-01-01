@@ -95,8 +95,8 @@ test("nor is the same command, which had run and failed before they declined it"
 
 test("a round with no turn left for it ends as done, not as one that ran out of turns; the note it never read goes to no later round", LIMIT, async t => {
   const round = await open(t, [write("a.txt", "one"), say("Done."), say("It is a text file.")]);
-  await done(round, (await round.start(TOOLS, 2)).ref);
-  assert.equal(round.requests.length, 2);
+  const short = await done(round, (await round.start(TOOLS, 2)).ref);
+  assert.deepEqual([round.requests.length, told(short), short.turns.map(turn => agentHostNoticeText(turn, key => key)).filter(Boolean)], [2, [], []], "and the page does not say that the AI was told");
   const view = await done(round, (await round.start(TOOLS, 20, undefined, "carry")).ref);
   assert.deepEqual([round.requests.length, told(view)], [3, []]);
   assert.doesNotMatch(JSON.stringify(round.requests[2]!.messages), /You are about to end your turn/);

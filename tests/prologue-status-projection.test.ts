@@ -79,20 +79,24 @@ test("who follows a round hears how each command ended while the round goes on, 
   } finally { await adapter.close(); }
 });
 
-test("warm status reads the current phase after an asynchronous step board lookup", async () => {
+test("a pending step board read leaves controls available and status reports the latest phase", async () => {
   let emit: (event: PrologueEvent) => void = () => {};
-  let enter!: () => void, release!: () => void;
-  const entered = new Promise<void>(resolve => { enter = resolve; });
-  const held = new Promise<void>(resolve => { release = resolve; });
+  const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  const calls: string[] = [];
   const plan = { source: { version_uuid: randomUUID() }, title: "Plan", steps: [{ id: "step-1", title: "Read", acceptance: "Read the result" }] };
   const adapter = new PrologueAgentAdapter({
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
     runtime: {
       sessions: { create: async () => ({ ref: { id: "warm-status" } }) },
-      readStepBoard: async () => { enter(); await held; return undefined; },
+      readStepBoard: async () => { if (calls.push("board") === 1) { entered.resolve(); await held.promise; } return undefined; },
       startAgentRun: async () => ({
         run: { ref: { id: "warm-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
-        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
+        control: {
+          state: "running", pause: () => {}, resume: () => {}, subscribe: () => () => {},
+          steer: async input => { calls.push(input.text); return { steerId: "steer-1", replayed: false }; },
+          withdrawSteer: async steerId => { calls.push(steerId); return { steerId, outcome: "withdrawn" }; },
+          stop: () => { calls.push("stop"); },
+        },
       }),
       shutdown: async () => {},
     },
@@ -100,18 +104,23 @@ test("warm status reads the current phase after an asynchronous step board looku
   try {
     const directory = { canonical_path: "/tmp/warm-status", realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Warm status" });
-    await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
+    const { ref } = await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
     });
     const pending = adapter.readSessionStatus(session);
-    await entered;
+    await entered.promise;
+    const sent = await adapter.inputs.send(ref, { source: "host", text: "只看  第二节" });
+    assert.equal(sent.delivered, "run");
+    assert.deepEqual(await adapter.inputs.withdraw!(ref, sent.input_id), { input_id: "steer-1", from: "run" });
+    await adapter.control(ref, { kind: "stop" });
+    assert.deepEqual(calls, ["board", "只看  第二节", "steer-1", "stop"]);
     emit({ type: "completed" });
-    release();
+    held.resolve();
     const result = await pending;
     assert.equal(result.status.latest_phase, "completed");
     assert.equal(result.status.recovery, false);
-  } finally { release(); await adapter.close(); }
+  } finally { held.resolve(); await adapter.close(); }
 });
 
 for (const scenario of [

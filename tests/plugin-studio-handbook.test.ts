@@ -25,6 +25,7 @@ test("114-1 the handbook's complete plugin builds as it is written and runs in t
   writeHandbookPlugin(folders.draft, draft.plugin_uuid);
   const built = await drafts.build(draft.build_uuid);
   assert.deepEqual([built.errors, built.warnings], [[], []]);
+  assert.deepEqual(drafts.description(draft.build_uuid)!.manifest.actions!.map(({ action }) => action.audiences), [["user", "agent"], ["user", "agent"]], "what it says nothing of is open to the Assistant too");
 
   const of = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: "en" }, call = async (capability_id: string, input: object) => sandbox.invoke(of, { capability_id: `reading.books.${capability_id}`, input });
   assert.equal((await sandbox.preview(of)).ok, true);

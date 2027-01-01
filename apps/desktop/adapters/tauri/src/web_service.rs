@@ -675,7 +675,7 @@ fn install_or_reuse_healthy(
         Ok(InstallationResult::Busy) if healthy() => Ok(false),
         Ok(InstallationResult::Busy) => Err(text(words::SERVICE_INSTALLATION_IN_PROGRESS).into()),
         Err(_) if healthy() => {
-            eprintln!("嵌入运行时更新失败，继续使用仍健康的现有 Molis Work 服务；本次更新未完成。");
+            eprintln!("Embedded runtime update failed; continuing with the existing healthy Molis Work service (update incomplete).");
             Ok(false)
         }
         Err(error) => Err(error),

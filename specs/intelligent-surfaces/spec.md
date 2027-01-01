@@ -235,6 +235,8 @@ flowchart LR
 
 ### 8.1 有内容以后再自定义首页
 
+示例插件经作者重新构建后也能启动。沿用公开 SDK 生成每日笔记统计、首页小窗和写入后的刷新声明，保留现有提醒和清空动作的对象声明。用 `tests/plugin-sample.e2e.test.ts` 在独立项目中构建再运行，核对四个视图，用 `tests/plugin-sample-equal-standing.test.ts` 核对统计。
+
 根据 2026-12-18 的使用反馈，个人空间右上角的「调整」让人难以判断会改变什么。首次进入时，眼前的引导卡、随手记和「所有项目的待办」都不能用它调整。点开却要给还没出现的「开头几句」「大纲」和插件设置顺序、样式和条数，改完也看不出差别。
 
 这项体验由[智能呈现专项](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3)负责，覆盖个人空间和项目首页。入口和交互先按下列方案做可点原型，在 121-1 由一骏确认。121-3 已实现。
@@ -562,7 +564,7 @@ Inbox 的 `inbox.entry.status@1` 要求目标状态与读取时 revision；当�
 
 **Goals 自身舞台的同源状态（2026-11-09 前置窄审）。** 现有 collection 的 status／display_status 已把不同 pending_decisions 合并，不能从它们或译文反推呈现声明中的 pending_acceptance／pending_decision；selected.event_document 也不能为未选中对象提供状态。仅在 `goals.stage.read@1` 的 GoalsStageData 增加闭合必填 `presentation_states: { goal_id, status }[]`，status 为 open／completed／cancelled／pending_decision／pending_acceptance 的闭集，集合恰与本次 collection.goals 的 id 集合一致、每 Goal 一条，不含归档、回收或外项目。由原 `projectGoalDocument`／`buildGoalsDocumentCollection` 已读取的同一事件状态，通过仅舞台调用启用的同步内部 capture 收集，并与 values 共用 `goalPresentationStatus`，不增加逐 Goal 读取。向上只交 id 与派生状态，不把事件正文给 Host，不把状态先塞进通用 collection 再删除。舞台按 id 把该最小投影交给自身树的共用 renderer；旧 status／display_status 仍负责树排序和原行为。通用 collection 读口、GoalRecord 和存储不变，不放宽原额外字段检查。动作依阶段一在现行版本更新并刷新准确快照。
 
-主舞台与 `web-goals-read` 的 refresh／momentum／document 手造舞台数据入口均须接同次集合对应的状态，不能填空数组或把旧 stage_data 状态拼到新 collection；缺匹配不猜 open、不用 selected 的状态覆盖其他 Goal。归档／回收保留原历史展示，不以缺 status 的共享 chip 计为同值。SSC-14／IUI-03 须至少比较两个未选中目标分别处于一般待决与验收待决时的 values 同源字段，选择切换保持、事件变化刷新更新，普通工作状态和 actor／项目边界成立；同时证明通用 collection 仍通过原闭合合同且读取次数未增加。树、画布和文档行为保留，不能只让选中的一个对象状态正确。
+主舞台与 `web-goals-read` 的 refresh／momentum／document 手造舞台数据入口均须接同次集合对应的状态，不能填空数组或把旧 stage_data 状态拼到新 collection；缺匹配不猜 open、不用 selected 的状态覆盖其他 Goal。当前、归档、回收站按同次快照分组，不再单查回收站。已归档的目标移入回收站后只在回收站出现，恢复后回到归档。归档／回收保留原历史展示，不以缺 status 的共享 chip 计为同值。SSC-14／IUI-03 须至少比较两个未选中目标分别处于一般待决与验收待决时的 values 同源字段，选择切换保持、事件变化刷新更新，普通工作状态和 actor／项目边界成立；同时证明通用 collection 仍通过原闭合合同且读取次数未增加。树、画布和文档行为保留，不能只让选中的一个对象状态正确。
 
 各 owner 的稳定词随真实消费者成套接入；业务状态保持原枚举，共用 renderer 为合法状态环补平台词，关闭已登记的 raw 状态文字缺口。这些读口已随首页消费者片合回，固定候选及证据边界见下文“生产首页消费者片交付”；跨位置消费者仍按 §17 继续。
 

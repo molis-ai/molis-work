@@ -11,6 +11,7 @@ import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { presentActivity, stopInWords } from "./assistant-present.js";
 import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import type { AssistantSendCaller } from "./assistant-service-shared.js";
+import type { AssistantAnswerControl } from "./assistant-work-lifetimes.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantSubtaskReports, AssistantWorkSubtasks, PartTakeBack } from "./assistant-work-subtasks.js";
 
@@ -95,12 +96,13 @@ export class AssistantSubtasks {
     return { state, run: { session_id: work.session_id ?? "", run_id: run_id ?? this.store.rounds(work_id, 1).at(-1)?.run_id ?? "" } };
   }
 
-  async review(ref: AssistantSubtaskRef, input: AssistantSubtaskReview, { control }: Pick<SubtaskCaller, "control">): Promise<void> {
+  async review(ref: AssistantSubtaskRef, input: AssistantSubtaskReview, { control }: { readonly control: AssistantAnswerControl }): Promise<void> {
     const { part, ...decision } = structuredClone(input);
-    if (ref.helper) await this.link.helpers.review(ref.work_id, ref.helper.parent_run_id, ref.helper.child_id, decision, direct(control));
+    if (ref.helper) await this.link.helpers.review(ref.work_id, ref.helper.parent_run_id, ref.helper.child_id, decision, { ...direct(control), assertStanding: () => { control.assertStanding(); } });
     else {
       const { child_run, ...rest } = decision;
-      await this.link.parts.review(ref.work_id, { ...rest, subtask: seen(ref.work_id, { child_run, part }) }, { beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, assertReview: () => { control.assertCurrent(); } });
+      await this.link.parts.review(ref.work_id, { ...rest, subtask: seen(ref.work_id, { child_run, part }) }, { beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, assertReview: () => { control.assertCurrent(); },
+        assertStanding: () => { control.assertStanding(); } });
     }
   }
 

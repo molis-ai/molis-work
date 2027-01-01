@@ -381,7 +381,7 @@ test("no answer: a read says the service cannot be reached, a write says the out
   assert.deepEqual(JSON.parse(String(seen[1]!.init.body)), { kinds: ["goal"], query: "开会" });
   const write = await failureOf(api.undo("undo-token"));
   assert.equal(write.code, "ui_host.outcome_unknown");
-  assert.equal(write.message, "无法确认操作是否完成，请刷新页面后核对。");
+  assert.equal(write.message, "操作结果未确认，系统不会自动重试。请先刷新页面核对结果。");
   assert.deepEqual([write.status, write.callId, write.body], [0, null, null]);
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");

@@ -14,6 +14,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { assertLayoutClean, layoutFindings, type LayoutFinding } from "./fixtures/layout-audit.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -655,6 +656,13 @@ test("118-3 the coding scene is all set without a folder and without an account,
   await enter(page);
   await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
+  const send = await sendBarrier(page, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  try {
+    await click("[data-assistant-composer] [data-composer-send]");
+    const request = await send.next(), body = JSON.parse(request.request.postData!);
+    assert.deepEqual([body.text, body.materials], [firstTask, []], "the chosen setup is already in place");
+    await send.drop(request);
+  } finally { await send.close(); }
 });
 
 test("118-2 every step can be passed over: a new project starts empty, one the person has is left as it is, and the first run is kept for later", { timeout: 120_000 }, async t => {
@@ -664,7 +672,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await go(`${NEW}&name=${encodeURIComponent(LONG_NAME)}`); await waitFor(on("ask"));
   assert.deepEqual(await evaluate(skipLabels), ["跳过，创建空项目", "跳过，创建空项目"]);
   await page.view(390);
-  assert.deepEqual(await evaluate(skipLabels), ["建空项目", "跳过，创建空项目"]);
+  assert.deepEqual(await evaluate(skipLabels), ["创建空项目", "跳过，创建空项目"]);
   await navigate(() => click("#cx-skip"));
   const [made] = (await page.projects()).filter(project => project.name === LONG_NAME);
   assert.equal(await evaluate("location.pathname"), `/projects/${made!.id}/`, "named as it was asked for in the project list");
@@ -753,6 +761,18 @@ test("connecting mail in the first run comes back to the first run", { timeout: 
   await navigate(() => click("[data-bring=mail]"));
   await waitFor(`${on("ask")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
   assert.deepEqual(await evaluate("[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length]"), ["first_run", 7]);
+
+  const id = page.seed(journey => {
+    journey.oauth_status = "connected";
+    journey.sources = [{ kind: "mail", selected: true, service_id: "gmail", connection_id: "office", days: 30 }];
+  });
+  const back = `${NEW}&journey=${id}&oauth=connected`;
+  await go(back); await waitFor(`${on("ask")} && !!document.querySelector('[data-remove=mail]')`);
+  await click("[data-remove=mail]");
+  await waitFor(`${on("ask")} && !document.querySelector('[data-remove=mail]')`);
+  await go(back); await waitFor(on("ask"));
+  assert.equal(await evaluate("!!document.querySelector('[data-remove=mail]')"), false);
+  assert.equal(page.round(id).sources.find(source => source.kind === "mail")?.selected, false);
 });
 
 test("files whose originals are gone are asked for again, and nothing else is lost", { timeout: 60_000 }, async t => {

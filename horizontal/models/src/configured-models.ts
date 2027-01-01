@@ -11,7 +11,7 @@ import { modelHost } from "./model-host.js";
 import { savedDefaultModel } from "./model-settings.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
-import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, allowsManagedInference, managedChoiceList, managedModelRecord, readManagedPreferences } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, allowsManagedInference, managedChoiceList, managedModelRecord, readManagedPreferences, type ManagedPreferences } from "./managed-models.js";
 
 // ---- Configured model catalog ----
 
@@ -45,6 +45,71 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
 
 interface ModelChoice { provider_id: string; model_id: string; label: string; vision?: boolean; reasoning_effort: boolean }
 
+export type ModelProviderAvailability = ReadonlyMap<string, { readonly available: boolean; readonly connection_id: string | null }>;
+
+export interface PreloadedModelConnections {
+  readonly records: readonly ConnectorConnectionRecord[];
+  readonly targetOrigins: ReadonlyMap<string, string | null>;
+}
+
+/** Resolve credential availability for a set of providers in a single connector store pass. */
+export function modelProviderAvailabilityMap(
+  home: string,
+  providers: readonly ModelProviderRecord[],
+  preloadedConnections?: PreloadedModelConnections,
+): ModelProviderAvailability {
+  const result = new Map<string, { available: boolean; connection_id: string | null }>();
+  const keyed = providers.filter(provider => provider.enabled && provider.auth_mode !== "none" && provider.auth_mode !== "molis_account");
+  if (keyed.length) {
+    const resolve = (records: readonly ConnectorConnectionRecord[], targetOriginOf: (connectionId: string) => string | null | undefined) => {
+      const byCredential = new Map<string, ConnectorConnectionRecord>();
+      for (const connection of records) {
+        const ref = connection.credential_ref;
+        if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
+      }
+      for (const provider of keyed) {
+        if (!hasSealedCredential(home, provider)) {
+          result.set(provider.provider_id, { available: false, connection_id: null });
+          continue;
+        }
+        const connection = byCredential.get(provider.credential_ref);
+        result.set(provider.provider_id, connection && matchesModelConnection(connection, targetOriginOf(connection.connection_id), provider)
+          ? { available: true, connection_id: connection.connection_id }
+          : { available: false, connection_id: null });
+      }
+    };
+    if (preloadedConnections) {
+      resolve(preloadedConnections.records, id => preloadedConnections.targetOrigins.get(id));
+    } else {
+      withConnectorConnections(home, connections => {
+        resolve(connections.list("model-api"), id => connections.targetOrigin(id));
+      }, true);
+    }
+  }
+  for (const provider of providers) {
+    if (!result.has(provider.provider_id)) {
+      result.set(provider.provider_id, provider.auth_mode === "none" ? { available: true, connection_id: null }
+        : provider.auth_mode === "molis_account" ? { available: isTrustedManagedProvider(home, provider), connection_id: null }
+        : { available: false, connection_id: null });
+    }
+  }
+  return result;
+}
+
+export function configuredModelChoicesIn(
+  home: string,
+  store: ModelProviderStore,
+  preloaded?: {
+    readonly providers?: readonly ModelProviderRecord[];
+    readonly preferences?: ManagedPreferences;
+    readonly availability?: ModelProviderAvailability;
+  },
+): ModelChoice[] {
+  const preferences = preloaded?.preferences ?? readManagedPreferences(home, store);
+  const own = ownModelChoices(home, store, preloaded);
+  return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
+}
+
 /**
  * What a call may name. While the platform's models are in use they come first and the person's own services follow, also when the platform's
  * cannot be used now: so the first one is not what a call that names none uses (`selectConfiguredTextModel`).
@@ -53,25 +118,29 @@ export function configuredModelChoices(home: string): ModelChoice[] {
   const opened = openConfiguredModels(home);
   if (!opened) return [];
   try {
-    const preferences = readManagedPreferences(home, opened.store), own = ownModelChoices(home, opened.store);
-    return preferences.active_track === "managed" ? [...managedChoiceList(home, preferences.model_id), ...own] : own;
+    return configuredModelChoicesIn(home, opened.store);
   } finally { opened.storage.close(); }
 }
 
-function ownModelChoices(home: string, store: ModelProviderStore): ModelChoice[] {
-  const candidates = ownTextProviders(home, store).filter(provider => provider.models.some(model => model.enabled));
+function ownModelChoices(
+  home: string,
+  store: ModelProviderStore,
+  preloaded?: { readonly providers?: readonly ModelProviderRecord[]; readonly availability?: ModelProviderAvailability },
+): ModelChoice[] {
+  const candidates = ownTextProviders(home, store, preloaded?.providers).filter(provider => provider.models.some(model => model.enabled));
   if (!candidates.length) return [];
-  const keyedAvailability = candidates.some(provider => provider.auth_mode !== "none")
-    ? withConnectorConnections(home, connections => {
-      const byCredential = new Map<string, ConnectorConnectionRecord>();
-      for (const connection of connections.list("model-api")) {
-        const ref = connection.credential_ref;
-        if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
-      }
-      return new Map(candidates.filter(provider => provider.auth_mode !== "none")
-        .map(provider => [provider.provider_id, providerAvailability(home, provider, ref => ({ store: connections, connection: byCredential.get(ref) }))]));
-    }, true)
-    : undefined;
+  const keyedAvailability = preloaded?.availability
+    ?? (candidates.some(provider => provider.auth_mode !== "none")
+      ? withConnectorConnections(home, connections => {
+        const byCredential = new Map<string, ConnectorConnectionRecord>();
+        for (const connection of connections.list("model-api")) {
+          const ref = connection.credential_ref;
+          if (ref && !byCredential.has(ref)) byCredential.set(ref, connection);
+        }
+        return new Map(candidates.filter(provider => provider.auth_mode !== "none")
+          .map(provider => [provider.provider_id, providerAvailability(home, provider, ref => ({ store: connections, connection: byCredential.get(ref) }))]));
+      }, true)
+      : undefined);
   return candidates.flatMap(provider => {
     const availability = provider.auth_mode === "none" ? providerAvailability(home, provider) : keyedAvailability?.get(provider.provider_id);
     if (!availability?.available) return [];
@@ -112,10 +181,14 @@ function providerOrigin(baseUrl: string): string | null {
   } catch { return null; }
 }
 
-function currentModelConnection(store: ConnectorConnectionStore, connection: ConnectorConnectionRecord | undefined, provider: Pick<ModelProviderRecord, "base_url">): boolean {
+function matchesModelConnection(connection: ConnectorConnectionRecord | undefined, targetOrigin: string | null | undefined, provider: Pick<ModelProviderRecord, "base_url">): boolean {
   if (!connection?.enabled || connection.disconnected_at) return false;
   const origin = providerOrigin(provider.base_url);
-  return origin !== null && store.targetOrigin(connection.connection_id) === origin;
+  return origin !== null && targetOrigin === origin;
+}
+
+function currentModelConnection(store: ConnectorConnectionStore, connection: ConnectorConnectionRecord | undefined, provider: Pick<ModelProviderRecord, "base_url">): boolean {
+  return matchesModelConnection(connection, connection ? store.targetOrigin(connection.connection_id) : null, provider);
 }
 
 export function modelCredentialMetadata(home: string, provider: CredentialProvider): { available: boolean; connection_id: string | null } {
@@ -143,8 +216,8 @@ function providerAvailability(
 }
 
 /** The person's own services that are on and serve text, in the order they are tried. The list to choose from and the default both start here. */
-function ownTextProviders(home: string, store: ModelProviderStore): readonly ModelProviderRecord[] {
-  return store.list().filter(provider => provider.provider_id !== MANAGED_PROVIDER_ID && provider.auth_mode !== "molis_account" && supportsTextModels(home, provider));
+function ownTextProviders(home: string, store: ModelProviderStore, providers?: readonly ModelProviderRecord[]): readonly ModelProviderRecord[] {
+  return (providers ?? store.list()).filter(provider => provider.provider_id !== MANAGED_PROVIDER_ID && provider.auth_mode !== "molis_account" && supportsTextModels(home, provider));
 }
 
 /**
@@ -152,8 +225,17 @@ function ownTextProviders(home: string, store: ModelProviderStore): readonly Mod
  * on replaces no choice the person made (user decision 2026-12-23). When none is named: the platform's while they are in use, else the
  * one the person picked for this, then their own services in turn. No key is looked at yet.
  */
-function textModelCandidates(home: string, store: ModelProviderStore, selection?: TextModelSelection): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
-  const preferences = readManagedPreferences(home, store);
+function textModelCandidates(
+  home: string,
+  store: ModelProviderStore,
+  selection?: TextModelSelection,
+  preloaded?: {
+    readonly providers?: readonly ModelProviderRecord[];
+    readonly preferences?: ManagedPreferences;
+    readonly defaultPick?: TextModelSelection | null;
+  },
+): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
+  const preferences = preloaded?.preferences ?? readManagedPreferences(home, store);
   if (selection ? selection.provider_id === MANAGED_PROVIDER_ID : preferences.active_track === "managed") {
     if (!allowsManagedInference(home, preferences)) return [];
     const modelId = selection ? selection.model_id : preferences.model_id;
@@ -161,10 +243,10 @@ function textModelCandidates(home: string, store: ModelProviderStore, selection?
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
     return managed ? [managed] : [];
   }
-  const own = ownTextProviders(home, store);
+  const own = ownTextProviders(home, store, preloaded?.providers);
   const named = (choice: TextModelSelection) => own.flatMap(provider => provider.provider_id === choice.provider_id ? provider.models.filter(row => row.enabled && row.model_id === choice.model_id).map(model => ({ provider, model })) : []);
   if (selection) return named(selection);
-  const picked = defaultChoice(home), first = picked ? named(picked) : [];
+  const picked = preloaded && "defaultPick" in preloaded ? preloaded.defaultPick ?? null : defaultChoice(home), first = picked ? named(picked) : [];
   return [...first, ...own.flatMap(provider => {
     const model = provider.models.find(row => row.enabled);
     return model && !first.some(one => one.provider === provider && one.model === model) ? [{ provider, model }] : [];
@@ -174,10 +256,20 @@ function textModelCandidates(home: string, store: ModelProviderStore, selection?
 const defaultChoice = (home: string) => { try { return savedDefaultModel(home); } catch { return null; } };
 
 /** The first of them whose connection can be used now. It unlocks no key. */
-export function selectConfiguredTextModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): ConfiguredTextModel | undefined {
-  for (const { provider, model } of textModelCandidates(home, store, selection)) {
+export function selectConfiguredTextModel(
+  home: string,
+  store: ModelProviderStore,
+  selection?: TextModelSelection,
+  preloaded?: {
+    readonly providers?: readonly ModelProviderRecord[];
+    readonly preferences?: ManagedPreferences;
+    readonly defaultPick?: TextModelSelection | null;
+    readonly availability?: ModelProviderAvailability;
+  },
+): ConfiguredTextModel | undefined {
+  for (const { provider, model } of textModelCandidates(home, store, selection, preloaded)) {
     if (provider.auth_mode === "molis_account") return { provider, model, connection_id: null };
-    const availability = providerAvailability(home, provider);
+    const availability = preloaded?.availability?.get(provider.provider_id) ?? providerAvailability(home, provider);
     if (availability.available) return { provider, model, connection_id: availability.connection_id };
   }
   return undefined;
@@ -247,9 +339,13 @@ export function configuredTypeSafeModels(home: string): ConfiguredTypeSafe[] {
 }
 
 /** As `configuredTypeSafeModels`, for a caller that has the catalog open. */
-export function typeSafeModelsIn(home: string, store: ModelProviderStore): ConfiguredTypeSafe[] {
-  return store.list().filter(provider => provider.enabled && provider.api_format === "typesafe").flatMap(provider => {
-    const { available, connection_id } = providerAvailability(home, provider);
+export function typeSafeModelsIn(
+  home: string,
+  store: ModelProviderStore,
+  preloaded?: { readonly providers?: readonly ModelProviderRecord[]; readonly availability?: ModelProviderAvailability },
+): ConfiguredTypeSafe[] {
+  return (preloaded?.providers ?? store.list()).filter(provider => provider.enabled && provider.api_format === "typesafe").flatMap(provider => {
+    const { available, connection_id } = preloaded?.availability?.get(provider.provider_id) ?? providerAvailability(home, provider);
     if (!available) return [];
     const models = provider.models.length ? provider.models.filter(model => model.enabled).map(model => model.model_id) : [TYPESAFE_MODEL];
     return models.map(model_id => ({ provider, model_id, connection_id }));
@@ -268,6 +364,16 @@ export function typeSafeAccess(home: string, selection: TextModelSelection): { e
 
 const TYPESAFE_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 
+export function typeSafeSetupFrom(
+  providers: readonly ModelProviderRecord[],
+  configured: readonly ConfiguredTypeSafe[],
+): Pick<ModelProviderRecord, "provider_id" | "display_name" | "base_url" | "models"> & { readonly model_id: string; readonly updated_at: string | null } | null {
+  if (configured.length) return null;
+  const existing = providers.find(provider => provider.api_format === "typesafe");
+  const { provider_id, display_name, base_url, models, updated_at } = existing ?? { provider_id: "typesafe", display_name: "TypeSafe", base_url: TYPESAFE_ENDPOINT, models: [], updated_at: null };
+  return { provider_id, display_name, base_url, models, model_id: models.find(model => model.enabled)?.model_id ?? TYPESAFE_MODEL, updated_at };
+}
+
 /**
  * What the settings page saves when the person gives a TypeSafe key right there: the service they already have without a usable key, or a
  * new one. Null once one can be asked.
@@ -276,8 +382,6 @@ export function typeSafeSetup(home: string): Pick<ModelProviderRecord, "provider
   if (configuredTypeSafeModels(home).length) return null;
   const opened = openConfiguredModels(home);
   try {
-    const existing = opened?.store.list().find(provider => provider.api_format === "typesafe");
-    const { provider_id, display_name, base_url, models, updated_at } = existing ?? { provider_id: "typesafe", display_name: "TypeSafe", base_url: TYPESAFE_ENDPOINT, models: [], updated_at: null };
-    return { provider_id, display_name, base_url, models, model_id: models.find(model => model.enabled)?.model_id ?? TYPESAFE_MODEL, updated_at };
+    return typeSafeSetupFrom(opened?.store.list() ?? [], []);
   } finally { opened?.storage.close(); }
 }

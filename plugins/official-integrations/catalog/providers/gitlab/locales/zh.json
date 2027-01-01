@@ -24,7 +24,7 @@
     "gitlab.connection.summary": "仓库、议题和合并请求。",
     "gitlab.connection.token-label": "GitLab 个人访问令牌",
     "gitlab.guide.cli-link": "查看 GitLab CLI 登录",
-    "gitlab.guide.mcp-connected-note": "GitLab 官方 MCP 处于 Beta。",
+    "gitlab.guide.mcp-connected-note": "GitLab 官方 MCP 目前处于 Beta 阶段。",
     "gitlab.guide.mcp-link": "查看 GitLab 官方 MCP",
     "gitlab.guide.oauth-link": "查看 GitLab OAuth 应用",
     "gitlab.guide.token-note": "创建个人访问令牌。只核对身份可用 read_user，读取项目需 read_api，写入需 api。",

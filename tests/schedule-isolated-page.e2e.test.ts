@@ -378,7 +378,7 @@ test("117-5 what the Assistant looks over by itself is one row, and stopping it 
   store.preferences.set(LOCAL_PERSON_ACTOR_ID, "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }));
   await page.open();
   await child.waitFor(`!!document.querySelector('${row}')`);
-  assert.deepEqual([await page.text(`${row} .sch-title`), (await page.text(`${row} .sch-when`)).trim()], ["看一遍手上的事", "打开项目后"]);
+  assert.deepEqual([await page.text(`${row} .sch-title`), (await page.text(`${row} .sch-when`)).trim()], ["检查当前事务", "打开项目后"]);
   await child.click(row);
   await child.waitFor(`document.querySelector('.sch-open ${act("stop-other")}')`);
   await shot(browser, "proactive");

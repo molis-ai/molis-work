@@ -657,6 +657,8 @@ export function pluginPageRequest(request: IncomingMessage) {
     refreshOwner: authority.page.refreshOwner,
     checkRefresh: authority.checkSource,
     signal: authority.signal, assertCurrent: authority.check,
+    /** The page's own checks without this request's end: what an answer given here still rests on once the request was answered. */
+    assertPageCurrent: authority.pageCurrent,
     async beforeEffect(fallbackScope?: () => Promise<void>) {
       await (authority.page.assertScope ? authority.page.assertScope() : fallbackScope?.());
       authority.check();

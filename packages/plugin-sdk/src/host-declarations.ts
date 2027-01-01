@@ -144,7 +144,7 @@ function keyOf(type: Part): string {
 export function attentionDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return ["attention must be an object"];
-  const extra = Object.keys(value).filter(field => field !== "subjects" && field !== "waiting");
+  const extra = Object.keys(value).filter(field => field !== "subjects" && field !== "waiting" && field !== "tells_of");
   if (extra.length > 0) return [`attention does not accept these fields: ${extra.join(", ")}`];
   const problems: string[] = permissions.has(PLUGIN_ATTENTION_WRITE_PERMISSION) ? [] : [`Declaring attention.subjects also requires declaring permission ${PLUGIN_ATTENTION_WRITE_PERMISSION}`];
   if (!Array.isArray(value.subjects) || value.subjects.length === 0) return [...problems, "attention.subjects must declare at least one kind of object"];
@@ -162,6 +162,8 @@ export function attentionDeclarationProblems(value: unknown, permissions: Readon
     problems.push(...reasonProblems(subject.type, subject.reasons));
   }
   if (value.waiting !== undefined) problems.push(...waitingProblems(value.waiting, seen));
+  if (value.tells_of !== undefined && (!Array.isArray(value.tells_of) || !value.tells_of.every(permission => typeof permission === "string" && permission)))
+    problems.push("attention.tells_of must list permissions");
   return problems;
 }
 

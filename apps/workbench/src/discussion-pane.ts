@@ -266,6 +266,13 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
   [data-recording]>.mw-disc-latest{display:none}
   [data-recording]>.mw-disc-note-host{max-height:calc(100% - var(--mw-disc-context));padding-block:4px}
   .mw-disc-note{gap:4px}
+  .mw-disc-excerpts{max-height:20dvh}
+  .mw-disc-subjects-bar{flex-wrap:nowrap;overflow:auto hidden}
+  .mw-disc:has(:is([data-discussion-quote],[data-im-draft-objects],[data-discussion-excerpts]):not([hidden]))>.mw-disc-decisions{display:none}
+}
+@media(max-height:450px){
+  .mw-disc-drawer:not([hidden]){flex:1 1 auto;min-height:0;max-height:none}
+  .mw-disc-drawer:not([hidden])~:not(dialog){display:none}
 }
 /* A notice passes over the foot of the page. One with a button takes the clicks under it: over the box it stands above instead. */
 body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussion]:not([hidden]))~:is(.toast,.mw-toast--host):has(button){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}

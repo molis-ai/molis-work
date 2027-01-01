@@ -108,7 +108,7 @@ test("MCP access UI turns a client on per space and single actions off and on, d
   await evaluate(`globalThis.originalFetch=globalThis.fetch;globalThis.fetch=async(...args)=>{const response=await originalFetch(...args);if(new URL(String(args[0]),location.origin).pathname==='/api/settings/mcp/actions'&&args[1]?.method==='POST'){globalThis.fetch=originalFetch;throw new TypeError('simulated response loss');}return response;}`);
   await grant(pages.create.capability_id, false);
   // The shared request helper sends the full URL and, for a write whose answer was lost, says it may or may not have happened.
-  assert.match(await evaluate<string>("document.querySelector('[data-mcp-access-feedback]').textContent"), /无法确认操作是否完成/);
+  assert.match(await evaluate<string>("document.querySelector('[data-mcp-access-feedback]').textContent"), /操作结果未确认/);
   assert.equal(await status(pages.create.capability_id), "public", "uncertain result must not optimistically repaint the grant");
   assert.equal((await alpha.callTool({ name: createName, arguments: { title: "撤销后拒绝写入" } })).isError, true);
   await click('[data-mcp-access-refresh]');

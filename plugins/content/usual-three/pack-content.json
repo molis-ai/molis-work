@@ -1,7 +1,7 @@
 {
   "plugin_uuid": "0703d68c-0142-494e-aff9-f44cd9b7cb65",
-  "name": "常用的三样",
-  "summary": "打开「文档」、待办和 Jelly，写东西、记要做的事、排时间。",
+  "name": "文档、待办与日程",
+  "summary": "启用「文档」、「待办」和 Jelly，用于撰写文档、管理待办和安排日程。",
   "publisher_id": "molis-work",
   "name_text": {
     "key": "usual-three.title"

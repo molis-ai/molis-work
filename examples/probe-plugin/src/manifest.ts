@@ -29,7 +29,7 @@ export const probeManifest: PluginManifest = {
     { permission: PROBE_READ, reason: "Read notes" },
     { permission: PROBE_WRITE, reason: "Create or delete notes" },
     { permission: "artifact:read", reason: "Preview notes" },
-    { permission: "artifact:write", reason: "Fix a version of a note" },
+    { permission: "artifact:write", reason: "Save a fixed version of a note" },
     { permission: "attention:write", reason: "Mark shared notes" },
     { permission: "notifications:write", reason: "Notify you about shared notes" },
   ], {
@@ -40,7 +40,7 @@ export const probeManifest: PluginManifest = {
     [PROBE_READ]: { reason: "Read notes", key: "probe.permission.probe-read" },
     [PROBE_WRITE]: { reason: "Create or delete notes", key: "probe.permission.probe-write" },
     "artifact:read": { reason: "Preview notes", key: "probe.permission.artifact-read" },
-    "artifact:write": { reason: "Fix a version of a note", key: "probe.permission.artifact-write" },
+    "artifact:write": { reason: "Save a fixed version of a note", key: "probe.permission.artifact-write" },
     "attention:write": { reason: "Mark shared notes", key: "probe.permission.attention-write" },
     "notifications:write": { reason: "Notify you about shared notes", key: "probe.permission.notifications-write" },
   }),

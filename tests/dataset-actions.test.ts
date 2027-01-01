@@ -669,6 +669,10 @@ async function mountDatasetClient(
   let timerSeq = 0;
   const fakeWindow: Record<string, unknown> = {
     document: fakeDocument,
+    HTMLInputElement: class {},
+    // Geometry, focus and redraw events are exercised in the real plugin frame.
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
     ...winTarget,
     molisWorkRequest,
     // The platform's save line, without its timers: it says what the page's own write came to.
@@ -927,6 +931,70 @@ test("F-plugins-rest-w2-13: a delayed autosave response after placement move doe
   assert.equal(titleInput.value, "表 B");
 });
 
+test("Dataset history does not show a previous table's snapshots when the next read fails", { timeout: 45_000 }, async t => {
+  let failed = "", attempts = 0;
+  const f = await mountDatasetClient(t, { intercept: async (url, _init, next) => {
+    if (failed && url.includes(failed) && ++attempts < 3) throw new Error("versions unavailable");
+    return next();
+  } });
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try {
+    db.saveVersion(f.a.id, "A 快照");
+    db.saveVersion(f.b.id, "B 快照");
+  } finally { db.close(); }
+  const idle = () => f.bench.getAttribute("aria-busy") === "false";
+  const version = () => f.bench.querySelector(".dataset-version-note")?.textContent;
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => idle() && version() === "A 快照", "A has a snapshot");
+  failed = `/datasets/${f.b.id}/versions`;
+  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
+  await f.wait(() => idle() && attempts === 1, "B history fails");
+  assert.equal(version(), undefined);
+  f.bench.querySelector("[data-open-history]")!.click();
+  await f.wait(() => idle() && attempts === 2, "B history still unavailable");
+  assert.equal(f.bench.querySelector("[data-version-preview]"), null);
+  assert.equal(f.bench.querySelector("[data-dataset-note]")!.hidden, false);
+  f.bench.querySelector("[data-panel-back]")!.click();
+  f.bench.querySelector("[data-open-history]")!.click();
+  await f.wait(() => idle() && version() === "B 快照", "opening again reads B's history");
+  assert.equal(f.bench.querySelectorAll("[data-version-preview]").length, 1);
+});
+
+test("Dataset previews spreadsheet escapes exactly as imported, and restores a columnless draft with its title and description", { timeout: 45_000 }, async t => {
+  const f = await mountDatasetClient(t);
+  const find = (name: string) => f.bench.querySelector(`[data-dataset-${name}]`)!;
+  const idle = () => f.bench.getAttribute("aria-busy") === "false";
+  const db = openDatasetStore(f.testHome.home, f.project.project_id);
+  try {
+    db.update(f.a.id, { columns: [], rows: [], title: "初稿", description: "说明一" });
+    db.saveVersion(f.a.id, "旧版");
+    db.update(f.a.id, { title: "现稿", description: "说明二" });
+  } finally { db.close(); }
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => idle() && find("title").value === "现稿", "opened a draft");
+  f.bench.querySelector("[data-open-history]")!.click();
+  await f.wait(() => idle() && f.bench.querySelector("[data-version-preview]")!.checkVisibility(), "history visible");
+  f.bench.querySelector("[data-version-preview]")!.click();
+  find("rollback").click();
+  await f.wait(() => idle() && find("title").value === "初稿", "rollback with no columns");
+  const restored = () => idle() && find("title").value === "现稿" && find("description").value === "说明二" && f.readStored(f.a.id).columns.length === 0;
+  f.toasts.at(-1)!.undo!();
+  await f.wait(restored, "undo restores the columnless draft");
+  find("paste-open").click();
+  await f.wait(() => idle() && find("csv").checkVisibility(), "open CSV");
+  const paste = find("csv");
+  paste.value = "内容\n'=1+2\n'+44\n'-2.3e-4\n'@abc\n'普通文本";
+  paste.dispatchEvent({ type: "input" });
+  const shown = f.bench.querySelector(".dataset-preview")!.querySelectorAll("td").map(cell => cell.textContent);
+  assert.deepEqual(shown, ["=1+2", "'+44", "'-2.3e-4", "@abc", "'普通文本"]);
+  assert.equal(f.readStored(f.a.id).columns.length, 0);
+  find("import").click();
+  await f.wait(() => idle() && f.readStored(f.a.id).rows.length === shown.length, "replacement imported");
+  assert.deepEqual(f.readStored(f.a.id).rows.map(row => row.cells["col-1"]), shown);
+  f.toasts.at(-1)!.undo!();
+  await f.wait(restored, "initial import can be undone");
+});
+
 for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   test(`Dataset in ${acceptLanguage} reports imported rows for pasted CSV and files after the replacement succeeds`, { timeout: 45_000 }, async t => {
     const f = await mountDatasetClient(t, { acceptLanguage });
@@ -937,7 +1005,11 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     const ready = () => f.bench.getAttribute("aria-busy") === "false";
     f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
     await f.wait(() => ready() && find("title").value === "表 A", "open A");
+    find("paste-open").click();
+    await f.wait(() => ready() && paste.checkVisibility(), "open paste preview");
     paste.value = "name\nLee\nKim";
+    paste.dispatchEvent({ type: "input" });
+    assert.deepEqual(values(), [["A 原内容"]]);
     find("import").click();
     await f.wait(() => ready() && f.toasts.length >= 1, "paste result");
     assert.deepEqual(values(), [["Lee"], ["Kim"]]);
@@ -946,9 +1018,14 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
     assert.ok(!pasteMsg.toLowerCase().includes({ zh: "文件", en: "file", ja: "ファイル" }[acceptLanguage]),
       "a paste does not claim the person imported a file");
     const csv = "name\nJo";
+    find("paste-open").click();
+    await f.wait(() => ready() && paste.checkVisibility(), "open file preview");
     const bytes = Uint8Array.from(Buffer.from(csv));
     input.files = [{ size: bytes.byteLength, arrayBuffer: async () => bytes.buffer }];
     input.dispatchEvent({ type: "change" });
+    await f.wait(() => ready() && paste.value === csv, "file preview");
+    assert.deepEqual(values(), [["Lee"], ["Kim"]]);
+    find("import").click();
     await f.wait(() => ready() && f.toasts.length >= 2, "file result");
     assert.deepEqual(values(), [["Jo"]]);
     const fileMsg = f.toasts.at(-1)!.text;
@@ -959,7 +1036,7 @@ for (const acceptLanguage of ["zh", "en", "ja"] as const) {
   });
 }
 
-test("W2-18-DATASET-01/02: a file import finishes before the next press, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
+test("W2-18-DATASET-01/02: a file preview can be cancelled, keeps intervening writes for undo and respects placement invalidation during import", { timeout: 45_000 }, async t => {
   const csv = "名称,说明\n导入行,来自真实文件";
   const importCalls: Array<{ path: string; csv: string }> = [];
   let holdImportResponse = false;
@@ -995,42 +1072,65 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
   await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
 
+  const openImport = async () => {
+    f.bench.querySelector("[data-dataset-paste-open]")!.click();
+    await f.wait(() => workspace.dataset.panel === "csv", "open import");
+  };
+  const confirm = () => f.bench.querySelector("[data-dataset-import]")!.click();
+  const problem = f.bench.querySelector("[data-csv-problem]")!;
+  const readyFile = () => f.wait(() => f.bench.querySelector("[data-dataset-csv]")!.value === csv && !f.bench.querySelector(".dataset-preview")!.hidden, "file preview");
+  await openImport();
   // 1. R-04: a file whose text cannot be told is refused with why, and the table stays as it was.
   file(async () => Buffer.from("82b182f182c982bf82cd", "hex"));
-  await f.wait(() => reads === 1 && f.bench.getAttribute("aria-busy") === "false", "unknown encoding settles");
-  assert.equal(f.bench.querySelector("[data-dataset-note]")!.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.encoding"));
+  await f.wait(() => reads === 1 && !problem.hidden, "unknown encoding settles");
+  assert.equal(problem.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.encoding"));
   assert.equal(importCalls.length, 0);
   assert.deepEqual(values(f.a.id), [["A 原内容"]]);
 
   // 2. Failed file read preserves unsaved edits and allows retry.
+  f.bench.querySelector("[data-panel-back]")!.click();
   descInput.value = "保留我的说明";
   descInput.dispatchEvent({ type: "input" });
+  await openImport();
   file(async () => { throw new Error("fixture file unreadable"); });
-  await f.wait(() => reads === 2 && f.bench.getAttribute("aria-busy") === "false", "failed read settles");
-  assert.match(f.bench.querySelector("[data-dataset-note]")!.textContent, /fixture file unreadable/u);
+  await f.wait(() => reads === 2 && !problem.hidden, "failed read settles");
+  assert.equal(problem.textContent, pageTextForPacks("zh", chinesePagePacks("dataset"))("dataset.import.read-error"));
   assert.equal(descInput.value, "保留我的说明");
   assert.equal(importCalls.length, 0);
 
-  // 3. During file read: the table takes no typing and leaving waits its turn, an external concurrent write lands on A, and the whole-table import replaces A while B stays untouched.
+  // 3. Cancel while reading. The late file never replaces the text of another preview.
   const readEntered = Promise.withResolvers<void>();
   const releaseRead = Promise.withResolvers<void>();
   t.after(() => releaseRead.resolve());
   file(async () => { readEntered.resolve(); await releaseRead.promise; return encoded; });
   await readEntered.promise;
-  assert.deepEqual(f.bench.querySelectorAll("[data-dataset-kept]").map(box => box.inert), [true, true], "what the import replaces takes no typing meanwhile");
-  assert.ok(!workspace.inert, "the rest of the page stays usable");
-  // Going back waits for the import instead of being lost.
-  f.bench.querySelector("[data-dataset-back]")!.click();
-  assert.equal(workspace.hidden, false);
-  assert.equal(titleInput.value, "表 A");
-  // Concurrent external write updates A while the file is still being read.
+  assert.ok(!workspace.inert);
+  f.bench.querySelector("[data-panel-back]")!.click();
+  await openImport();
+  const paste = f.bench.querySelector("[data-dataset-csv]")!;
+  paste.value = "Name\nUntouched";
+  paste.dispatchEvent({ type: "input" });
+  releaseRead.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(paste.value, "Name\nUntouched");
+  assert.equal(importCalls.length, 0);
+  file(async () => encoded);
+  await readyFile();
   const external = openDatasetStore(f.testHome.home, f.project.project_id);
   try { external.importCsv(f.a.id, "名称\n其他客户端内容"); } finally { external.close(); }
-  releaseRead.resolve();
-  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && importInput.value === "", "import completes after external write");
-  assert.equal(workspace.hidden, true, "the list opens once the import is in");
-  assert.deepEqual(values(f.a.id), [["导入行", "来自真实文件"]], "explicit whole-table import replaces the latest table");
-  assert.equal(f.readStored(f.a.id).description, "保留我的说明", "unsaved description saved before import stays intact");
+  assert.deepEqual(values(f.a.id), [["其他客户端内容"]]);
+  assert.equal(paste.value, csv);
+  assert.equal(importCalls.length, 0);
+  holdImportResponse = true;
+  confirm();
+  await importResponseHeld.promise;
+  assert.deepEqual(f.bench.querySelectorAll("[data-dataset-kept]").map(box => box.inert), [true, true], "grid locked during replacement");
+  f.bench.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: null, directory: true } });
+  assert.equal(workspace.hidden, false);
+  releaseImportResponse.resolve();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && workspace.hidden, "back waits for the confirmed import");
+  assert.deepEqual(values(f.a.id), [["导入行", "来自真实文件"]]);
+  assert.equal(f.readStored(f.a.id).description, "保留我的说明");
   assert.deepEqual(f.readStored(f.b.id), f.b, "sibling table B stays untouched");
   assert.equal(importCalls.length, 1);
   assert.ok(new URL(importCalls[0]!.path, "http://localhost").pathname.endsWith(`/datasets/${f.a.id}/import-csv`));
@@ -1047,7 +1147,10 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   holdImportResponse = true;
   importResponseHeld = Promise.withResolvers<void>();
   releaseImportResponse = Promise.withResolvers<void>();
+  await openImport();
   file(async () => encoded);
+  await readyFile();
+  confirm();
   await importResponseHeld.promise;
   f.winTarget.dispatchEvent({ type: "molis:placement-changed", detail: { mode: "move", from: { kind: "dataset", id: f.a.id }, to: { kind: "dataset" } } });
   assert.equal(workspace.hidden, true);

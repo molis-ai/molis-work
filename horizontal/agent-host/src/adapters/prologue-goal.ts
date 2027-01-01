@@ -26,9 +26,10 @@ export const GOAL_VERIFIER = "molis.conversation-goal";
  * when it was set, and what else the plugin holds its goals to: `files` written since (an empty list: any), `checks` run in the round that reaches it.
  * `with_open_steps`: the whole board measures it but for what had ended by `set_at`, so no list of what was there is kept.
  * `own`: nobody set a goal, and the objective only keeps the AI at the steps it listed itself; `plan` names the plan this round executes.
+ * `no_steps`: this round cannot report on a step, so it is pressed to none; what it changed is looked at before it ends all the same.
  */
 export interface GoalScope { readonly task?: string; readonly before?: readonly string[]; readonly with_open_steps?: true; readonly set_at?: string; readonly files?: readonly string[]; readonly checks?: readonly AgentDoneCheck[];
-  readonly own?: true; readonly plan?: string }
+  readonly own?: true; readonly plan?: string; readonly no_steps?: true }
 
 const scopeOf = (objective: Objective): GoalScope => {
   const condition = objective.conditions.find(one => one.kind === "verifier" && one.verifierId === GOAL_VERIFIER);
@@ -152,21 +153,19 @@ export function goalObjective(goal: AgentGoalInput, board: Board, session: strin
 /**
  * What a round is kept to as it starts (115-2A): the person's goal while it has one to reach, taken up again if it had stalled, else the
  * steps the AI lists itself. A goal of the whole board stays once reached: what the round adds opens it again. `undefined`: the session holds that already, with nothing counted against it. A round that cannot report on
- * a step now (`reports`) could never finish one, so it is kept to none, and what an earlier round left held is closed.
+ * a step now (`reports`) could never finish one, so it is kept to none (`no_steps`).
  */
-export function roundObjective(held: Objective | undefined, plan: string | undefined, reports: boolean, stuckAfter?: number): Parameters<Session["setObjective"]>[0] | "close" | undefined {
-  const { own, plan: at, with_open_steps } = held ? scopeOf(held) : {};
+export function roundObjective(held: Objective | undefined, plan: string | undefined, reports: boolean, stuckAfter?: number): Parameters<Session["setObjective"]>[0] | undefined {
+  const { own, plan: at, with_open_steps, no_steps } = held ? scopeOf(held) : {};
   if (held && !own && held.state === "open") return undefined;
   if (held && !own && (held.state === "stalled" || with_open_steps && held.state === "met")) return { description: held.description, conditions: held.conditions, maxStalledTurns: held.maxStalledTurns };
-  if (!reports) return held?.state === "open" ? "close" : undefined;
-  if (held?.state === "open" && at === plan && held.stalledTurns === 0) return undefined;
+  if (held?.state === "open" && at === plan && !no_steps === reports && held.stalledTurns === 0) return undefined;
   return { description: OWN_STEPS.body, ...(stuckAfter === undefined ? {} : { maxStalledTurns: stuckAfter }), conditions: [{ kind: "verifier", verifierId: GOAL_VERIFIER, label: OWN_STEPS_CHECK.body,
-    params: { own: true, ...(plan ? { plan } : {}) } }] };
+    params: { own: true, ...(plan ? { plan } : {}), ...(reports ? {} : { no_steps: true }) } }] };
 }
 
 /** Keeps a round to what `roundObjective` says, once, as it starts. While something it waits for is open the runtime presses it to nothing. */
 export async function keepToSteps(session: Session, plan: string | undefined, reports: boolean, stuckAfter?: number): Promise<void> {
   const objective = roundObjective(await session.objective(), plan, reports, stuckAfter);
-  if (objective === "close") await session.closeObjective();
-  else if (objective) await session.setObjective(objective);
+  if (objective) await session.setObjective(objective);
 }

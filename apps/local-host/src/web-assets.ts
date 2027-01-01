@@ -196,17 +196,24 @@ function assetServer(load: (pathname: string) => LoadedAsset | null) {
     if (!asset) {
       const loaded = load(pathname);
       if (!loaded) return false;
-      const compacting = (async (): Promise<CompiledAsset> => {
-        const body = loaded.compact ? loaded.body
-          : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
-          : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
-        return { body, contentType: loaded.contentType, negotiateEncoding: loaded.negotiateEncoding, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
-      })();
-      asset = compacting;
-      compiled.set(key, compacting);
-      void compacting.then(done => { if (compiled.get(key) === compacting) compiled.set(key, done); }, () => {
-        if (compiled.get(key) === compacting) compiled.delete(key);
-      });
+      if (loaded.compact) {
+        asset = {
+          body: loaded.body, contentType: loaded.contentType, negotiateEncoding: loaded.negotiateEncoding,
+          etag: `"${createHash("sha256").update(loaded.body).digest("base64url")}"`,
+        };
+        compiled.set(key, asset);
+      } else {
+        const compacting = (async (): Promise<CompiledAsset> => {
+          const body = loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
+            : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
+          return { body, contentType: loaded.contentType, negotiateEncoding: loaded.negotiateEncoding, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
+        })();
+        asset = compacting;
+        compiled.set(key, compacting);
+        void compacting.then(done => { if (compiled.get(key) === compacting) compiled.set(key, done); }, () => {
+          if (compiled.get(key) === compacting) compiled.delete(key);
+        });
+      }
     }
     if (asset instanceof Promise) return asset.then(ready => sendCompiledAsset(request, response, ready)).catch((error: unknown) => {
       if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.page-load" }));
@@ -248,7 +255,7 @@ export function createLocalWebAssets(ports: {
     const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!) : null;
     const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!) : null;
     const settingsClient = settingsClientAsset(pathname);
-    return settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" }
+    return settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8", compact: true }
       : client ? { body: client, contentType: "text/javascript; charset=utf-8" }
       : styles ? { body: styles, contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-workbench.css" ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }

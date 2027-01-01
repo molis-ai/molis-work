@@ -25,7 +25,7 @@ const CONTROL_TOKEN = "goals-risk-test-control-token-0123456789";
 const COMMAND_TIMEOUT_MS = 15_000;
 /** How long one cleanup step may take before the fixture reports it and goes on. */
 const CLEANUP_LIMIT_MS = 5_000;
-/** A shared Home closes every project its cases opened, a dozen or more, where a case's own Home closes one. */
+/** A shared Home closes every project its cases opened, where a case's own Home closes one. */
 const SHARED_CLEANUP_LIMIT_MS = 30_000;
 /** Browser-level commands that take a `browserContextId` and otherwise act on Chrome's default context. */
 const CONTEXT_COMMANDS = new Set(["Target.createTarget", "Browser.setDownloadBehavior", "Browser.grantPermissions", "Browser.resetPermissions"]);
@@ -104,7 +104,7 @@ export function sharedGoalChrome(options: { readonly chromeArgs?: readonly strin
 }
 
 /**
- * One Home, Host and web server for every case of a file, for cases whose time goes into starting them (about six seconds each on CI).
+ * One Home, Host and web server for several cases of a file in a row, for cases whose time goes into starting them (about six seconds each on CI).
  * Each `openGoalBrowser` given it (`webOptions.home`) still gets a project of its own and, in the file's shared Chrome, a browser context
  * of its own, so no case sees another's page storage, drafts or project. What is the Home's stays from case to case: the personal space, the
  * models, and the list of every project's conversations, so a case that counts conversations counts its own project's. Only the first
@@ -119,18 +119,31 @@ export interface SharedGoalHome {
   /** Cleanup of what was started, run when the file ends; `also` runs after the Home's (a model the Home talks to). */
   close?: (failures: unknown[]) => Promise<void>;
   readonly also: Array<() => unknown>;
+  /** How many cases the present one has served. */
+  cases: number;
+}
+
+/** A Home slows down with the projects it has opened: on CI a case took twice as long from about the fifteenth on, and the Home twenty
+ * seconds to close. After this many cases the next one starts a new Home. */
+const CASES_PER_HOME = 8;
+
+/** Ends the Home, then what it talked to; what goes wrong is added to `failures`. */
+async function retireHome(home: SharedGoalHome, failures: unknown[]): Promise<void> {
+  await home.close?.(failures);
+  for (const end of home.also.splice(0)) try { await end(); } catch (error) { failures.push(error); }
+  home.close = home.served = undefined;
+  home.cases = 0;
 }
 
 export function sharedGoalHome(): SharedGoalHome {
   // One hook ends the Home, then what it talked to, then Chrome, and reports at the end: a hook that threw could keep the next from running.
   after(async () => {
     const failures: unknown[] = [];
-    await home.close?.(failures);
-    for (const end of home.also) try { await end(); } catch (error) { failures.push(error); }
+    await retireHome(home, failures);
     try { await home.chrome.close(); } catch (error) { failures.push(error); }
     if (failures.length) throw new AggregateError(failures, "Shared Home cleanup failed");
   });
-  const home: SharedGoalHome = { chrome: sharedGoalChrome(), also: [] };
+  const home: SharedGoalHome = { chrome: sharedGoalChrome(), also: [], cases: 0 };
   return home;
 }
 
@@ -163,8 +176,15 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     /** Fail closed instead of skipping when Chrome is unavailable. Defaults to `true` when `process.env.CI` is set. */
     requireChrome?: boolean } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {
-  const sharedHome = webOptions.home, served = sharedHome?.served;
+  const sharedHome = webOptions.home;
+  if (sharedHome && sharedHome.cases >= CASES_PER_HOME) {
+    const failures: unknown[] = [];
+    await retireHome(sharedHome, failures);
+    if (failures.length) throw new AggregateError(failures, "Shared Home cleanup failed");
+  }
+  const served = sharedHome?.served;
   if (sharedHome) {
+    sharedHome.cases += 1;
     assert.ok(catalogMode === "user" && completion === undefined && !functions && !workspaceFor && !pluginFixtures, "a shared Home serves plain project cases");
     webOptions = { ...webOptions, chrome: sharedHome.chrome };
   }

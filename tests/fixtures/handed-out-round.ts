@@ -30,6 +30,8 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   readonly each?: true;
   /** Sent to the background: the round goes on without it, and `mainDone` holds the round's own last reply back. */
   readonly background?: true; readonly mainDone?: Promise<void>;
+  /** What the round does itself before it hands the sub-task out. */
+  readonly first?: { readonly name: string; readonly input: unknown };
   /** What the sub-task does instead of writing its file, one step or several. */
   readonly step?: { readonly name: string; readonly input: unknown } | readonly { readonly name: string; readonly input: unknown }[];
   /** Waited for whenever the folder is gone through. */
@@ -46,7 +48,7 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   const heard: string[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), { tools = [] } = JSON.parse(raw) as { tools?: { name: string }[] };
-    if (tools.some(tool => tool.name === "dispatch-subagent")) { heard.push(raw); if (!raw.includes("tool_result")) return answer("", { name: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes", ...(setup.background ? { background: true } : {}) } }); await setup.mainDone; return answer("Handed out."); }
+    if (tools.some(tool => tool.name === "dispatch-subagent")) { heard.push(raw); if (setup.first && heard.length === 1) return answer("", setup.first); if (heard.length === (setup.first ? 2 : 1)) return answer("", { name: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes", ...(setup.background ? { background: true } : {}) } }); await setup.mainDone; return answer("Handed out."); }
     steps += 1;
     const step = [setup.step ?? { name: "write", input: { path: "a.txt", text: "1\n" } }].flat()[steps - 1];
     return step ? answer("", step, steps) : answer("Done.");

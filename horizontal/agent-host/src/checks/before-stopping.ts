@@ -28,6 +28,7 @@ export async function unsettledNow(ports: StoppingPorts, { session_id, run_id }:
   while (from > 0 && rounds[from]!.by_itself) from--;
   const refs = rounds.slice(from, at + 1).flatMap(one => one.run_id ? [{ session_id, run_id: one.run_id }] : []);
   const runs = await Promise.all(refs.map(ref => ports.read(ref)));
+  let stopped = false;
   const work = await Promise.all(runs.map(async (run): Promise<WorkRound> => {
     const folder = run.frozen.directory;
     // What was done in another folder, a worktree or another plugin does not show that this folder's work holds together.
@@ -35,13 +36,14 @@ export async function unsettledNow(ports: StoppingPorts, { session_id, run_id }:
     return { run, children: (await Promise.all(here.map(async (child): Promise<NonNullable<WorkRound["children"]>> => {
       const ref = child.child_run!, { checks, stopped_by_person } = await ports.childRound(ref) ?? {}, steps = child.activity ?? [];
       // What the person stopped is theirs to take up again: the round was told not to do it in its place, and is not asked to put right what it left.
-      if (stopped_by_person && child.state === "cancelled") return [];
+      if (stopped_by_person && child.state === "cancelled") { stopped = true; return []; }
       const ends = await ports.ends(ref, new Set(steps.flatMap(step => step.activity_kind === "command" && step.command_end === undefined ? [step.call_id] : [])));
       const activity = steps.map(step => { const end = ends[step.call_id]; return end === undefined || end === "unknown" || step.command_end !== undefined ? step : { ...step, command_end: end }; });
       return [{ session_id: ref.session_id, run: { activity, ...(folder ? { frozen: { directory: folder } } : {}), ...(checks ? { checks } : {}) } }];
     }))).flat() };
   }));
   const told = new Set(runs.flatMap(run => run.turns.flatMap(turn => turn.reminder?.kind === "unsettled" ? turn.reminder.items.map(unsettledKey) : [])));
-  const items = unsettledWork(work).filter(item => !told.has(unsettledKey(item)));
+  // Looking at the changes may be what they stopped, so nothing is asked to be run after it, as after a command they declined.
+  const items = unsettledWork(work).filter(item => !told.has(unsettledKey(item)) && !(stopped && item.what === "unchecked"));
   return items.some(asksForOne) ? items : [];
 }

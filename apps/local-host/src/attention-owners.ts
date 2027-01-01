@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, readsWithout, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -23,8 +23,8 @@ onEventAppended(projectId => attentionChanged(projectId));
 export type AttentionMainDatabase = AttentionPartition["db"] & PluginRuntimeDatabase;
 
 /** The partition as the Attention reader takes it, with its owners as they stand at this call. */
-export function attentionIn(main: AttentionMainDatabase, home: string | undefined, projectId: string): AttentionPartition {
-  return { db: main, home, project_id: projectId, owners: attentionOwnersOf(main, home, projectId) };
+export function attentionIn(main: AttentionMainDatabase, home: string | undefined, projectId: string, caller?: Pick<ActionCallContext, "reads_without">): AttentionPartition {
+  return { db: main, home, project_id: projectId, owners: attentionOwnersOf(main, home, projectId, caller) };
 }
 
 /** A stopped plugin's entries are still its own (they are read without starting it); one switched off, held or removed shows none. */
@@ -35,7 +35,7 @@ const HIDDEN_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disa
  * Home's has none, since each owner keeps its entries in a library of that Home. A plugin the Home's catalog has switched off in this partition is
  * left out; one the catalog does not list (an installed package) counts where it is installed.
  */
-function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | undefined, projectId: string): AttentionOwnerSource[] {
+function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | undefined, projectId: string, caller?: Pick<ActionCallContext, "reads_without">): AttentionOwnerSource[] {
   const reach = home === undefined ? undefined : partitionPluginReachNow(home, projectId);
   const permitted = home === undefined ? undefined : attentionPermitNow(home, projectId);
   const candidates = pluginInstallRecords(connection).list().filter(record => !HIDDEN_STATES.has(record.state) && reach?.(record.plugin_id) !== false);
@@ -48,6 +48,7 @@ function attentionOwnersOf(connection: PluginRuntimeDatabase, home: string | und
         const manifest = trustedManifestOf(db, record);
         const declaration = manifest?.attention;
         if (!manifest || !declaration?.subjects.length || owners.has(manifest.plugin_uuid) || permitted?.(manifest.plugin_uuid) === false) continue;
+        if (caller?.reads_without?.length && readsWithout(caller, { permissions: [], tells_of: declaration.tells_of })) continue;
         const library = libraryOf(home, projectId, manifest.plugin_uuid, record.install_id, manifest.databases);
         if (library) owners.set(manifest.plugin_uuid, { owner_plugin_uuid: manifest.plugin_uuid, declaration, library });
       }

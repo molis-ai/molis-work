@@ -131,7 +131,7 @@ test("IM uses shared members, enforces room membership, and only an owner contro
   } finally { await f.close(); }
 });
 
-test("IM shares original group context, isolates Threads, shares replies with backlinks, and paginates after restart", async () => {
+test("IM shares original group context, isolates Threads, shares replies with backlinks, and paginates after restart", async t => {
   const f = await fixture();
   try {
     const alice = await f.person("Alice"), bob = await f.person("Bob");
@@ -161,8 +161,15 @@ test("IM shares original group context, isolates Threads, shares replies with ba
     const shared = (await f.post(alice.session, `/rooms/${room.id}/threads/${one.thread.id}/share`, { message_id: reply.id, body: "我们先按这个试" })).body.message as ImMessage;
     assert.equal(shared.thread_id, null); assert.equal(shared.shared_reply!.message_id, reply.id);
     assert.equal(shared.shared_reply!.thread_id, one.thread.id); assert.equal(shared.shared_reply!.body, "先试一版");
+    const reads = t.mock.method(f.db, "prepare");
+    const single = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=1`)).body as ImMessagePage;
+    assert.deepEqual(single.messages, [shared]);
+    const forOne = reads.mock.callCount();
+    reads.mock.resetCalls();
     const latest = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=3`)).body as ImMessagePage;
     assert.deepEqual(latest.messages.map(m => m.id), [originals[5]!.id, originals[6]!.id, shared.id]);
+    assert.equal(reads.mock.callCount(), forOne, "other messages on the page need no separate lookups");
+    reads.mock.restore();
     assert.equal(latest.has_more, true);
     const earlier = (await f.call(bob.session, "GET", `/rooms/${room.id}/messages?limit=3&before=${latest.next_before}`)).body as ImMessagePage;
     assert.deepEqual(earlier.messages.map(m => m.body), ["原文 2", "原文 3", "原文 4"]);
@@ -432,7 +439,7 @@ test("IM-10 IM-11 identical words in namesake topics keep their place, topic num
   } finally { await f.close(); }
 });
 
-test("IM-11 a conclusion keeps the person's words, the messages it rests on and its place in the discussion", async () => {
+test("IM-11 a conclusion keeps the person's words, the messages it rests on and its place in the discussion", async t => {
   const c = await conclusionFixture(), { f, alice, bob, path, topic, thread, asked, tested } = c;
   try {
     assert.deepEqual((await c.state()).conclusions, [], "a server that records conclusions says so before there is one");
@@ -448,16 +455,23 @@ test("IM-11 a conclusion keeps the person's words, the messages it rests on and 
     assert.doesNotMatch(JSON.stringify(saved.body), /private-note|subjects/, "a source says nothing of the objects it carried");
     // A reply brought to the main discussion without a word of its own is still the words someone said.
     const brought = (await f.post(bob.session, `${topic}/share`, { message_id: tested.id })).body.message as ImMessage;
-    const open = (await f.post(bob.session, `${path}/conclusions`, { body: "海报要不要改？", open: true, source_ids: [brought.id] })).body.message as ImMessage;
+    const open = (await f.post(bob.session, `${path}/conclusions`, { body: "海报要不要改？", open: true, source_ids: [brought.id, asked.id] })).body.message as ImMessage;
     assert.equal(open.thread_id, null); assert.equal(open.conclusion!.open, true);
+    assert.deepEqual(open.conclusion!.sources, [brought, asked]);
     assert.equal(open.conclusion!.sources[0]!.shared_reply!.body, tested.body);
     await f.restart();
     const heads = [{ conclusion_id: open.id, version: 1, message_id: open.id, thread_id: null }, { conclusion_id: message.id, version: 1, message_id: message.id, thread_id: thread }];
     assert.deepEqual((await c.state()).conclusions, heads);
     assert.deepEqual((await f.call(bob.session, "GET", `${topic}/messages`)).body.messages.at(-1), message, "read back as it was saved");
     assert.deepEqual((await f.call(bob.session, "GET", `${path}/search?q=${encodeURIComponent("等复测")}`)).body.items, [message]);
+    const reads = t.mock.method(f.db, "prepare");
     const first = (await f.call(bob.session, "GET", `${path}/conclusions?page_size=1`)).body as ImConclusionPage;
     assert.deepEqual(first.items, [open], "open questions are listed too");
+    const forOne = reads.mock.callCount();
+    reads.mock.resetCalls();
+    assert.deepEqual((await f.call(bob.session, "GET", `${path}/conclusions`)).body.items, [open, message]);
+    assert.equal(reads.mock.callCount(), forOne, "conclusions share one lookup of their sources");
+    reads.mock.restore();
     const rest = (await f.call(bob.session, "GET", `${path}/conclusions?page_size=1&cursor=${first.next_cursor}`)).body as ImConclusionPage;
     assert.deepEqual(rest, { items: [message], next_cursor: null });
     assert.ok(!("conclusion" in (await c.say(alice.session, "普通消息"))));
@@ -605,7 +619,9 @@ test("IM-05 words quoted from outside go out exactly as taken and never say that
     assert.deepEqual(found.items.map(item => item.id), [message.id]);
     const state = (await f.call(bob.session, "GET", main)).body as ImRoomState;
     assert.equal(state.room.latest_message, "第一位");
-    const seen = JSON.stringify([sent.body, quote, reply, share, found, state, (await f.call(bob.session, "GET", `${main}/messages`)).body]);
+    const page = (await f.call(bob.session, "GET", `${main}/messages`)).body as ImMessagePage;
+    assert.deepEqual(page.messages, [message, quote, share]);
+    const seen = JSON.stringify([sent.body, quote, reply, share, found, state, page]);
     assert.doesNotMatch(seen, /shelf_item|shelf-1|"object"|"none"/u);
     assert.deepEqual(f.db.pragma("foreign_key_check"), []);
   } finally { await f.close(); }

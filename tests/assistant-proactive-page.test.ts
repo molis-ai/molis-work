@@ -130,12 +130,21 @@ test("117-5 once a later look is over, the runtime keeps nothing of the one befo
     await until(async () => !gate.underWay().length, "the look is over");
     return looks().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0]!;
   };
+  const layer = f.host.observation!.layer, changes = t.mock.method(layer, "objectTouches"), byHand = t.mock.method(layer, "handiwork");
+  store.setSetting(actor, "lookback", JSON.stringify({ count: 2, unit: "hours" }));
+  const from = Date.now() - 2 * 3_600_000;
   const first = await look(), lifecycle = ensureSystemAgentService(f.host, home).agentHost.adapter("prologue").sessionLifecycle!, ref = (work: { session_id: string | null }) => ({ runtime_id: "prologue", session_id: work.session_id! });
   assert.ok(await lifecycle.readOwner!(ref(first)));
+  for (const start of [changes.mock.calls[0]!.arguments[1], byHand.mock.calls[0]!.arguments[1]]) {
+    assert.ok(from <= Date.parse(start) && Date.parse(start) <= Date.now() - 2 * 3_600_000, start);
+  }
   // As if it had been yesterday: the next one needs no change then.
   const db = new DatabaseSync(join(home, "home", "home.db"));
-  db.exec("PRAGMA busy_timeout=5000"); db.prepare("UPDATE assistant_looks SET day='2026-01-01'").run(); db.close();
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  db.exec("PRAGMA busy_timeout=5000"); db.prepare("UPDATE assistant_looks SET day=date(day, '-1 day'), started_at=?").run(yesterday); db.close();
+  store.setSetting(actor, "lookback", JSON.stringify({ count: 2, unit: "days" }));
   const second = await look();
+  assert.deepEqual(changes.mock.calls.slice(1).map(call => call.arguments[1]), [yesterday], "the next look only asks for changes since the first");
   await until(async () => looks().length === 1, "the earlier conversation is gone");
   assert.deepEqual([looks()[0]!.work_id, await lifecycle.readOwner!(ref(first)), (await lifecycle.read(ref(second))).view.state], [second.work_id, undefined, "active"]);
   // Nobody had asked for its use before it went: it was counted on the way out.

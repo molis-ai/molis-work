@@ -73,6 +73,10 @@ export class ProactiveGate {
     return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks a WHERE actor_id=? AND started_at=(SELECT MAX(started_at) FROM assistant_looks b WHERE b.actor_id=a.actor_id AND b.project_id=a.project_id) ORDER BY started_at DESC`)
       .all(this.actorId) as unknown as ProactiveLook[];
   }
+  /** Only a look that reached a round counts. The one just reserved has no work yet. */
+  lastRun(project: string): string | null {
+    return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND work_id IS NOT NULL").get(this.actorId, project)!.at as string | null;
+  }
   said(day = this.today()): number {
     return Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_suggestions WHERE actor_id=? AND day=?").get(this.actorId, day)!.n);
   }

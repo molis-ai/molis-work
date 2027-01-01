@@ -312,6 +312,42 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await idle();
   await noOverflow();
   await screenshot("after-delete");
+
+  // Archive the last closed item, then find it without relying on the temporary Undo.
+  const report = rowOf("今天交周报");
+  await click("[data-todo-view=today]");
+  await waitFor(`document.querySelector('${report} [data-todo-done]')?.checkVisibility()`);
+  await click(`${report} [data-todo-done]`);
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.completed", { title: "今天交周报" }))}`);
+  await click("[data-todo-view=closed]");
+  await waitFor(`document.querySelector('${report} [data-todo-pick]')?.checkVisibility()`);
+  await click(`${report} [data-todo-pick]`);
+  await click("[data-todo-batch-action=archive]");
+  const archived = "[data-todo-archived-only]";
+  await waitFor(`!document.querySelector('[data-todo-empty]').hidden && document.querySelector('${archived}')?.checkVisibility()`);
+  assert.ok(byTitle("今天交周报")!.archived_at);
+  await type("[data-todo-search]", "周报");
+  await waitFor("!document.querySelector('[data-todo-search-clear]').hidden");
+  await click(archived);
+  await waitFor(`document.querySelector('${report}')?.checkVisibility()`);
+  assert.equal(await evaluate("document.querySelector('[data-todo-search]').value"), "周报");
+  await noOverflow();
+  if (width === 390) {
+    await click(`${report} .todo-title`);
+    await waitFor(`document.querySelector('[data-todo-archive-here]')?.textContent.trim() === ${JSON.stringify(zh("todo.action.restore"))}`);
+    await click("[data-todo-archive-here]");
+    await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.restored"))}`);
+    await click("[data-todo-back]");
+  } else {
+    await click(`${report} [data-todo-pick]`);
+    await click("[data-todo-batch-action=restore]");
+  }
+  await waitFor(`!document.querySelector('${report}') && document.querySelector('${archived}').checkVisibility()`);
+  await click(archived);
+  await waitFor(`document.querySelector('${report} [data-todo-done]')?.checkVisibility()`);
+  const restored = byTitle("今天交周报")!;
+  assert.deepEqual([restored.status, restored.archived_at], ["done", null]);
+  await noOverflow();
 });
 
 test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; ticked rows leave with the keyboard on the next; a refused tick puts the row back", { timeout: 120_000 }, async t => {

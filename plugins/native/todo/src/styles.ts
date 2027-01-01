@@ -10,7 +10,7 @@ export const TODO_STYLES = `
     .todo-review-toggle { grid-column: 1 / -1; }
   }
   @media (pointer: coarse) {
-    .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
+    .todo-views .mw-toggle, .todo-archived-only { min-height: 44px; min-width: 44px; }
   }
   .todo-list > .mw-page-head { margin-block-end: 6px; }
 
@@ -32,6 +32,9 @@ export const TODO_STYLES = `
   .todo-chip-remove svg { width: 12px; height: 12px; }
   .todo-quick-hint, .todo-hint, .todo-muted { font-size: 12px; color: var(--muted); margin: 0; }
 
+  .todo-archived-only { align-self: flex-start; }
+  .todo-archived-only[hidden] { display: none; }
+  .todo-archived-mark { display: grid; place-items: center; color: var(--muted); }
   .todo-summary { white-space: pre-line; margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
   .todo-reminders { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-card, 12px); box-shadow: var(--lift-1); }
   .todo-reminders[hidden] { display: none; }
@@ -142,7 +145,7 @@ export const TODO_STYLES = `
   .todo-row:is(:hover, :focus-visible) .todo-pick, .todo-pick:checked, [data-todo-picking=true] .todo-pick { opacity: 1; }
   .todo-done { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--faint); cursor: pointer; }
   .todo-done:hover, .todo-done:focus-visible { color: var(--ink); background: var(--nav-hover); }
-  .todo-done svg { width: 16px; height: 16px; }
+  .todo-done svg, .todo-archived-mark svg { width: 16px; height: 16px; }
   .todo-done.is-done { color: var(--tone-done, var(--ink)); }
   .todo-done:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   /* The tick answers the press once; a redrawn done row does not play it again. */

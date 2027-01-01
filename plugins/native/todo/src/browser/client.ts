@@ -1,4 +1,4 @@
-import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { calendarFirstDay, calendarWeekdays, escapeHtml, icon, mountPluginStage, renderPageHead, renderToggle } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installComplete } from "./complete.js";
 import { installDetail } from "./detail.js";
 import { listen } from "./events.js";
@@ -31,6 +31,7 @@ const listPaneHtml = () => `
           ${LIST_VIEWS.map((view, index) => `<button class="mw-toggle${index === 0 ? " is-current" : ""}" type="button" data-todo-view="${view}" aria-pressed="${index === 0}" data-todo-view-label="${uiText(VIEW_KEYS[view]!)}">${uiText(VIEW_KEYS[view]!)}</button>`).join("")}
           <button class="mw-toggle todo-review-toggle" type="button" data-todo-view="review" data-todo-view-label="${escapeHtml(uiText.text("todo.view.review"))}" aria-pressed="false" hidden>${uiText("todo.view.review")}</button>
         </nav>` })}
+      ${renderToggle({ label: uiText.text("todo.archive.only"), className: "todo-archived-only", attrs: { "data-todo-archived-only": true, hidden: true } })}
       <form class="todo-quick" data-todo-quick autocomplete="off">
         <input class="mw-input todo-quick-input" data-todo-quick-input aria-label="${uiText("todo.quick.label")}" placeholder="${uiText("todo.quick.placeholder")}">
         <div class="todo-quick-meta">
@@ -58,6 +59,7 @@ const listPaneHtml = () => `
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="today">${uiText("todo.batch.today")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="unplan">${uiText("todo.batch.unplan")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="archive" hidden>${uiText("todo.action.archive")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="restore" hidden>${uiText("todo.action.restore")}</button>
           <button class="mw-btn mw-btn--ghost" type="button" data-todo-batch-action="clear">${uiText("todo.batch.clear")}</button>
         </div>
       </div>
@@ -91,7 +93,7 @@ const detailPaneHtml = () => `
               <button class="mw-btn mw-btn--secondary todo-delegate" type="button" data-todo-delegate>${icon("sparkles")}<span>${uiText("todo.detail.delegate")}</span></button>
               <button class="mw-btn mw-btn--primary" type="button" data-todo-complete data-todo-status="done">${icon("check")}<span>${uiText("todo.action.complete")}</span></button>
               <button class="mw-btn mw-btn--ghost" type="button" data-todo-reopen data-todo-status="open" hidden>${icon("undo")}<span>${uiText("todo.action.reopen")}</span></button>
-              <button class="mw-btn mw-btn--secondary" type="button" data-todo-archive data-todo-archive-here hidden>${icon("archive")}<span>${uiText("todo.action.archive")}</span></button>
+              <button class="mw-btn mw-btn--secondary" type="button" data-todo-archive data-todo-archive-here hidden>${icon("archive")}<span data-todo-archive-label>${uiText("todo.action.archive")}</span></button>
               <details class="plugin-stage-more todo-more">
                 <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("todo.detail.more-actions")}" title="${uiText("todo.detail.more-actions")}">${icon("more")}</summary>
                 <div class="mw-menu todo-more-menu" role="menu" aria-label="${uiText("todo.detail.more-actions")}">
@@ -205,7 +207,11 @@ function installBatch(page: TodoPage): void {
   page.renderBatch = () => {
     el.batchBar.hidden = state.picked.size === 0;
     page.$("[data-todo-batch-count]").textContent = uiText.text("todo.batch.selected", { count: state.picked.size });
-    page.$('[data-todo-batch-action="archive"]').hidden = state.view !== "closed";
+    for (const button of el.batchBar.querySelectorAll<HTMLElement>("[data-todo-batch-action]")) {
+      const action = button.dataset.todoBatchAction;
+      if (action === "archive") button.hidden = state.view !== "closed";
+      else if (action !== "clear") button.hidden = (state.view === "archived") !== (action === "restore");
+    }
     el.bench.setAttribute("data-todo-picking", state.picked.size ? "true" : "false");
   };
 }

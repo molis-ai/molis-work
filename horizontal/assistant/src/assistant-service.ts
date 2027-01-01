@@ -532,7 +532,11 @@ function wireAssistantCollaborators(
   const onlyReads = async (work: StoredWork) => reportOnlyAuthority(await ports.authority(work, { source: "host" }), { inside: true }).actions?.(RUNTIME);
   const changeWaits: ChangeWaits = createChangeWaits({ actorId, store, now, due: ports.changeDue ?? NO_CHANGE_DUE,
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length)) ?? [],
-    end: async (work, ids) => { await continuations.withdraw(work, "What it waited for was deleted here", { beforeEffect: async () => background.signal.throwIfAborted(), assertCurrent: () => background.signal.throwIfAborted() }, ({ wait }) => wait.conditions.some(({ change_id }) => change_id !== undefined && ids.has(change_id))); },
+    end: async (work, ids) => {
+      const only = ({ wait }: { wait: AgentCollaborationWait }) => wait.conditions.every(({ change_id }) => change_id !== undefined && ids.has(change_id)), live = () => background.signal.throwIfAborted();
+      const ended = await continuations.withdraw(work, "What it waited for was deleted here", { beforeEffect: async () => live(), assertCurrent: live }, only);
+      return new Set(ended.flatMap(({ wait }) => wait.conditions.flatMap(({ change_id }) => change_id ?? [])));
+    },
     given: async work => givenNow(store.get(actorId, work.work_id), await ports.authority(work), RUNTIME, { remembers: memory.remembering(work)?.incognito === false, surfaces: ports.surfaces?.() ?? [] }),
     reads: onlyReads, keptFromAi: (work, { kind, id }) => ports.keptFromAi?.(workPartition(work), { kind, id }) ?? false, paused, goOn: work => { void continuations.again(work).catch(error => hostLog.warn("assistant", "waited_not_asked_again", error)); }, judge: work => ports.judge?.(work),
     standing: async work => {

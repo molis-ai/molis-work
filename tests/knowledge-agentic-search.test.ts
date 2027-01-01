@@ -211,6 +211,7 @@ test("PMAT-35 PMAT-36 a round's catalog is whole when small, otherwise the piece
 
   const large = await f.knowledge.catalog("a", await views(), FIRE);
   assert.deepEqual([large.whole, large.total, large.pieces.length], [false, 50, 20]);
+  assert.deepEqual(large.sources.map(({ plugin_title, count }) => [plugin_title, count]).sort(), [["Goals", 3], ["Pages", 47]]);
   assert.equal(large.pieces[0]!.subject.id, "p2", "the piece related to the round's words comes first");
   const listed = await f.knowledge.list(f.access(agent()), { related_to: FIRE, limit: 3 });
   assert.deepEqual([listed.total, listed.pieces[0]!.subject.id], [50, "p2"]);

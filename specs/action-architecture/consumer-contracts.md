@@ -49,6 +49,8 @@ Feed 后续修复合同：公开来源、研究库与账号来源都将原调用
 
 ## Agent 身份、角色与跨模块调用
 
+项目资料（PMAT-33、35）每轮按原有读取范围取一次可列资料，按来源统计全部份数，再决定目录展示哪些条目。目录暂时读不到时仍可独立取数。空目录不推断项目没有资料，不缓存到下一轮。用 `knowledge-round-fact` 验证导入、隐藏和关闭读取，用 `knowledge-agentic-search` 验证 50 份仅列 20 份时仍按 50 份统计。
+
 2026-09-26 并行交付边界：遵循 `specs/archive/bp-delivery-parallel/spec.md`；本任务继续唯一负责共享动作核心、Agent Host/Character 接入与工作流映射恢复。模型推理与 Agent 执行统一经既有 Prologue/Agent Host；新助理、复用与团队任务消费准确能力和原身份，不建立平行目录、审批或 Runtime。旧直连模型路径按原迁移清单继续替换；此约束已记录，不表示全部 AI 路径完成迁移。
 
 当前架构审查修复合同（F1–F4）：先核对真实工作树再复现。F1 将 Plugin/installation/actor 的可信身份从原 SDK client 贯通 typed Agent capability，输入中的身份仅用于一致性校验；Session/Run 操作核对原 owner，不能以输入插件 ID 借用其他 Manifest。F2 在共同 Action context 提供原服务生成的副作用前检查：异步等待后提交业务状态前重新检查精确注册实例、当前权限、生命周期、作用域与取消；Form/同类 AI 消费方只调用该共同检查，不各建权限逻辑。原存储仍负责事务与冲突，检查失败不新增/修改业务记录。F3 将现有 AgentRunBudget 完整映射 SDK 输出/token/时长/轮次限制，使用真实模型请求和终态验证。F4 工作流固定交接身份与输入，接收方按该身份幂等保存，重启或 CAS 冲突复用已接收结果而非重复创建。四项状态未验证，不能以原测试通过称为修复完成。

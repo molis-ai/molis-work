@@ -1,6 +1,5 @@
 import type { PageRefreshScope, ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { INTERACTION_CREDENTIAL_TTL_MS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { frameEnvironment, frameLanguage } from "./appearance.js";
@@ -56,11 +55,6 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
   };
   const reply = (body: unknown, status = 200, from?: Headers) => new Response(JSON.stringify(body ?? null), { status,
     headers: { "content-type": "application/json", "content-language": from?.get("content-language") ?? "" } });
-  // Whether the person pressed for a call is for this page to say, never for the draft's. The browser tells it of a press in the frame, and of one in
-  // the workbench around it all the same: that it was in the frame is told by the frame's own program, which has the secret before the draft's runs.
-  const secret = crypto.randomUUID();
-  let pressedAt = -Infinity;
-  const pressed = () => navigator.userActivation?.isActive === true && performance.now() - pressedAt < INTERACTION_CREDENTIAL_TTL_MS;
   /** Every request of the frame, and of the frame code that answers it, ends here: the sandbox answers it, or nothing does. */
   globalThis.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
@@ -69,7 +63,7 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
     if (url.pathname === "/api/host/plugin-page-actions") {
       const { mode, reference, input: given } = JSON.parse(String(init?.body));
       const capability_id = reference?.capability_id;
-      if (mode !== "availability") return post(page.invoke, { capability_id, provider_id: reference?.provider_id, input: given, pressed: pressed() }, init?.signal);
+      if (mode !== "availability") return post(page.invoke, { capability_id, provider_id: reference?.provider_id, input: given }, init?.signal);
       if (page.actions.includes(capability_id)) return reply({ available: true });
     }
     return reply({ code: "actions.unavailable", error: page.unavailable }, 503);
@@ -110,8 +104,7 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
     scope.whenVisible(() => { state(); return state; });
     const reads = new Map<number, AbortController>();
     port.onmessage = ({ data: message }: MessageEvent<FrameUp>) => {
-      if (message.type === "interaction-claim" && message.secret === secret) pressedAt = performance.now();
-      else if (message.type === "fetch" || message.type === "abort" || message.type === "pull") void requests(message);
+      if (message.type === "fetch" || message.type === "abort" || message.type === "pull") void requests(message);
       else if (message.type === "read-page-data") {
         const { id, object, input } = message, controller = new AbortController();
         reads.set(id, controller);
@@ -128,7 +121,7 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
         window.molisToast?.(text, typeof undo === "string" && shown && typeof shown === "object" ? { ...shown, undo: () => post({ type: "toast-undo", token: undo }) } : shown ?? undefined);
       } else if (!(message.type === "ui" ? SHELL_NOTES.has(message.name) : REPORTS.has(message.type))) window.molisToast?.(page.unavailable, { tone: "warning" });
     };
-    frame.contentWindow!.postMessage({ type: "studio-sandbox-init", challenge: page.challenge, config: { ...config, initial, interactionClaimSecret: secret } satisfies FrameConfig }, "*", [port2]);
+    frame.contentWindow!.postMessage({ type: "studio-sandbox-init", challenge: page.challenge, config: { ...config, initial } satisfies FrameConfig }, "*", [port2]);
   };
 
   // The workbench around this page asks what the draft's page looks like: the frame that has it answers.

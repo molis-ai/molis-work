@@ -34,7 +34,7 @@ import { rehearseOn } from "./rehearsal.js";
 import { copyPlugin, NoRoomForCopy, spacesKept } from "./sandbox-copy.js";
 import { type InstalledPackageRef, type RoomPlugin, SandboxRoom } from "./sandbox-room.js";
 import { cancelled, raced, type SandboxPlugin, SandboxSpace, sandboxStopped as stopped, STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
-import { asPageCall, mayOpen, nameOf, type OpenSpace, openSpaces, SpaceCopy } from "./space-copy.js";
+import { mayOpen, nameOf, type OpenSpace, openSpaces, SpaceCopy } from "./space-copy.js";
 
 /**
  * The folder under `plugin-packages/` where the Studio's sandbox stages a draft's build (`plugin-studio/sandbox.ts`). It is inside the
@@ -91,8 +91,6 @@ export interface StudioSandboxPageCall {
   readonly provider_id?: string;
   readonly input: unknown;
   readonly page?: string;
-  /** The person pressed in that page for it: the page around the draft's own says so, never that one. It counts on a copy of one of their spaces. */
-  readonly pressed?: boolean;
 }
 
 export interface StudioSandboxPreviewHandle {
@@ -783,7 +781,7 @@ class StudioSandbox implements StudioSandboxPort {
     buildUuid: string, instanceId: string | null, key: string | null, locale: string | null,
     call: StudioSandboxPageCall, signal?: AbortSignal,
   ): Promise<StudioSandboxCall | null> {
-    return this.#onPreviewed(buildUuid, instanceId, key, running => asPageCall(call.pressed === true, () => invokeRunningSandbox(running, locale, call, "page", signal)), signal);
+    return this.#onPreviewed(buildUuid, instanceId, key, running => invokeRunningSandbox(running, locale, call, "page", signal), signal);
   }
 
   readPreviewStage(buildUuid: string, instanceId: string | null, key: string | null, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall | null> {

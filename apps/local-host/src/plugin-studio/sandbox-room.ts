@@ -7,7 +7,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type HostCompleteText, hostTextGeneration, textModelRequired } from "@molis-ai/molis-work-service-models";
-import { type CopyHome, copyHomes } from "../copy-homes.js";
+import { copyHomes } from "../copy-homes.js";
 import type { PluginPlatformHome } from "../home-side.js";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { pluginRoomInstallOf } from "../plugin-install-composition.js";
@@ -35,7 +35,7 @@ export interface RoomPlugin {
  * What makes a room that of a copy (`space-copy.ts`): its one project goes by the id of the space of the person's that is copied, and the plugins in
  * it find what they keep there. Nothing of it is told outside, and it is closed with the copy.
  */
-export interface RoomCopy extends CopyHome {
+export interface RoomCopy {
   readonly space: Pick<CopiedSpace, "partition_id">;
   /** Puts the copy into the room's empty Home, before anything runs on it. */
   fill(home: string): Promise<void>;
@@ -124,13 +124,12 @@ export class SandboxRoom {
     installHostUiText();
     const home = realpathSync(mkdtempSync(join(this.folder(), "room-"))), { person, copy } = this, given = person.completeText();
     // What they ask a model goes to the person's own, as the draft's does: all they hold is what the draft was given.
-    const asks: HostCompleteText | null = given === undefined ? async (prompt, options) => {
+    const completeText: HostCompleteText | null = given === undefined ? async (prompt, options) => {
       const generate = hostTextGeneration({ homeDirectory: person.directory });
       if (!generate) throw textModelRequired();
       return (await generate(prompt, options)).value;
     } : given;
-    const completeText: HostCompleteText | null = copy && asks ? async (prompt, options) => { copy.mayAskModel(); return asks(prompt, options); } : asks;
-    const released = copy && copyHomes.bind(home, copy), gone = () => { released?.(); rmSync(home, { recursive: true, force: true }); };
+    const released = copy && copyHomes.bind(home, person), gone = () => { released?.(); rmSync(home, { recursive: true, force: true }); };
     // All there is to be of theirs is there before anything can run on it.
     try { await copy?.fill(home); } catch (error) { gone(); throw error; }
     const host = this.#in(home, () => new RoomHost({ homeDirectory: home, completeText }, new Set(), action =>

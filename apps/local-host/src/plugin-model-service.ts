@@ -63,7 +63,7 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
   return Object.freeze(createPluginModelClient(
     definition.manifest,
     // The plugins on a copy ask the models of the person whose data it is, who has none set up in the copy.
-    createPluginModelPort(copyHomes.get(home.directory)?.person ?? home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods, register),
+    createPluginModelPort(copyHomes.get(home.directory) ?? home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods, register),
     gate,
   ));
 }
@@ -261,8 +261,6 @@ export function createPluginModelPort(
       });
     },
     complete(owner, prompt, dispatch) {
-      // On a copy of what the person keeps, only in a call they pressed for.
-      copyHomes.get(register)?.mayAskModel();
       const call = async (settle: (sent: PreparedPrompt) => Promise<void>) => {
         const sent = resolved(home.directory, register, owner, prompt, dispatch, declared(), methods?.());
         await settle(sent);

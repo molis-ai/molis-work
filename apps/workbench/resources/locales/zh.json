@@ -3408,7 +3408,6 @@
     "workbench.permissions.error.rule-scope": "请选择这条审批规则的适用范围。",
     "workbench.permissions.error.rule-limit": "这个项目的审批规则已达上限，无法再保存新的规则。",
     "workbench.plugin-studio.error.copy-failed": "没能拷出副本，原来的数据没有动。请再试一次。",
-    "workbench.plugin-studio.error.copy-model-press": "在副本上，你在这一页按下时才会用你的模型。",
     "workbench.plugin-studio.error.data-left-behind": "新版用不了一部分已有的数据。",
     "workbench.plugin-studio.error.import-failed": "这张表没能放进插件。",
     "workbench.plugin-studio.error.import-removes": "上一份还拿不出来，所以没有换。在对话里说一声，让新版先能拿出它。",

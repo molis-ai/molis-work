@@ -109,7 +109,7 @@ export interface SandboxSpaceOptions {
   /**
    * `data` is a copy of what the plugin keeps in this space of the person's (`sandbox-copy.ts`): it runs there as that space's, since what it
    * keeps names the space and the installation. Such a sandbox has no `home`, and so no model, but where the person tries the draft on a copy of
-   * one of their spaces: there the model answers what they press for (`CopyHome`).
+   * one of their spaces.
    */
   readonly copyOf?: { readonly partition_id: string; readonly install_id: string };
 }

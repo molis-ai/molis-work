@@ -3418,7 +3418,6 @@
     "workbench.permissions.error.rule-scope": "この承認ルールの適用範囲を選んでください。",
     "workbench.permissions.error.rule-limit": "このプロジェクトの承認ルールが上限に達したため、新しいルールを保存できません。",
     "workbench.plugin-studio.error.copy-failed": "コピーを作成できませんでした。元のデータは変わっていません。もう一度お試しください。",
-    "workbench.plugin-studio.error.copy-model-press": "コピーでモデルを使うのは、この画面でご本人が操作したときだけです。",
     "workbench.plugin-studio.error.data-left-behind": "新しい版では、既存のデータの一部を使えません。",
     "workbench.plugin-studio.error.import-failed": "この表をプラグインに入れられませんでした。",
     "workbench.plugin-studio.error.import-removes": "前の分をまだ取り出せないため、入れ替えていません。会話でそう伝えて、先に取り出せるようにしてもらってください。",

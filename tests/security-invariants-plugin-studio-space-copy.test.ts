@@ -16,9 +16,7 @@ import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@mol
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { MolisWorkProjectCatalog } from "../apps/local-host/dist/project-catalog.js";
 import { ProjectDeletionService } from "../apps/local-host/dist/project-deletion-service.js";
-import { copyHomes } from "../apps/local-host/dist/copy-homes.js";
 import { pluginCatalogFor } from "../apps/local-host/dist/home-side.js";
-import { asPageCall } from "../apps/local-host/dist/plugin-studio/space-copy.js";
 import { spacesChanged } from "../apps/local-host/dist/team-project-scope.js";
 import { bindTeamAi } from "../apps/local-host/dist/team-ai.js";
 import { accountReplicaHome, accountSpace, bindTeamCatalogAuthority, prepareAccountReplicaHome } from "../apps/local-host/dist/team-spaces.js";
@@ -173,53 +171,48 @@ test("S-studio-sandbox-contained: only the person at their own page makes a copy
   assert.equal((await h.f.request(shown.preview_url!)).status, 200, "their own page is shown it");
 });
 
-test("S-studio-sandbox-contained: on a copy the person's model answers a call they pressed for, the draft's or that of a plugin beside it, and no other", { timeout: 400_000 }, async t => {
-  const h = await studioSpace(t), { shown, call } = await h.on(), waits = "plugin_builder.copy_model_press", answer = { text: "Two people came." };
-  const greet = { of: "signin.greet" };
-  for (const unpressed of [{}, { pressed: false }]) for (const [action, input] of [["weekly.write", {}], ["weekly.ask", greet]] as const) {
-    const said = await call(action, input, unpressed);
-    assert.deepEqual([said.ok, said.error?.code], [false, waits], `${action} ${JSON.stringify(said)}`);
-    assert.match(said.error!.text, /\S/u);
-  }
-  // What the page around the draft's own sees counts, and not what is sent along by the draft.
-  assert.equal((await call("weekly.write", { pressed: true })).error?.code, waits);
-  const { searchParams } = new URL(shown.preview_url!, h.f.origin), loose = await (await h.f.request(`/api/plugin-studio/sandbox-preview/${shown.build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "weekly.write", input: {}, pressed: "true" } })).json() as { error?: { code: string } };
-  assert.equal(loose.error?.code, waits);
-  assert.equal(h.asked.length, 0, "nothing was put before a model");
-
-  assert.deepEqual((await call("weekly.write", {}, { pressed: true })).output, answer);
-  assert.deepEqual((await call("weekly.ask", greet, { pressed: true })).output, answer);
+test("S-studio-sandbox-contained: on a copy the person's own model answers what the draft and a plugin beside it ask of it, as it does once they are installed", { timeout: 400_000 }, async t => {
+  const h = await studioSpace(t), { call, ask } = await h.on(), answer = { text: "Two people came." };
+  assert.equal(h.asked.length, 0);
+  assert.deepEqual((await call("weekly.write")).output, answer);
+  assert.deepEqual((await call("weekly.ask", { of: "signin.greet" })).output, answer);
   assert.deepEqual([h.asked.length, h.asked[0]!.includes("Boats at nine"), h.asked[1]!.includes("Ann")], [2, true, true]);
-  assert.equal((await call("weekly.write")).error?.code, waits, "one press is for one call");
+  assert.deepEqual(await h.real(h.draft.plugin_uuid, "weekly.write"), answer);
+  assert.equal(h.asked[2], h.asked[0], "the installed one asks the same");
 
-  // What goes on after the call is answered is no part of it any more.
-  const own = filesOf(h.f.home, h.draft.build_uuid).find(file => file.endsWith("/own"))!, { mayAskModel } = copyHomes.get(own)!;
-  const asks = () => { try { mayAskModel(); return "may"; } catch { return "may not"; } };
-  let later!: Promise<string>;
-  assert.equal(await asPageCall(true, async () => { later = new Promise(done => setTimeout(() => done(asks()), 20)); return asks(); }), "may");
-  assert.deepEqual([await later, asks(), await asPageCall(false, async () => asks())], ["may not", "may not", "may not"]);
-  // The team's own sandbox is no copy, and asks as before.
-  assert.deepEqual((await h.run(h.draft, "weekly.write")).output, answer);
+  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
+  for (const body of [{ capability_id: "weekly.write" }, { capability_id: "weekly.ask", input: { of: "signin.greet" } }]) assert.equal((await ask(body)).status, 404);
+  assert.equal(h.asked.length, 3, "a copy that is gone asks nothing");
 });
 
-test("S-studio-sandbox-contained: a model is asked neither as the draft starts on a copy nor when its page reads by itself", { timeout: 400_000 }, async t => {
-  const h = await studioSpace(t), { code, manifest, prompts } = weekly({ start: `services.storage.set("start", await services.model.complete({ prompt_id: "weekly", data: "at the start" }).then(() => "asked", (error: any) => "refused"));` });
+test("S-studio-sandbox-contained: on a copy a model answers what the draft's page asks for as it opens, and not what is asked outside an action or once the copy is gone", { timeout: 400_000 }, async t => {
+  const asks = (data: string) => `services.model.complete({ prompt_id: "weekly", data: "${data}" }).then(({ text }: any) => text, (error: any) => error.code)`;
+  const late = { capability_id: "weekly.late" };
+  const h = await studioSpace(t), { code, manifest, prompts } = weekly({ start: `services.storage.set("start", await ${asks("at the start")});` });
   const page = "page.weekly", read = { ...declaredAction("weekly.stage", { query: true, permissions: ["weekly:read", "model:invoke"], scheduling: "concurrent" }) };
-  await h.built("Weekly", code.replace("{ capability_id: \"weekly.send\"", `{ capability_id: "weekly.stage", async handle() { return { start: services.storage.get("start"), read: await services.model.complete({ prompt_id: "weekly", data: "by itself" }).then(() => "asked", (error: any) => error.code) }; } },
+  await h.built("Weekly", code.replace("{ capability_id: \"weekly.send\"", `{ capability_id: "weekly.stage", async handle() { return { start: services.storage.get("start"), read: await ${asks("for the page")} }; } },
+  { capability_id: "weekly.late", async handle() { await new Promise(done => setTimeout(done, 150)); return { late: await ${asks("late")} }; } },
   { capability_id: "weekly.send"`).replace("return { actions: [", `return { views: [{ descriptor: { contribution_id: "${page}", kind: "primary-page", label: "Weekly", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }], actions: [`),
-  { ...manifest, actions: [...manifest.actions, read], ui: { contributions: [page], views: [{ view_id: "stage", slot: "stage", contribution_id: page, title: "Weekly", icon: "wand", stage_data: { action: "weekly.stage" } }] } }, prompts, h.draft);
-  const { shown } = await h.on(), { searchParams } = new URL(shown.preview_url!, h.f.origin);
-  const stage = await (await h.f.request(`/api/plugin-studio/sandbox-preview/${shown.build_uuid}/stage?${searchParams}`, { method: "POST", body: { path: `/api/stage/${h.draft.plugin_uuid}`, pressed: true } })).json() as { ok: boolean; output: { page: { data: unknown } } };
-  assert.deepEqual(stage.output?.page.data, { start: "refused", read: "plugin_builder.copy_model_press" }, JSON.stringify(stage));
-  assert.equal(h.asked.length, 0);
+  { ...manifest, actions: [...manifest.actions, read, declaredAction("weekly.late", { permissions: ["model:invoke"], scheduling: "concurrent" })], ui: { contributions: [page], views: [{ view_id: "stage", slot: "stage", contribution_id: page, title: "Weekly", icon: "wand", stage_data: { action: "weekly.stage" } }] } }, prompts, h.draft);
+  const { shown, ask, call } = await h.on(), { searchParams } = new URL(shown.preview_url!, h.f.origin);
+  const stage = await (await h.f.request(`/api/plugin-studio/sandbox-preview/${shown.build_uuid}/stage?${searchParams}`, { method: "POST", body: { path: `/api/stage/${h.draft.plugin_uuid}` } })).json() as { ok: boolean; output: { page: { data: unknown } } };
+  // As once it is installed: no plugin asks a model but in an action of its own that says so.
+  assert.deepEqual(stage.output?.page.data, { start: "plugin.model_action_required", read: "Two people came." }, JSON.stringify(stage));
+
+  assert.deepEqual((await call(late.capability_id)).output, { late: "Two people came." });
+  const asked = h.asked.length, under = ask(late);
+  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
+  assert.notEqual((await (await under).json() as { ok?: boolean }).ok, true);
+  await new Promise(done => setTimeout(done, 200));
+  assert.equal(h.asked.length, asked, "a copy that is gone asks nothing");
 });
 
 test("S-studio-sandbox-contained: what the draft or a plugin beside it would send from a copy is only written down", { timeout: 400_000 }, async t => {
   const h = await studioSpace(t), { call } = await h.on(), to = { to: "someone@example.test" };
-  assert.equal((await call("weekly.send", to, { pressed: true })).error?.code, "plugin_builder.sandbox_not_sent");
+  assert.equal((await call("weekly.send", to)).error?.code, "plugin_builder.sandbox_not_sent");
   // Another plugin's sending is not for the draft to call, here as once it is installed; and what is beside it is not run for it.
-  for (const how of ["dependencies", "directory"]) assert.equal((await call("weekly.ask", { of: "signin.invite", input: to, how }, { pressed: true })).error?.code, "actions.dependency_missing", how);
-  const asked = await call("signin.invite", to, { pressed: true, provider_id: h.signIn.plugin_uuid });
+  for (const how of ["dependencies", "directory"]) assert.equal((await call("weekly.ask", { of: "signin.invite", input: to, how })).error?.code, "actions.dependency_missing", how);
+  const asked = await call("signin.invite", to, { provider_id: h.signIn.plugin_uuid });
   assert.deepEqual([asked.ok, asked.kept], [false, [{ kind: "send", plugin_uuid: h.draft.plugin_uuid, capability_id: "weekly.send", input: to }]], JSON.stringify(asked));
 });
 
@@ -251,7 +244,7 @@ test("S-studio-sandbox-contained: on a copy the draft and what is beside it have
   type Said = { tried: Record<string, string>; began: number };
   const used = [await h.real<Said>(beside.plugin_uuid, "peer.try", input, fair), await h.real<Said>(draft.plugin_uuid, "mine.try", input, fair), (await h.run(draft, "mine.try", input)).output as Said], before = children();
   const shown = await h.studio<StudioSpacePreview>("spaces.try", { build_uuid: draft.build_uuid, space: fair.project_id }), { call } = h.page(shown);
-  const there = [(await call("mine.try", input, { pressed: true })).output as Said, (await call("mine.ask", input, { pressed: true })).output as Said];
+  const there = [(await call("mine.try", input)).output as Said, (await call("mine.ask", input)).output as Said];
   for (const { tried } of there) assert.deepEqual(tried, { network: "refused", read: "refused", write: "refused", program: "refused" });
   assert.deepEqual([heard.length, readdirSync(disk)], [used.filter(({ tried }) => tried.network === "did").length, used.some(({ tried }) => tried.write === "did") ? ["out.txt"] : []]);
   for (const one of there) assert.ok(used.every(({ began }) => Math.abs(began - one.began) > 5), JSON.stringify([there, used]));
@@ -323,7 +316,7 @@ test("S-studio-sandbox-contained: what a plugin beside the draft prints on a cop
   writeFileSync(join(folder, "index.mjs"), `console.error("said aloud"); export default { start() { return {}; } };\n`);
   const said = async (copy: boolean) => {
     const child = spawn(process.execPath, ["--input-type=module", "-e", `import { closeHomeExtensionHost, homeExtensionHost } from ${built("extension-host/extension-host.js")}; import { copyHomes } from ${built("copy-homes.js")};
-      if (${copy}) copyHomes.bind(${JSON.stringify(home)}, { mayAskModel() {} });
+      if (${copy}) copyHomes.bind(${JSON.stringify(home)}, { directory: ${JSON.stringify(home)} });
       const host = await homeExtensionHost(${JSON.stringify(home)}); await host.load("one", ${JSON.stringify(join(folder, "index.mjs"))}, { plugin_uuid: "6f7f2c52-3f8f-4f7e-9a55-7b1d8d4d9d10", name: "Loud" });
       await new Promise(done => setTimeout(done, 300)); await closeHomeExtensionHost(${JSON.stringify(home)}); process.exit(0);`], { stdio: ["ignore", "pipe", "pipe"] });
     let text = "";

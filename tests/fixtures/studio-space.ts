@@ -69,7 +69,7 @@ export async function studioSpace(t: Parameters<typeof studioHome>[0], homeDirec
   await real(draft.plugin_uuid, "weekly.note", { text: "Boats at nine" });
   const list = async () => (await h.studio<{ spaces: StudioSpace[] }>("spaces.list", { build_uuid: draft.build_uuid })).spaces;
   const attempt = (space: string = trip.project_id, more: object = {}) => h.studio<StudioSpacePreview>("spaces.try", { build_uuid: draft.build_uuid, space, ...more });
-  /** A copy the person looks at, and its page's own calls. `pressed`: the page around it saw a press. */
+  /** A copy the person looks at, and its page's own calls. */
   const on = async (space?: string, more?: object) => {
     const shown = await attempt(space, more);
     assert.equal(shown.ok, true, JSON.stringify(shown.problems));
@@ -82,8 +82,8 @@ export async function studioSpace(t: Parameters<typeof studioHome>[0], homeDirec
     const { searchParams } = new URL(shown.preview_url!, h.f.origin);
     void h.f.request(`/studio-sandbox/${shown.build_uuid}/events?${searchParams}`, { signal: looking.signal }).catch(() => undefined);
     const ask = (body: object) => h.f.request(`/api/plugin-studio/sandbox-preview/${shown.build_uuid}/invoke?${searchParams}`, { method: "POST", body });
-    const call = async (capability_id: string, input: unknown = {}, { pressed, provider_id }: { pressed?: boolean; provider_id?: string } = {}) =>
-      await (await ask({ capability_id, input, ...(provider_id ? { provider_id } : {}), ...(pressed === undefined ? {} : { pressed }) })).json() as StudioSandboxCall;
+    const call = async (capability_id: string, input: unknown = {}, { provider_id }: { provider_id?: string } = {}) =>
+      await (await ask({ capability_id, input, ...(provider_id ? { provider_id } : {}) })).json() as StudioSandboxCall;
     return { ask, call, of: async (capability_id: string, input?: unknown) => { const { ok, output, error } = await call("weekly.ask", { of: capability_id, input }); assert.ok(ok, JSON.stringify(error)); return output as Record<string, unknown>; } };
   };
   const rebuilt = async (change: Parameters<typeof weekly>[0]) => { const next = weekly(change); await h.built("Weekly", next.code, next.manifest, next.prompts, draft); };

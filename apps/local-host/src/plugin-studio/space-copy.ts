@@ -1,11 +1,10 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, statfsSync } from "node:fs";
 import { join } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { installIdentity, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { copyHomes } from "../copy-homes.js";
 import { type PluginPlatformHome, pluginCatalogFor } from "../home-side.js";
@@ -50,23 +49,6 @@ export function mayOpen(home: string, partitionId: string): boolean {
   catch { return false; }
 }
 
-// ---- what they press for -----------------------------------------------------------------------------------------------------------------
-
-const calls = new AsyncLocalStorage<{ pressed: boolean }>();
-
-/**
- * One call of the page that looks at a copy. Whatever a plugin does in it comes back to the Host inside it (`HostCall`), however many plugins it
- * goes through. It is over once it is answered: what a plugin goes on with after that is its own doing, and so is all that no call is behind.
- */
-export async function asPageCall<T>(pressed: boolean, call: () => Promise<T>): Promise<T> {
-  const own = { pressed };
-  try { return await calls.run(own, call); } finally { own.pressed = false; }
-}
-
-const mayAskModel = (): void => {
-  if (calls.getStore()?.pressed !== true) throw platformRefusal(new ActionError("plugin_builder.copy_model_press", "On a copy a model answers only a call the person pressed for", { kind: "unavailable", text_key: "workbench.plugin-studio.error.copy-model-press" }));
-};
-
 // ---- the copy ----------------------------------------------------------------------------------------------------------------------------
 
 /** In the copy nobody's leave is asked for what is done to it. Whether the person may have it at all is asked of their own Home (`mayOpen`). */
@@ -103,7 +85,7 @@ export class SpaceCopy {
   constructor(private readonly person: PluginPlatformHome, readonly space: OpenSpace, private readonly folder: string) {
     this.home = join(folder, "own");
     mkdirSync(this.home, { mode: 0o700 });
-    this.#released = copyHomes.bind(this.home, { person, mayAskModel });
+    this.#released = copyHomes.bind(this.home, person);
   }
 
   get beside(): readonly RoomPlugin[] { return this.#peers?.plugins ?? []; }
@@ -133,7 +115,7 @@ export class SpaceCopy {
   async #open(packages: readonly InstalledPackageRef[], had: ReadonlySet<string>, signal: AbortSignal): Promise<Peers> {
     const { person, space } = this, { partition_id } = space, before = this.#peers?.home;
     let home = "", release = () => {};
-    const room = new SandboxRoom(person, () => this.folder, { space, person, mayAskModel, fill: async into => {
+    const room = new SandboxRoom(person, () => this.folder, { space, fill: async into => {
       home = into;
       const authority = catalogAuthorities.get(person.directory), status = () => { const now = authority!.currentStatus?.(); return now ? onTheCopy(now, partition_id) : null; };
       if (authority) release = catalogAuthorities.bind(into, { assertCurrent: () => authority.assertCurrent(), currentStatus: status, readStatus: async () => onTheCopy(await authority.readStatus(), partition_id) });

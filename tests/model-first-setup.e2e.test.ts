@@ -417,7 +417,7 @@ test("decision 126: 生图 is a line of the model settings: with no image servic
   assert.equal(await now(), first, "another service does not take over by itself");
   const pick = () => evaluate(`(() => { const select = document.querySelector(${JSON.stringify(line)}); select.value = ${JSON.stringify(JSON.stringify([model.provider_id, model.model_id]))}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await pick();
-  await waitFor("/生图改用 Studio/.test(document.querySelector('.mw-toast')?.textContent ?? '')");
+  await waitFor("/生图已改用 Studio/.test(document.querySelector('.mw-toast')?.textContent ?? '')");
   await click(".mw-toast .mw-toast__action");
   await waitFor(`document.querySelector(${JSON.stringify(line)})?.selectedOptions[0].textContent === ${JSON.stringify(first)}`);
   await pick();

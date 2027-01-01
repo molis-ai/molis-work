@@ -92,9 +92,9 @@ test("a refusal says in the person's words what is wrong, and changes nothing", 
   const f = await fixture(t);
   await f.link(f.project, "app");
   const refused = async (body: unknown) => { const { status, body: { error } } = await f.request(f.project, ROUTE, body); return [status, error]; };
-  assert.deepEqual(await refused({ save: { ...TYPES, command: "  " }, shared: false }), [400, "先写一条命令。"]);
-  assert.deepEqual(await refused({ save: { ...TYPES, files: ["ts"] }, shared: false }), [400, "「ts」不是文件后缀，写成 .ts 这样。"]);
-  assert.deepEqual(await refused({ remove: "no-such-check" }), [400, "这条检查已经不在了，列表是最新的。"]);
+  assert.deepEqual(await refused({ save: { ...TYPES, command: "  " }, shared: false }), [400, "请先输入要运行的命令。"]);
+  assert.deepEqual(await refused({ save: { ...TYPES, files: ["ts"] }, shared: false }), [400, "「ts」不是有效的文件后缀，请按 .ts 格式填写。"]);
+  assert.deepEqual(await refused({ remove: "no-such-check" }), [400, "此检查已不存在，列表已更新。"]);
   for (const two of [{ remove: "a", decide: [], shown: [] }, {}, { turn: "a" }, { decide: [] }]) assert.equal((await refused(two))[0], 400);
   assert.deepEqual((await f.request<AgentChecksView>(f.project, ROUTE)).body.checks, []);
 });
@@ -153,8 +153,8 @@ test("a command that would run a file's name is refused in the person's words, a
   const f = await fixture(t);
   await f.link(f.project, "app");
   const refused = async (more: object) => { const { status, body: { error } } = await f.request(f.project, ROUTE, { save: { ...TYPES, ...more }, shared: false }); return [status, error]; };
-  assert.deepEqual(await refused({ pace: "file", command: "bash -c 'eslint {file}'" }), [400, "文件名会被当成命令执行。别把 {file} 写进 bash -c 这类引号里，单独写成一个参数。"]);
-  assert.deepEqual(await refused({ files: ["package.json"] }), [400, "「package.json」不是文件后缀，写成 .ts 这样。"]);
+  assert.deepEqual(await refused({ pace: "file", command: "bash -c 'eslint {file}'" }), [400, "文件名会被当作命令执行。请勿将 {file} 写在 bash -c 等引号内，而应单独作为一个参数。"]);
+  assert.deepEqual(await refused({ files: ["package.json"] }), [400, "「package.json」不是有效的文件后缀，请按 .ts 格式填写。"]);
 });
 
 test("S-directory-read-only tryOnce over HTTP is refused on read-only project folders and runs nothing", { timeout: 120_000 }, async t => {

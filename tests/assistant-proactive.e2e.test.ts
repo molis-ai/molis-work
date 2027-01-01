@@ -36,14 +36,14 @@ test("117-5 a new suggestion waits for the person to stop writing, says its line
   assert.equal(await evaluate(`!!document.querySelector('${UP}')`), false);
   await evaluate(write(""));
   await waitFor(`document.querySelector('${UP}')?.getAnimations().length === 0`);
-  assert.equal(await evaluate(`document.querySelector('${UP} [data-suggestion-see]').innerText.replace(/\\s+/gu, ' ').trim()`), "助理看到提醒里还写着南门，场地已改到东门");
+  assert.equal(await evaluate(`document.querySelector('${UP} [data-suggestion-see]').innerText.replace(/\\s+/gu, ' ').trim()`), "助理建议提醒里还写着南门，场地已改到东门");
   assert.equal(await evaluate(`(() => { const up = document.querySelector('${UP}').getBoundingClientRect(), input = document.querySelector('.work-line-input').getBoundingClientRect(); return up.bottom <= input.top && up.right <= input.right + 1; })()`), true, "above the input, no wider than it");
   await shot("speaks-up");
 
   await click(`${UP} [data-suggestion-see]`);
   await waitFor(`document.querySelector('${GROUP} .work-stack-card[data-open] .suggestion-source') !== null && !document.querySelector('${UP}')`);
   assert.deepEqual(await evaluate(`[document.querySelector('${GROUP} h3').textContent, document.querySelector('${GROUP} .work-stack-head small').textContent, ...[...document.querySelectorAll('${GROUP} .suggestion-source')].map(one => one.innerText.replace(/\\s+/gu, ' ').trim())]`),
-    ["建议", "两边对不上", "志愿者提醒 「在南门集合」", "场地来信 「入口改到东门」"]);
+    ["建议", "信息不一致", "志愿者提醒 「在南门集合」", "场地来信 「入口改到东门」"]);
   await shot("suggestion-open");
   await click(`${GROUP} [data-suggestion=skip]`);
   await waitFor(`!!document.querySelector('${GROUP} [data-suggestion-undo]') && !document.querySelector('${GROUP} .work-stack-card')`);

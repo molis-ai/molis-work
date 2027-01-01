@@ -242,13 +242,13 @@ fn reregister(
         files: files_reg.0,
     });
     if !toggle_reg.0 {
-        eprintln!("Molis Work 未能注册 {}：已被占用", toggle.label());
+        eprintln!("Molis Work failed to register {}: already in use", toggle.label());
     }
     if !capture_reg.0 {
-        eprintln!("Molis Work 未能注册 {}：已被占用", capture.label());
+        eprintln!("Molis Work failed to register {}: already in use", capture.label());
     }
     if !files_reg.0 {
-        eprintln!("Molis Work 未能注册 {}：已被占用", files.label());
+        eprintln!("Molis Work failed to register {}: already in use", files.label());
     }
     Ok(())
 }

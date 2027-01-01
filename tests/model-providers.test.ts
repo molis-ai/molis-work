@@ -238,13 +238,13 @@ test("供应商模板的选项来自页面数据：页面没有自己的目录�
     draft_provider: provider({ provider_id: "draft-1", display_name: "草稿" }), draft_template_id: draftTemplateId,
   });
   assert.doesNotMatch(draftOf("alpha"), /data-model-provider-remove/, "未保存的草稿只能取消");
-  assert.match(draftOf("alpha"), /Alpha 的地址、格式和模型已经填好，还差 API Key。/);
-  assert.match(draftOf("middle"), /Middle 的地址和格式已经填好，还差 API Key 和模型 ID。/);
-  assert.match(draftOf("beta"), /Beta 兼容 的格式已经选好，还差 Base URL、API Key 和模型 ID。/);
+  assert.match(draftOf("alpha"), /Alpha 的地址、格式和模型已填入，仍需填写 API Key。/);
+  assert.match(draftOf("middle"), /Middle 的地址和格式已填入，仍需填写 API Key 和模型 ID。/);
+  assert.match(draftOf("beta"), /Beta 兼容 的格式已选定，仍需填写 Base URL、API Key 和模型 ID。/);
   assert.match(draftOf("beta"), /aria-pressed="true"[^>]*data-model-template="beta"/, "选中的那个亮着");
   const unknown = draftOf("not-offered");
   assert.doesNotMatch(unknown, /aria-pressed="true"[^>]*data-model-template=/, "页面数据里没有的模板不亮，也不写提示");
-  assert.doesNotMatch(unknown, /model-field-note">[^<]*还差/);
+  assert.doesNotMatch(unknown, /model-field-note">[^<]*仍需填写/);
 });
 
 test("RING-07 provider health uses readiness and credential states, not a success dot", () => {

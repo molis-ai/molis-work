@@ -43,11 +43,11 @@ test("a session followed from its menu runs on Coding's task board, and its line
     await page.wait(ready, { timeoutMs: 30_000 });
   };
   await menu();
-  assert.deepEqual(await page.evaluate(`[${item}.disabled, ${item}.querySelector('small').textContent]`), [true, "本项目还没有能放它的对话。"], "why it cannot be followed yet is said in place");
+  assert.deepEqual(await page.evaluate(`[${item}.disabled, ${item}.querySelector('small').textContent]`), [true, "此项目当前没有可添加到任务板的对话。"], "why it cannot be followed yet is said in place");
   await home.ended(await start("Review the release."));
   await menu();
   await page.click("[data-session-board]");
-  await page.wait("document.querySelector('[data-toast]')?.textContent.includes('只显示标题和进度')", { timeoutMs: 30_000 });
+  await page.wait("document.querySelector('[data-toast]')?.textContent.includes('仅显示标题和进度')", { timeoutMs: 30_000 });
   assert.equal((await home.call<ExternalSessionBoardView>(project, "/api/sessions/board", { session_key })).body.on?.title, "Release review");
 
   await page.command("Page.navigate", { url: `${home.origin}/projects/${project}/?openPlugin=${CODING_PLUGIN_ID}` });

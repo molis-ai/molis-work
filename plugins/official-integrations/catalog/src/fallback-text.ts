@@ -20,5 +20,5 @@ export function catalogAction(key: string): string {
 
 /** Resolve the catalog package's own words from its trilingual locale packs. */
 export function catalogFallback(key: string, args?: TextArgs, locale?: string | null): string {
-  return lookup(key, args, locale ?? CATALOG_LOCALES.default);
+  return lookup(key, args, locale ?? activeUiLocale() ?? CATALOG_LOCALES.default);
 }

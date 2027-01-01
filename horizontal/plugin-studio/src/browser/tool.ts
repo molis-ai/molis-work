@@ -262,13 +262,15 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     /** `value`: `own`, `start` or a space of the list, with its `name`. */
     async use(value: string, name = ""): Promise<void> {
       uncover();
+      // What they press last is what counts, whatever they agreed to before.
+      agreed = false;
       turnTo(value === "own" || value === "start" ? { kind: value } : { kind: "space", space: value, name });
       const shows = show(...last!);
       part(data, "[data-act=data]").focus();
       await shows;
     },
     /** The copy made anew, from the space as it is now. */
-    async renew(): Promise<void> { anew = true; part(data, "[data-act=data]").focus(); await show(...last!); },
+    async renew(): Promise<void> { agreed = false; anew = true; part(data, "[data-act=data]").focus(); await show(...last!); },
     back(): void { uncover(); part(data, "[data-act=data]").focus(); },
     again() { shown = null; },
     /** What the person shows on the tool: the part they press, or the tool with what they draw on it, as a file for the box. Null when they leave it. */

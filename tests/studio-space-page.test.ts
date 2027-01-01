@@ -27,10 +27,10 @@ const refused = (code: string, more: object = {}) => ({ ok: false, problems: [{ 
 /** What the browser keeps for the page, for all windows. `broken`: nothing of it can be read. */
 function shelf(was: OnData | null = null) {
   const at = new Map<string, string>(was ? [["studio-data:b", JSON.stringify(was)]] : []), one = {
-    at, broken: false,
+    at, broken: false, /** Nothing more can be written, and what is there can go. */ full: false,
     drafts: {
       read: async (key: string) => { if (one.broken) throw new Error("unreadable"); return at.get(key) ?? null; },
-      write: async (key: string, value: string | null) => { if (value === null) at.delete(key); else at.set(key, value); },
+      write: async (key: string, value: string | null) => { if (value === null) at.delete(key); else if (one.full) throw new Error("full"); else at.set(key, value); },
       compareAndSwap: async (key: string, expected: string | null, value: string | null) => { const is = (at.get(key) ?? null) === expected; if (is) await one.drafts.write(key, value); return is; },
     },
   };
@@ -359,6 +359,17 @@ test("a plugin that is installed elsewhere while the page is open leaves it on w
     await on.look("kept");
     assert.deepEqual(on.record(), { kind: "start" }, "that was said once");
   }
+
+  // Their tables are still being put in when they go on to a copy: what they pressed last counts.
+  for (const then of ["picked", "made anew"] as const) {
+    const on = then === "picked" ? await pane(t) : await onTrip(t);
+    await on.look();
+    await on.agreed();
+    if (then === "picked") await on.on("trip", "Trip"); else await on.renew();
+    await on.last("spaces.try").answer(ready("1", "/trip2"));
+    await on.look("trial");
+    assert.deepEqual([on.stands(), on.record()], [["/trip2"], TRIP], then);
+  }
 });
 
 test("each draft keeps what it was tried with by itself, and a window takes back only its own word", async t => {
@@ -374,8 +385,10 @@ test("each draft keeps what it was tried with by itself, and a window takes back
   same.write({ kind: "start" }); same.left();
   await settle();
   assert.deepEqual([record(), await again()], [null, ["/start"]], "where nothing is kept any more, nothing says that they were on what is theirs");
-  on.at.set("studio-data:b", "{");
-  assert.deepEqual(await again(), ["/start"]);
+  for (const text of ["{", "null", "{}", JSON.stringify({ kind: "space" })]) {
+    on.at.set("studio-data:b", text);
+    assert.deepEqual(await again(), ["/start"], text);
+  }
   on.at.set("studio-data:b", JSON.stringify({ kind: "own" }));
   const third = keptData(on.drafts, "b");
   third.write({ kind: "own" }); third.left();
@@ -383,6 +396,20 @@ test("each draft keeps what it was tried with by itself, and a window takes back
   assert.deepEqual(await again(), ["plugin p"]);
   on.broken = true;
   assert.deepEqual(await again(), ["/start"]);
+  on.broken = false;
+  // There is no room to write what they picked: what was written before it does not stand either.
+  on.at.set("studio-data:b", JSON.stringify({ kind: "own" }));
+  on.full = true;
+  const fourth = keptData(on.drafts, "b");
+  await fourth.read();
+  fourth.write(TRIP);
+  await settle();
+  assert.deepEqual([record(), await again()], [null, ["/start"]]);
+  on.full = false;
+  // What is said right after another word is the last one.
+  fourth.write(TRIP); fourth.write({ kind: "own" });
+  await settle();
+  assert.deepEqual(record(), { kind: "own" });
   keptData(on.drafts, "b").forget();
   await settle();
   assert.equal(on.at.size, 0);

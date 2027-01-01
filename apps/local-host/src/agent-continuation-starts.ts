@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import {
   ActionError,
   type ActionCallContext,

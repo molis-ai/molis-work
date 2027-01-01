@@ -31,7 +31,14 @@ export function createWaitCheckRecords(db: ReturnType<typeof openHomeSqliteDatab
   };
 }
 
-export type WaitRights = ReturnType<typeof createWaitRights>;
+export interface WaitRights extends GivenPort {
+  /** From here on it is noticed when the person takes this one back. */
+  hold(projectId: string, name: string): void;
+  /** What was given to waits of before the Host was started again. */
+  began(): void;
+  /** The person took something back. Answers the works whose waits for a change had it. */
+  takenBack(): readonly string[];
+}
 export function createWaitRights(ports: {
   readonly actorId: string;
   readonly store: Pick<AssistantStore, "round"> & { readonly waitChecks: WaitCheckRecords; readonly changeWaits: ChangeWaitRecords; readonly policies: Pick<AssistantActionPolicies, "hold"> };
@@ -39,7 +46,7 @@ export function createWaitRights(ports: {
   workOf(sessionId: string): StoredWork | undefined;
   authority(work: StoredWork, runId: string): Promise<AgentStartAuthority>;
   readonly runtime: string;
-}) {
+}): WaitRights {
   const { store: { waitChecks: records, changeWaits, policies } } = ports, held = new Map<string, { readonly project_id: string; readonly name: string; check(): void }>();
   /** From here on it is noticed when the person takes this one back. */
   const hold = (project_id: string, name: string): void => {
@@ -51,7 +58,7 @@ export function createWaitRights(ports: {
     for (const { project_id, look } of records.all()) hold(project_id, look);
     for (const wait of changeWaits.all()) if (!wait.answer) for (const name of wait.given) hold(wait.project_id, name);
   };
-  const looks: GivenPort & { readonly began: () => void; readonly takenBack: () => readonly string[]; readonly hold: typeof hold } = {
+  return {
     keep({ session_id, run_id }, look) {
       const work = ports.workOf(session_id);
       if (!work) return;
@@ -68,7 +75,6 @@ export function createWaitRights(ports: {
     },
     began: holdAll,
     hold,
-    /** The person took something back. Answers the works whose waits for a change had it. */
     takenBack() {
       const gone = [...held].filter(([, { check }]) => { try { check(); return false; } catch { return true; } }), works = new Set<string>();
       for (const [key, { project_id, name }] of gone) {
@@ -82,6 +88,5 @@ export function createWaitRights(ports: {
       return [...works];
     },
   };
-  return looks;
 }
 const partsOf = (name: string): ExactActionReference[] | undefined => { try { const parts = JSON.parse(name) as unknown; return Array.isArray(parts) && parts[0] !== "folder" ? parts as never : undefined; } catch { return undefined; } };

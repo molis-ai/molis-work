@@ -55,6 +55,7 @@ import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assertNotInTheWay, assertPersonSaid } from "../relation-gate.js";
 import { registerKeptRounds, registerWorkAuthority } from "../agent-continuation-starts.js";
+import { onHomePermissionRevoked } from "../permission-host.js";
 import { scheduledRoundReport, stillReadsBy } from "../agent-host-start-authority.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";

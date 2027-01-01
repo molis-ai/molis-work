@@ -1,4 +1,5 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

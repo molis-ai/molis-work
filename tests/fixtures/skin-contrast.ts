@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import { installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
 
-export function luminance(color: string): number {
-  const channels = color.match(/[\d.]+/gu)?.map(Number) ?? [];
-  assert.ok(channels.length >= 3, color);
+export function luminance(color: string | number[]): number {
+  const channels = typeof color === "string" ? color.match(/[\d.]+/gu)?.map(Number) ?? [] : color;
+  assert.ok(channels.length >= 3, JSON.stringify(color));
   return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
     const value = channels[index]! / 255;
     return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
   }, 0);
+}
+
+export function assertReadable(ink: string | number[], background: string | number[], context = "") {
+  const a = luminance(ink), b = luminance(background);
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, JSON.stringify({ context, ink, background }));
 }
 
 /** Measure the visible numbers on their opaque backgrounds, leaving the device preference alone. */
@@ -45,9 +50,7 @@ export async function assertNumberContrast(evaluate: <T>(expression: string) => 
     assert.equal(new Set(rows.map(({ ground, ink }) => ground + ink)).size, skins.length * 2, selector);
     for (const { name, ground, ink } of rows) {
       assert.ok(ground.startsWith("rgb(") && ink.startsWith("rgb("), `${name} ${selector} ${ground} ${ink}`);
-      const a = luminance(ground), b = luminance(ink);
-      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-      assert.ok(ratio >= 4.5, `${name} ${selector} contrast ${ratio}:1`);
+      assertReadable(ink, ground, `${name} ${selector}`);
     }
   }
 }

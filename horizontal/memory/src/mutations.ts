@@ -8,7 +8,7 @@ import {
   type MemorySource, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/services/memory-erase";
-import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
+import { changeView, disableEarlierContentUndo, evidenceAfter, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
 import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways, isMatter } from "./policy.js";
@@ -156,6 +156,8 @@ export function createMemoryEdits(ports: {
           if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("Unsupported memory kind for this write", { key: "workbench.memory.error.kind-invalid" });
           const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
             ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at,
+            // An account of what happened, told in other words, still rests on the messages it happened in.
+            ...(text !== null && !isMatter(located.entry.meta) ? { evidence: evidenceAfter({ text: located.entry.text, evidence: located.meta.evidence }, text, []) } : {}),
             // What an AI noted and the person reworded is theirs from then on: tidying and what an AI learns later leave it alone.
             ...(caller.person && text !== null && text !== located.entry.text && (located.meta.source === "auto" || located.meta.source === "accepted" && isMatter(located.entry.meta)) ? { source: "manual" as const, basis: "explicit" as const, approved_by: { by: "person" as const } } : {}) };
           const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id,

@@ -133,7 +133,7 @@ test("63-2a: a round of the person's own questions does each in a room of its ow
 
 test("116-4: what was kept of the earlier conversations is judged on its own, beside what the person said in them; where that is not on record nothing is said of it", async t => {
   const seen: { request: string; text: string; done: boolean }[] = [], NOTE = "表格用带 BOM 的 UTF-8";
-  let kept: { memory_id: string; kind: string; text: string }[] | undefined = [{ memory_id: "m1", kind: "experience", text: NOTE }];
+  let kept: { memory_id: string; kind: string; text: string; until?: string }[] | undefined = [{ memory_id: "m1", kind: "experience", text: NOTE, until: "2027-01-03" }];
   const fx = rig(t, async () => ({ reply: "先改编码。", ...(kept ? { kept } : {}) }), async ({ request, text, points, done }) => {
     seen.push({ request, text, done: done !== undefined });
     return { prompt_hash: "one", points: points.map(({ point_id }) => ({ point_id, verdict: point_id === "p0" || text.includes(NOTE) ? "met" as const : "not_met" as const })) };
@@ -148,7 +148,7 @@ test("116-4: what was kept of the earlier conversations is judged on its own, be
   };
   assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "passed"]]);
   assert.deepEqual(seen.map(({ request, done }) => [request, done]), [["表格又乱码了，怎么弄？", true], ["Conversation 1:\n- 导出的表格是乱码。\n- (said in incognito) 这句别人看不到。", false]]);
-  assert.ok(!seen[0]!.text.includes(NOTE) && seen[1]!.text.includes(`- (experience) ${NOTE}`) && !seen[1]!.text.includes("先改编码"));
+  assert.ok(!seen[0]!.text.includes(NOTE) && seen[1]!.text.includes(`- (experience) ${NOTE} (only until 2027-01-03)`) && !seen[1]!.text.includes("先改编码"));
   kept = []; assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "failed"]], "nothing kept is judged too");
   kept = undefined; assert.deepEqual(await verdicts(), [["answer", "passed"], ["kept", "unknown"]]);
 });
@@ -339,7 +339,8 @@ test("63-2a: the shipped questions are valid samples, each set has every layer, 
   for (const sample of EVALUATION_BANK) await fx.call(evaluationActions.samplesPut, sample);
   for (const set_id of EVALUATION_SETS) {
     const purposes = new Set(EVALUATION_BANK.filter(sample => sample.set_id === set_id).map(sample => sample.purpose));
-    assert.deepEqual([...purposes].sort(), ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
+    // A public benchmark says how the Assistant does beside others only while nobody tunes on it.
+    assert.deepEqual([...purposes].sort(), set_id === "longmemeval" ? ["holdout_ood"] : ["holdout_ood", "tuning", "validation"], `${set_id} has questions to tune on and questions kept apart`);
   }
   const round = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } })).round_id);
   assert.deepEqual(new Set(fx.asked.map(id => id.split(".")[1])), new Set(["tool"]));

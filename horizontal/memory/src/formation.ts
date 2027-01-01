@@ -445,7 +445,8 @@ export function prepareMemoryExtraction(
       ...(task === undefined ? {} : { task }),
       slots: {},
     };
-    const id = group.slots[slot.meta.kind!] ??= `d${slots.size}`;
+    // Named for which memory and which kind it is, not by a number counted out of a long list.
+    const id = group.slots[slot.meta.kind!] ??= `${group.replacement ?? "new"}:${slot.meta.kind!}${task === undefined ? "" : `:${slots.size}`}`;
     slots.set(id, [...slots.get(id) ?? [], slot]);
     destinations.set(key, group);
   }

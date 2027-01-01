@@ -241,6 +241,10 @@ test("115-5: where both would change one file the person says which way, over th
   assert.equal(await right.evaluate(`${asked}.hidden`), true);
   assert.equal(await left.evaluate(`document.querySelector("[data-coding-turns]").textContent.includes("下拉框")`), false);
   await c.shot("fork-apart");
+  // The next send uses the saved selection too, while the original is still working on this file.
+  await c.say(`再把 ${file} ${DROPDOWN}`);
+  await right.waitFor(`document.querySelectorAll("[data-coding-turns] > [data-run] [data-kind=assistant]").length >= 2`, 40_000);
+  assert.equal(await right.evaluate(`${asked}.hidden`), true);
 
   await right.click("[data-coding-fork-folder=back]");
   await right.waitFor(`${origin}.includes(${JSON.stringify(words("coding.fork.same-folder"))})`, 20_000);

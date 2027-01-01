@@ -163,8 +163,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
         match: { source_id: args.source_id, contains: args.contains?.trim() ?? "" }, judgment: null, revision: "preview", admission: "suggest", created_at: "", updated_at: "" };
       return { samples: await Promise.all(feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(async item => {
           const original = await hydrate(feed.getFeedItem(projectId, item.item_id));
-          return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original),
-            input: [original.title, original.summary, original.body ?? ""].filter(Boolean).join("\n") };
+          return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original), input: feedCaptureContent(original) };
         })) };
     }),
   ];

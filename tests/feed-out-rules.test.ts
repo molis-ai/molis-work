@@ -365,12 +365,20 @@ test("Feed rule preview matches recent source messages without writes or backfil
       source: data.source, externalId: `preview-${index}`, title: index === 6 ? "LAUNCH now" : `Message ${index}`,
       summary: index === 5 ? "launch in summary" : "summary",
       body: index === 4 ? "launch in body" : "body", tags: index === 3 ? ["launch"] : [],
+      ...(index === 2 && {
+        attachments: [{ attachment_id: "file-id", name: "退款申请.pdf", media_type: "application/pdf", byte_length: 972 }],
+        material: { material_id: "receipt", title: "Order", canonical_url: null, source_name: "Shop", published_at: null,
+          preview: "Order", content_hash: "hash", content_ref: "receipt-ref", content_available: true,
+          content_type: "text/plain", character_count: 8, captured_at: null, provenance: {} },
+      }),
       occurredAt: `2026-09-${String(index + 10).padStart(2, "0")}T00:00:00.000Z`, attention: false,
     });
     data.feed.ingestItem({ source: another, externalId: "foreign", title: "launch from another source", summary: "foreign", occurredAt: "2026-09-30T00:00:00.000Z", attention: false });
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: "preview-project" },
-      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item) });
+      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => ({
+        ...item, materials: item.materials.map(material => ({ ...material, content: "Order 82" })),
+      })) });
     const routes = feedTestRoutes(bindActionClient(service, () => ({ actor_id: "preview", project_id: "preview-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read"] })));
     const writesBefore = data.store.db.prepare("SELECT total_changes() AS n").get();
     const before = data.feed.snapshot(DEMO_PROJECT_ID);
@@ -380,6 +388,9 @@ test("Feed rule preview matches recent source messages without writes or backfil
     const samples = (response?.body as { samples: { title: string; matched: boolean; input: string }[] }).samples;
     assert.deepEqual(samples.map(item => [item.title, item.matched]), [["LAUNCH now", true], ["Message 5", true], ["Message 4", true], ["Message 3", true], ["Message 2", false]]);
     assert.equal(samples[0]?.input, "LAUNCH now\nsummary\nbody");
+    const input = samples[4]!.input;
+    assert.ok(input.includes("Order 82") && input.includes("退款申请.pdf"));
+    assert.ok(!input.includes("file-id") && !input.includes("receipt-ref"));
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
     await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), { code: "feed.invalid_transition", text_key: "feed.error.rule-project-source" });

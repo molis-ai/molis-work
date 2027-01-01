@@ -9,6 +9,8 @@ import { t, type MwSubtaskAction, type MwSubtaskDetail } from "@molis-ai/molis-w
 import { assistantComposerLabels, subtaskConversationLabels } from "../assistant-composer-labels.js";
 import { accountTransition } from "./account-transition.js";
 import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
+import type { createReview } from "./assistant/review.js";
+import { asksForMore, mountReviewGroup } from "./assistant/review-group.js";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
 import { questionReferences } from "./reference-search.js";
@@ -20,6 +22,7 @@ export type AssistantSubtaskRequest = <T>(path: string, body?: unknown, signal?:
 type DrawnReview = AssistantSubtaskView["reviews"][number] & { html: string };
 export interface AssistantWorkReviewMount {
   mount(root: HTMLElement, review: DrawnReview, control: { current(): boolean; decide(decision: "approve" | "reject", version: string, more: Pick<AssistantSubtaskReview, "remember" | "folder">): Promise<unknown>; refresh(): void; error(error: unknown): void }): { update(review: DrawnReview): void; destroy(): void };
+  bindDrawn?: ReturnType<typeof createReview>["bindDrawn"];
 }
 type MountPluginClient = (root: HTMLElement) => FrameScope | null;
 
@@ -82,20 +85,45 @@ export function assistantSubtaskReviews(ports: { mountPluginClient: MountPluginC
     const find = () => reviewsOf(target, binding).find(one => "review:" + one.review_id === detail.id), review = find(), view = seen.get(key(target, binding));
     if (!review || !view) return;
     const lifetime = ports.mountPluginClient(root); if (!lifetime) return;
-    const content = document.createElement("div"), up = () => lifetime.alive && lifetime.visible; root.replaceChildren(content);
-    content.className = "assistant-card assistant-review"; content.dataset.followHead = ""; content.dataset.review = review.review_id;
+    const up = () => lifetime.alive && lifetime.visible;
     const error = (err: unknown) => {
       if (!up()) return;
       let note = root.querySelector<HTMLElement>("[data-review-load-error]");
       if (!note) { note = document.createElement("p"); note.dataset.reviewLoadError = ""; note.className = "agent-review-error"; note.setAttribute("role", "alert"); root.append(note); }
       molisWorkRequest.show(note, err);
     };
-    const mounted = ports.work.mount(content, review, { current: up, refresh: () => ports.refresh(), error,
-      decide: (decision, version, more) => ports.api(subtaskPath(target) + "/reviews/" + encodeURIComponent(review.review_id),
-        { decision, version, ...more, child_run: JSON.parse(binding), ...(view.part?.binding ? { part: view.part.binding } : {}) }, lifetime.signal),
-    });
+    const decide = (reviewId: string, decision: "approve" | "reject", version: string, more: Pick<AssistantSubtaskReview, "remember" | "folder" | "later">) =>
+      ports.api(subtaskPath(target) + "/reviews/" + encodeURIComponent(reviewId),
+        { decision, version, ...more, child_run: JSON.parse(binding), ...(view.part?.binding ? { part: view.part.binding } : {}) }, lifetime.signal);
+    const mountOne = (current: DrawnReview) => {
+      const content = document.createElement("div");
+      content.className = "assistant-card assistant-review"; content.dataset.followHead = ""; content.dataset.review = current.review_id;
+      root.replaceChildren(content);
+      if (asksForMore(current)) {
+        const group = mountReviewGroup(content, {
+          readText: (word, values) => t.text(word, values),
+          bind: node => ports.work.bindDrawn?.(node, () => current.review_id),
+          answer: async (asked, decision, more) => { await decide(asked.review_id, decision, asked.version, more); },
+          settled: failure => { if (failure) error(failure); if (up()) ports.refresh(); },
+        });
+        group.update(current);
+        return { grouped: true, update: group.update, destroy() {} };
+      }
+      const single = ports.work.mount(content, current, { current: up, refresh: () => ports.refresh(), error,
+        decide: (decision, version, more) => decide(current.review_id, decision, version, more) });
+      return { grouped: false, update: single.update, destroy: single.destroy };
+    };
+    let mounted = mountOne(review);
     lifetime.own(() => mounted.destroy());
-    return { update: () => { const now = lifetime.alive && find(); if (now) mounted.update(now); }, destroy: () => lifetime.dispose() };
+    return {
+      update: () => {
+        const now = lifetime.alive && find();
+        if (!now) return;
+        if (asksForMore(now) !== mounted.grouped) { mounted.destroy(); mounted = mountOne(now); }
+        else mounted.update(now);
+      },
+      destroy: () => lifetime.dispose(),
+    };
   };
   return { mount, remember(target: string, binding: string, view: AssistantSubtaskView): MwSubtaskDetail[] {
     for (const known of seen.keys()) if (JSON.parse(known)[0] === target && known !== key(target, binding)) seen.delete(known);

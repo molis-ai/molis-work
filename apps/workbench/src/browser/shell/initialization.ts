@@ -591,9 +591,8 @@ function createShellPage(refs: ShellRefs) {
     routePrefix && location.pathname.startsWith(routePrefix)
       ? location.pathname.slice(routePrefix.length) || "/"
       : location.pathname;
-  const uiStorageKey = "molis-work-ui:" + project.project_id;
   const uiScope = document.body.dataset.boardView || "current";
-  const storageKey = uiStorageKey + ":" + uiScope;
+  const storageKey = "molis-work-ui:" + project.project_id + ":" + uiScope;
   let saveTimer: ReturnType<typeof setTimeout>;
   const queueSave = () => {
     clearTimeout(saveTimer);
@@ -657,7 +656,7 @@ function createShellPage(refs: ShellRefs) {
       return refs.projectPositions;
     },
   };
-  return { page, api, routePrefix, uiStorageKey };
+  return { page, api, routePrefix };
 }
 
 export function mountShell(ui: ShellUi) {
@@ -681,7 +680,7 @@ export function mountShell(ui: ShellUi) {
     directory: null,
     references: null,
   };
-  const { page, api, routePrefix, uiStorageKey } = createShellPage(refs);
+  const { page, api, routePrefix } = createShellPage(refs);
   const { workspace, treePane, desktopDirectoryPanels, desktopWorkSurfaces, route, readText, project } = page;
   bindSideMainOpen(() => page.tabWorkspace);
   const settingsReturn = createSettingsReturn({
@@ -783,7 +782,7 @@ export function mountShell(ui: ShellUi) {
     returns: settingsReturn,
     coverKind: () => tw?.exclusive?.() || null,
   });
-  restoreShellSession(page, refs, uiStorageKey);
+  restoreShellSession(page, refs);
   bindSetupSave({
     route,
     title: project.display_name ?? "",

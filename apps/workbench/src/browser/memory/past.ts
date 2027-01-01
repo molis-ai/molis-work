@@ -118,7 +118,8 @@ export const mountPastFound: MountPastFound = (place, { words, ids }, openItem, 
 
 export function mountPast(root: HTMLElement, given: { query: string; back: () => void; openItem: OpenItem; signal?: AbortSignal }): () => void {
   const closed = new AbortController(), signal = given.signal ? AbortSignal.any([given.signal, closed.signal]) : closed.signal;
-  const none = (): Looked => ({ found: [], cursor: null, sources: [], reading: false }), looked: Record<Part, Looked> = { molis: none(), outside: none() };
+  const unasked: Looked = { found: [], cursor: null, sources: [], reading: false };
+  const looked: Record<Part, Looked> = { molis: unasked, outside: unasked };
   let query = given.query.trim(), part: Part | "" = "", asking: AbortController | undefined, settling = 0;
   const shown = () => PARTS.filter(one => !part || one === part), rows = () => shown().flatMap(one => looked[one].found).sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : -1);
   // Drawn while a row is pressed, the list would take the press away.
@@ -129,7 +130,7 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
     const mine = asking!, at = looked[which], more = asked === "past-more";
     if (at.reading) return;
     looked[which] = { ...at, reading: true, failure: undefined, ...(asked ? { asked } : {}) };
-    paint();
+    if (asked) paint();
     try {
       const answer = await molisWorkRequest<ConversationSearchResult>(path("", { from: which, query, limit: String(PAGE), cursor: more ? at.cursor ?? undefined : undefined }), { signal: AbortSignal.any([signal, mine.signal]) });
       if (asking !== mine) return;
@@ -142,7 +143,11 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
       const { asked: _asked, ...was } = at;
       looked[which] = { ...was, reading: false, failure };
     }
-    late();
+    if (!part || part === which) late();
+  }
+  function showPart() {
+    if (!tooLong()) for (const one of shown()) if (looked[one] === unasked) void look(one);
+    paint();
   }
   /** Asked for anew: what an earlier question still finds is not shown. */
   const search = (words: string) => {
@@ -151,8 +156,8 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
     asking?.abort();
     asking = new AbortController();
     list.close();
-    for (const one of PARTS) looked[one] = none();
-    if (tooLong()) paint(); else for (const one of PARTS) void look(one);
+    for (const one of PARTS) looked[one] = unasked;
+    showPart();
   };
 
   /** What was not looked through, one line for each reason: whoever it is, and what can be done about it. */
@@ -177,21 +182,22 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
   }
 
   /** What came of it, in one sentence; nothing while it is still being looked for. */
-  function outcome(): string {
+  function outcome(count: number): string {
     if (tooLong()) return say("workbench.past.too-long", { max: CONVERSATION_QUERY_MAX });
-    const of = shown().map(one => looked[one]), count = rows().length;
+    const of = shown().map(one => looked[one]);
     if (of.some(one => one.reading)) return "";
     if (count) return query ? say("workbench.past.found-n", { count }) : "";
     return !query ? say("workbench.past.empty") : say(of.some(one => one.cursor || one.failure || one.sources.some(source => source.looked !== "all" && source.reason !== "not_allowed")) ? "workbench.past.none-yet" : "workbench.past.none", { query });
   }
-  function results(): string {
-    const all = rows().length, told = outcome(), hint = query && !tooLong() ? `<p class="memory-hint">${e(say("workbench.past.none-hint"))}</p>` : "";
+  function results(all: number, told: string): string {
+    const hint = query && !tooLong() ? `<p class="memory-hint">${e(say("workbench.past.none-hint"))}</p>` : "";
     return `${query ? "" : `<h2 class="memory-group">${e(say("workbench.past.recent"))}</h2>`}${all ? list.html() : told ? `<p class="memory-none">${e(told)}</p>${hint}` : ""}${leftHtml()}`;
   }
   /** Only the results are drawn again: what is being typed is left alone, and what came of it is told in one place that stays. */
   function paint(): void {
-    const box = root.querySelector<HTMLElement>("[data-past-found]"), status = root.querySelector<HTMLElement>("[data-past-status]"), told = outcome();
-    if (box) redraw(box, results());
+    const box = root.querySelector<HTMLElement>("[data-past-found]"), status = root.querySelector<HTMLElement>("[data-past-status]");
+    const count = shown().reduce((n, one) => n + looked[one].found.length, 0), told = outcome(count);
+    if (box) redraw(box, results(count, told));
     if (status && status.textContent !== told) status.textContent = told;
   }
   const parts = () => segments(say("workbench.past.where"), "past-part", [["", say("workbench.past.all")], ["molis", say("workbench.past.molis")], ["outside", say("workbench.conversations.outside-tools")]], part);
@@ -201,7 +207,7 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
 
   const actions: Record<string, (arg: string) => void> = {
     "past-back": () => given.back(),
-    "past-part": which => { part = which as Part | ""; list.close(); root.querySelector("[data-past-parts]")!.innerHTML = parts(); root.querySelector<HTMLElement>(`[data-memory-act="past-part"][data-memory-arg="${which}"]`)?.focus(); paint(); },
+    "past-part": which => { part = which as Part | ""; list.close(); root.querySelector("[data-past-parts]")!.innerHTML = parts(); root.querySelector<HTMLElement>(`[data-memory-act="past-part"][data-memory-arg="${which}"]`)?.focus(); showPart(); },
     ...list.actions,
     "past-more": which => void look(which as Part, "past-more"), "past-again": which => void look(which as Part, "past-again"),
   };

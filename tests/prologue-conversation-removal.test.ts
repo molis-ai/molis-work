@@ -49,6 +49,17 @@ test("deleting a project purges its conversations for good and leaves other proj
     // Running it again (a deletion picked up by the next Host) finds nothing left to do.
     await lifecycle.removeProject("gone");
 
+    // One conversation alone goes for good the same way, its round along with it, and the rest of its project stays. Asked again, there is nothing left to do.
+    const alone = await adapter.createSession({ ...owner("kept"), title: "只删这一段" });
+    await host.start("prologue", { ...owner("kept"), session: alone, directory, role_id: "reader", task: "看看这个目录" } as never, authority);
+    for (const deadline = Date.now() + 10_000; (await adapter.projectBoard!.read("kept")).items.some(item => item.state === "running");) {
+      if (Date.now() > deadline) throw new Error("the round never ended"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    await lifecycle.erase(ref(alone));
+    await assert.rejects(lifecycle.read(ref(alone)), { code: "agent.session_unknown" });
+    assert.equal(await lifecycle.readOwner!(ref(alone)), undefined);
+    await lifecycle.erase(ref(alone));
+
     // The other project's conversations are untouched. Taking one off its board (remove@1) ends it there and nothing more:
     // what it stored stays under its project, which purges it when the project itself is deleted.
     assert.equal((await lifecycle.read(ref(kept))).view.state, "active");

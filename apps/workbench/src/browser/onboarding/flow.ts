@@ -242,7 +242,7 @@ function createFlowActions(
     if (adoption.underway()) return { label: say("workbench.arrange.skip-wait"), run: adoption.leave, duringSetup: true };
     const short = say("workbench.arrange.skip");
     if (selection.existing()) return { label: say("workbench.arrange.skip-project"), short, run: () => location.assign(inProject(journeyOf().project_id) + "/") };
-    if (host.firstRun || !selection.journey) return { label: say("workbench.arrange.skip-first"), short, run: async () => {
+    if (host.firstRun || !selection.journey || adoption.adopting().state === "unconfirmed") return { label: say("workbench.arrange.skip-first"), short, run: async () => {
       await Promise.resolve(saves.flush()).catch(() => {});
       location.assign(inProject(PERSONAL_SPACE_PROJECT_ID) + "/");
     } };
@@ -262,7 +262,7 @@ function createFlowActions(
     page.at = "ask";
     if (!selecting) return;
     journey.previewed = false;
-    if (from === "materials") { for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
+    page.unticked.clear();
     delete journey.pick;
     await saves.save();
   }

@@ -351,8 +351,8 @@ export interface AdapterSourceContext {
 /** What was added to a session: where it is and who said it, never its words. */
 export interface AddedEntry { position: string; role: ExternalSessionEntry["role"]; at: string | null; /** The id Molis gave the message, for one sent from here. */ message_id: string | null }
 export interface AdapterNews {
-  /** Where this read ended. Only the adapter understands it, and gets it back for the next one. */
-  cursor: string;
+  /** Where this read ended. Only the adapter understands it, and gets it back for the next one; null when nothing was positioned yet. */
+  cursor: string | null;
   added: AddedEntry[];
   /** What was read before is no longer in the record, so how much came since cannot be told. */
   lost: boolean;

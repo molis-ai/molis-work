@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import { runPluginCli, type PluginCliHost } from "@molis-ai/molis-work-plugin-cli";
@@ -30,9 +30,9 @@ const run = promisify(execFile);
 /** The command prints one JSON line; Node may print warnings before it. */
 const json = (text: string) => JSON.parse(text.trim().split("\n").at(-1)!);
 
-function installCli(home: string, origin: string, args: string[]) {
+function installCli(home: string, origin: string, args: string[], envOverrides: Readonly<Record<string, string | undefined>> = {}) {
   return run(process.execPath, ["--import", "tsx", launcher, "plugin", "install", ...args],
-    { env: { ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_WEB_URL: origin }, timeout: 120_000 }).then(
+    { env: { ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_WEB_URL: origin, ...envOverrides }, timeout: 120_000 }).then(
     ok => ({ code: 0, stdout: ok.stdout, stderr: ok.stderr }), (error: { code: number; stdout: string; stderr: string }) => ({ code: error.code, stdout: error.stdout, stderr: error.stderr }));
 }
 
@@ -47,7 +47,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
   const nothingWritten = async () => {
     assert.deepEqual(await records(), [], "nothing was installed");
   };
-  const cli = (args: string[]) => installCli(env.home, env.origin, args);
+  const cli = (args: string[], envOverrides?: Readonly<Record<string, string | undefined>>) => installCli(env.home, env.origin, args, envOverrides);
   return { ...env, homeId, send, records, nothingWritten, cli };
 }
 
@@ -89,14 +89,17 @@ test("RAC-382 S-84 molis-work plugin install installs in one step and replays cl
   const env = await setup(t);
   const publisher = packageAuthor(), file = join(env.home, "package.json");
   await writeFile(file, JSON.stringify(codeBundle(publisher)));
-  const installed = await env.cli([file, env.project.project_id]);
+  const zhTrust = readWorkbenchText("workbench.plugins.install.not-fully-separated", "zh");
+  const enTrust = readWorkbenchText("workbench.plugins.install.not-fully-separated", "en");
+  assert.notEqual(zhTrust, enTrust, "install warning is localized across languages");
+  const installed = await env.cli([file, env.project.project_id], { MOLIS_WORK_LOCALE: "zh" });
   assert.equal(installed.code, 0, installed.stderr);
   assert.equal(json(installed.stdout).installed.plugin_id, PACKAGE_PLUGIN_ID);
-  const { "workbench.plugins.install.not-fully-separated": trust } = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
-  assert.ok(trust && installed.stderr.includes(trust), "the terminal says what the install sheet says: " + installed.stderr);
+  assert.ok(zhTrust && installed.stderr.includes(zhTrust), "the terminal says what the install sheet says (zh): " + installed.stderr);
   assert.equal((await env.records()).length, 1);
-  const repeated = await env.cli([file, env.project.project_id]);
+  const repeated = await env.cli([file, env.project.project_id], { MOLIS_WORK_LOCALE: "en" });
   assert.equal(repeated.code, 0, repeated.stderr);
+  assert.ok(enTrust && repeated.stderr.includes(enTrust), "the terminal says what the install sheet says (en): " + repeated.stderr);
   assert.deepEqual(json(repeated.stdout).installed, json(installed.stdout).installed);
   assert.equal(json(repeated.stdout).next, undefined);
   assert.equal((await env.records()).length, 1);
@@ -151,6 +154,8 @@ test("QRF-08 QRF-09 S-84 plugin install attaches to the signed-in installation a
   assert.equal(before.plugins.some(row => row.plugin_id === PACKAGE_PLUGIN_ID), false);
   const confirmed = await installCli(home, origin, [file, project.project_id]);
   assert.equal(confirmed.code, 0, confirmed.stderr);
+  assert.ok((["zh", "en", "ja"] as const).some(locale => confirmed.stderr.includes(readWorkbenchText("workbench.plugins.install.not-fully-separated", locale))),
+    "the terminal says what the install sheet says in the CLI's resolved locale: " + confirmed.stderr);
   assert.deepEqual(json(confirmed.stdout).installed, { plugin_id: PACKAGE_PLUGIN_ID });
   const rows = (await overview()).plugins.filter(row => row.plugin_id === PACKAGE_PLUGIN_ID);
   assert.deepEqual(rows.map(row => [row.plugin_id, row.state]),

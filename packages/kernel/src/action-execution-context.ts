@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError, SUBJECT_STATE_TYPE, actionErrorFromAvailability, actionReachesAudience, delegationPersonEntry,
-  isReadOnlyEffects, requireSynchronous,
+  isReadOnlyEffects, requireSynchronous, wasSetOffByItself,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
   type ActionInputAuthority, type ActionProvider, type ActionReference, type ActionSubjectCurrentState, type ActionSubjectState,
   type ActionUserAction, type ExactActionReference, type RetainedActionAuthority, type RetainedSubjectState,
@@ -14,6 +14,13 @@ import type { CapabilityRegistry } from "./capability-registry.js";
 import { assertCallerProvenance, assertCurrentAuthority, effectGuard, noteOutputMismatch, runActionHandler, runningHandlerContext } from "./action-settlement.js";
 import { outsideDirectoryPass, rememberInDirectoryPass } from "./action-resolution.js";
 import { schemaMismatch, validateActionValue, type ActionValidator } from "./action-schema.js";
+
+const asksPersonExecution = new WeakSet<ActionExecutionContext>();
+
+/** Whether the original dispatch carried host-issued `asks_person` authority for an interactive Agent round (S-irreversible-callers). */
+export function callerAskedPerson(caller: ActionCallContext): boolean {
+  return caller.asks_person === true || asksPersonExecution.has(caller as ActionExecutionContext);
+}
 
 /** The original exact registration, shared by retained replies and held Agent proposals. */
 export function captureActionRegistration(registry: CapabilityRegistry<ActionCallContext>, resolve: (reference: ActionReference) => HostCapabilityDescriptor | undefined,
@@ -71,6 +78,7 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
           delegated_audience: retainedContext.audience,
           delegated_from_person: delegationPersonEntry(retainedContext, !background && (!!approvesSend || !parent) && !retainedContext.enclosing_plugins?.length
             && retainedContext.audience === "user" && retainedContext.principal?.kind === "human" && isDirectHuman(retainedContext)),
+          delegated_asks_person: !background && retainedContext.asks_person === true && !wasSetOffByItself(retainedContext.pieces_of_work) ? true as const : undefined,
           ...(retainedContext.delegated_by || retainedContext.enclosing_plugins?.length
             ? { enclosing_plugins: [...new Set([delegatingPluginId, ...(retainedContext.delegated_by ? [retainedContext.delegated_by] : []), ...(retainedContext.enclosing_plugins ?? [])])] }
             : {}),
@@ -116,7 +124,7 @@ function actionExecutionContext(context: ActionCallContext, reference: ExactActi
     });
   };
   // The approval was of this one call: what its handler calls on asks for its own (S-15).
-  return { ...context, retain_background_authority: undefined, asks_person: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
+  return { ...context, retain_background_authority: undefined, asks_person: undefined, delegated_asks_person: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),
     ...(context.plugin_round_report ? { query_only: true as const } : {}),
     ...(parent ? { parent_action: parent } : {}),
     ...effectGuard(context, reference, permissions, assertCurrent, effect),
@@ -402,6 +410,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
         Object.assign(execution, { account: checkInputAuthority.open(execution) });
       }
       checkDecision?.attach(execution);
+      if (context.asks_person === true && !wasSetOffByItself(context.pieces_of_work)) asksPersonExecution.add(execution);
       const checkedResult = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);

@@ -8,8 +8,9 @@ import {
   memoryLearningActions, type MemoryLearningOwnedSource,
   type MemoryLearningRequest as PluginMemoryLearningRequest, type MemoryLearningTaskRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginAction, currentPluginInvocation, outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { answered, memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MatterRound, type MemoryLearningRequest, tonight, typedIn } from "@molis-ai/molis-work-service-memory";
+import { existingPartitionPluginHost, startPartitionPeer } from "../partition-plugin-hosts.js";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
@@ -183,6 +184,7 @@ interface PluginLearningPayload {
 /** One whole conversation of a plugin's, at night. `run_id`: the round it was put up after; its owner is asked by a round, and only for the conversation. */
 type PluginConversationPayload = Omit<PluginLearningPayload, "source_kind" | "sources"> & { source_kind: "plugin-conversation" };
 interface PluginLearningPorts {
+  homeDirectory?: string;
   localHost: HostActionDirectory & HostPluginReach & HostProjects; service: MemoryService; ports: MemoryServicePorts;
   adapter(): AgentRuntimeAdapter; store(): Promise<AgentMemoryCapability>; ready(): Promise<void>;
   alive(): boolean; attachQueue(): void; projectReference?(projectId: string): Promise<LocalHostProjectReference>;
@@ -406,10 +408,42 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
     return { outcome: ran ? "completed" as const : "skipped" as const };
   };
   const run = async (task: AgentScheduledTask) => {
-    const payload = parsePluginLearningPayload(task), { platform } = await pluginLearningPlatform(input, payload.owner, true);
+    const payload = parsePluginLearningPayload(task);
+    assertLearningAlive(input);
+    // S-partition-wake-scope: verify project existence and plugin reach at Home level before waking any dormant project/plugin.
+    if (input.projectExists && await input.projectExists(payload.owner.project_id) !== true) return;
+    const reaches = await input.localHost.projectPluginReach(payload.owner.project_id);
+    if (reaches(payload.owner.plugin_id) !== true) throw memoryErrors.forbidden("Source plugin is disabled or unavailable in this project", { key: "workbench.memory.error.source-disabled" });
+    if (payload.source_kind === "plugin-conversation") {
+      const read = await pluginConversation(input.adapter(), payload);
+      if (!read) return;
+      const eligibility = input.service.accountEligibility(read.caller, read.rounds);
+      if (eligibility === "skip") return;
+      if (eligibility === "put_off") {
+        const next = tonight(keyForPluginConversation(payload.owner, payload.session_id), new Date());
+        if (!input.adapter().schedule?.find(next.key)) {
+          await input.adapter().schedule?.enqueue({ ...next, session_id: payload.session_id, kind: "memory.learn", payload: { ...payload }, max_attempts: 2 });
+        }
+        return;
+      }
+    }
     const current = () => assertLearningAlive(input);
-    await platform.invokeOwnedAction(payload.owner, payload.owner_action,
+    const invoke = (platform: PluginPlatform) => platform.invokeOwnedAction(payload.owner, payload.owner_action,
       { task_key: task.key, session_id: payload.session_id, run_id: payload.run_id }, { beforeEffect: async () => current(), assert_authority_current: current });
+    const host = existingPartitionPluginHost(input.homeDirectory);
+    if (host && host.plugins().includes(payload.owner.plugin_id)) {
+      if (host.isPartitionOpen(payload.owner.project_id)) await host.settled(payload.owner.project_id);
+      const lease = await outsidePluginAction(() => startPartitionPeer(input.homeDirectory, payload.owner.project_id, payload.owner.plugin_id));
+      try {
+        assertLearningAlive(input);
+        const platform = host.platform(payload.owner.plugin_id, payload.owner.project_id);
+        if (!platform) throw memoryErrors.unavailable("Project source owner is not ready", { key: "common.error.unavailable" });
+        await invoke(platform);
+      } finally { lease?.release(); }
+      return;
+    }
+    const { platform } = await pluginLearningPlatform(input, payload.owner, true);
+    await invoke(platform);
   };
   return { enqueue, form, run };
 }

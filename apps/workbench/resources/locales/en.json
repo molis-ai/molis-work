@@ -123,7 +123,7 @@
     "workbench.assistant-workspace.unpin": "Unpin",
     "workbench.assistant-workspace.rename": "Rename",
     "workbench.assistant-workspace.archive": "Archive conversation",
-    "workbench.assistant-workspace.archive-body": "Archiving “{title}” ends its work permissions and stops its scheduled tasks.",
+    "workbench.assistant-workspace.archive-body": "Archiving “{title}” stops its scheduled tasks.",
     "workbench.assistant-workspace.draft": "Draft",
     "workbench.assistant-workspace.undo": "Undo archive",
     "workbench.assistant-workspace.more": "More actions for “{title}”",
@@ -5646,11 +5646,11 @@
     "workbench.agent-review.deck-title": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} item from this turn needs your decision",
-        "other": "{n} items from this turn need your decision"
+        "one": "Review {n} card",
+        "other": "Review {n} cards"
       }
     },
-    "workbench.agent-review.deck-chosen": "{n} chosen",
+    "workbench.agent-review.deck-chosen": "{n} answered",
     "workbench.agent-review.deck-collapse": "Collapse",
     "workbench.agent-review.deck-expand": "Expand",
     "workbench.agent-review.deck-in-project": "In the project folder",
@@ -5735,11 +5735,11 @@
     "workbench.agent-review.deck-other-send": "Skip and send this note to the AI",
     "workbench.agent-review.deck-later": "Decide later",
     "workbench.agent-review.deck-later-title": "Leave this item pending for now",
-    "workbench.agent-review.deck-prev": "Previous item",
-    "workbench.agent-review.deck-next": "Next item",
+    "workbench.agent-review.deck-prev": "Previous page",
+    "workbench.agent-review.deck-next": "Next page",
     "workbench.agent-review.deck-page": "{i} of {n}",
-    "workbench.agent-review.deck-pager": "Browse pending items",
-    "workbench.agent-review.deck-pip": "Item {i}: {state}",
+    "workbench.agent-review.deck-pager": "Browse review cards",
+    "workbench.agent-review.deck-pip": "Card {i}: {state}",
     "workbench.agent-review.deck-state-none": "Not chosen",
     "workbench.agent-review.deck-quote": "“{text}”",
     "workbench.agent-review.deck-state-approve": "Approve",
@@ -5787,8 +5787,8 @@
     "workbench.agent-review.deck-returned": {
       "plural_arg": "n",
       "forms": {
-        "one": "{n} item wasn’t submitted. Review the returned card.",
-        "other": "{n} items weren’t submitted. Review the returned cards."
+        "one": "{n} item wasn’t submitted. Review it again.",
+        "other": "{n} items weren’t submitted. Review them again."
       }
     },
     "workbench.agent-review.deck-returned-changed": "This item changed, so your earlier choice wasn’t applied to the new version. Review it again.",
@@ -6315,7 +6315,6 @@
     "workbench.authorization.command-tier-sandbox-present-hint": "The sandbox enforces the file, network and key access limits above.",
     "workbench.authorization.command-tier-sandbox-missing-hint": "This device has no system sandbox. Until you allow commands outside it, even individually approved commands can’t run.",
     "workbench.authorization.command-tier-back": "Switching back to Cautious takes effect immediately; any turn running commands automatically under this setting stops.",
-    "workbench.authorization.command-tier-stricter": "If a piece of work is set to Confirm before changes or Read-only help, the stricter setting takes precedence.",
     "workbench.authorization.command-tier-set": "Set by you on {time}",
     "workbench.authorization.command-tier-on": "Switched to Efficient workspace. Eligible commands will now run automatically in the sandbox.",
     "workbench.authorization.command-tier-off": "Switched to Cautious and stopped turns using automatic execution. With a system sandbox, always-allowed commands can still run automatically. Other eligible commands require approval.",
@@ -8428,7 +8427,7 @@
     "workbench.arrange.ask.add": "What would you like to add to “{name}”?",
     "workbench.arrange.ask.example": "For example, getting ready for Saturday’s screening",
     "workbench.arrange.ask.hint": "You can also attach reference materials such as a folder, email, or web page text.",
-    "workbench.arrange.ask.tidy": "I’ve reviewed the current setup of “{name}”. How would you like to adjust it?",
+    "workbench.arrange.ask.tidy": "What would you like to change in the settings for “{name}”?",
     "workbench.arrange.ask.tidy-sub": "A brief note is enough. Disabled plugins aren’t deleted and their data stays intact.",
     "workbench.arrange.ask.tidy-example": "For example: This phase is finished, ready to wrap up",
     "workbench.arrange.tidy.finish": "This work is complete—wrap up the project",
@@ -8629,7 +8628,6 @@
     "workbench.arrange.folder.closed": "Couldn’t read “{name}”.",
     "workbench.arrange.folder.closed-sub": "Allow Molis Work to access this folder in System Settings › Privacy & Security, then try again.",
     "workbench.arrange.folder.empty": "No readable materials were found in “{name}”.",
-    "workbench.arrange.folder.empty-sub": "Choose another folder, or create an empty project and add materials later.",
     "workbench.arrange.folder.other": "Choose another folder",
     "workbench.arrange.folder.again": "Try again",
     "workbench.arrange.folder.anyway": "Create empty project",
@@ -8768,6 +8766,7 @@
     "workbench.arrange.adopt.folder-not-default": "Couldn’t set the chosen folder as default, so code remains in the previous default folder. You can change it later in Project settings.",
     "workbench.arrange.adopt.leaving": "Workbench will open automatically once your materials finish importing.",
     "workbench.arrange.adopt.part-way": "Setup interrupted",
+    "workbench.arrange.adopt.unconfirmed": "We couldn’t confirm whether the project was created. Choose “Try again” to continue setting up the same project.",
     "workbench.arrange.adopt.part-way-sub": "Completed settings have been kept. Try again to resume or skip the remaining steps.",
     "workbench.arrange.adopt.tidied-mostly": "Tidy-up finished, though some changes couldn’t be applied.",
     "workbench.arrange.adopt.undone-except": "Other changes were undone. Couldn’t restore: {names}.",
@@ -10489,6 +10488,7 @@
     "workbench.return-trip-specimens.what-wrote-still-message-box": "Your draft text is still in the message box.",
     "workbench.roles.about-personal": "Describe how you want AI to work. You can use these roles in any project.",
     "workbench.roles.about-project": "Choose the roles for this project and set its default. Changes only affect this project.",
+    "workbench.roles.assistant-instead": "Built-in Assistant (role unavailable)",
     "workbench.roles.no-projects": "Not in any project yet",
     "workbench.roles.saved-personal": "Saved to My roles. Your default role is unchanged.",
     "workbench.roles.saved-project": "Saved and added to this project. Its default role is unchanged.",
@@ -10607,6 +10607,7 @@
     "workbench.roles.turned-off-done": "Disabled “{name}”",
     "workbench.roles.turned-on": "Re-enabled “{name}”",
     "workbench.roles.two-changed": "2 sections customized",
+    "workbench.roles.unavailable": "Role unavailable",
     "workbench.roles.upstream-body": "This project is using its own settings for this section.",
     "workbench.roles.upstream-tools": "The tools for “{name}” were also updated in your personal original.",
     "workbench.roles.upstream-way": "The instructions for “{name}” were also updated in your personal original.",

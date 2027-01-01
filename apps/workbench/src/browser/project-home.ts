@@ -521,6 +521,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   const requests = new Map<string, string>();
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
   let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
+  let sessionsRead: AbortController | null = null, sessionsSeq = 0;
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root); cleanups.push(() => primary.stop());
@@ -549,6 +550,7 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   cleanups.push(() => cards.dispose());
   function drop() { waiting.length = 0; clearView(); }
   function clearView() {
+    sessionsRead?.abort(); sessionsRead = null; sessionsSeq++; sessions = undefined;
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     layoutTurn++; pendingRowSync = false;
     arranging.cancel(); shape = null; late = false;
@@ -754,13 +756,24 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
     going = now; if (visible()) redraw();
   };
 
-  /** Sessions of other tools with something new in them. What a failed read leaves is what was read before; their own page says why. */
+  /** Sessions of other tools with something new in them. Auth/scope refusal clears what was shown; a transient failure keeps it until the next check. */
   async function readSessions(): Promise<void> {
     if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
-    const next = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal })
-      .then(sessionNews).catch(() => sessions);
-    if (JSON.stringify(next) === JSON.stringify(sessions)) return;
-    sessions = next; if (visible()) redraw();
+    sessionsRead?.abort();
+    const request = sessionsRead = new AbortController(), seq = ++sessionsSeq;
+    const signal = AbortSignal.any([life.signal, request.signal]);
+    try {
+      const next = sessionNews(await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal }));
+      if (signal.aborted || seq !== sessionsSeq || !visible()) return;
+      if (JSON.stringify(next) === JSON.stringify(sessions)) return;
+      sessions = next; redraw();
+    } catch (error) {
+      if (signal.aborted || seq !== sessionsSeq) return;
+      if (!unsafeError(error) || sessions === undefined) return;
+      sessions = undefined; if (visible()) redraw();
+    } finally {
+      if (sessionsRead === request) sessionsRead = null;
+    }
   }
 
   // Figures are read after the page itself, so a slow one never holds the page up, and again when their plugin says something changed.
@@ -791,7 +804,20 @@ function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => vo
   const life = new AbortController();
   cleanups.push(() => life.abort());
   const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
-  life.signal.addEventListener("abort", () => window.clearInterval(sessionsTimer));
+  life.signal.addEventListener("abort", () => { window.clearInterval(sessionsTimer); sessionsRead?.abort(); sessionsRead = null; });
+  const clearSessionsAndReload = () => {
+    sessionsRead?.abort(); sessionsRead = null; sessionsSeq++;
+    if (sessions !== undefined) { sessions = undefined; if (visible()) redraw(); }
+    void readSessions();
+  };
+  document.addEventListener("molis-work:sessions-scope-changed", clearSessionsAndReload, { signal: life.signal });
+  if (typeof window !== "undefined" && typeof window.BroadcastChannel === "function") {
+    try {
+      const channel = new window.BroadcastChannel("molis-work:sessions-changed");
+      channel.addEventListener("message", event => { if (event.data === "scope") clearSessionsAndReload(); }, { signal: life.signal });
+      life.signal.addEventListener("abort", () => channel.close(), { once: true });
+    } catch { /* Rechecked on the next poll or refresh. */ }
+  }
   let lastTrustedAt = 0;
   if (typeof navigator === "undefined" || !navigator.userActivation) {
     const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };

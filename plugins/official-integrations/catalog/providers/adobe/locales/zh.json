@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "adobe.connection.auth-help": "分别填写 Adobe 应用的 Client ID（API Key）和 Adobe IMS 用户访问令牌。",
-    "adobe.connection.inbound": "API 验证 Adobe IMS 身份",
+    "adobe.connection.inbound": "验证 Adobe IMS 账号",
     "adobe.connection.summary": "创意工具。",
     "adobe.connection.token-label": "Adobe IMS 访问令牌",
     "adobe.connection.token-placeholder": "Client ID 和访问令牌",

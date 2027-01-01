@@ -51,7 +51,7 @@ final class Input {
 
     func perform<T>(_ pid: pid_t, validateTarget: @escaping () throws -> Void = {}, canRelease: () -> Bool = { true }, _ body: () throws -> T) throws -> T {
         lock.lock()
-        if disconnected { lock.unlock(); throw HelperError("helper.closed", "原连接已断开", partial: false) }
+        if disconnected { lock.unlock(); throw HelperError("helper.closed", "Helper connection closed", partial: false) }
         didChange = false; running = true; touched = false; self.validateTarget = validateTarget
         lock.unlock()
         defer {
@@ -65,8 +65,8 @@ final class Input {
     }
 
     private func checkLocked() throws {
-        if disconnected { throw HelperError("helper.closed", "原连接已断开") }
-        if touched { throw HelperError("person.present", "用户动了鼠标或键盘，这一步停在半途") }
+        if disconnected { throw HelperError("helper.closed", "Helper connection closed") }
+        if touched { throw HelperError("person.present", "The person used the mouse or keyboard; stopped mid-step") }
     }
 
     func checkpoint() throws { lock.lock(); defer { lock.unlock() }; try checkLocked() }
@@ -83,7 +83,7 @@ final class Input {
     /// A key such as Tab can move focus on key-down. Only its already-held key can be released to the original process.
     func releaseKey(_ pid: pid_t, canRelease: () -> Bool) throws {
         try checkpoint()
-        guard heldRelease?.type == .keyUp, canRelease() else { throw HelperError("window.changed", "无法向原进程松开按键") }
+        guard heldRelease?.type == .keyUp, canRelease() else { throw HelperError("window.changed", "Cannot release the held key to the original process") }
         lock.lock(); defer { lock.unlock() }
         try checkLocked()
         try validateEnvironment()
@@ -138,18 +138,18 @@ final class Input {
     // MARK: Front app
 
     func activate(_ pid: pid_t) throws {
-        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { throw HelperError("app.gone", "应用已经退出") }
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { throw HelperError("app.gone", "Application has exited") }
         if AX.frontmostPid() == pid { return }
         if app.isHidden { _ = try commit { app.unhide() } }
         _ = try commit { AXUIElementSetAttributeValue(AX.app(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue) }
         if waitFront(pid, 1.0) { try checkpoint(); return }
         _ = try commit { app.activate(options: [.activateAllWindows]) }
         if waitFront(pid, 1.5) { try checkpoint(); return }
-        throw HelperError("app.not_front", "没能把「\(app.localizedName ?? "应用")」切到前台")
+        throw HelperError("app.not_front", "Could not bring \"\(app.localizedName ?? "the application")\" to the front")
     }
 
     private func front(_ pid: pid_t) throws {
-        guard AX.frontmostPid() == pid else { throw HelperError("window.changed", "原应用已不在前台，请重新观察") }
+        guard AX.frontmostPid() == pid else { throw HelperError("window.changed", "Original application is no longer frontmost; observe again") }
     }
 
     private func waitFront(_ pid: pid_t, _ seconds: Double) -> Bool {
@@ -210,20 +210,20 @@ final class Input {
         let element = probe["element"] as? [String: Any] ?? [:]
         let owner = window["pid"] as? Int ?? 0
         if Input.isMolisProcess(owner, selfPids: selfPids) {
-            throw HelperError("landing.covered", "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡")
+            throw HelperError("landing.covered", "Landing point is on a Molis Work window: the assistant cannot interact with its own approval controls")
         }
         if let hit = element["pid"] as? Int, Input.isMolisProcess(hit, selfPids: selfPids) {
-            throw HelperError("landing.covered", "落点在 Molis Work 自己的进程窗口上：助理不能操作自己的确认卡")
+            throw HelperError("landing.covered", "Landing point is on a Molis Work window: the assistant cannot interact with its own approval controls")
         }
         if owner != Int(target.pid) || window["id"] as? Int != target.windowId {
-            let name = (window["owner"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "别的程序"
-            throw HelperError("landing.covered", "落点不在目标应用上：那里是「\(name)」的窗口")
+            let name = (window["owner"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "another application"
+            throw HelperError("landing.covered", "Landing point is not on the target application: covered by \"\(name)\"")
         }
         if let hit = element["pid"] as? Int, hit != Int(target.pid) {
-            throw HelperError("landing.covered", "落点不在目标应用上：那里的控件属于别的程序")
+            throw HelperError("landing.covered", "Landing point is not on the target application: the control belongs to another application")
         }
         if let control, element["fingerprint"] as? String != control {
-            throw HelperError("window.changed", "原点击位置的控件已变化，请重新观察")
+            throw HelperError("window.changed", "Control at the landing point changed; observe again")
         }
     }
 
@@ -235,7 +235,7 @@ final class Input {
         let target: WindowTarget
         do {
             target = try params.originalWindow()
-            guard target.pid == pid else { throw HelperError("window.changed", "输入进程与原观察不一致") }
+            guard target.pid == pid else { throw HelperError("window.changed", "Target process does not match the observed window") }
         } catch let error as HelperError {
             throw HelperError(error.code, error.message, partial: false)
         }
@@ -392,7 +392,7 @@ final class Input {
         var main: [String] = []
         for part in parts { if let flag = Input.modifiers[part] { flags.insert(flag) } else { main.append(part) } }
         guard main.count == 1, let code = Input.keyCodes[main[0]] else {
-            throw HelperError("key.unknown", main.count > 1 ? "一次只按一个键（可以加 Cmd、Shift 等修饰键）" : "认不出按键「\(parts.joined(separator: "+"))」")
+            throw HelperError("key.unknown", main.count > 1 ? "Press only one main key at a time (modifiers such as Cmd or Shift may be added)" : "Unknown key \"\(parts.joined(separator: "+"))\"")
         }
         return try withWindow(params, focus: true) { target in
             try activate(pid)
@@ -402,10 +402,10 @@ final class Input {
             let check = {
                 try self.front(pid)
                 if typesText || pastes {
-                    guard target.focus != nil else { throw HelperError("field.none", "无法核对原输入焦点") }
+                    guard target.focus != nil else { throw HelperError("field.none", "Cannot verify the original input focus") }
                     try Observe.readOriginal(target) { _, _, field in
-                        guard let field else { throw HelperError("field.none", "无法核对原输入焦点") }
-                        if AX.secure(field) { throw HelperError("field.password", "焦点在密码类输入框里，不替用户输入") }
+                        guard let field else { throw HelperError("field.none", "Cannot verify the original input focus") }
+                        if AX.secure(field) { throw HelperError("field.password", "Focus is in a password field; refusing to enter input") }
                     }
                 }
             }
@@ -427,29 +427,29 @@ final class Input {
         let pid = try params.int32("pid")
         let body = try params.string("text")
         return try withWindow(params, focus: true) { target in
-            guard target.focus != nil else { throw HelperError("field.none", "无法核对原输入焦点") }
+            guard target.focus != nil else { throw HelperError("field.none", "Cannot verify the original input focus") }
             try activate(pid)
             let focused = try Observe.readOriginal(target) { _, _, field in
-                guard let field else { throw HelperError("field.none", "目标应用里没有获得焦点的输入位置：先点一下要输入的地方") }
+                guard let field else { throw HelperError("field.none", "No focused input field in the target application") }
                 return field
             }
-            if AX.secure(focused) { throw HelperError("field.password", "焦点在密码类输入框里，不替用户输入") }
+            if AX.secure(focused) { throw HelperError("field.password", "Focus is in a password field; refusing to enter input") }
             var settable: DarwinBoolean = false
             AXUIElementIsAttributeSettable(focused, kAXSelectedTextAttribute as CFString, &settable)
             let check = {
                 try self.front(pid)
                 try Observe.readOriginal(target) { _, _, current in
-                    guard let current, CFEqual(current, focused), !AX.secure(current) else { throw HelperError("field.none", "原输入焦点已变化") }
+                    guard let current, CFEqual(current, focused), !AX.secure(current) else { throw HelperError("field.none", "Original input focus changed") }
                 }
             }
             if settable.boolValue && params.optionalBool("keys_only") != true {
                 let before = AX.string(focused, kAXValueAttribute)
                 guard try commit(check: check, { AXUIElementSetAttributeValue(focused, kAXSelectedTextAttribute as CFString, body as CFString) }) == .success else {
-                    throw HelperError("input.text_failed", "无法确认原输入框已接收文字")
+                    throw HelperError("input.text_failed", "Could not confirm that the input field accepted the text")
                 }
                 usleep(120_000)
                 if let before, AX.string(focused, kAXValueAttribute) == before {
-                    throw HelperError("input.text_failed", "无法确认原输入框已接收文字")
+                    throw HelperError("input.text_failed", "Could not confirm that the input field accepted the text")
                 }
                 lastSynthetic = Date().timeIntervalSince1970
                 return ["done": true, "via": "accessibility"]
@@ -507,21 +507,21 @@ final class Input {
         guard let path = params.optionalStrings("path"), !path.isEmpty else { throw HelperError("helper.bad_params", "path is required") }
         return try withWindow(params) { _ in
             try activate(pid)
-            guard let bar = AX.element(AX.app(pid), kAXMenuBarAttribute) else { throw HelperError("menu.none", "这个应用没有菜单栏") }
+            guard let bar = AX.element(AX.app(pid), kAXMenuBarAttribute) else { throw HelperError("menu.none", "Application has no menu bar") }
             var items = AX.elements(bar, kAXChildrenAttribute)
             var chosen: AXUIElement?
             for (depth, title) in path.enumerated() {
                 guard let item = items.first(where: { Observe.menuTitle($0) == title }) else {
-                    throw HelperError("menu.missing", "第 \(depth + 1) 级没有「\(title)」；有：\(items.map(Observe.menuTitle).filter { !$0.isEmpty }.prefix(40).joined(separator: "、"))")
+                    throw HelperError("menu.missing", "Menu item \"\(title)\" not found at level \(depth + 1); available: \(items.map(Observe.menuTitle).filter { !$0.isEmpty }.prefix(40).joined(separator: ", "))")
                 }
                 chosen = item
                 items = AX.elements(item, kAXChildrenAttribute).flatMap { AX.elements($0, kAXChildrenAttribute) }
             }
-            guard let chosen else { throw HelperError("menu.missing", "没有这个菜单项") }
-            if (AX.copy(chosen, kAXEnabledAttribute) as? NSNumber)?.boolValue == false { throw HelperError("menu.disabled", "菜单项「\(path.last!)」现在不可用") }
+            guard let chosen else { throw HelperError("menu.missing", "Menu item not found") }
+            if (AX.copy(chosen, kAXEnabledAttribute) as? NSNumber)?.boolValue == false { throw HelperError("menu.disabled", "Menu item \"\(path.last!)\" is disabled") }
             try checkpoint()
             guard try commit(check: { try front(pid) }, { AXUIElementPerformAction(chosen, kAXPressAction as CFString) }) == .success else {
-                throw HelperError("menu.failed", "没能选中菜单项「\(path.last!)」")
+                throw HelperError("menu.failed", "Could not activate menu item \"\(path.last!)\"")
             }
             lastSynthetic = Date().timeIntervalSince1970
             try pause(0.3)

@@ -428,9 +428,15 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     state, load, act, editing,
     render: loading => renderIssues(state, loading),
     drawn() {
-      // A menu at the end of a line would run out of a narrow page.
-      const menu = body.querySelector<HTMLElement>(".wi-menu:not(.wi-menu--end)"), out = menu ? menu.getBoundingClientRect().right - body.getBoundingClientRect().right + 4 : 0;
-      if (menu && out > 0) menu.style.translate = `${-Math.ceil(out)}px`;
+      // Keep any open menu (inline or header end-aligned) inside the visible pane on narrow screens.
+      const menu = body.querySelector<HTMLElement>(".wi-menu");
+      if (menu) {
+        menu.style.translate = "";
+        const box = menu.getBoundingClientRect(), pane = body.getBoundingClientRect();
+        const overRight = box.right - (pane.right - 4), overLeft = pane.left + 4 - box.left;
+        const dx = overRight > 0 ? -Math.ceil(overRight) : overLeft > 0 ? Math.ceil(overLeft) : 0;
+        if (dx) menu.style.translate = `${dx}px`;
+      }
       const box = body.querySelector<HTMLElement>("[data-wi-pattern]");
       if (editor && editor.box !== box) { editor.life.abort(); editor = null; }
       if (!box || editor) return;

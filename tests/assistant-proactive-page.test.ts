@@ -67,7 +67,7 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   await prefer(true);
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: true });
   const [one] = await until(async () => { const now = await stands(); return now.length ? now : undefined; }, "a suggestion");
-  assert.deepEqual([one!.kind.name, one!.unspoken, one!.sources.map(source => [source.title, source.quote])], ["两边对不上", true, [["志愿者提醒", "在南门集合"], ["场地来信", "入口改到东门"]]]);
+  assert.deepEqual([one!.kind.name, one!.unspoken, one!.sources.map(source => [source.title, source.quote])], ["信息不一致", true, [["志愿者提醒", "在南门集合"], ["场地来信", "入口改到东门"]]]);
   assert.match(ofLook()[1]!, /does not say .{0,4}在北门集合/u, "the round is told what is wrong with what it handed in, and hands in again");
   await until(async () => (await ask<ProactiveStatus>("/proactive/status")).today.tokens || undefined, "the look's use is known");
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "looked" });

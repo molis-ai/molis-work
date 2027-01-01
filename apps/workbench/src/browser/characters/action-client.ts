@@ -37,7 +37,8 @@ function showCatalogError(status: HTMLElement, lead: string, error: unknown): vo
   const original = el("span");
   original.translate = false;
   molisWorkRequest.show(original, error, globalThis.t.text("workbench.characters.request-failed"));
-  status.replaceChildren(el("span", lead), original);
+  const gap = lead && !/[\s：]$/.test(lead) ? " " : "";
+  status.replaceChildren(el("span", lead + gap), original);
 }
 
 /* ───────── Action catalog client ───────── */

@@ -31,7 +31,7 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   await evaluate(`answers["/api/assistant/send"] = { work: sample.work, outcome: "started" }; board(1, steps("done", "running"))`);
   await click('[data-record-tab="info"]');
   await waitFor(`one("${field}").checkVisibility()`);
-  assert.equal(await evaluate(`one("${field}").placeholder`), "办到什么样算完，可以不写");
+  assert.equal(await evaluate(`one("${field}").placeholder`), "说明达到什么标准算完成（可选）");
   await type("两页都改好\n按钮是蓝色的");
   await evaluate(`one("${field}").blur()`);
   const kept = async (words: string) => { for (let i = 0; i < 100; i++) { if ((await readWork(browser, workId)).done_when === words) return; await new Promise(resolve => setTimeout(resolve, 50)); } assert.fail(`not kept: ${words}`); };
@@ -53,9 +53,9 @@ test("完成条件: written in 信息 it is kept, a look is asked for only when 
   await evaluate(`board(3, steps("done", "done", "skipped"), { description: "两页都改好", state: "met", done: 2, total: 2, open: [], stopped: 1 })`);
   await click('[data-record-tab="tasks"]');
   await waitFor(`one("[data-board-done-when]")?.checkVisibility()`);
-  assert.match(await evaluate<string>("one('[data-board-done-when]').innerText"), /完成条件\s*2\/2\s*两页都改好\s*已办到，你停掉的 1 件不算在内/u);
+  assert.match(await evaluate<string>("one('[data-board-done-when]').innerText"), /完成条件\s*2\/2\s*两页都改好\s*已达成（不含你手动停止的 1 项）/u);
   await evaluate(`board(4, steps("done", "running"), { description: "两页都改好", state: "stalled", done: 1, total: 2, open: ["s1"], stopped: 0 })`);
-  await waitFor("one('[data-board-done-when]').innerText.includes('卡在「第 2 步」')");
+  await waitFor("one('[data-board-done-when]').innerText.includes('在「第 2 步」处连续三次没有进展')");
   for (const width of [1440, 390]) {
     await setViewport(width, 780);
     if (width === 390) { await waitFor("one('.mw-task-glance')?.offsetWidth"); await click(".mw-task-glance"); await waitFor("one('[data-board-done-when]')?.checkVisibility()"); }
@@ -231,12 +231,12 @@ test("「后面不用问了」 on the card that asks before a step is the third 
     sample.work.state = "waiting-review"; sample.ask_each_step = true; sample.reviews = [review]; snapshot();
   })()`);
   await waitFor("document.querySelectorAll('[data-review] [data-assistant-decision]').length === 3");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-review] [data-assistant-decision]')].map(button => button.innerText)"), ["继续执行", "暂不执行", "后面不用问了"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-review] [data-assistant-decision]')].map(button => button.innerText)"), ["继续执行", "暂不执行", "后续步骤不再逐一确认"]);
   await evaluate("one('[data-review]').focus()");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "3", code: "Digit3", windowsVirtualKeyCode: 51 }, sessionId);
   await waitFor("sent.length === 1");
   assert.deepEqual(await evaluate("sent[0][1]"), { decision: "approve", version: "v1", remember: "conversation" });
-  await waitFor("document.body.innerText.includes('这条对话不再每步问你')");
+  await waitFor("document.body.innerText.includes('此对话已关闭每步确认')");
   await evaluate("[...document.querySelectorAll('button')].find(button => button.innerText.trim() === '撤销' && button.checkVisibility()).setAttribute('data-test-undo', '')");
   await click("[data-test-undo]");
   await waitFor("sent.length === 2");

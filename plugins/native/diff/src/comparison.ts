@@ -186,7 +186,7 @@ export function compareChangeSet(input: DiffInputSnapshot, group: DiffInputGroup
   try {
     change = parseChangeSet(input.content);
   } catch {
-    return diffWithoutRows(group, ["无法读取此次改动", "diff.msg.change-unreadable"], "unavailable");
+    return diffWithoutRows(group, ["无法读取这项改动", "diff.msg.change-unreadable"], "unavailable");
   }
   const side = sideOf(change, input);
   const view = compareChange(group, {

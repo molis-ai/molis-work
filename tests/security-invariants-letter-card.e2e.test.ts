@@ -140,7 +140,7 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
     return answer;
   }; })()`);
   await press();
-  await browser.waitFor(`/^未收到发送回执/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
+  await browser.waitFor(`/^未收到邮件服务的发送确认/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
   assert.equal(sent.length, 1, "it had gone out");
   assert.equal(await label(), "重新发送");
   await page.waitFor("heard.length === 2");

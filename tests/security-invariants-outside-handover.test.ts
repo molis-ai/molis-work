@@ -20,7 +20,7 @@ test("S-agent-handover S-sessions-control-person the Assistant hands a part to a
   const card = await h.card(id), fields = Object.fromEntries(card.fields.map(({ label, value }) => [label, value]));
   assert.equal(card.summary, "将「限流」交给 Claude Code 处理");
   assert.deepEqual([fields["负责方"], fields["目标文件夹"], fields["你的原话"], fields["完成条件"]], ["Claude Code", "work", "给报名接口加个限流", "超过上限时有清楚的提示"]);
-  assert.match(String(fields["注意"]), /你自己的账号和额度/u, "it says whose account it uses and what does not hold it back");
+  assert.match(String(fields["注意"]), /你自己的账号、额度与设置/u, "it says whose account it uses and what does not hold it back");
   assert.deepEqual([(await h.lines("starts")).filter(line => line.includes("--session-id")), await h.part(id)], [[], undefined], "nothing is started before the yes");
   assert.equal((await h.decide(id, card, "approve")).status, 200);
   // The tool asks before it runs something: the same card as on its own session's page, in the conversation that handed the work out.
@@ -125,7 +125,7 @@ test("S-agent-handover a part that may not begin any more once its turn comes is
   here.resolve("改完了。");
   const { delegated } = await h.settled(id, 2);
   assert.equal(delegated![0]!.state, "not-started");
-  assert.match(delegated![0]!.by!.tool!.problem!, /联网关着/u);
+  assert.match(delegated![0]!.by!.tool!.problem!, /当前已关闭联网/u);
   await h.say("那你来", id);
   await h.settled(id, 3);
   assert.equal((await h.lines("starts")).filter(line => line.includes("--session-id")).length, 0);

@@ -116,9 +116,9 @@ test("a part that waits for the one before it in the same folder says so on the 
     await page.wait(`${line}?.querySelector(".mw-task-line__note")?.textContent === "排队中"`, { timeoutMs: 180_000 });
     await shot("board");
     await page.evaluate(`${line}.click()`);
-    await page.wait(`${island}.includes("排队中。「登录页按钮」也在改这个文件夹，等它办完就开始")`, { timeoutMs: 60_000 });
+    await page.wait(`${island}.includes("排队中。「登录页按钮」正在修改此文件夹，完成后将自动开始")`, { timeoutMs: 60_000 });
     const said = await page.evaluate<string>(island);
-    assert.ok(said.includes(text) && said.includes("只改 home.css") && said.includes("还没开始。要补充，请在「对话」里告诉助理"), said);
+    assert.ok(said.includes(text) && said.includes("只改 home.css") && said.includes("还未开始。如需补充要求，请在「对话」中告诉助理"), said);
     assert.ok(!said.includes("请先核对原执行结果"), said);
     await shot("page");
   } finally { await browser.close(); }

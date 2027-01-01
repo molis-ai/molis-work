@@ -11773,6 +11773,7 @@
     "workbench.tab-workspace-menus.close-working": "「{title}」还在进行",
     "workbench.tab-workspace-menus.close-working-many": "{count} 个对话还在进行",
     "workbench.tab-workspace-menus.close-working-note": "关闭后会停下正在做的事，没做完的步骤也会取消。重新打开可以接着做。",
+    "workbench.tab-workspace-menus.close-working-unread": "现在查不到「{title}」还在不在进行，先不关。",
     "workbench.tab-workspace-menus.close-working-confirm": "停下并关闭",
     "workbench.tab-workspace-menus.didn-t-start": "启动失败",
     "workbench.tab-workspace-menus.equal-widths": "均分宽度",

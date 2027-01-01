@@ -200,6 +200,7 @@ function fillGroupMenu(
         workspace.ops.closeGroup(workspace.state, paneId, group.id);
         workspace.panes.apply();
         workspace.panes.persist();
+        if (!document.activeElement || document.activeElement === document.body) workspace.strip.focusActiveTab();
       },
     );
     return false;

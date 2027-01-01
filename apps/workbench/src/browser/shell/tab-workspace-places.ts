@@ -383,7 +383,7 @@ export function createPlaces(workspace: PlacesWorkspace) {
   });
   /** What the person closes: asked about first where work would stop with it. `apply` is the same close, on the arrangement it is given. */
   const closing = (apply: (state: WorkspaceState) => unknown, close: () => void) =>
-    closeAsked(goesWith(workspace.state, apply), { route: workspace.host.route, say: (words) => workspace.showToast?.(words) }, close);
+    closeAsked(() => goesWith(workspace.state, apply), { route: workspace.host.route, say: (words, failed) => workspace.showToast?.(words, failed) }, close);
   return {
     coverLabel,
     leaveCoverDirectory,

@@ -47,23 +47,24 @@ const working = (id: string, more: object = {}) => ({ id, title: id, subject: { 
  * read; `stop`: how stopping one goes; `page`: what the page was last told.
  */
 function page(t: import("node:test").TestContext, said: (Said | Error)[], { agrees = true, stop = async () => {}, told = {} }: { agrees?: boolean | (() => Promise<boolean>); stop?: (id: string, summary: string) => Promise<void>; told?: object } = {}) {
-  const asked: string[] = [], stopped: string[] = [], failed: unknown[] = [], before = { attention: globalThis.molisWorkAttention, request: globalThis.molisWorkRequest, document: globalThis.document, t: globalThis.t };
+  const asked: string[] = [], stopped: string[] = [], failed: unknown[] = [], words: string[] = [], before = { attention: globalThis.molisWorkAttention, request: globalThis.molisWorkRequest, document: globalThis.document, t: globalThis.t };
   let closed = 0, reads = 0;
   Object.assign(globalThis, {
     t: uiText,
     document: { querySelector: () => ({}) },
-    molisWorkAttention: { read: () => ({ line: { slices: [{ plugin_uuid: "writer", provider_id: "writer", capability_id: "writer.tasks", tasks: true }, { plugin_uuid: "reader", provider_id: "reader", capability_id: "reader.events" }] }, ...told }) },
-    molisWorkRequest: Object.assign(async (path: string, { body }: { body: { command?: { summary: string }; subject?: { id: string } } }) => {
-      if (body.command) { stopped.push(body.subject!.id); return stop(body.subject!.id, body.command.summary); }
-      assert.equal(path, "/api/mainline/tasks");
-      const now = said[Math.min(reads++, said.length - 1)]!;
+    molisWorkAttention: { read: () => ({ line: { slices: [{ plugin_uuid: "writer", partition_id: null, provider_id: "writer", capability_id: "writer.tasks", tasks: true }, { plugin_uuid: "slow", partition_id: null, provider_id: "slow", capability_id: "slow.tasks", tasks: true }, { plugin_uuid: "reader", partition_id: null, provider_id: "reader", capability_id: "reader.events" }] }, ...told }) },
+    molisWorkRequest: Object.assign(async (path: string, { body, readOnly }: { body?: { command?: { summary: string }; subject?: { id: string } }; readOnly?: boolean }) => {
+      if (body?.command) { stopped.push(body.subject!.id); return stop(body.subject!.id, body.command.summary); }
+      const whole = path === "/api/mainline/tasks", now = said[Math.min(reads++, said.length - 1)]!;
+      assert.ok(whole ? readOnly : path.startsWith("/api/attention?line_source=writer&"), "only the plugins that are asked about, and never as a change");
       if (now instanceof Error) throw now;
-      return { tasks: now.tasks ?? [], issues: now.issues ?? [] };
+      const table = { tasks: now.tasks ?? [], issues: now.issues ?? [] };
+      return whole ? table : { line: { table } };
     }, { toast: (_target: unknown, error: unknown) => { failed.push(error); } }),
   });
   t.after(() => Object.assign(globalThis, { t: before.t, document: before.document, molisWorkAttention: before.attention, molisWorkRequest: before.request }));
-  return { asked, stopped, failed, closed: () => closed, reads: () => reads,
-    close: (items: readonly string[], plugin = "writer") => closeAsked(items.map(item => ({ plugin, item })), { route: path => path, confirm: async ({ title }) => { asked.push(title); return typeof agrees === "function" ? agrees() : agrees; } }, () => { closed += 1; }) };
+  return { asked, stopped, failed, words, closed: () => closed, reads: () => reads,
+    close: (items: readonly string[] | (() => readonly string[]), plugin = "writer") => closeAsked(() => (typeof items === "function" ? items() : items).map(item => ({ plugin, item })), { route: path => path, say: text => { words.push(text); }, confirm: async ({ title }) => { asked.push(title); return typeof agrees === "function" ? agrees() : agrees; } }, () => { closed += 1; }) };
 }
 const changed = () => Object.assign(new Error("changed"), { code: "mainline.task_changed" });
 
@@ -110,14 +111,24 @@ test("of several, one that cannot be stopped keeps them all open, whichever answ
   assert.deepEqual([p.stopped, p.closed(), p.failed], [["a", "b"], 0, [refused]]);
 });
 
-test("where nobody can say what is under way, one the page saw at work stays open, by its own row or by that of whoever had it done; any other closes", async t => {
-  const row = { tasks: [working("a")], issues: [] }, carried = { tasks: [working("z", { open: null, carried_in: { kind: "talk", id: "a", plugin_id: "writer" } })], issues: [] };
-  for (const silent of [new Error("offline"), { tasks: [], issues: [{ source: { provider_id: "writer" } }] }]) for (const [told, stays] of [[{ tasks: row }, true], [{ background_tasks: carried }, true], [{ tasks: null }, false]] as const) {
+test("where nobody can say what is under way, one the page saw at work stays open and is named, by its own row or by that of whoever had it done; any other closes", async t => {
+  const row = { tasks: [working("a")], issues: [] }, left = { tasks: [working("a", { state: "answer", commands: [] })], issues: [] }, carried = { tasks: [working("z", { state: "running", open: null, carried_in: { kind: "talk", id: "a", plugin_id: "writer" } })], issues: [] };
+  for (const silent of [new Error("offline"), { issues: [{ source: { provider_id: "writer" } }] }]) for (const [told, name] of [[{ tasks: row }, "a"], [{ background_tasks: carried }, "z"], [{ tasks: left }, undefined], [{ tasks: null }, undefined]] as const) {
     const p = page(t, [silent], { told });
     await p.close(["a"]);
-    assert.deepEqual([p.closed(), p.failed.length], stays ? [0, 1] : [1, 0]);
+    assert.deepEqual([p.closed(), p.words, p.failed], name ? [0, [`现在查不到「${name}」还在不在进行，先不关。`], []] : [1, [], []]);
   }
+  const partly = page(t, [{ tasks: [working("a")], issues: [{ source: { provider_id: "writer" } }] }], { told: { tasks: row } });
+  await partly.close(["a"]);
+  assert.deepEqual([partly.asked.length, partly.closed()], [1, 1], "its own row was read, whatever else was not");
   const unread = page(t, [{ tasks: [working("a")] }], { told: { line: null }, agrees: false });
   await unread.close(["a"]);
   assert.equal(unread.asked.length, 1, "a page that was told nothing yet asks");
+});
+
+test("what came into a group while the first was being stopped is asked about before the group goes", async t => {
+  let group = ["a"];
+  const p = page(t, [{ tasks: [working("a")] }, { tasks: [working("b")] }], { stop: async id => { if (id === "a") group = ["a", "b"]; } });
+  await p.close(() => group);
+  assert.deepEqual([p.asked, p.stopped, p.closed()], [["「a」还在进行", "「b」还在进行"], ["a", "b"], 1]);
 });

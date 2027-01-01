@@ -12852,6 +12852,7 @@
       }
     },
     "workbench.tab-workspace-menus.close-working-note": "Closing stops what is being done and cancels unfinished steps. You can go on when you open it again.",
+    "workbench.tab-workspace-menus.close-working-unread": "Could not check whether “{title}” is still under way, so it stays open.",
     "workbench.tab-workspace-menus.close-working-confirm": "Stop and close",
     "workbench.tab-workspace-menus.didn-t-start": "Failed to start",
     "workbench.tab-workspace-menus.equal-widths": "Equal widths",

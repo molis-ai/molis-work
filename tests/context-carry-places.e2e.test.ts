@@ -148,6 +148,18 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   assert.equal(last.inside, true, "a long list scrolls inside the window");
   for (let turn = 0; turn < 50 && !await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await held(), 1, last.name);
+
+  // Open the same document from its menu. The choice made by dragging is already checked.
+  await b.right.waitFor("document.querySelector('.placement-bar[data-kind]')?.checkVisibility() && !document.querySelector('.placement-read-error')");
+  await b.right.click(".placement-bar");
+  await b.click('[data-placement-action="put-in-item"]');
+  const boxes = "[data-hold-list] input[name=item]";
+  await waitFor(`document.querySelectorAll('${boxes}').length === 52`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${boxes}:checked')].map(box => box.parentElement.textContent)`), [last.name]);
+  await b.click(boxes + ":checked");
+  await waitFor(`!document.querySelector('${boxes}:disabled')`);
+  assert.equal(await held(), 0);
+  await b.click("[data-hold-close]");
 });
 
 test("a goal let go in a document beside the work goes in as a link that leads back to it", { timeout: 180_000 }, async t => {

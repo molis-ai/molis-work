@@ -1,6 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { workItemTargets } from "./work-item-targets.js";
 import { toggleMatterFolder } from "./matter-folders.js";
 import { runBusy } from "./browser-utils.js";
 import {
@@ -86,17 +87,13 @@ function paintWorkItemContents(
   }
 }
 
-async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, allItems: readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
+async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, items: () => readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
   try {
-    const [cand, list] = await Promise.all([
-      api<{ targets: Array<{ subject: ActionSubject; current?: boolean }> }>("/api/mainline/holds/candidates", { subject }),
-      api<{ targets: ActionSubject[] }>("/api/mainline/holds/list", { subject }),
-    ]);
-    const heldSet = new Set(list.targets.map((t) => t.id));
-    const nameOf = (id: string) => allItems.find((item) => item.item_id === id)?.name || id;
+    const candidates = await workItemTargets(api, subject);
+    const names = new Map(items().map(item => [item.item_id, item.name]));
     const dlg = document.createElement("dialog");
     dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlineHoldDialog = "";
-    const rows = cand.targets.map((t) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(t.subject.id)}"${heldSet.has(t.subject.id) ? " checked" : ""}><span>${e(nameOf(t.subject.id))}</span></label>`).join("");
+    const rows = candidates.map(({ subject, current }) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(subject.id)}"${current ? " checked" : ""}><span>${e(names.get(subject.id) || subject.id)}</span></label>`).join("");
     dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.hold-dialog-title"))}${title ? ` · ${e(title)}` : ""}</h2>`
       + `<p>${e(uiText.text("workbench.mainline.hold-dialog-desc"))}</p>`
       + `<div class="ml-hold-list" data-hold-list>${rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`}</div>`
@@ -110,11 +107,14 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
     dlg.addEventListener("click", (ev) => { if ((ev.target as Element)?.closest("[data-hold-close]")) dlg.close(); });
     dlg.addEventListener("change", (ev) => {
       const box = (ev.target as Element)?.closest<HTMLInputElement>('input[name="item"]');
-      if (!box) return;
-      void api(box.checked ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", { subject, target: { kind: "work_item", id: box.value } }).then(async () => {
-        if (box.checked) bound.add(box.value); else bound.delete(box.value);
-        host.showToast(uiText.text("workbench.mainline.hold-saved-toast")); await host.refreshMainline();
-      }).catch((err) => { box.checked = !box.checked; host.showToast(err, true); });
+      if (!box || box.disabled) return;
+      const add = box.checked;
+      box.disabled = true;
+      void api(add ? "/api/mainline/holds/bind" : "/api/mainline/holds/release", { subject, target: { kind: "work_item", id: box.value } }).then(() => {
+        if (add) bound.add(box.value); else bound.delete(box.value);
+        host.showToast(uiText.text("workbench.mainline.hold-saved-toast"));
+        void host.refreshMainline();
+      }, err => { box.checked = !add; host.showToast(err, true); }).finally(() => { box.disabled = false; });
     });
     let creatingHold = false;
     dlg.addEventListener("submit", (ev) => {
@@ -296,7 +296,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
       if (generation === readGeneration && readingFor === currentItemId) { phase = "error"; loadError = error; paint(); }
     }
   };
-  const openHoldDialog = (subject: ActionSubject, title?: string) => openWorkItemHoldDialog(api, host, allItems, subject, title);
+  const openHoldDialog = (subject: ActionSubject, title?: string) => openWorkItemHoldDialog(api, host, () => allItems, subject, title);
   const openPickObject = (itemId: string, held?: readonly MainlineContentEntryView[]) =>
     openWorkItemPickObjectDialog(request, api, host, itemId,
       held ?? (itemId === entriesItemId && phase === "ready" ? entries : undefined),

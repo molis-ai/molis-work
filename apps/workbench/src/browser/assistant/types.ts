@@ -103,6 +103,8 @@ export interface Session {
   unreadWorks: Set<string>;
   askedIn: string | null;
   justSent?: { work: string; run?: string; request: string };
+  /** Non-mutating check of whether the new-conversation draft is currently sending or awaiting a receipt. */
+  newDraftStatus?: () => { readonly sending: boolean; readonly checkingReceipt: boolean };
   unseen: boolean;
 }
 export interface Selection {

@@ -100,10 +100,13 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
   const { fragment } = input;
   if (fragment.object.kind !== kind) return [];
   const roles = fragment.targets.map(target => target.role);
+  const parts = fragment.granularity === "objects"
+    ? fragment.targets
+    : fragment.targets.filter(target => target.text.trim());
   const joined = fragment.granularity === "object" ? readDocumentText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
-    : fragment.targets.length > 1
-      ? fragment.targets.map((target, index) => `[Part ${index + 1}]\n${target.text}`).join("\n\n")
-      : fragment.targets[0]?.text ?? "";
+    : parts.length > 1
+      ? parts.map((target, index) => `[Part ${index + 1}]\n${target.text}`).join("\n\n")
+      : parts[0]?.text ?? "";
   if (!joined.trim()) return [];
   // The review must name exactly the sources pages.generate will receive.
   const sources = fragment.granularity === "objects" ? fragment.targets.filter(target => target.ref).slice(0, 20) : [];

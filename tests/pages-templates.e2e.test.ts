@@ -4,13 +4,12 @@ import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { seedBoard } from "./fixtures/goal-application.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-const chrome = sharedGoalChrome(), PAGES = builtinPluginUuid("pages");
+const PAGES = builtinPluginUuid("pages");
 
 test("Pages names the same destination as the workbench chooser in every language", () => {
   for (const locale of ["zh", "en", "ja"] as const) {
@@ -27,7 +26,7 @@ test("Pages names the same destination as the workbench chooser in every languag
 const SLOW = "(() => { const now = performance.now.bind(performance); let looks = 0; performance.now = () => now() + 4_000 * looks++; })()";
 
 async function pages(t: test.TestContext) {
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  const b = await openProject(t, null, { projectPlugins: ["pages"] });
   if (!b) return null;
   await b.setViewport(1280, 860);
   const frame = await pluginFrameBrowser(t, b, PAGES), river = `/projects/${b.projectId}`, personal = "/projects/personal";

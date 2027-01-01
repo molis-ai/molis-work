@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { ProjectService } from "@molis-ai/molis-work-module-projects";
 import { addProjectPlugin, createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
@@ -835,7 +836,8 @@ test("a project list that could not be read still opens on the personal space, a
   for (const width of [1440, 390]) {
     await view(width, 900);
     await navigate(() => command("Page.navigate", { url: origin + "/health" }, sessionId));
-    t.mock.method(MolisWorkProjectCatalog.prototype, "listProjects", () => {
+    // The read the page makes: the spaces of the catalog, the personal one among them (`listPartitions()`).
+    t.mock.method(ProjectService.prototype, "partitions", () => {
       throw new ActionError("actions.service_unavailable", "The project list is temporarily unavailable", { text_key: "" });
     }, { times: 1 });
     await chooser.open();

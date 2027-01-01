@@ -1,6 +1,6 @@
 {
-  "revision": "dca4fe8bbbf176f2da6a21e323ddddea43bcc902",
-  "generatedAt": "2027-01-01T11:29:13Z",
+  "revision": "3b97bd3d1b3a5fb9f1253439cc4fb661b1fcc372",
+  "generatedAt": "2027-01-01T11:36:05Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9200,7 +9200,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/dca4fe8bbbf176f2da6a21e323ddddea43bcc902/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3b97bd3d1b3a5fb9f1253439cc4fb661b1fcc372/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10217,10 +10217,6 @@
       "title": "目标列表与当前选中项共用一次读取，移除重复的分组逻辑"
     },
     {
-      "number": 5006,
-      "title": "听写在光标处插入，保留已选中的原文"
-    },
-    {
       "number": 5007,
       "title": "首次使用从记一条待办开始，新建项目沿用现有入口名称"
     },
@@ -10295,6 +10291,14 @@
     {
       "number": 5026,
       "title": "编写代码切换对话后，「标为优先」只改当前对话"
+    },
+    {
+      "number": 5027,
+      "title": "打开或搜索讨论时，按页读取消息和结论依据"
+    },
+    {
+      "number": 5028,
+      "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
     }
   ]
 }

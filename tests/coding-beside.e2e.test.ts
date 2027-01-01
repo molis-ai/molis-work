@@ -213,6 +213,8 @@ test("115-5: a side question is answered beside the running task, goes on, comes
   await fresh.waitFor('document.querySelector("[data-coding-aside-empty]")?.checkVisibility()', 20_000);
   assert.equal(await c.page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
   assert.ok(!c.asked.some(request => request.includes(draft)));
+  await c.page.click(CODING_SEND);
+  await fresh.waitFor(`document.querySelector(".coding-aside__asked")?.textContent === ${JSON.stringify(draft)}`, 20_000);
 });
 
 test("115-5: the conversation is saved from the menu it was chosen in, with its keys hidden", { timeout: 300_000 }, async t => {

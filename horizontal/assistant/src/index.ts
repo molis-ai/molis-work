@@ -11,7 +11,7 @@ export { assertPersonDecisionProject, type AssistantPersonDecision, type Executo
 export { SESSIONS_SURFACE_ID, type HandedSession, type ReadMaterial } from "./assistant-external-sessions.js";
 export type { ChangeWait } from "./assistant-change-waits.js";
 export { refusedAssistant } from "./assistant-requests.js";
-export { PRESENT, type Standing, type WaitedThing } from "./assistant-waited-things.js";
+export { PRESENT, type Standing, UNKNOWN, type WaitedThing } from "./assistant-waited-things.js";
 export { ASSISTANT_DUE_OWNER, AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant-followups.js";
 export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, nobodyAsked, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
 export { checkDelivery } from "./assistant-inputs.js";

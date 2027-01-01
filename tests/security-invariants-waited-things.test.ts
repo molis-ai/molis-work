@@ -21,7 +21,7 @@ async function folders(t: Parameters<typeof openTestHome>[0]) {
   const f = await openTestHome(t), project = await f.createProject("Reports", []), id = project.project_id, work = join(f.home, "work"), other = join(f.home, "other"), outside = join(f.home, "outside");
   for (const one of [work, other, outside]) await mkdir(one);
   const file = assistantWaitedThings(f.host).find(one => one.kind === "workspace_file")!, of = { scope: { project_id: id } } as unknown as StoredWork;
-  return { f, id, work, other, outside, /** As a round names it. */ asked: (path: string, folder?: string) => file.stands(of, path, { asked: folder === undefined ? {} : { folder } }), /** By the id it was told by. */ again: (subject_id: string) => file.stands(of, subject_id),
+  return { f, id, work, other, outside, /** As a round names it. */ asked: (path: string, folder?: string) => file.stands(of, path, { asked: folder === undefined ? {} : { folder } }), /** By the id it was told by. */ again: (subject_id: string, to_read = false) => file.stands(of, subject_id, { to_read }),
     folder: async (path: string) => (await readProjectDirectories(f.web, id)).directories.find(one => one.canonical_path.endsWith(path))!.workspace_id };
 }
 const NO = { code: "actions.subject_unavailable" }, KEYS = { code: "actions.forbidden" };
@@ -86,6 +86,9 @@ test("120-4 a file in the project's own default location is looked at also once 
   assert.equal((await s.again(there.subject.id))?.absent, true);
   await mkdir(own, { recursive: true }); await writeFile(join(own, "report.txt"), "here");
   assert.equal((await s.again(there.subject.id))?.state, "present");
+  // It is no folder of the project any more: what is in it can be read by nobody here, and no other wait begins there.
+  await assert.rejects(s.again(there.subject.id, true), NO);
+  await assert.rejects(s.asked(there.subject.id), NO);
 });
 
 test("S-27 C-09 120-4 a file is out of reach once the person refuses its folder, and not while a team that is not reached for the moment refuses everything", async t => {

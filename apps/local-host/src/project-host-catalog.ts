@@ -122,7 +122,8 @@ export class HostHomeCatalog {
 
   /**
    * The project's folders as they are now and what of them the Assistant may read (C-03), for a look at a file that opens neither the project nor a plugin. The
-   * project's own default location is one also after it made way for another default: nothing was taken back (`assistantFolderReplaced`).
+   * project's own default location is looked in also after it made way for another default: nothing was taken back (`assistantFolderReplaced`). It is no folder of the
+   * project any more (`former`), so nobody reads what is in it there.
    */
   assistantFileAccess(projectId: string) {
     const catalog = this.web;
@@ -130,7 +131,7 @@ export class HostHomeCatalog {
     const folders = catalog.access.read(current => {
       assertPassiveProjectAvailable(catalog.home, projectId);
       const { directories } = current.projectDirectories(projectId), own = current.defaultOutputDirectory(projectId);
-      return directories.some(one => one.workspace_id === own.workspace_id) ? directories : [...directories, { ...own, display_name: "", realpath_verified: true, access: "read" as const, default: false, state: "ok" as const }];
+      return directories.some(one => one.workspace_id === own.workspace_id) ? directories : [...directories, { ...own, display_name: "", realpath_verified: true, access: "read" as const, default: false, state: "ok" as const, former: true as const }];
     });
     return { folders, authorizePath: workspacePathAuthorizer(this.ports.checkWorkspacePath, projectId, folders, { project_id: projectId, principal: { kind: "assistant" } }) };
   }

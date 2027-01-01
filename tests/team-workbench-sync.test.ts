@@ -39,8 +39,9 @@ test("team owner projections send saved fields only and acknowledge the exact na
   const s=openJellyStore(home);
   try{
     const now=new Date().toISOString();
-    s.write(store=>store.insert("note",{id:"saved",title:"团队记录",body:"同步内容",day:null,revision:1,
-      created_at:now,updated_at:now,other_title:null,body_marks:[]}));
+    s.write(store=>store.insert("item",{id:"saved",title:"团队日程",kind:"event",category_id:"uncategorized",notes:"同步内容",
+      start_date:"2026-12-24",end_date:"2026-12-24",start_time:null,end_time:null,time_zone:null,reminder_minutes:null,
+      completed_at:null,revision:1,created_at:now,updated_at:now}));
   }finally{s.close();}
   const pages=openPagesStore(home,desk.project_id);
   try{
@@ -69,8 +70,8 @@ test("team owner projections send saved fields only and acknowledge the exact na
       });
       await publishWorkProducts(home,space.spaceId,owner,check,async()=>assert.fail("sent twice"));
     }
-    assert.deepEqual(sent.map(row=>row.kind).sort(),["document","note","slides","table","task"]);
-    assert.equal(sent.find(row=>row.kind==="note")?.content,"同步内容");
+    assert.deepEqual(sent.map(row=>row.kind).sort(),["document","slides","table","task","task"]);
+    assert.equal(sent.find(row=>row.title==="团队日程")?.content,"同步内容");
     assert.equal(sent.find(row=>row.kind==="document")?.content,"已保存正文");
     for(const row of sent)assert.deepEqual(Object.keys(row).sort(),["action","content","item","kind","operationId","revision","title","trashed"]);
   }finally{await host.close();}

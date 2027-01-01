@@ -4,7 +4,7 @@ import { bindActionClient, bindWorkflowContentHandlers, defineWorkflowContentAct
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedContentActions } from "@molis-ai/molis-work-plugin-feed";
-import { jellyContentActions } from "@molis-ai/molis-work-plugin-jelly";
+import { lingguangContentActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -14,7 +14,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("124-6 a message turned into a goal, or into something of a plugin Feed does not know, stays in front with a card that opens what was made", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "goals", "jelly", "pages", "dataset", "form", "ppt"], requireChrome: true });
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "goals", "lingguang", "pages", "dataset", "form", "ppt"], requireChrome: true });
   assert.ok(browser?.localHost, "A dedicated Chrome is required");
   const FEED = builtinPluginUuid("feed"), projectId = browser.projectId!;
   const { source } = await createLocalFeedSourceService(browser.store.db, projectId).register({ kind: "web_query", query: "open-air cinema" });
@@ -48,11 +48,11 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   const dialog = "dialog.placement-dialog[open]";
   await browser.waitFor(`document.querySelector('${dialog} .placement-choice')`, 10_000);
   const offered = await browser.evaluate<string[]>(`[...document.querySelectorAll('${dialog} .placement-choice')].map(choice => choice.innerText.trim())`);
-  assert.ok(offered.some(choice => choice.includes("Jelly")), offered.join());
+  assert.ok(offered.some(choice => choice.includes("灵光")), offered.join());
   assert.ok(offered.includes("事项"), "a target is called what its owner calls it in this language: " + offered.join());
   assert.ok(!offered.includes("数据表"), "a message is not a table: " + offered.join());
   assert.ok(!offered.some(choice => /Feed|Inbox|目标|Goal|Event/u.test(choice)), "nothing the page has its own button for, and nothing that cannot be made from a message: " + offered.join());
-  await browser.evaluate(`[...document.querySelectorAll('${dialog} .placement-choice')].find(choice => choice.innerText.includes('Jelly')).querySelector('input').click()`);
+  await browser.evaluate(`[...document.querySelectorAll('${dialog} .placement-choice')].find(choice => choice.innerText.includes('灵光')).querySelector('input').click()`);
   await browser.click(`${dialog} [data-placement-confirm]`);
   await browser.waitFor(`!document.querySelector('${dialog}')`, 15_000);
   await card("已转换为");
@@ -63,7 +63,7 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   const actions = bindActionClient(browser.localHost.actionClient(reference), () => person);
   const { items: [message] } = await actions.invoke(feedContentActions.list, {});
   await actions.invoke({ ...placementActions.convert, provider_id: PLACEMENT_PROVIDER_ID }, { source: { kind: "feed_item", id: message!.item_id, project_id: projectId }, to: { station: "pages" }, to_project_id: projectId, request_id: "as-page" });
-  for (const station of [jellyContentActions, pagesContentActions]) {
+  for (const station of [lingguangContentActions, pagesContentActions]) {
     const { items: [made] } = await actions.invoke(station.list, {});
     const { body } = await actions.invoke(station.read, { item_id: made!.item_id });
     assert.ok(body.includes("200 套折叠椅") && body.includes("https://example.com/valley-cinema"), body);
@@ -73,7 +73,7 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   // A card on the work line is text too: tables are not offered for it, and naming one is refused.
   const line = (path: string, body: object) => browser.evaluate<{ targets?: { place: string }[]; code?: string }>(`molisWorkRequest(${JSON.stringify(`/projects/${projectId}/api/mainline/${path}`)}, { body: ${JSON.stringify(body)} }).catch(error => ({ code: error.code }))`);
   const places = (await line("receive/targets", {})).targets!.map(target => target.place);
-  assert.ok(places.includes("station:jelly") && !places.includes("station:dataset"), places.join());
+  assert.ok(places.includes("station:lingguang") && !places.includes("station:dataset"), places.join());
   assert.equal((await line("receive", { title, text: "你好，\n有折叠椅，还有幕布，还有音响", place: "station:dataset", source: { kind: "feed_item", id: message!.item_id } })).code, "placement.target_unavailable");
 
   // The choices read in the person's language.

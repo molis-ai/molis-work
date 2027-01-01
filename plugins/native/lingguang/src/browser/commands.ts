@@ -22,17 +22,17 @@ async function convertSpark(page: LingguangPage, target: Element): Promise<void>
   if (!open) return;
   await page.save();
   if (page.s.selected?.id !== open.id || !page.life.alive) return;
-  const goal = Boolean(target.closest("[data-lingguang-to-goal]")), jelly = Boolean(target.closest("[data-lingguang-to-jelly]"));
+  const goal = Boolean(target.closest("[data-lingguang-to-goal]"));
   if (goal && typeof page.host.surfaceFor === "function" && !page.host.surfaceFor("goal")) return;
   page.s.fates.delete(open.id);
   // Everywhere else a spark can go is the platform's list, which leaves out what has a button here.
   if (target.closest("[data-lingguang-to-other]")) {
-    window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id }, except: ["lingguang", "pages", "jelly", "goal"], note: uiText.text("lingguang.convert.other-note") } }));
+    window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id }, except: ["lingguang", "pages", "goal"], note: uiText.text("lingguang.convert.other-note") } }));
     return;
   }
   window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id },
-    ...(goal ? { attach_kind: "goal" } : { station: jelly ? "jelly" : "pages" }),
-    note: goal ? uiText.text("lingguang.convert.goal-note") : jelly ? uiText.text("lingguang.convert.jelly-note") : uiText.text("lingguang.convert.doc-note") } }));
+    ...(goal ? { attach_kind: "goal" } : { station: "pages" }),
+    note: goal ? uiText.text("lingguang.convert.goal-note") : uiText.text("lingguang.convert.doc-note") } }));
 }
 
 function bindOpenRequests(page: LingguangPage, back: () => Promise<void>): void {
@@ -117,7 +117,7 @@ export function installCommands(page: LingguangPage): void {
     ["[data-lingguang-capture]", capture],
     ["[data-lingguang-previous]", () => page.step(-1)],
     ["[data-lingguang-next]", () => page.step(1)],
-    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly], [data-lingguang-to-other]", found => convertSpark(page, found)],
+    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-other]", found => convertSpark(page, found)],
     ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
     ["[data-lingguang-read-link]", readLink],
     ["[data-lingguang-discard-current]", () => s.selected && discardSparks(page, [s.selected.id])],

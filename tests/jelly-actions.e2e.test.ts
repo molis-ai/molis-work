@@ -11,7 +11,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-test("Jelly changes calendar mode and restores a saved note after reopening the page", { timeout: 90_000 }, async t => {
+test("Jelly changes calendar mode and keeps a category colour after reopening the page", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { navigate, command, sessionId, projectId, origin } = browser;
@@ -53,69 +53,32 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await stage.click("[data-jelly-act=close-categories]");
   await stage.click("[data-jelly-mode=week]");
   await stage.waitFor("document.querySelector('[data-jelly-mode=week]')?.ariaPressed === 'true'");
-  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-tab=notes]').textContent.trim()"), pageText("en", "jelly")("jelly.tab.notes"));
-  await stage.click("[data-jelly-tab=notes]");
-  await stage.waitFor("document.querySelector('[data-jelly-act=new-note]')?.checkVisibility()");
-  await stage.click("[data-jelly-act=new-note]");
-  await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
-  await stage.click("[data-jelly-note-body]");
-  const text = "Plan <b>one</b> & two\nand three<script>1</script>\n\n- [x] Book the hall\n  - Chairs\n\n3. Third\n\n| Drink |\n| --- |\n| Tea |";
-  await stage.frameCommand("Input.insertText", { text });
-  await stage.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved' && !!document.querySelector('[data-jelly-note]')");
-  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note]').checkVisibility()"), false, "the list never sits beside the editor");
-  await stage.click("[data-jelly-act=note-back]");
-  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility() && !document.querySelector('[data-jelly-note-body]')");
-  await stage.click("[data-jelly-tab=calendar]");
-  await browser.click("[data-directory-toggle]");
-  const search = `[data-dir-owner="${id}"] [data-dir-search]`;
-  await browser.waitFor(`document.querySelector('${search}')?.checkVisibility()`);
-  await browser.click(search);
-  await command("Input.insertText", { text: "Chairs" }, sessionId);
-  await browser.waitFor(`document.querySelector('[data-directory-plugin="${id}"][data-directory-row]')?.checkVisibility()`);
-  await browser.click(`.mw-text-dir__group[data-directory-place="${id}"]`);
-  await stage.waitFor("document.querySelector('[data-jelly-note-search]')?.value === 'Chairs' && document.querySelector('[data-jelly-note]')?.checkVisibility()");
-  await browser.click("[data-directory-toggle]");
   await open("ja");
-  await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
   await openColors();
   await stage.waitFor(chosen);
   await stage.click("[data-jelly-act=close-categories]");
-  await stage.click("[data-jelly-tab=notes]");
-  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
-  await stage.click("[data-jelly-note]");
-  await stage.waitFor("document.querySelector('[data-jelly-note-mode=write]')?.checkVisibility()");
-  // Read as every other text on the platform is: tables, nested lists, a list's own numbers and done tasks.
-  assert.deepEqual(await stage.evaluate(`(note => [note.querySelector('td').textContent, note.querySelector('ul ul li').textContent, note.querySelector('ol').start,
-    note.querySelector('li').firstChild.textContent.trim(), note.querySelector('script') === null, note.querySelector('p').textContent, getComputedStyle(note.querySelector('p')).whiteSpace])(document.querySelector('.jelly-md'))`),
-    ["Tea", "Chairs", 3, "☑ Book the hall", true, text.split("\n\n")[0], "pre-line"]);
-  await stage.click("[data-jelly-note-mode=write]");
-  await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note-body]').value"), text);
   await browser.setViewport(390, 844);
-  await stage.click("[data-jelly-act=note-back]");
-  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  await stage.waitFor("innerWidth < 400");
   assert.ok(await stage.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 });
 
-test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back when it fails, a note that was not saved says so in place, and a phone gets the whole month", { timeout: 100_000 }, async t => {
+test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back when it fails, and a phone gets the whole month", { timeout: 100_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"] });
   assert.ok(browser);
   const { navigate, command, sessionId, projectId, origin } = browser;
   const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
-  const text = pageText("en", "jelly");
   const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
   const key = async (name: string, code: number, typed?: string) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, ...(type === "keyDown" && typed ? { text: typed } : {}) }, sessionId); };
   const type = (words: string) => frameCommand("Input.insertText", { text: words });
   await browser.setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`)}` }, sessionId));
-  // The platform's Help has its place in the bar, and an empty day has nothing to say about saving.
+  // The platform's Help has its place in the bar.
   await waitFor("document.querySelector('#jelly-page-menu-button')?.checkVisibility() && !!document.querySelector('[data-jelly-empty-hint]')");
   await click("#jelly-page-menu-button");
   await waitFor("document.querySelector('#jelly-page-menu [data-mw-help-trigger]')?.checkVisibility()");
   await key("Escape", 27);
   await waitFor("!document.querySelector('#jelly-page-menu').matches(':popover-open')");
   assert.equal(await evaluate("document.querySelectorAll('[data-mw-help-trigger]').length"), 1);
-  assert.deepEqual(await evaluate("(line => [line.textContent, line.hasAttribute('data-mw-state')])(document.querySelector('[data-jelly-note-status]'))"), ["", false]);
 
   // One line after another: the box empties and keeps the caret.
   const quickControls = () => evaluate(`[document.querySelector(".jelly-quick > svg").checkVisibility(),
@@ -139,42 +102,13 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
       window.refused.push(action);
       await new Promise(resolve => setTimeout(resolve, 150));
       return new Response(JSON.stringify({ error: 'fixture refused', code: 'actions.unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
-    }; window.refusing = ['jelly.item.update', 'jelly.note.save']; })()`);
+    }; window.refusing = ['jelly.item.update']; })()`);
   const checked = `document.querySelector('${row}').getAttribute('aria-checked')`;
   assert.equal(await evaluate(`(() => { document.querySelector('${row}').click(); return new Promise(resolve => setTimeout(() => resolve(${checked}), 20)); })()`), "true", "done shows before it is written");
   await waitFor(`${checked} === 'false'`);
   assert.deepEqual(await evaluate("window.refused"), ["jelly.item.update"]);
 
-  // A note that could not be saved says so where it is written and goes again from there; the words stay.
-  const note = "[data-jelly-day-note] [data-jelly-note-body]", status = "document.querySelector('[data-jelly-day-note] [data-jelly-note-status]')";
-  await click(note);
-  await type("Warm light, cold street");
-  await waitFor(`${status}.dataset.mwState === 'failed'`);
-  assert.ok((await evaluate<string>(`${status}.textContent`)).startsWith(text("jelly.note.failed")));
   await evaluate("window.refusing = []");
-  await click("[data-jelly-day-note] [data-save-retry]");
-  await waitFor(`${status}.dataset.mwState === 'saved'`);
-  assert.equal(await evaluate(`document.querySelector('${note}').value`), "Warm light, cold street");
-
-  // Editing the daily note in full keeps the day, the quick task and the selection across preview.
-  await click("[data-jelly-quick]");
-  await type("Confirm the delivery");
-  await click(".jelly-sec [data-jelly-act=expand]");
-  await waitFor(seen("[data-jelly-note-title]"));
-  await click("[data-jelly-note-title]");
-  await type("Window light");
-  await click("[data-jelly-note-body]");
-  await evaluate("document.activeElement.setSelectionRange(5, 10)");
-  await click("[data-jelly-note-mode=read]");
-  await waitFor(seen(".jelly-md"));
-  assert.equal(await evaluate("document.querySelector('.jelly-writing h1').textContent"), "Window light");
-  assert.equal(await evaluate("document.querySelector('.jelly-md p').textContent"), "Warm light, cold street");
-  await click("[data-jelly-note-mode=write]");
-  await waitFor("document.activeElement.matches('[data-jelly-note-body]')");
-  assert.deepEqual(await evaluate("[document.activeElement.selectionStart, document.activeElement.selectionEnd]"), [5, 10]);
-  await click("[data-jelly-act=note-back]");
-  await waitFor(`document.querySelector('${note}')?.value === 'Warm light, cold street'`);
-  assert.equal(await evaluate("document.querySelector('[data-jelly-quick]').value"), "Confirm the delivery");
 
   // Completing the task must not silently discard edits made in its sheet.
   await click(".jelly-rail .jelly-row:has([data-jelly-toggle]) [data-jelly-open]");

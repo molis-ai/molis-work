@@ -3,8 +3,7 @@ import test from "node:test";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lingguangActions as actions, LINGGUANG_ACTION_PERMISSIONS, createLingguangActionHandlers, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
-import { jellyContentActions, JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-jelly";
+import { lingguangActions as actions, lingguangContentActions, LINGGUANG_ACTION_PERMISSIONS, createLingguangActionHandlers, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -43,20 +42,14 @@ test("B2 L1: a long reading is kept whole, and only what the reader missed is sa
   assert.deepEqual(result.issues, ["第 3 页没有读出"]);
 });
 
-test("Jelly receives a handed-over spark as one note, once; it reads back as a Jelly note", async t => {
-  // Jelly is a partition plugin (batch 108): the project that hands the spark over has it too.
-  const f = await fixture(t, {}, [LINGGUANG_PLUGIN_ID, JELLY_PLUGIN_ID]);
-  // A station is used inside a project, the way placement hands a spark over from where it is.
-  const jelly = (locale: "zh" | "ja") => bindActionClient(f.client, () => ({ actor_id: "owner", project_id: f.project.project_id, locale, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: JELLY_ACTION_PERMISSIONS }));
-  const input = { title: "发布会预热", body: "倒计时海报提前一周放出", source: "灵光 · 发布会预热", request_id: "placement:req-1" };
-  const first = await jelly("zh").invoke(jellyContentActions.receive, input);
-  const again = await jelly("ja").invoke(jellyContentActions.receive, input);
-  assert.equal(first.subject.kind, jellyContentActions.receive.action.subject_kinds[0]); assert.equal(again.subject.id, first.subject.id, "a retried handoff finds the note it made");
-  const read = await jelly("ja").invoke(jellyContentActions.read, { item_id: first.subject.id });
-  assert.equal(read.title, input.title);
-  assert.equal(read.body, `${input.body}\n\n来自：${input.source}`);
-  assert.deepEqual(jellyContentActions.receive.action.subject_kinds, ["jelly_note"], "the station's content is Jelly notes");
-  assert.deepEqual((await jelly("ja").invoke(jellyContentActions.list, {})).items.map(item => item.item_id), [first.subject.id]);
+test("what another plugin hands over becomes one idea, once, and keeps the address a person can open", async t => {
+  const f = await fixture(t), input = { title: "露天放映", body: "手上有 200 套折叠椅。", url: "https://example.com/cinema", request_id: "placement:req-1" };
+  const first = await f.bound.invoke(lingguangContentActions.receive, input), again = await f.bound.invoke(lingguangContentActions.receive, input);
+  assert.equal(again.subject.id, first.subject.id, "a retried handoff finds the idea it made");
+  const read = await f.bound.invoke(lingguangContentActions.read, { item_id: first.subject.id });
+  assert.deepEqual([read.title, read.body], [input.title, `${input.body}\n\n来源：${input.url}`]);
+  const inside = await f.bound.invoke(lingguangContentActions.receive, { title: "稿子", body: "正文", url: "molis-source://pages_document/a", request_id: "placement:req-2" });
+  assert.equal((await f.bound.invoke(lingguangContentActions.read, { item_id: inside.subject.id })).body, "正文", "the platform's own address is nobody's to read");
 });
 
 test("RAC-1685 / B2 L1 a reading and its title are kept whole however long and are not said to be cut", async () => {

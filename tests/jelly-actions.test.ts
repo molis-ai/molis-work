@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -52,7 +52,7 @@ test("UPP-15 Jelly is a partition plugin with no model, settings or routes; perm
   const directory = await f.bound.discover();
   for (const definition of JELLY_ACTIONS) assert.ok(directory.some(row => row.capability_id === definition.capability_id), definition.capability_id);
   assert.deepEqual((await f.service.discover({ ...f.caller, permissions: ["pages:read"] })).filter(row => row.capability_id.startsWith("jelly.")), []);
-  await assert.rejects(f.service.invoke({ ...f.caller, permissions: ["jelly:write"] }, a.saveNote, { title: "denied" }), { code: "actions.forbidden" });
+  await assert.rejects(f.service.invoke({ ...f.caller, permissions: ["jelly:write"] }, a.saveCategory, { name: "denied" }), { code: "actions.forbidden" });
   await assert.rejects(f.bound.invoke(a.createItem, { item: { title: "bad", start_date: "2026-02-30" } }), { code: "jelly.invalid" });
   // W1-b: an actor in the input is dropped before the handler, so the entry is the caller's own and names no "x".
   // 125-5: "at ten" says no end. It was refused, and whoever asked could not tell why.
@@ -61,8 +61,7 @@ test("UPP-15 Jelly is a partition plugin with no model, settings or routes; perm
   assert.deepEqual([ends(await at(600)), ends(await at(1410))], [["2026-09-02", 660], ["2026-09-03", 30]]);
   const named = await f.bound.invoke(a.createItem, { item: { title: "named", start_date: "2026-09-01" }, actor_id: "forged-actor" } as never);
   assert.doesNotMatch(JSON.stringify(named), /forged-actor/u);
-  await f.bound.invoke(a.saveNote, { title: "Home A", body: "private" });
-  assert.deepEqual(await other.bound.invoke(a.notes, {}), { items: [], next_cursor: null });
+  assert.deepEqual((await other.month()).items, [], "another Home sees none of it");
 });
 
 test("a single entry is created, moved as a whole, completed, changed on what it is now, deleted and put back", async t => {
@@ -219,33 +218,7 @@ test("SLIM-20 calendar pages interleave single and recurring entries and resume 
   assert.equal(rest.next_cursor, null);
 });
 
-test("SLIM-20 a note cursor keeps its date and text filters when the previous row is deleted", async t => {
-  const { bound, home } = fixture(t), day = "2026-09-07", nextDay = "2026-09-08";
-  const store = openJellyStore(home, "a");
-  try {
-    store.write(rows => {
-      const stamp = "2026-09-07T08:30:00.000Z";
-      for (const [id, title, date] of [["a", "Find A", day], ["b", "Find B", day], ["c", "Other", day], ["d", "Find D", nextDay]] as const) {
-        rows.insert("note", { id, day: date, title, body: "", body_marks: [], other_title: null, revision: 1, created_at: stamp, updated_at: stamp });
-      }
-    });
-  } finally { store.close(); }
-  const filter = { day, query: "find", page_size: 1 };
-  const first = await bound.invoke(a.notes, filter);
-  assert.deepEqual(first.items.map(row => row.id), ["a"]);
-  assert.ok(first.next_cursor);
-  await bound.invoke(a.deleteNote, { id: "a" });
-  const rest = await bound.invoke(a.notes, { ...filter, cursor: first.next_cursor });
-  assert.deepEqual(rest.items.map(row => row.id), ["b"]);
-  assert.equal(rest.next_cursor, null);
-  const range = { start: day, end: nextDay, page_size: 1 };
-  const firstDay = await bound.invoke(a.noteDays, range);
-  assert.deepEqual(firstDay.items, [day]);
-  assert.ok(firstDay.next_cursor);
-  assert.deepEqual(await bound.invoke(a.noteDays, { ...range, cursor: firstDay.next_cursor }), { items: [nextDay], next_cursor: null });
-});
-
-test("SLIM-20 search and workflow callers can reach older records in a large Jelly library", async t => {
+test("SLIM-20 search can reach older records in a large Jelly library", async t => {
   const { bound, home } = fixture(t);
   const store = openJellyStore(home, "a");
   const old = "2000-01-03T00:00:00.000Z", recent = "2026-09-01T00:00:00.000Z";
@@ -255,15 +228,12 @@ test("SLIM-20 search and workflow callers can reach older records in a large Jel
         const entry = { title: "Meeting", kind: "event" as const, category_id: "uncategorized", start_date: "2000-01-03", end_date: "2000-01-03",
           start_time: null, end_time: null, time_zone: "UTC", notes: "", reminder_minutes: null, revision: 1, created_at: old, updated_at: i ? recent : old };
         rows.insert("item", { ...entry, id: `event-${i}`, completed_at: old });
-        if (i <= 500) {
+        if (i <= 500)
           rows.insert("series", { ...entry, id: `weekly-${i}`, rule: { unit: "week", every: 1, weekdays: [1], until: entry.end_date }, exceptions: {}, completions: {} });
-          rows.insert("note", { id: `note-${i}`, title: `Diary ${i}`, body: "", day: null, other_title: null, body_marks: [],
-            revision: 1, created_at: old, updated_at: entry.updated_at });
-        }
       }
     });
   } finally { store.close(); }
-  const remaining = new Set(["event-0", "weekly-0", "note-0"]);
+  const remaining = new Set(["event-0", "weekly-0"]);
   let cursor: string | null = null;
   do {
     const page: SearchEntriesPage = await bound.invoke(jellySearchActions.entries, { cursor, limit: 100 });
@@ -271,17 +241,9 @@ test("SLIM-20 search and workflow callers can reach older records in a large Jel
     cursor = page.next_cursor;
   } while (cursor !== null && remaining.size);
   assert.deepEqual([...remaining], []);
-  let reached = false;
-  cursor = null;
-  do {
-    const page: { items: readonly { item_id: string; title: string }[]; next_cursor: string | null } = await bound.invoke(jellyContentActions.list, { cursor });
-    reached ||= page.items.some(row => row.item_id === "note-0" && row.title === "Diary 0");
-    cursor = page.next_cursor;
-  } while (cursor !== null && !reached);
-  assert.ok(reached);
 });
 
-test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a series split", async t => {
+test("SLIM-20 Jelly invalidates only committed changes on undo and a series split", async t => {
   const { home, caller, bound } = fixture(t);
   const db = openJellyStore(home, "a");
   try {
@@ -295,18 +257,11 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
       assert.ok(handler);
       return handler.handle({ ...caller, beforeEffect: async () => {} }, input);
     };
-    const delivery = { request_id: "same-delivery", title: "Meeting notes", body: "Decisions" };
-    const receipt = await run(jellyContentActions.receive, delivery);
-    const [note] = db.read(store => store.notes());
-    assert.ok(note);
-    const noteTarget = { topics: ["self", "search"], subjects: [{ kind: "jelly_note", id: note.id }] };
-    assert.deepEqual(notices.splice(0), [noteTarget]);
-    assert.deepEqual(await run(jellyContentActions.receive, delivery), receipt);
-    assert.deepEqual(notices, []);
-
-    const { restore } = await bound.invoke(a.deleteNote, { id: note.id });
+    const calendar = ["self", "overview", "search", "home", "mainline"] as const;
+    const { item } = await bound.invoke(a.createItem, { item: { title: "Once", start_date: "2026-09-07" } });
+    const { restore } = await bound.invoke(a.deleteItem, { id: item.id });
     await run(a.restore, { rows: restore });
-    assert.deepEqual(notices.splice(0), [noteTarget]);
+    assert.deepEqual(notices.splice(0), [{ topics: calendar, subjects: [{ kind: "jelly_item", id: item.id }] }]);
     await run(a.restore, { rows: restore });
     assert.deepEqual(notices, []);
 
@@ -315,10 +270,10 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     const occurrences = (await bound.invoke(a.calendar, { start: "2026-09-14", end: "2026-09-14" })).items;
     const newId = occurrences.find(entry => entry.title === "Later")?.series_id;
     assert.ok(newId && newId !== series.id);
-    assert.deepEqual(notices, [{ topics: ["self", "overview", "search", "home", "mainline"], subjects: [
+    assert.deepEqual(notices, [{ topics: calendar, subjects: [
       { kind: "jelly_item", id: series.id }, { kind: "jelly_item", id: newId },
     ] }]);
-    for (const action of [jellyContentActions.receive, a.restore, a.updateSeries]) assert.deepEqual(action.action.invalidates, []);
+    for (const action of [a.restore, a.updateSeries]) assert.deepEqual(action.action.invalidates, []);
   } finally { db.close(); }
 });
 
@@ -384,93 +339,6 @@ test("an occurrence moved before its series' first date still shows in the range
   const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-10-05", rule: { unit: "week", every: 1, weekdays: [1] } } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-10-05", scope: "onlyThis", patch: { start_date: "2026-09-25" } });
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
-});
-
-test("an agent changing a line retains a concurrent append without reviving the replaced line", async t => {
-  const f = fixture(t);
-  const base = "# 要点\n\n- 订会议室";
-  const { note } = await f.bound.invoke(a.saveNote, { title: "会议", body: base });
-  const read = { id: note.id, read_title: note.title, read_revision: note.revision, read_body: base };
-  await f.bound.invoke(a.saveNote, { ...read, body: base + "\n- 带投影" });
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { ...read, body: "# 要点（周一）\n\n- 订大会议室" });
-  const { note: merged } = await f.bound.invoke(a.note, { id: note.id });
-  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
-  assert.deepEqual(merged.body_marks, []);
-});
-
-test("notes keep plain text or Markdown, pin to a day, list by day or words, merge a stale save by line and come back after delete", async t => {
-  const f = fixture(t);
-  const calendarBeforeNotes = await f.month();
-  const { note } = await f.bound.invoke(a.saveNote, { title: "周一", body: "# 要点\n\n- 订会议室", day: "2026-09-07" });
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { read_revision: 0, title: "随想", body: "没有日期" });
-  assert.deepEqual((await f.bound.invoke(a.notes, { day: "2026-09-07" })).items.map(row => row.id), [note.id]);
-  assert.deepEqual((await f.bound.invoke(a.notes, { day: null })).items.map(row => row.title), ["随想"]);
-  assert.deepEqual((await f.bound.invoke(a.notes, { query: "会议室" })).items.map(row => [row.id, row.excerpt]), [[note.id, "# 要点 - 订会议室"]]);
-  // B112-13: the calendar-only response has the same contents whether the person has pinned notes or not.
-  assert.deepEqual(await f.month(), calendarBeforeNotes);
-  assert.deepEqual(Object.keys(calendarBeforeNotes).sort(), ["categories", "items", "next_cursor"]);
-  assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-01", end: "2026-09-30" }), { items: ["2026-09-07"], next_cursor: null });
-  assert.deepEqual(await f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-30" }), { items: [], next_cursor: null });
-  await assert.rejects(f.bound.invoke(a.noteDays, { start: "2026-09-08", end: "2026-09-07" }), { code: "jelly.invalid" });
-  const first = await f.bound.invoke(a.notes, { page_size: 1 });
-  assert.ok(first.next_cursor);
-  const next = await f.bound.invoke(a.notes, { cursor: first.next_cursor, page_size: 1 });
-  assert.deepEqual([...first.items, ...next.items].map(row => row.title).sort(), ["周一", "随想"]);
-  assert.equal(next.next_cursor, null);
-  const read = note.body;
-  const saved = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点\n\n- 订会议室\n- 带投影" })).note;
-  assert.deepEqual([saved.title, saved.body, saved.day, saved.revision, saved.body_marks], ["周一", "# 要点\n\n- 订会议室\n- 带投影", "2026-09-07", 2, []]);
-  // #75: appending a line after the room did not change the room. Keep the new wording and the addition once each.
-  const merged = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: 1, read_body: read, body: "# 要点（周一）\n\n- 订大会议室" })).note;
-  assert.equal(merged.body, "# 要点（周一）\n\n- 订大会议室\n- 带投影");
-  assert.deepEqual([merged.revision, merged.body_marks, merged.other_title], [3, [], null]);
-  // A second editor of revision 2 really did change the same line. Only the other version of that line is marked.
-  const conflict = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: saved.revision, read_body: saved.body, body: "# 要点\n\n- 订小会议室\n- 带投影" })).note;
-  assert.equal(conflict.body, "# 要点（周一）\n\n- 订小会议室\n- 订大会议室\n- 带投影");
-  assert.deepEqual([conflict.revision, conflict.body_marks, conflict.other_title], [4, [{ start: 3, text: "- 订大会议室\n" }], null]);
-  // Without the read text the lines both share stand in for it: nothing either side holds is lost.
-  const unread = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: merged.revision, body: "# 要点（周一）\n\n- 另起一行" })).note;
-  assert.equal(unread.body, "# 要点（周一）\n\n- 另起一行\n- 订小会议室\n- 订大会议室\n- 带投影");
-  assert.deepEqual(unread.body_marks, [{ start: 3, text: "- 订小会议室\n- 订大会议室\n- 带投影" }]);
-  // A title both sides changed differently keeps the person's and shows the other beside it until the next title save.
-  await f.service.invoke({ ...f.caller, audience: "agent" }, a.saveNote, { id: note.id, read_revision: unread.revision, read_title: "周一", title: "周一例会" });
-  const titled = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: unread.revision, read_title: "周一", title: "周一晨会" })).note;
-  assert.deepEqual([titled.title, titled.other_title, titled.body], ["周一晨会", "周一例会", unread.body]);
-  // Marks follow the text: lines the person later changes or deletes are no longer marked.
-  const edited = (await f.bound.invoke(a.saveNote, { id: note.id, read_revision: titled.revision, read_body: titled.body, body: "前言\n" + titled.body.replace("- 订大会议室\n", "") })).note;
-  assert.equal(edited.body, "前言\n# 要点（周一）\n\n- 另起一行\n- 订小会议室\n- 带投影");
-  assert.deepEqual(edited.body_marks, [], "the marked run lost a line, so it is no longer the other side's text");
-  assert.equal(edited.other_title, "周一例会", "a save that leaves the title keeps the other one shown");
-  // No read revision is an intended whole replacement: written as given, no merge.
-  const whole = (await f.bound.invoke(a.saveNote, { id: note.id, title: "周一", body: "改过" })).note;
-  assert.deepEqual([whole.title, whole.other_title, whole.body, whole.body_marks], ["周一", null, "改过", []]);
-  const { restore } = await f.bound.invoke(a.deleteNote, { id: note.id });
-  await assert.rejects(f.bound.invoke(a.note, { id: note.id }), { code: "jelly.not_found" });
-  // A stale whole save of a note deleted elsewhere does not create it again.
-  await assert.rejects(f.bound.invoke(a.saveNote, { id: note.id, read_revision: 2, body: "删了还写" }), { code: "jelly.not_found" });
-  await f.bound.invoke(a.restore, { rows: restore });
-  assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "改过");
-});
-
-test("decision 91: a note handed in or saved keeps its title and body whole, and an untitled note is named by its whole first line", async t => {
-  const { home, caller, bound } = fixture(t);
-  const db = openJellyStore(home, "a");
-  try {
-    const handlers = createJellyActionHandlers({ read: db.read, write: async run => db.write(run) }, { invalidate() {} });
-    const run = (action: ActionReference, input: unknown) => handlers.find(entry => entry.capability_id === action.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
-    // Far past the old 500 / 200000 cuts, in emoji (two UTF-16 units each) and over several lines.
-    const title = "交接标题 " + "😀".repeat(1_000), body = "第一行\n" + "😀".repeat(210_000) + "\n尾";
-    await run(jellyContentActions.receive, { request_id: "long-delivery", title, body });
-    const [received] = db.read(store => store.notes());
-    assert.ok(received);
-    assert.equal(received.title, title, "the handed title is stored whole");
-    assert.equal(received.body, body, "the handed body is stored whole");
-    const saved = (await bound.invoke(a.saveNote, { title, body })).note;
-    assert.deepEqual([saved.title === title, saved.body === body], [true, true], "a save keeps both whole");
-    const firstLine = "# 标题 " + "长".repeat(300);
-    const untitled = (await bound.invoke(a.saveNote, { title: "", body: firstLine + "\n正文" })).note;
-    assert.equal((await run(jellyContentActions.read, { item_id: untitled.id }) as { title: string }).title, firstLine, "the whole first line, as written");
-  } finally { db.close(); }
 });
 
 test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { timeout: 90_000 }, async t => {
@@ -698,13 +566,8 @@ test("B112-01 editing a recurring series from an exception only propagates field
   assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
 });
 
-test("published notes and calendar entries are independent, including a series with a private override", async t => {
+test("published calendar entries are independent, including a series with a private override", async t => {
   const { personal, project, publish, me } = await publishingProject(t, jellyManifest);
-  const { note } = await personal.invoke(a.saveNote, { title: "Trip", day: "2026-09-07", body: "**train**" });
-  const copy = await (await publish("jelly_note", note.id)).save();
-  assert.equal((await project.invoke(a.note, { id: copy })).note.body, "**train**");
-  await project.invoke(a.saveNote, { id: copy, title: "Schedule", body: "new" });
-  assert.equal((await personal.invoke(a.note, { id: note.id })).note.title, "Trip");
   const { category } = await personal.invoke(a.saveCategory, { name: "Home", color: "#3366CC" });
   const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
   const { item } = await personal.invoke(a.createItem, { item: event });
@@ -845,7 +708,7 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   assert.equal(quickInput.disabled, false);
 });
 
-test("P1-67 Jelly localized patching preserves search/note DOM, IME composition, undo stack and scrollTop, and wires saveOnDraftFlush", async () => {
+test("P1-67 Jelly localized patching preserves the search and quick-add DOM, IME composition and focus", async () => {
   const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link", "path", "circle", "line", "rect", "polyline", "polygon"]);
   const decodeHtml = (raw: string) =>
     raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
@@ -1138,15 +1001,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   };
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const notes = [
-    { id: "n1", title: "会议纪要", day: today, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "会议纪要\n内容一", body_marks: [], other_title: null },
-    { id: "n2", title: "周报", day: null, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "周报\n内容二", body_marks: [], other_title: null },
-  ];
-  const noteQueries: Array<string | undefined> = [];
-  const noteSaves: Array<{ id?: string; body: string; day: string | null; title?: unknown; read_title?: unknown }> = [];
   const createdItems: string[] = [];
-  let failSave = false;
-  let mergeNextSave: string | null = null;
   let refreshListener: ((event: unknown) => Promise<void> | void) | null = null;
   const failures = fakeFailureView();
   const host = {
@@ -1165,50 +1020,6 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
               ],
               next_cursor: null,
             };
-          case "jelly.note.days":
-            return { items: notes.filter(n => n.day).map(n => n.day!), next_cursor: null };
-          case "jelly.note.list": {
-            const q = input.query as string | undefined;
-            const day = input.day as string | null | undefined;
-            if (day === undefined) noteQueries.push(q);
-            const needle = (q ?? "").trim().toLowerCase();
-            const items = notes
-              .filter(n => (day === undefined || n.day === day) && (!needle || n.title.toLowerCase().includes(needle) || n.body.toLowerCase().includes(needle)))
-              .map(n => ({ id: n.id, name: n.title, title: n.title, day: n.day, revision: n.revision, updated_at: n.updated_at, excerpt: n.body }));
-            return { items, next_cursor: null };
-          }
-          case "jelly.note.get": {
-            const found = notes.find(n => n.id === input.id);
-            if (!found) throw Object.assign(new Error("not found"), { code: "jelly.not_found", status: 404 });
-            return { note: structuredClone(found) };
-          }
-          case "jelly.note.save": {
-            const body = String(input.body ?? "");
-            noteSaves.push({ id: input.id as string | undefined, body, title: input.title, read_title: input.read_title, day: (input.day as string | null) ?? null });
-            if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
-            const merged = mergeNextSave ?? body;
-            mergeNextSave = null;
-            if (input.id) {
-              const existing = notes.find(n => n.id === input.id)!;
-              existing.body = merged;
-              if (typeof input.title === "string") existing.title = input.title;
-              existing.day = (input.day as string | null) ?? null;
-              existing.revision += 1;
-              return { note: structuredClone(existing) };
-            }
-            const created = {
-              id: `n-${notes.length + 1}`,
-              title: String(input.title ?? ""),
-              day: (input.day as string | null) ?? null,
-              revision: 1,
-              updated_at: `${today}T02:00:00.000Z`,
-              body: merged,
-              body_marks: [],
-              other_title: null,
-            };
-            notes.unshift(created);
-            return { note: structuredClone(created) };
-          }
           case "jelly.item.create": {
             const title = String((input.item as { title: string }).title);
             createdItems.push(title);
@@ -1278,29 +1089,17 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.ok(view.innerHTML.includes("评审会"));
   assert.ok(!view.innerHTML.includes("Buy milk"));
 
-  // 2. Day note autosave + onRefresh preserves both day-note textarea and quick-add input.
+  // 2. A refresh keeps what is being typed in the quick-add line, and where.
   const quickEl = view.querySelector("[data-jelly-quick]")!;
-  const dayArea = view.querySelector("[data-jelly-day-note] [data-jelly-note-body]")!;
-  dayArea.focus();
-  dayArea.focusCalls = 0;
-  dayArea.selectionCalls = 0;
-  dayArea.valueWrites = 0;
-  dayArea.scrollTop = 42;
-  dayArea.selectionStart = 4;
-  dayArea.selectionEnd = 4;
-  dayArea.setUserValue("日程备注");
-  dayArea.dispatch("input");
-  advanceTimers(800);
-  await waitIdle();
-  assert.equal(noteSaves.at(-1)?.body, "日程备注");
+  quickEl.focus();
+  quickEl.focusCalls = 0;
+  quickEl.valueWrites = 0;
+  quickEl.setUserValue("带上展板");
+  quickEl.dispatch("input");
   await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
   await waitIdle();
-  assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);
   assert.strictEqual(view.querySelector("[data-jelly-quick]"), quickEl);
-  assert.equal(dayArea.valueWrites, 0);
-  assert.equal(dayArea.scrollTop, 42);
-  assert.equal(dayArea.focusCalls, 0);
-  assert.equal(dayArea.selectionCalls, 0);
+  assert.deepEqual([quickEl.value, quickEl.focusCalls, quickEl.valueWrites], ["带上展板", 0, 0]);
 
   // 3. quickAdd ignores WebKit candidate-confirming Enter within 500ms after compositionend.
   quickEl.setUserValue("开会");
@@ -1312,128 +1111,6 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(quickEl.dispatch("keydown", { key: "Enter", isComposing: false, keyCode: 13, timeStamp: fakeNow + 600 }), true);
   await waitIdle();
   assert.deepEqual(createdItems, ["开会"]);
-
-  // 4. Notes search IME + scrollTop preservation.
-  view.querySelector('[data-jelly-tab="notes"]')!.dispatch("click");
-  await waitIdle();
-  noteQueries.length = 0;
-  const nlist = view.querySelector(".jelly-nlist")!;
-  nlist.scrollTop = 180;
-  const noteSearch = view.querySelector("[data-jelly-note-search]")!;
-  noteSearch.focus();
-  noteSearch.focusCalls = 0;
-  noteSearch.valueWrites = 0;
-  noteSearch.dispatch("compositionstart");
-  noteSearch.setUserValue("hui");
-  noteSearch.dispatch("input", { isComposing: true });
-  await waitIdle();
-  assert.deepEqual(noteQueries, [], "mid-composition note search must not query");
-  noteSearch.setUserValue("会议");
-  noteSearch.dispatch("compositionend");
-  await waitIdle();
-  assert.deepEqual(noteQueries, ["会议"]);
-  assert.strictEqual(view.querySelector("[data-jelly-note-search]"), noteSearch);
-  assert.strictEqual(view.querySelector(".jelly-nlist"), nlist);
-  assert.equal(nlist.scrollTop, 180);
-  assert.equal(noteSearch.focusCalls, 0);
-  assert.equal(noteSearch.valueWrites, 0);
-
-  // Clear search and open new note; verify first autosave + onRefresh preserve textarea node, undo stack, selection & scrollTop.
-  noteSearch.setUserValue("");
-  noteSearch.dispatch("input");
-  await waitIdle();
-  view.querySelector('[data-jelly-act="new-note"]')!.dispatch("click");
-  await waitIdle();
-  const noteArea = view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]")!;
-  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
-  noteArea.focus();
-  noteArea.focusCalls = 0;
-  noteArea.selectionCalls = 0;
-  noteArea.valueWrites = 0;
-  noteArea.scrollTop = 95;
-  noteArea.selectionStart = 2;
-  noteArea.selectionEnd = 2;
-  noteSaves.length = 0;
-  noteArea.dispatch("compositionstart");
-  noteArea.setUserValue("ni");
-  noteArea.dispatch("input", { isComposing: true });
-  advanceTimers(1000);
-  await waitIdle();
-  assert.equal(noteSaves.length, 0, "autosave must wait until IME composition ends");
-  noteArea.setUserValue("你好");
-  noteArea.dispatch("compositionend");
-  advanceTimers(800);
-  await waitIdle();
-  assert.equal(noteSaves.length, 1);
-  assert.equal(noteSaves[0]?.body, "你好");
-  assert.ok(view.querySelector('[data-jelly-act="delete-note"]'), "delete button appears in toolbar after first save");
-  await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
-  await waitIdle();
-  assert.strictEqual(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]"), noteArea);
-  assert.equal(noteArea.isConnected, true);
-  assert.equal(noteArea.valueWrites, 0);
-  assert.equal(noteArea.scrollTop, 95);
-  assert.equal(noteArea.selectionStart, 2);
-  assert.equal(noteArea.selectionEnd, 2);
-  assert.equal(noteArea.focusCalls, 0);
-  assert.equal(noteArea.selectionCalls, 0);
-  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "saved");
-
-  // The title is a separate draft. Only an explicit rename sends the title and its read value.
-  const noteTitle = view.querySelector("[data-jelly-notes-editor] [data-jelly-note-title]")!;
-  noteTitle.dispatch("compositionstart");
-  noteTitle.setUserValue("bu");
-  noteTitle.dispatch("input", { isComposing: true });
-  advanceTimers(1000);
-  await waitIdle();
-  assert.equal(noteSaves.length, 1);
-  noteTitle.setUserValue("布展记录");
-  noteTitle.dispatch("compositionend");
-  advanceTimers(800);
-  await waitIdle();
-  assert.equal(noteSaves.at(-1)?.title, "布展记录");
-  assert.equal(noteSaves.at(-1)?.read_title, "");
-  assert.equal(noteSaves.at(-1)?.body, "你好");
-  assert.equal(noteArea.valueWrites, 0);
-
-  // 5. Merged server body must not overwrite textarea while IME composition is active.
-  mergeNextSave = "你好\n远程合并";
-  noteArea.setUserValue("你好世界");
-  noteArea.dispatch("input");
-  noteArea.dispatch("compositionstart");
-  advanceTimers(800);
-  await waitIdle();
-  assert.equal(noteArea.valueWrites, 0, "merged response must defer rewriting textarea during IME composition");
-  noteArea.dispatch("compositionend");
-
-  // 6. saveOnDraftFlush immediately saves within debounce window and strips data-draft-kept on failure.
-  noteSaves.length = 0;
-  noteArea.setUserValue("切语言前草稿");
-  noteArea.dispatch("input");
-  const flushWait: Promise<unknown>[] = [];
-  doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => flushWait.push(p) } }));
-  assert.equal(flushWait.length, 1);
-  await Promise.all(flushWait);
-  assert.equal(noteSaves.at(-1)?.body, "切语言前草稿");
-  assert.equal(noteSaves.at(-1)?.title, undefined);
-  assert.equal(noteSaves.at(-1)?.read_title, undefined);
-  assert.equal(noteTitle.value, "布展记录");
-  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
-
-  failSave = true;
-  noteArea.setUserValue("会失败的草稿");
-  noteArea.dispatch("input");
-  const failWait: Promise<unknown>[] = [];
-  doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => failWait.push(p) } }));
-  await Promise.all(failWait);
-  assert.equal(noteArea.hasAttribute("data-draft-kept"), false, "failed draft save strips data-draft-kept");
-  assert.equal(noteTitle.hasAttribute("data-draft-kept"), false);
-  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "failed");
-
-  failSave = false;
-  noteArea.setUserValue("恢复保存");
-  noteArea.dispatch("input");
-  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
 });
 
 test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers refresh inside work.inTurn until all queued toggles settle", async () => {
@@ -1492,7 +1169,6 @@ test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers ref
           next_cursor: null,
         };
       }
-      if (ref.capability_id === "jelly.note.days" || ref.capability_id === "jelly.note.list") return { items: [], next_cursor: null };
       if (ref.capability_id === "jelly.item.update") {
         const id = String(input.id);
         const completed = Boolean((input.patch as { completed?: boolean }).completed);
@@ -1641,7 +1317,7 @@ test("122-2 the calendar tells the line what is not over yet and starts inside t
 test("P2-9 Jelly UI: molis-work:select-item guards unsaved entry draft modal and closes categories modal before switching", async t => {
   const f = fixture(t);
   const { item: created } = await f.bound.invoke(a.createItem, { item: { title: "原有日程", start_date: "2026-09-20", start_time: 540, end_time: 600 } });
-  const { note: savedNote } = await f.bound.invoke(a.saveNote, { title: "切换目标笔记", body: "目标正文" });
+  const { item: target } = await f.bound.invoke(a.createItem, { item: { title: "切换目标日程", start_date: "2026-09-21", notes: "目标正文" } });
   const actionById = new Map(Object.values(a).map(def => [def.capability_id, def]));
 
   const listeners = new Map<string, Array<(event: unknown) => void>>();
@@ -1745,26 +1421,22 @@ test("P2-9 Jelly UI: molis-work:select-item guards unsaved entry draft modal and
   fields.get("title")!.value = "未保存的日程标题";
 
   // Quiet select-item must not prompt or close the draft modal.
-  await selectItem({ itemId: savedNote.id, quiet: true });
+  await selectItem({ itemId: target.id, quiet: true });
   assert.equal(confirmCount, 0);
   assert.equal(panelDialog.open, true);
 
-  // Explicit select-item (itemId or directory) prompts via confirmBox; cancelling preserves the unsaved entry modal.
-  await selectItem({ itemId: savedNote.id });
+  // Explicit select-item prompts via confirmBox; cancelling preserves the unsaved entry modal.
+  await selectItem({ itemId: target.id });
   assert.equal(confirmCount, 1);
   assert.equal(panelDialog.open, true, "cancelling confirm keeps unsaved entry modal open");
-  assert.equal(drawn.get("note")?.includes("目标正文") ?? false, false);
+  assert.equal(drawn.get("panel")?.includes("目标正文") ?? false, false);
 
-  await selectItem({ directory: { search: "目标" } });
-  assert.equal(confirmCount, 2);
-  assert.equal(panelDialog.open, true, "cancelling confirm on directory switch keeps entry modal open");
-
-  // Confirming closes the entry modal and opens the target note.
+  // Confirming closes the new entry and opens the one asked for.
   confirmAnswer = true;
-  await selectItem({ itemId: savedNote.id });
-  assert.equal(confirmCount, 3);
-  assert.equal(panelDialog.open, false);
-  assert.equal(drawn.get("note")?.includes("目标正文"), true);
+  await selectItem({ itemId: target.id });
+  assert.equal(confirmCount, 2);
+  assert.equal(panelDialog.open, true);
+  assert.equal(drawn.get("panel")?.includes("目标正文"), true);
 
   // 2. Open categories modal, then select-item closes categories modal cleanly before switching to item.
   clickView("[data-jelly-act]", { jellyAct: "categories" });
@@ -1798,15 +1470,4 @@ test("S-agent-undo an edit or a creation is taken back whole from its receipt, t
   const category = await bound.invoke(a.saveCategory, { name: "写作" });
   await bound.invoke(a.updateItem, { id: item.id, patch: { category_id: category.category.id } });
   await assert.rejects(bound.invoke(a.revert, { changes: category.undo }), conflict, "an entry was filed under it");
-
-  const note = await bound.invoke(a.saveNote, { title: "一", body: "原文" }), edited = await bound.invoke(a.saveNote, { id: note.note.id, body: "改过" });
-  await bound.invoke(a.revert, { changes: edited.undo });
-  assert.equal((await bound.invoke(a.note, { id: note.note.id })).note.body, "原文");
-  await bound.invoke(a.revert, { changes: note.undo });
-  await assert.rejects(bound.invoke(a.note, { id: note.note.id }), { code: "jelly.not_found" });
-
-  const kept = await bound.invoke(jellyContentActions.receive, { title: "交来的", body: "一", request_id: "undo-1" }), taken = await bound.invoke(jellyContentActions.receive, { title: "交来的", body: "二", request_id: "undo-2" });
-  await bound.invoke(a.saveNote, { id: kept.subject.id, body: "接着写" });
-  await assert.rejects(bound.invoke(a.discardReceived, { id: kept.subject.id }), conflict);
-  assert.deepEqual(await bound.invoke(a.discardReceived, { id: taken.subject.id }), { ok: true });
 });

@@ -38,6 +38,7 @@ const HELD_UP = {
 
 export interface FollowUpRecords {
   list(actorId: string, workId?: string): AssistantFollowUp[];
+  get(actorId: string, followupId: string): AssistantFollowUp | undefined;
   /** With `expected`, a running callback updates the row it read and never inserts a removed or changed standing request. */
   save(actorId: string, followUp: AssistantFollowUp, expected?: AssistantFollowUp): boolean;
   /** Out of every list at once; kept for `REMOVED_KEPT_MS` so it can be taken back (`removed`). */
@@ -55,7 +56,12 @@ export function createFollowUpRecords(db: DatabaseSync, changed: (workId: string
     const row = db.prepare("SELECT body FROM assistant_followups WHERE actor_id=? AND followup_id=?").get(actorId, followupId);
     return row && JSON.parse(String(row.body)) as Row;
   };
+  const get = (actorId: string, followupId: string) => {
+    const row = read(actorId, followupId);
+    return row?.removed_at ? undefined : row;
+  };
   return {
+    get,
     list(actorId: string, workId?: string): AssistantFollowUp[] {
       const rows = workId ? db.prepare("SELECT body FROM assistant_followups WHERE actor_id=? AND work_id=?").all(actorId, workId)
         : db.prepare("SELECT body FROM assistant_followups WHERE actor_id=?").all(actorId);
@@ -73,8 +79,8 @@ export function createFollowUpRecords(db: DatabaseSync, changed: (workId: string
     },
 
     remove(actorId: string, followupId: string, at: string): boolean {
-      const row = read(actorId, followupId);
-      if (!row || row.removed_at) return false;
+      const row = get(actorId, followupId);
+      if (!row) return false;
       return Number(db.prepare("UPDATE assistant_followups SET body=? WHERE actor_id=? AND followup_id=?").run(JSON.stringify({ ...row, removed_at: at }), actorId, followupId).changes) > 0;
     },
     removed(actorId: string, followupId: string): AssistantFollowUp | undefined {
@@ -149,6 +155,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 
   constructor(private readonly ports: AssistantFollowUpPorts<W>) {}
 
+  #get(id: string): AssistantFollowUp | undefined { return this.ports.records.get(this.ports.actorId, id); }
   list(workId?: string): AssistantFollowUp[] { return this.ports.records.list(this.ports.actorId, workId); }
 
   /** As the person and an Agent read them: the time each really comes next, which a pause of the whole project moves on in the registry alone. */
@@ -226,7 +233,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 
   /** `next_at`: only while that is still its next time, so one that has run since is not taken for the one just set. */
   async remove(followupId: string, next_at?: string): Promise<boolean> {
-    const followUp = this.list().find(item => item.followup_id === followupId);
+    const followUp = this.#get(followupId);
     if (next_at !== undefined && followUp?.next_at !== next_at) throw changedSince();
     if (followUp) this.#drop(followUp);
     return this.ports.records.remove(this.ports.actorId, followupId, this.ports.now().toISOString());
@@ -282,7 +289,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       catch (error) { this.#unreadableWorks.failed(followUp.followup_id, error, { followup_id: followUp.followup_id }); continue; }
       if (!work) continue;
       if (now - Date.parse(followUp.next_at!) > RUN_MISSED_GRACE_MS && this.ports.due.missedAt(work.scope.project_id, followUp.followup_id, followUp.next_at!)) this.#miss(followUp, work, followUp.next_at!);
-      const current = this.list().find(item => item.followup_id === followUp.followup_id);
+      const current = this.#get(followUp.followup_id);
       if (current?.enabled && current.next_at) this.#keep(current, work);
     }
     return detach;
@@ -291,9 +298,10 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   /** Times the registry passed over: each follow-up is told once, by the last time it missed. */
   #missed(entries: readonly DueExpiredRecord[]): void {
     for (const [id, entry] of new Map(entries.map(item => [item.entry_key, item]))) {
-      const followUp = this.list().find(item => item.followup_id === id && item.enabled);
-      const work = followUp && whenThere(() => this.ports.work(followUp.work_id));
-      if (followUp && work) this.#miss(followUp, work, entry.due_at);
+      const followUp = this.#get(id);
+      if (!followUp?.enabled) continue;
+      const work = whenThere(() => this.ports.work(followUp.work_id));
+      if (work) this.#miss(followUp, work, entry.due_at);
     }
   }
 
@@ -317,25 +325,14 @@ export class AssistantFollowUps<W extends FollowUpWork> {
       last: { due_at: due, at: now.toISOString(), outcome, ...(detail ? { detail } : {}) } }, followUp);
   }
 
-  #isCurrent(expected: AssistantFollowUp): boolean {
-    return isDeepStrictEqual(this.list().find(item => item.followup_id === expected.followup_id), expected);
-  }
-
-  /** One time of one follow-up came. An entry for one since removed or stopped does nothing. */
-  async #due(entry: DueEntryRecord): Promise<void> {
-    const followUp = this.list().find(item => item.followup_id === entry.entry_key);
-    if (followUp?.enabled) await this.#run(followUp, entry.due_at);
-    else this.ports.due.cancel(entry.partition_id, entry.entry_key);
-  }
-
   /**
    * A time came: one round starts (its request id is the due time, so it cannot start twice). While the work is busy, or its state cannot be
    * read, the registry keeps the time and tries again for as long as it gives a late one (`RUN_MISSED_GRACE_MS`); passed over after that, or
    * not to be started at all, the person is told. The standing request is read again across every await: deletion stops future work and its final write.
    */
-  async #run(followUp: AssistantFollowUp, due: string): Promise<void> {
-    const { ports } = this;
-    if (!this.#isCurrent(followUp)) return;
+  async #due(entry: DueEntryRecord): Promise<void> {
+    const { ports } = this, followUp = this.#get(entry.entry_key), due = entry.due_at;
+    if (!followUp?.enabled) { ports.due.cancel(entry.partition_id, entry.entry_key); return; }
     const waits = (why: keyof typeof HELD_UP): never => {
       const words = assistantWords(HELD_UP[why]);
       this.#heldUp.set(followUp.followup_id, words);
@@ -351,7 +348,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     // The Host is letting go of its works (it is stopping): the registry keeps this time for the next start.
     if (work && !work.archived && ports.holdWork && !held) throw assistantErrors.state("Work cannot be held now", { key: "common.error.unavailable" });
     const current = () => {
-      try { held?.assertCurrent(); return this.#isCurrent(followUp); }
+      try { held?.assertCurrent(); return isDeepStrictEqual(this.#get(followUp.followup_id), followUp); }
       catch { return false; }
     };
     try {

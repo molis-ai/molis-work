@@ -3,7 +3,7 @@ import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, Agen
 import { renderMenu, renderMenuItem } from "./feedback.js";
 import { isCraftStill, motionCurve, motionDuration } from "../browser/floating-and-ime.js";
 import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
-import { renderEndList } from "./reading.js";
+import { briefCommand, renderEndList } from "./reading.js";
 import { icon, renderButton } from "./state-ring.js";
 import { format, t } from "#ui-text";
 
@@ -331,7 +331,7 @@ export function renderStepWork(options: { readonly title: string; readonly who: 
   const rest = failure ? `<p role="status">${escapeHtml(failure)} ${renderButton({ label: t.text("common.board.work.again"), variant: "link", size: "sm", attrs: { "data-step-work-again": "" } })}</p>`
     : work?.unreadable ? `<p role="status">${escapeHtml(t.text("common.board.work.unreadable", { count: work.unreadable }))}</p>` : "";
   const none = work && !work.elsewhere && !work.unreadable && !changed && !ran ? `<p>${escapeHtml(t.text("common.board.work.none"))}</p>` : "";
-  const warn = work?.ended === "succeeded" && left.length ? `<p class="mw-step-work__warn">${escapeHtml(t.text("common.board.work.done-but", { commands: format.list.text(left.map(one => one.command)) }))}</p>` : "";
+  const warn = work?.ended === "succeeded" && left.length ? `<p class="mw-step-work__warn">${escapeHtml(t.text("common.board.work.done-but", { commands: format.list.text(left.map(one => briefCommand(one.command))) }))}</p>` : "";
   return `<section class="mw-step-work" aria-label="${escapeHtml(t.text("common.board.work.label"))}"><header><h2>${escapeHtml(title)}</h2><span>${escapeHtml(who)}</span></header>${acceptance ? `<p class="mw-step-work__goal">${escapeHtml(acceptance)}</p>` : ""}${warn}`
     + `<dl>${row(t.text("common.board.work.files"), changed)}${row(t.text("common.board.work.commands"), ran)}${row(t.text("common.board.work.did"), none + there + rest)}${row(t.text("common.board.work.said"), work?.said ? `<p class="mw-step-work__said">${escapeHtml(work.said)}</p>` : "")}${row(t.text("common.board.work.yours"), verdict ?? "")}</dl></section>`;
 }

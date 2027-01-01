@@ -1,5 +1,5 @@
 import { editedPaths, isTerminalAgentPhase, standingCheckRuns, type AgentCheckRun, type AgentRoundChecks, type CommandCheck, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { briefCommand, checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * What a round's commands and the person's own checks came to (`roundChecks`), in words: the page under the answer and the saved report say the same.
@@ -54,8 +54,8 @@ export function ownCheckLines({ own, broke, clear }: Pick<RoundChecks, "own" | "
       meta: [clear ? names(fresh) : "", loosened].filter(Boolean).join(" · "), checks: fresh, ...(loosened ? { loosened } : {}) }] : [])];
 }
 
-/** A command that did not pass, as what is left of a round says it. One that had failed before the round changed anything is none of it. */
-export const failedName = ({ command }: Pick<CommandCheck, "command">): string => uiText.text("coding.outcome.failed", { name: command || uiText.text("coding.round.command") });
+/** A command that did not pass, as what is left of a round says it; `whole` for the model. One that had failed before the round changed anything is none of it. */
+export const failedName = ({ command }: Pick<CommandCheck, "command">, whole = false): string => uiText.text("coding.outcome.failed", { name: (whole ? command : briefCommand(command)) || uiText.text("coding.round.command") });
 
 /** Where what a sub-task ran came to nothing good is said with whose it was. */
 export const helperFacts = ({ end, stale }: Pick<HelperCommand, "end" | "stale">): string => [uiText.text("coding.outcome.helper-ran"), ...(end === 0 ? [] : [endWords(end)]), ...(stale ? [uiText.text("coding.checks.stale")] : [])].join(" · ");
@@ -66,7 +66,7 @@ export const helperFacts = ({ end, stale }: Pick<HelperCommand, "end" | "stale">
  */
 export function fixWords(checks: Pick<RoundChecks, "failed" | "own">, runs: readonly AgentCheckRun[], helpers: readonly HelperCommand[] = []): string | undefined {
   const own = checks.own.filter(one => one.state === "failed"), standing = standingCheckRuns(runs, "after-changes");
-  const names = [...[...checks.failed, ...helpers.filter(one => one.end !== 0)].filter(one => !one.failed_before).map(failedName), ...own.map(one => foundErrors(one.run)?.name ?? ownCheckName(one))];
+  const names = [...[...checks.failed, ...helpers.filter(one => one.end !== 0)].filter(one => !one.failed_before).map(one => failedName(one, true)), ...own.map(one => foundErrors(one.run)?.name ?? ownCheckName(one))];
   const said = own.flatMap(one => [...new Set((standing.get(one.check_id) ?? []).flatMap(run => run.state === "failed" && run.output?.trim() ? [run.output.trim()] : []))]);
   return names.length ? [uiText.text("coding.outcome.fix-prompt", { what: format.list.text(names) }), ...said].join("\n\n") : undefined;
 }

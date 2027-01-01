@@ -20,14 +20,13 @@ const STACKED = (row: string): string => `
  */
 export const DONE_LIST_STYLES = `
   .mw-did, .mw-did > li { margin: 0; padding: 0; list-style: none; }
-  .mw-did { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
-  .mw-did > li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
-  .mw-did__row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: baseline; gap: 0 24px; box-sizing: border-box; min-width: 0; min-height: 28px; margin: 0; padding: 4px 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; }
+  .mw-did { min-width: 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+  .mw-did__row { display: flex; align-items: baseline; gap: 0 24px; box-sizing: border-box; width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 4px 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; }
   .mw-did__what { min-width: 0; overflow-wrap: anywhere; }
   .mw-did__what > b { color: var(--ink); font-weight: 400; }
   .mw-did__what[data-code] > b { font: 12px/20px var(--font-mono, ui-monospace, monospace); }
   .mw-did__what > small { margin-inline-start: 10px; font-size: 12px; }
-  .mw-did__value { font-size: 12px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mw-did__value { flex: none; margin-inline-start: auto; font-size: 12px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .mw-did__value[data-failed] { color: var(--red); }
   button.mw-did__row { cursor: pointer; }
   button.mw-did__row:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
@@ -35,7 +34,6 @@ export const DONE_LIST_STYLES = `
   button.mw-did__row:is(:hover, [aria-expanded="true"]) b { text-decoration-color: var(--line-strong); }
   .mw-did__behind { min-width: 0; padding: 2px 0 12px; }
   .mw-did__behind[hidden] { display: none; }
-  .mw-did > li > .mw-did__behind { grid-column: 1 / -1; }
   .mw-did__behind > .mw-process__tail { margin: 0; padding: 2px 0 2px 16px; border-inline-start: 1px solid var(--line-strong); color: var(--ink-soft); font: 12px/1.7 var(--font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 0; background: none; }
   @media (pointer: coarse) { button.mw-did__row { min-height: 44px; align-items: center; } button.mw-did__row b { text-decoration-color: var(--line-strong); } }
   @media (prefers-reduced-motion: no-preference) {

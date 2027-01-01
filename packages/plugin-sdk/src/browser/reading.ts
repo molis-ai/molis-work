@@ -179,7 +179,8 @@ export function bindReadingChanges(root: HTMLElement, changes?: ReadingChanges):
 export function putRecord(place: HTMLElement, html: string, of: string): void {
   const open = new Set(Array.from(place.querySelectorAll<HTMLElement>("[data-made-changes][aria-expanded=true]"), button => button.dataset.madeChanges)), fresh = place.dataset.recordOf !== of;
   const held = place.contains(document.activeElement) ? document.activeElement : null;
-  place.dataset.recordOf = of;
+  // Nothing drawn yet: what comes first is still to be opened with it.
+  if (html) place.dataset.recordOf = of;
   place.innerHTML = html;
   if (held && !fresh) Array.from(place.querySelectorAll<HTMLElement>(CONTROL)).find(control => control.className === held.className && control.textContent === held.textContent)?.focus({ preventScroll: true });
   for (const button of place.querySelectorAll<HTMLElement>("[data-made-changes]")) if (fresh ? button.dataset.opensAlong !== undefined : open.has(button.dataset.madeChanges)) button.click();

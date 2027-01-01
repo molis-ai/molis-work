@@ -269,6 +269,8 @@ test("a step's record says what it is, who did it, what changed, how each comman
   assert.doesNotMatch(bare({ files: work.files }), /<button/, "no way in where the page has no comparison");
   assert.match(bare(), /未修改文件，也未运行命令。/);
   assert.doesNotMatch(bare({ commands: [{ command: "grep x", end: 1 }], ended: "succeeded" }), /它说做完了|data-failed/, "a look around that found nothing is no failure");
+  const long = `node ${"x".repeat(200)}`, left = bare({ ended: "succeeded", commands: [{ command: long, end: 1, unpassed: true }] });
+  assert.match(left, /它说做完了，但 node x+… 没过。/); assert.ok(left.includes("x".repeat(200)), "the row has it whole");
   // Whose each is, is said where it was not all one's.
   const helped = [{ path: "b.ts", added_lines: 1, removed_lines: 0, helper: true }];
   assert.match(bare({ files: [...work.files, ...helped] }), /b\.ts<\/b><small>子任务写的/);

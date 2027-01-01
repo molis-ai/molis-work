@@ -486,6 +486,9 @@ test("what is left is handed to the AI by one press, in the words the page has f
   assert.deepEqual([left, act], [["pnpm test signup 没过 退出码 1", "「类型检查」没过 退出码 2"], ["让它接着修"]]);
   assert.ok(said.includes("pnpm lint 改之前就没过")); assert.match(html, /a\.ts:3 &lt;wrong&gt;/);
   assert.equal(html.match(/data-coding-fix-run/g)?.length, 1);
+  // A long command is named in few words where it is read at a glance, and whole where the AI is told.
+  const long = ended([wrote("w"), command("t", `node -e '${"x".repeat(200)}'`, 1)]), [name] = ending(long).left;
+  assert.ok(name!.length < 100 && name!.includes("… 没过")); assert.ok(fix(long)!.includes("x".repeat(200)));
   // Only the newest round that can be gone on from asks for it; where the round itself can be gone on with, that is the one press.
   for (const context of [{ goesOn: false }, { passive: true, goesOn: false }]) assert.deepEqual(ending(run, context).act, []);
   assert.deepEqual(ending({ ...run, phase: "stopped", stop_category: "stopped" } as RunView).act, []);

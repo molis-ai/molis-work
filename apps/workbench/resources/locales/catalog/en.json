@@ -1546,6 +1546,7 @@
     "workbench.catalog-reading.title": "Conversation reading components",
     "workbench.catalog-reading.specimen-process": "Process line: running, waiting for approval, expanded after finish (declined actions aren’t marked red)",
     "workbench.catalog-reading.specimen-made": "Output list: created, updated, view changes, deleted; line counts; checks",
+    "workbench.catalog-reading.specimen-turn-end": "End of a turn: one line when all is well; what is left comes first, with one button",
     "workbench.catalog-reading.specimen-unsettled": "Unconfirmed outcome bar: unknown, checking, confirmed executed, confirmed not executed",
     "workbench.catalog-reading.specimen-materials": "Materials list: created here, attached by you (same name, two versions), linked only",
     "workbench.catalog-reading.live": "Running unit tests",

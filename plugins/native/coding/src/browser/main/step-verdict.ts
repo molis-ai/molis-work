@@ -22,14 +22,16 @@ function judged(page: Page, task: AgentBoardTask, work: ReadStep): boolean {
 
 /** The person's own line at the end of a step's record: what they said of it, and what they can say. Empty while there is nothing to judge. */
 export function verdictHtml(page: Page, task: AgentBoardTask, work: ReadStep): string {
-  const { verdict } = work, press = (label: string, act: string, variant: "secondary" | "ghost" = "ghost") => renderButton({ label, variant, size: "sm", attrs: { "data-step-verdict": act } });
-  const said = (mark: string, words: string, more = "") => `<div class="coding-step-verdict">${mark}<span>${escapeHtml(words)}</span>${more}</div>`;
-  if (verdict?.status === "accepted") return said(renderStateRing({ state: "done", size: 14 }), uiText.text("coding.verdict.accepted"), judged(page, task, work) ? press(uiText.text("coding.verdict.take-back"), "none") : "");
-  const handed = !verdict ? "" : (verdict.notes ? `<p class="coding-step-verdict__notes">${escapeHtml(verdict.notes)}</p>` : "") + said("", uiText.text("coding.verdict.handed"));
-  if (!judged(page, task, work)) return handed;
-  if (page.s.stepSaying === task.id) return handed + renderLineField({ value: "", label: uiText.text("coding.verdict.say"), ok: uiText.text("coding.verdict.send"), attrs: { "data-step-say": "" } });
+  const { verdict } = work, open = judged(page, task, work), press = (key: string, act: string, variant: "secondary" | "ghost" = "ghost") => renderButton({ label: uiText.text(key), variant, size: "sm", attrs: { "data-step-verdict": act } });
+  const line = (html: string) => html ? `<div class="coding-step-verdict">${html}</div>` : "", words = (key: string) => `<span>${escapeHtml(uiText.text(key))}</span>`;
+  if (verdict?.status === "accepted") return line(renderStateRing({ state: "done", size: 14 }) + words("coding.verdict.accepted") + (open ? press("coding.verdict.take-back", "none") : ""));
+  const notes = verdict?.notes ? `<p class="coding-step-verdict__notes">${escapeHtml(verdict.notes)}</p>` : "";
+  if (open && page.s.stepSaying === task.id) return notes + renderLineField({ value: "", label: uiText.text("coding.verdict.say"), ok: uiText.text("coding.verdict.send"), attrs: { "data-step-say": "" } });
   const done = work.ended === "succeeded", left = !done || work.commands.some(one => one.unpassed);
-  return handed + `<div class="coding-step-verdict">${left ? press(uiText.text("coding.outcome.fix"), "fix", "secondary") + (done ? press(uiText.text("coding.verdict.accept-anyway"), "accepted") : "") : press(uiText.text("coding.verdict.accept"), "accepted", "secondary")}${left && done ? "" : press(uiText.text("coding.verdict.needs-work"), "say")}</div>`;
+  // Once it is with the AI, what came of it is theirs to see: neither way on is pressed on them again.
+  if (verdict) return notes + line(words("coding.verdict.handed") + (open ? (done ? press("coding.verdict.accept", "accepted") : "") + press("coding.verdict.needs-work", "say") : ""));
+  if (!open) return "";
+  return line(left ? press("coding.outcome.fix", "fix", "secondary") + (done ? press("coding.verdict.accept-anyway", "accepted") : press("coding.verdict.needs-work", "say")) : press("coding.verdict.accept", "accepted", "secondary") + press("coding.verdict.needs-work", "say"));
 }
 
 /** The keyboard goes to what the person can do next: the line they write in, else what they can press. */
@@ -77,8 +79,9 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
     const { task, work } = at;
     if (act === "say") { s.stepSaying = task.id; redraw(); }
     else if (act === "fix") {
-      const left = work.commands.filter(one => one.unpassed).map(failedName), what = left.length ? uiText.text("coding.outcome.fix-prompt", { what: format.list.text(left) }) : uiText.text("coding.verdict.fix-undone");
-      void handOver(at, uiText.text("coding.verdict.of-step", { step: task.title, words: what }), what);
+      // The AI is told each command whole; the record, which has them right above, keeps them short.
+      const left = work.commands.filter(one => one.unpassed), what = (whole: boolean) => left.length ? uiText.text("coding.outcome.fix-prompt", { what: format.list.text(left.map(one => failedName(one, whole))) }) : uiText.text("coding.verdict.fix-undone");
+      void handOver(at, uiText.text("coding.verdict.of-step", { step: task.title, words: what(true) }), what(false));
     } else void during(() => save(task.id, act === "accepted" ? "accepted" : "none", work.generation));
   });
   lifetime.listen(place, "input", event => { if (s.stepSaying && event.target instanceof HTMLTextAreaElement) writeStoredText(draftKey(page, s.stepSaying), event.target.value, "session"); });

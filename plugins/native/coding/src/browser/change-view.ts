@@ -43,7 +43,7 @@ const LABELS: DiffViewLabels = {
 const primitives = (): DiffViewPrimitives => ({ escape: escapeHtml, text: t.text, icon: name => icon(name as Parameters<typeof icon>[0]) });
 
 /** The same rows drive the displayed comparison, line comments and the copied patch. */
-export function drawChange(body: ChangeData, index: number, showNet: boolean, layout: string) {
+export function drawChange(body: ChangeData, index: number, showNet: boolean, layout: string, line_feedback = true) {
   const { change } = body, chosen = change.files[index];
   const groups = [...new Set(change.files.map(file => file.path))].map(path => ({ path, ...codingNetChange(change, path) })).filter(group => group.indices.length > 1);
   const net = showNet && chosen ? groups.find(group => group.path === chosen.path) : undefined;
@@ -61,7 +61,7 @@ export function drawChange(body: ChangeData, index: number, showNet: boolean, la
     });
   const net_groups = groups.map(group => ({ path: group.path, indices: group.indices, available: group.available,
     ...(group.available ? codingChangedLines(group.before_text, group.after_text) : { reason: group.reason }) }));
-  const html = renderDiff({ view: { ...view, mode: layout === "split" ? "split" : "unified" }, line_feedback: true, fold_context: 3, sides: false,
+  const html = renderDiff({ view: { ...view, mode: layout === "split" ? "split" : "unified" }, line_feedback, fold_context: 3, sides: false,
     labels: LABELS, primitives: primitives() });
   const kind = (netFiles?.[0] ?? chosen)?.kind;
   const patch = chosen && view.phase === "ready" ? unifiedPatch(view.rows, { path: chosen.path, created: kind === "added", removed: kind === "deleted" }) : "";
@@ -82,6 +82,7 @@ export function fileChangeHtml(body: ChangeData, path: string): string {
   // One that was refused or failed changed nothing, and one nobody saw end is said under the answer.
   const writes = body.change.files.filter(file => file.path === path && file.review.execution === "applied");
   if (!writes.length) return "";
-  const draw = (files: CodingFileChange[]) => drawChange({ ...body, change: { ...body.change, files } }, files.length - 1, true, "unified"), net = draw(writes);
+  // Lines are written on in the reader alone: here their numbers are only numbers.
+  const draw = (files: CodingFileChange[]) => drawChange({ ...body, change: { ...body.change, files } }, files.length - 1, true, "unified", false), net = draw(writes);
   return writes.length === 1 || net.view_mode === "net" ? net.html : writes.slice(0, -1).map(file => draw([file]).html).join("") + net.html;
 }

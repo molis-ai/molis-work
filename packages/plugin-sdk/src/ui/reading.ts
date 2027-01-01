@@ -150,6 +150,13 @@ export interface MwEndRow {
   readonly attrs?: Attrs;
 }
 
+const BRIEF = 72;
+/** A command as a sentence or a few words name it: on one line and no longer than can be taken in. Its steps, its record and what the model is told have it whole. */
+export function briefCommand(command: string): string {
+  const line = command.replace(/\s+/gu, " ").trim(), letters = [...line];
+  return letters.length > BRIEF ? `${letters.slice(0, BRIEF).join("").trimEnd()}…` : line;
+}
+
 const plainCounts = ({ added, removed }: { readonly added: number; readonly removed: number }) => [...(added ? [`+${added}`] : []), ...(removed ? [`−${removed}`] : [])].join(" ");
 const toBehind = ({ id, along }: MwEndBehind): Attrs => ({ "data-made-changes": id, "aria-expanded": "false", "aria-controls": id, ...(along ? { "data-opens-along": "" } : {}) });
 const behindHtml = (behind: MwEndBehind | undefined) => behind ? `<div class="mw-did__behind" id="${escapeHtml(behind.id)}" hidden>${behind.html ?? ""}</div>` : "";

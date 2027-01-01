@@ -420,14 +420,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 
 /* How a round reads is the platform's (conversation-reading); here only where its parts sit in the column, and what Coding puts inside them. */
 .coding-reading { box-sizing:border-box; width:min(100%,var(--coding-reading)); min-width:0; margin:0 auto 6px; }
-.coding-reading .mw-made__row > .mw-state-ring + .mw-made__name { font-size:13px; font-weight:500; }
-@container (min-width:481px) {
-  .coding-reading .mw-made__row > .mw-state-ring ~ small { text-align:end; padding-inline-end:8px; }
-}
-.coding-reading .mw-made__changes { border:1px solid var(--line); border-radius:var(--r-row); }
-.coding-reading .mw-made__changes > .coding-step-output { margin:0; padding:12px 14px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
-.coding-reading button.mw-made__name[data-coding-change-open] { text-underline-offset:3px; }
-.coding-reading button.mw-made__name[data-coding-change-open]:hover { text-decoration:underline; }
 .coding-reading[hidden] { display:none; }
 .coding-kept { max-width:var(--coding-reading); margin:0 auto; }
 .coding-looked { width:100%; }
@@ -443,9 +435,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-step-more > summary { width:fit-content; color:var(--muted); font-size:12px; }
 .coding-prep-cards { display:grid; gap:8px; }
 .coding-prep-cards > div { width:100%; margin:0; }
-.coding-round-change + .coding-round-change { margin-top:16px; }
-.coding-round-change > h4 { display:flex; align-items:baseline; gap:10px; min-width:0; margin:0 0 6px; font-size:12px; font-weight:400; }
-.coding-round-change > h4 > code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink); }
+.coding-reading .mw-diff .mw-diff-rows { margin:0; padding:4px 0; border-radius:10px; font-size:12px; line-height:20px; }
 .coding-round-commits { display:grid; gap:4px; margin:0; padding:0; list-style:none; }
 .coding-round-commits > li { display:flex; align-items:baseline; gap:10px; min-width:0; }
 .coding-round-commits code { flex:none; color:var(--muted); font-size:12px; }

@@ -528,13 +528,13 @@ test("JPRV-02 editing a note in one window preserves its new date in another, in
 
   // Both changed the date. A later, explicit choice still lands, including a change while the first reply is pending.
   await bound.invoke(a.saveNote, { id: note.id, day: moved });
-  Object.assign(state.note, { day, dirty: true });
+  Object.assign(state.note, { day, dayEdited: true, dirty: true });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   onSave = async () => { entered.resolve(); await release.promise; };
   const saving = page.saveNote(state.note);
   await entered.promise;
   assert.equal((await read()).day, day);
-  Object.assign(state.note, { day: "2026-09-12", dirty: true });
+  Object.assign(state.note, { day: "2026-09-12", dayEdited: true, dirty: true });
   release.resolve();
   await saving;
   assert.equal((await read()).day, "2026-09-12");
@@ -547,7 +547,7 @@ test("JPRV-02 editing a note in one window preserves its new date in another, in
   await page.saveNote(state.dayNote);
   assert.equal((await read()).day, moved);
   assert.equal((await read()).body, "在日历里继续写");
-  assert.equal(state.dayNote.note?.id, other.id);
+  await t.waitFor(() => assert.equal(state.dayNote.note?.id, other.id));
   assert.equal(state.dayNote.body, other.body);
 });
 
@@ -1133,6 +1133,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     get type(): string { return this.getAttribute("type") ?? (this.tagName === "INPUT" ? "text" : ""); }
     get value(): string { return this._explicitValue ? this._value : (this.tagName === "TEXTAREA" ? collectText(this) : (this.getAttribute("value") ?? "")); }
     set value(v: string) { this.valueWrites += 1; this._explicitValue = true; this._value = String(v); }
+    hidePopover(): void {}
     setUserValue(v: string): void { this._explicitValue = true; this._value = String(v); }
     get firstElementChild(): MiniEl | null { return this.childNodes.find((n): n is MiniEl => n instanceof MiniEl) ?? null; }
     getAttribute(name: string): string | null { return this.attributes.get(name.toLowerCase()) ?? null; }
@@ -1299,7 +1300,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   const noteQueries: Array<string | undefined> = [];
   const noteSaves: Array<{ id?: string; body: string; day?: string | null; title?: unknown; read_title?: unknown }> = [];
   const createdItems: string[] = [];
-  let failSave = false;
+  let failSave: "before" | "after" | null = null;
   let mergeNextSave: string | null = null;
   let refreshListener: ((event: unknown) => Promise<void> | void) | null = null;
   const failures = fakeFailureView();
@@ -1347,7 +1348,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
           case "jelly.note.save": {
             const body = String(input.body ?? "");
             noteSaves.push({ id: input.id as string | undefined, body, title: input.title, read_title: input.read_title, day: input.day as string | null | undefined });
-            if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
+            if (failSave === "before") throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
             if (conflictOnSave) throw Object.assign(new Error("conflict"), { code: "jelly.conflict", status: 409 });
             const merged = mergeNextSave ?? body;
             mergeNextSave = null;
@@ -1358,6 +1359,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
               // jelly.note.save patches the date only when supplied. Null explicitly detaches it.
               if (input.day !== undefined) existing.day = input.day as string | null;
               existing.revision += 1;
+              if (failSave === "after") throw new Error("reply lost");
               return { note: structuredClone(existing) };
             }
             const created = {
@@ -1468,6 +1470,21 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(dayArea.focusCalls, 0);
   assert.equal(dayArea.selectionCalls, 0);
 
+  // The note moved while today's editor was still open. Save to it, then show today's empty page.
+  const daily = notes[0]!;
+  daily.day = null;
+  daily.revision++;
+  dayArea.setUserValue("带上展板");
+  dayArea.dispatch("input");
+  dayArea.dispatch("compositionstart");
+  advanceTimers(800);
+  await waitIdle();
+  dayArea.setUserValue("带上展板和海报");
+  dayArea.dispatch("compositionend");
+  advanceTimers(800);
+  await waitIdle();
+  assert.deepEqual([daily.day, daily.body, dayArea.value], [null, "带上展板和海报", ""]);
+
   // 3. quickAdd ignores WebKit candidate-confirming Enter within 500ms after compositionend.
   quickEl.setUserValue("开会");
   quickEl.dispatch("compositionstart");
@@ -1563,14 +1580,34 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(noteArea.valueWrites, 0);
 
   // 5. Merged server body must not overwrite textarea while IME composition is active.
+  const moved = notes.find(row => row.id === noteSaves.at(-1)?.id)!;
+  moved.day = today;
+  moved.revision++;
   mergeNextSave = "你好\n远程合并";
   noteArea.setUserValue("你好世界");
   noteArea.dispatch("input");
   noteArea.dispatch("compositionstart");
   advanceTimers(800);
   await waitIdle();
+  assert.equal(moved.day, today, "editing the text keeps the date assigned in another window");
+  const date = view.querySelector("[data-jelly-note-day]")!;
+  assert.equal(date.value, today);
   assert.equal(noteArea.valueWrites, 0, "merged response must defer rewriting textarea during IME composition");
   noteArea.dispatch("compositionend");
+
+  // A lost reply cannot turn an explicit choice back into an untouched date.
+  const pickDate = async (value: string) => {
+    date.setUserValue(value);
+    date.dispatch("change");
+    advanceTimers(800);
+    await waitIdle();
+  };
+  failSave = "after";
+  await pickDate("");
+  assert.deepEqual([moved.day, date.value], [null, ""]);
+  failSave = null;
+  await pickDate(today);
+  assert.deepEqual([moved.day, date.value], [today, today]);
 
   // 6. saveOnDraftFlush immediately saves within debounce window and strips data-draft-kept on failure.
   noteSaves.length = 0;
@@ -1586,7 +1623,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(noteTitle.value, "布展记录");
   assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
 
-  failSave = true;
+  failSave = "before";
   noteArea.setUserValue("会失败的草稿");
   noteArea.dispatch("input");
   const failWait: Promise<unknown>[] = [];
@@ -1596,7 +1633,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(noteTitle.hasAttribute("data-draft-kept"), false);
   assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "failed");
 
-  failSave = false;
+  failSave = null;
   noteArea.setUserValue("恢复保存");
   noteArea.dispatch("input");
   assert.equal(noteArea.hasAttribute("data-draft-kept"), true);

@@ -55,7 +55,7 @@ export function repeatPreview(draft: Draft, proposed: RecurrenceRule) {
  * A note open for writing, in the day rail or on the notes tab. Saved a moment after typing stops.
  * `base` holds the prior read when typing continued during a merging save (roadmap item 75).
  */
-export interface NoteEditor { note: JellyNote | null; day: string | null; title?: string; body: string; dirty: boolean; saving: boolean; conflict: boolean; timer: number; /** The last save did not go through: the words are only on screen. */ failed?: boolean; open?: boolean; base?: { revision: number; body: string; title: string } }
+export interface NoteEditor { note: JellyNote | null; day: string | null; dayEdited: boolean; title?: string; body: string; dirty: boolean; saving: boolean; conflict: boolean; timer: number; /** The last save did not go through: the words are only on screen. */ failed?: boolean; open?: boolean; base?: { revision: number; body: string; title: string } }
 
 export interface JellyState {
   tab: "calendar" | "notes"; mode: "month" | "week" | "list";
@@ -173,5 +173,5 @@ export const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().ti
 
 /** A note editor with nothing open: for the chosen day's note, or the notes tab. */
 export const blankNote = (day: string | null = null): NoteEditor => ({
-  note: null, day, body: "", dirty: false, saving: false, conflict: false, timer: 0, failed: false, open: false, base: undefined,
+  note: null, day, dayEdited: false, body: "", dirty: false, saving: false, conflict: false, timer: 0, failed: false, open: false, base: undefined,
 });

@@ -36,6 +36,18 @@ function openNext(page: WorkflowsPage): void {
 
 /** Draws the run, and brings what has just come to need the person into view. What they have already seen stays where they scrolled it. */
 function drawOpen(page: WorkflowsPage): void {
+  // Skip, stop and redo can also come from another window. Leave other runs' drafts alone.
+  const shown = page.ui.run;
+  if (shown && page.reviews.size) {
+    const id = shown.run.run_id, waiting = new Set<string>();
+    const keep = (steps: RunItem["steps"], item?: string) => {
+      for (const step of steps) if (step.state === "waiting") waiting.add(reviewKey(id, step.step_id, item, step.again));
+    };
+    keep(shown.run.steps);
+    for (const items of Object.values(shown.items)) for (const one of items) if (one.whole) keep(one.steps, one.id);
+    for (const [key, edit] of page.reviews) if (edit.run === id && !waiting.has(key)) page.reviews.delete(key);
+    if (!page.reviews.size) tell(page);
+  }
   openNext(page);
   const { ui } = page, run = isLive(ui) ? ui.run?.run : undefined, thing = run && ui.opened?.asked ? ui.opened : undefined, step = run?.steps.find(one => ["waiting", "checking", "held", "failed"].includes(one.state));
   const asks = thing ? `${run!.run_id}:${thing.step}:${thing.item}` : step ? `${run!.run_id}:${step.step_id}:${step.state}` : null, came = asks !== null && asks !== page.asks;
@@ -47,11 +59,11 @@ function drawOpen(page: WorkflowsPage): void {
 }
 
 /** What the Assistant is told this page shows. */
-function tell({ root, host, ui, held }: WorkflowsPage): void {
+function tell({ root, host, ui, held, reviews }: WorkflowsPage): void {
   root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: t.text("workflows.directory.name"),
     ...(ui.flow ? { object: { kind: "workflow", id: ui.flow.workflow_id, version: String(ui.flow.revision), title: ui.flow.title } } : {}),
     // The platform asks before the page is left.
-    ...([...held.values()].some(one => one.error !== undefined) ? { unsaved: true } : {}) }));
+    ...(reviews.size || [...held.values()].some(one => one.error !== undefined) ? { unsaved: true } : {}) }));
   // A tab opened with only an id is named after what it shows.
   if (ui.flow) host.recordSelected?.(ui.flow.workflow_id, ui.flow.title || t.text("workflows.flow.untitled"));
 }
@@ -524,20 +536,9 @@ function readItem(page: WorkflowsPage): void {
 }
 
 const answer = (page: WorkflowsPage, body: Record<string, unknown>, field?: HTMLTextAreaElement) => act(page, async () => {
-  const send = () => page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body);
-  if (!field) return send();
-  const key = field.dataset.wfRead!, text = field.value;
-  field.readOnly = true;
-  page.reviews.set(key, { text, pending: true });
-  try {
-    const result = await send();
-    page.reviews.delete(key);
-    return result;
-  } catch (error) {
-    field.readOnly = false;
-    page.reviews.set(key, { text });
-    throw error;
-  }
+  if (field) { page.reading = field.dataset.wfRead; field.readOnly = true; }
+  try { return await page.api<RunView>(`/runs/${encodeURIComponent(page.ui.run!.run.run_id)}/answer`, body); }
+  finally { page.reading = undefined; }
 });
 
 /**
@@ -793,7 +794,13 @@ function typed(page: WorkflowsPage, target: HTMLElement): void {
   const { ui } = page;
   if (target.matches("[data-wf-query]")) { ui.query = (target as HTMLInputElement).value; refreshPicker(page); if (ui.query.trim() && ui.rest.length) void seekObjects(page, () => refreshPicker(page)); return; }
   if (target.matches("[data-wf-title]")) { const title = target.textContent ?? "", flow = ui.flow = { ...ui.flow!, title }; drawList(page); later(page, () => save(page, flow.workflow_id, { title })); return; }
-  if (target instanceof HTMLTextAreaElement && target.dataset.wfRead && !target.readOnly) page.reviews.set(target.dataset.wfRead, { text: target.value });
+  if (target instanceof HTMLTextAreaElement && target.dataset.wfRead && !target.readOnly && ui.run) {
+    const edited = !!page.reviews.size;
+    if (target.value === target.defaultValue) page.reviews.delete(target.dataset.wfRead);
+    else page.reviews.set(target.dataset.wfRead, { run: ui.run.run.run_id, text: target.value });
+    if (edited !== !!page.reviews.size) tell(page);
+    return;
+  }
   const ask = target.dataset.wfAsk;
   if (ask) {
     // The step's own words change where they stand; the rest of the page is drawn again once they are saved.

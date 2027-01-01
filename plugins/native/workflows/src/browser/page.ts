@@ -112,7 +112,8 @@ export interface WorkflowsPage {
   saving: Promise<unknown>;
   /** By workflow, until it is stored. It stands over whatever is read meanwhile, and goes out whole with the next save: sending the same words twice changes nothing. */
   readonly held: Map<string, Held>;
-  readonly reviews: Map<string, { text: string; pending?: true }>;
+  readonly reviews: Map<string, { run: string; text: string }>;
+  reading?: string;
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
 }
 

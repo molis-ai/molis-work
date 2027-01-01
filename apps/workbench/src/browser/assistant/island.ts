@@ -411,10 +411,14 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     else { starters.setWords(last.text); messages.bringRound(last); }
     input.focus({ preventScroll: true });
   };
-  display.stepRow = nextRow && createStepRow({ hints: terminal.hints, hint: text => { if (Boolean(input.value) || composer.hasMaterials()) input.focus(); else void composer.say(text, {}); }, row: nextRow, settled, thread, readText, el, drawn: conversation.drawn,
+  display.stepRow = nextRow && createStepRow({ sending: () => thread.hasAttribute("data-posting"), hints: terminal.hints, hint: text => { if (Boolean(input.value) || composer.hasMaterials()) input.focus(); else void composer.say(text, {}); }, row: nextRow, settled, thread, readText, el, drawn: conversation.drawn,
     // A card the open step does not show stands in the conversation.
     jumpTo: node => { if (!node.checkVisibility()) records.back(); stripPanel.jumpTo(node); }, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden), reply: (message) => threadReply.replyToThread(message), take: (message, unconfirmed) => messages.take(message, starters.setWords, unconfirmed),
     other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo("[data-unsettled], .assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last); } } });
+  // The row hears of a message on its way when the conversation does, not at its next reading.
+  const posting = new MutationObserver(() => display.stepRow?.paint());
+  posting.observe(thread, { attributes: true, attributeFilter: ["data-posting"] });
+  lifetime.signal.addEventListener("abort", () => posting.disconnect(), { once: true });
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
   // The setup a conversation proposed for its project stands at the end of that conversation, drawn again with it.

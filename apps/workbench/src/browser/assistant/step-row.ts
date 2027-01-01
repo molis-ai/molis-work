@@ -19,6 +19,8 @@ export const createStepRow = (input: {
   other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage, unconfirmed: boolean): void;
   /** Words the person can say with one press, in place of the steps while there are any: what is new in their terminal. */
   hints(): readonly string[]; hint(text: string): void;
+  /** A new message is on its way: the steps that followed the last answer are no longer the next ones. */
+  sending?(): boolean;
 }) => {
   const { row, thread, el, setReviewWord } = input;
   let offer: { message: PageMessage; unconfirmed: boolean } | null, offerNode: HTMLElement | null, unfolded = false, shownWork: string | undefined;
@@ -114,9 +116,7 @@ export const createStepRow = (input: {
     for (const node of thread.querySelectorAll<RecordElement>("[data-ix-record]")) if (node.ixBound !== node.firstChild) { input.bindText(node); node.ixBound = node.firstChild; }
     if (work !== shownWork) { shownWork = work; unfolded = false; previous = undefined; }
     const hints = open ? input.hints() : [];
-    // Once something new is on its way, the steps that followed the last answer are no longer the next ones.
-    const sending = thread.hasAttribute("data-posting");
-    const html = sending || hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
+    const html = input.sending?.() || hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
     if (previous !== html) {
       const { key, words } = rowContent(html);
       input.drawn(row, html, { onStep: (_: unknown, button: HTMLElement) => go(button.dataset.ixStepId!) }, key);
@@ -131,7 +131,6 @@ export const createStepRow = (input: {
     visible(hasSteps && (open || !!offer), hasSteps);
   };
   const paint = () => input.settled(draw);
-  new MutationObserver(paint).observe(thread, { attributes: true, attributeFilter: ["data-posting"] });
   row.addEventListener("click", (event) => {
     if (!(event.target as HTMLElement).closest?.("[data-ix-steps-more]")) return;
     unfolded = true; paint();

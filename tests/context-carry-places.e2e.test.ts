@@ -152,7 +152,9 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   // Open the same document from its menu. The choice made by dragging is already checked.
   await b.right.waitFor("document.querySelector('.placement-bar[data-kind]')?.checkVisibility() && !document.querySelector('.placement-read-error')");
   await b.right.click(".placement-bar");
-  await b.click('[data-placement-action="put-in-item"]');
+  const add = '[data-placement-action="put-in-item"]';
+  await waitFor(`document.querySelector('${add}:enabled')?.checkVisibility()`);
+  await b.click(add);
   const boxes = "[data-hold-list] input[name=item]";
   await waitFor(`document.querySelectorAll('${boxes}').length === 52`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${boxes}:checked')].map(box => box.parentElement.textContent)`), [last.name]);

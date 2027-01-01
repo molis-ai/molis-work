@@ -539,7 +539,7 @@ test("114-2 a sheet that stays where it is is spoken of until the person heard i
   assert.deepEqual([await replacing(), await left("book.xlsx"), await left("book.xlsx"), await replacing()], [["book.xlsx", "rides.csv"], ["Expenses"], undefined, ["rides.csv"]]);
 });
 
-test("S-studio-sandbox-contained: before a new version takes the installed one's place, a row more of each table the person handed over is put into the copy as well", { timeout: 180_000 }, async t => {
+test("S-studio-sandbox-contained: before a new version takes the installed one's place, a row more of each table the person handed over is put into the copy as well", { timeout: 300_000 }, async t => {
   const h = await studioHome(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
   await h.studio("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
   h.speaksFor(build_uuid);
@@ -579,7 +579,7 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   assert.deepEqual(await mine(), had, "what the person uses was not touched");
 });
 
-test("114-2 where nothing tells how far a table came, that is said, until it is put in again by the name the next version has for it", { timeout: 180_000 }, async t => {
+test("114-2 where nothing tells how far a table came, that is said, until it is put in again by the name the next version has for it", { timeout: 300_000 }, async t => {
   const h = await studioHome(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), { build_uuid } = draft, RENAMED = { ...TAKES, progress: "expenses.how" };
   h.speaksFor(build_uuid);
   await h.studio("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });

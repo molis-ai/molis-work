@@ -213,6 +213,7 @@
     "workflows.menu.down": "下へ移動",
     "workflows.menu.remove": "このステップを削除",
     "workflows.menu.up": "上へ移動",
+    "workflows.page.starting": "開始しています…",
     "workflows.page.add": "ステップを追加",
     "workflows.page.add-after": "ステップ {step} の後に追加",
     "workflows.page.again": "もう一度実行",

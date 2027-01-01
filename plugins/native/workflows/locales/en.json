@@ -231,6 +231,7 @@
     "workflows.menu.down": "Move down",
     "workflows.menu.remove": "Remove step",
     "workflows.menu.up": "Move up",
+    "workflows.page.starting": "Starting…",
     "workflows.page.add": "Add step",
     "workflows.page.add-after": "Add step after step {step}",
     "workflows.page.again": "Run again",

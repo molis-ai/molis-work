@@ -1,5 +1,6 @@
 // Templates and the Word export (batch 123-3b), from a project to My Workbench and back.
 import assert from "node:assert/strict";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -214,7 +215,17 @@ test("a personal template kept from a project is published back to it, and start
   await frame.waitFor("document.activeElement.matches('[data-template-name]')");
   await frame.evaluate("document.activeElement.value = 'Slow'");
   await frame.evaluate(SLOW);
-  await frame.click("[data-template-store]");
+  const gate = await sendBarrier(b, [{ urlPattern: "*/pages/*/template", requestStage: "Request" }], "POST");
+  try {
+    await frame.click("[data-template-store]");
+    const saving = await gate.next();
+    assert.equal(await text("[data-template-lead]"), zh("pages.status.saving"));
+    for (let press = 0; press < 2; press++) {
+      for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, b.sessionId);
+    }
+    assert.equal(await frame.evaluate("document.querySelector('[data-pages-template-save]').open && document.querySelector('[data-template-store]').disabled"), true);
+    await gate.release(saving);
+  } finally { await gate.close(); }
   await frame.waitFor(`document.querySelector('[data-template-store]:enabled')?.textContent === ${JSON.stringify(zh("pages.template.move"))}`);
   assert.equal(await text("[data-template-lead]"), zh("pages.template.move-lead"));
   assert.ok((await text("[data-template-store]")).includes(zh("workbench.chooser.personal-space")));

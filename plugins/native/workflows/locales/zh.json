@@ -213,6 +213,7 @@
     "workflows.menu.down": "下移",
     "workflows.menu.remove": "移除此步骤",
     "workflows.menu.up": "上移",
+    "workflows.page.starting": "正在启动…",
     "workflows.page.add": "添加步骤",
     "workflows.page.add-after": "在第 {step} 步后添加步骤",
     "workflows.page.again": "再次运行",

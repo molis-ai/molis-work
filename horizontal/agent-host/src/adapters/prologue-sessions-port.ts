@@ -232,7 +232,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       const saved = await deps.index.read(next.id);
       if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
       const ids = checkFirst.map(item => item.effect.id);
-      if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids, ...(index.step_pause_mode ? { step_pause_mode: index.step_pause_mode } : {}) });
+      if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids, ...(index.heard_answers ? { heard_answers: index.heard_answers } : {}), ...(index.step_pause_mode ? { step_pause_mode: index.step_pause_mode } : {}) });
       deps.state.sessions.set(next.id, next);
       return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: ids };
     },

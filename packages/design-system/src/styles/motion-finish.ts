@@ -120,6 +120,9 @@ export const DROPDOWN = ":is(.mw-menu, .plugin-market-project-popover, .tree-fil
 export function renderMenuMotion(pages: string): string {
   return `${pages} ${DROPDOWN} { transform-origin: top left; }
   ${pages} ${DROPDOWN}:is(:popover-open, [open], .is-open, :not([hidden])):where(:not(details > ${DETAILS_MENU})) { animation: craft-drop var(--dur-move) var(--ease-quint); }
+  /* A menu over an input hangs above its key: it rises out of the key, and what is seen going back into it is a copy the composer leaves (composer-menus.ts). */
+  ${pages} .mw-composer .mw-compose__menu .mw-menu:not([hidden]) { animation-name: craft-rise-from-bar; }
+  ${pages} .mw-composer .mw-compose__menu[data-leaving] .mw-menu:not([hidden]) { animation: mw-compose-leave var(--dur-hover) var(--ease-quint) forwards; }
   /* Closing plays the opening backwards on the short clock and a closing menu keeps its box, takes no pointer. Only closing holds the content (held on opening, an opening menu was undrawn and unclickable). The hold is a custom property on the menu's details, read by the closed-details rule at zero specificity so a disclosure's own transition wins: a :has() on a ::details-content subject cost every node put in the page 30 ms of style (VUX-36). */
   ${pages} details:has(> :is(${MENU_EXIT})) { --exit-hold: var(--dur-hover); }
   :where(details:not([open]))::details-content { transition: content-visibility var(--exit-hold, 0s) allow-discrete; }

@@ -240,29 +240,30 @@ function filePresentProblem(params: unknown): string | undefined {
   return params.non_empty === undefined || typeof params.non_empty === "boolean" ? undefined : "$.non_empty";
 }
 
-const states = (min: number, description: string) => ({ type: "array", items: { type: "string", minLength: 1, maxLength: 100 }, minItems: min, maxItems: 20, description }) as const;
+const states = (description: string) => ({ type: "array", items: { type: "string" }, description }) as const;
 
-const insidePath = (description: string) => ({ type: "string", minLength: 1, maxLength: 400, description }) as const;
+const insidePath = (description: string) => ({ type: "string", description }) as const;
 
 /**
  * Each checker's parameters as a JSON schema, in the subset the SDK checks: the model sees them on `board-wait`, and the SDK
- * refuses parameters that do not match before the checker's own rules above look (specs/prologue-adoption §6.0e).
+ * refuses parameters that do not match before the checker's own rules above look (specs/prologue-adoption §6.0e). How long and how many
+ * they may be is left to those rules: every round of a small window pays for what stands here.
  */
 const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
   [ACTION_QUERY_CHECKER.id, {
     type: "object",
     description: WAIT_QUERY.description.body,
     properties: {
-      tool: { type: "string", minLength: 1, maxLength: 200, description: WAIT_QUERY.tool.body },
+      tool: { type: "string", description: WAIT_QUERY.tool.body },
       input: { type: "object", description: WAIT_QUERY.input.body },
       status: {
         type: "object",
         description: WAIT_QUERY.status.body,
         properties: {
-          path: { type: "array", items: { type: "string", minLength: 1, maxLength: 64 }, maxItems: 8, description: WAIT_QUERY.path.body },
-          satisfied: states(1, WAIT_QUERY.satisfied.body),
-          failed: states(0, WAIT_QUERY.failed.body),
-          pending: states(0, WAIT_QUERY.pending.body),
+          path: { type: "array", items: { type: "string" }, description: WAIT_QUERY.path.body },
+          satisfied: states(WAIT_QUERY.satisfied.body),
+          failed: states(WAIT_QUERY.failed.body),
+          pending: states(WAIT_QUERY.pending.body),
         },
         required: ["path", "satisfied"],
       },
@@ -281,7 +282,7 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
   [CHANGE_ARRIVED_CHECKER.id, {
     type: "object",
     description: WAIT_CHANGE.description.body,
-    properties: { change_id: { type: "string", minLength: 1, maxLength: 200, description: WAIT_CHANGE.change_id.body } },
+    properties: { change_id: { type: "string" } },
     required: ["change_id"],
   }],
   [FILE_PRESENT_CHECKER.id, {

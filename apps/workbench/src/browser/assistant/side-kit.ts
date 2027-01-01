@@ -98,23 +98,27 @@ export function createSideKit({ island, host, showObject, store }: Options) {
     if (mode) node.querySelector<HTMLElement>('[data-assistant-mode="' + CSS.escape(mode) + '"]')?.focus();
     else if (key) [...node.querySelectorAll<HTMLElement>("button, select, input, summary")].find((one) => (one.getAttribute("aria-label") || one.textContent) === key)?.focus();
   };
-  /** A block: a heading with its glyph and the summary that still says what matters folded (folding is remembered per viewer), then its content; with no content it is not shown. */
+  /**
+   * A block: a heading with its glyph and the summary that still says what matters folded (folding is remembered per viewer), then its content; with no content it is not shown.
+   * One that repeats what the conversation already shows starts `closed`: its heading and count stand, and the viewer's own opening is what is remembered.
+   */
   const BLOCKS_KEY = "molis.assistant.blocks";
   const folded: Record<string, boolean> = (() => { try { const saved = JSON.parse(store.get(BLOCKS_KEY) || "{}"); return saved && typeof saved === "object" ? saved : {}; } catch { return {}; } })();
-  const paintBlock = (node: HTMLElement, title: string, icon: string, content: Node | null, badge?: string, attention?: boolean, fixed?: boolean) => {
+  const paintBlock = (node: HTMLElement, title: string, icon: string, content: Node | null, badge?: string, attention?: boolean, fixed?: boolean, closed?: boolean) => {
     node.hidden = !content;
     if (!content) { node.replaceChildren(); return; }
-    const key = node.dataset.assistantBlock!;
+    const key = node.dataset.assistantBlock!, open = key in folded ? !folded[key] : !closed;
     const head = el(fixed ? "p" : "summary", "assistant-block-head" + (fixed ? " is-fixed" : ""));
-    if (!fixed) { head.setAttribute("aria-expanded", String(!folded[key])); head.setAttribute("aria-controls", "assistant-block-" + key); head.append(el("span", "assistant-block-chevron")); }
+    if (!fixed) { head.setAttribute("aria-expanded", String(open)); head.setAttribute("aria-controls", "assistant-block-" + key); head.append(el("span", "assistant-block-chevron")); }
     head.append(glyph(icon), el("span", "assistant-block-title", title));
     if (badge) head.append(el("span", "assistant-block-badge" + (attention ? " is-attention" : ""), badge));
     const body = el("div", "assistant-block-body" + (fixed ? "" : " mw-collapsible__body")); body.id = "assistant-block-" + key; body.append(content);
     if (fixed) { node.replaceChildren(head, body); return; }
-    const fold = el("details", "mw-collapsible"); fold.open = !folded[key]; fold.append(head, body);
+    const fold = el("details", "mw-collapsible"); fold.open = open; fold.append(head, body);
     fold.addEventListener("toggle", () => {
       if (!fold.isConnected) return;
-      if (fold.open) delete folded[key]; else folded[key] = true;
+      // Only a choice that differs from how the block starts is kept.
+      if (fold.open === !closed) delete folded[key]; else folded[key] = !fold.open;
       store.set(BLOCKS_KEY, Object.keys(folded).length ? JSON.stringify(folded) : null);
       head.setAttribute("aria-expanded", String(fold.open));
     });

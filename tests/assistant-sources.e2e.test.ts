@@ -10,6 +10,7 @@ import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { pageText } from "./fixtures/page-text.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { putInput, sendBarrier } from "./fixtures/assistant-send-journey.js";
+import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
 const thread = "[data-assistant-thread]";
 const marker = thread + " .mw-citation";
@@ -274,7 +275,7 @@ for (const outcome of ["completed", "failed"]) test(`CUI-11/19: short work holds
       });
       observer.observe(row,{attributes:true});
     })()`);
-    await click("[data-assistant-panel-close]");
+    await click(await evaluate<string>(ASSISTANT_FOLD_KEY));
     await waitFor("row.hidden");
     assert.deepEqual(await evaluate("window.leaving"), [true, false, false], "an exiting row releases space and actions before it fades");
   }

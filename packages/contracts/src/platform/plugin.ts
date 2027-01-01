@@ -100,7 +100,22 @@ export interface PluginInstanceRecord {
    * Written with the first installation from the sheet that said so; it goes when they keep it, uninstall it or install another package over it.
    */
   trial?: PluginTrial;
+  /**
+   * The package that ran here before this one and is kept, one and no more, for the person to go back to (batch 114-4, S-plugin-earlier-version). One
+   * that only declares is not kept (S-content-package).
+   */
+  previous?: PluginEarlierPackage;
+  /**
+   * `is`: this package is an earlier one the person went back to. `was`: they did so once, and a later one has taken its place since; or it was installed
+   * over data that another package left, and nobody can say which of the two came first.
+   */
+  went_back?: "is" | "was";
 }
+
+/** Read from the Home's store, and only by these digests. */
+export interface PluginEarlierPackage { readonly package_digest: string; readonly manifest_digest: string; readonly replaced_at: string }
+/** What an installation's record says of the version before it. */
+export type PluginEarlierVersion = Pick<PluginInstanceRecord, "previous" | "went_back">;
 
 /** Who made the package a person is trying, as the Host proved it: the plugin whose page handed it over, and that plugin's own name for the work. */
 export interface PluginTrialSource { readonly plugin_id: string; readonly ref: string }
@@ -294,9 +309,12 @@ export interface PluginRuntimeApi {
   }): PluginLifecycleReceipt;
   /**
    * Explicit replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. `trial`: what the
-   * replaced installation's trial becomes (`null` ends it); absent, it stays as it is.
+   * replaced installation's trial becomes (`null` ends it); absent, it stays as it is. `earlier`: what its record says from then on of the version
+   * before, written with the replacement; absent, it stays too. A quarantined installation is replaced only by the version before (`previous`).
    */
-  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; trial?: PluginTrial | null; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; trial?: PluginTrial | null; earlier?: PluginEarlierVersion; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
+  /** Lets go of the version before: nobody goes back to it any more, and with `all` nor is it told that somebody did. Only the installation `expected` names. */
+  forgetEarlier(installId: string, expected: Pick<PluginInstanceRecord, "installation_generation" | "manifest_digest" | "package_digest">, what: "previous" | "all", assertCurrent?: () => void): Promise<PluginInstanceRecord>;
   /** The person keeps what they were trying: the installation `expected` names goes on as it is, without `trial`. */
   endTrial(installId: string, expected: Pick<PluginInstanceRecord, "installation_generation" | "manifest_digest" | "package_digest">, assertCurrent?: () => void): Promise<PluginInstanceRecord>;
   /**

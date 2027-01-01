@@ -171,7 +171,9 @@ async function useAttachment(page: FeedPage, button: HTMLButtonElement): Promise
     const native = host.nativeFiles;
     if (action === "put") {
       if (performance.now() - pressed >= OPENS_WITHIN_MS) { host.showToast(uiText.text("feed.attachment.put-again", { name: feedName! })); return; }
-      button.dispatchEvent(new CustomEvent<SurfacePut>(SURFACE_PUT_EVENT, { bubbles: true, detail: { items: [{ ...subject, title: feedName! }] } }));
+      // The message can be drawn again while the file is fetched: the workbench hears, and places its list by, only the button that is there now.
+      const shown = button.isConnected ? button : q(`[data-feed-subject="${CSS.escape(subject.id)}"] [data-feed-attachment-action=put]`);
+      shown?.dispatchEvent(new CustomEvent<SurfacePut>(SURFACE_PUT_EVENT, { bubbles: true, detail: { items: [{ ...subject, title: feedName! }] } }));
       return;
     }
     if (feedOpens === "beside") document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", target: { subject, title: feedName }, focus: false } }));

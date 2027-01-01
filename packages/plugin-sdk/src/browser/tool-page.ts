@@ -55,7 +55,7 @@ const STYLES = `<style>
 .tool-page [data-foot]{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .tool-page [data-answer]{display:grid;gap:12px;min-width:0;overflow-x:auto}
 .tool-page [data-lead]{margin:0;font-size:28px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
-.tool-page :is(p,h3){margin:0}.tool-page h3{font-size:14px}
+.tool-page :is(p,h3,h4){margin:0}.tool-page h3{font-size:14px}.tool-page h4{color:var(--muted);font-size:13px;font-weight:400}
 </style>`;
 
 /**
@@ -113,14 +113,20 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
 
   /** A single value or a list that the entries of a list hold, and the way to it: `name` is its word, where it has one, `own` what it is called without. */
   interface Part { readonly at: readonly string[]; readonly name: string | null; readonly own: string; readonly schema: Schema | undefined; readonly list: boolean }
-  /** What stands in something inside the entries goes by its name and its own, for a row has no place to put it under that. */
-  const partsOf = (entries: readonly Record<string, unknown>[], schema: Schema | undefined, at: readonly string[] = [], under = ""): Part[] => {
-    const known = schema?.properties ?? {}, word = worded(schema);
+  /** A list with something in it. */
+  const filledList = (value: unknown): value is unknown[] => Array.isArray(value) && value.length > 0;
+  /**
+   * What stands in something inside the entries goes by that one's name and its own, for a row has no place to put it under that. What that one is
+   * called in the code is not said, and a usual word for the inner one ("name") says nothing where nobody can tell whose it is.
+   */
+  const partsOf = (entries: readonly Record<string, unknown>[], schema: Schema | undefined, at: readonly string[] = [], holder = { named: true, name: "", own: "" }): Part[] => {
+    const known = schema?.properties ?? {}, word = worded(schema), under = (name: string, more: string) => name ? `${name} · ${more}` : more;
     return [...new Set([...Object.keys(known), ...entries.flatMap(entry => Object.keys(entry))])].flatMap((key): Part[] => {
-      const held = known[key] && plain(known[key]), values = entries.map(entry => entry[key]), named = word(key), within = values.filter(isRecord);
-      const part = { at: [...at, key], name: named === null ? null : under + named, own: under + label(key, undefined), schema: held };
-      return [...(values.some(isScalar) ? [{ ...part, list: false }] : []), ...(values.some(Array.isArray) ? [{ ...part, list: true }] : []),
-        ...(within.length ? partsOf(within, held, part.at, `${under}${label(key, held)} · `) : [])];
+      const held = known[key] && plain(known[key]), named = Boolean(known[key]?.title_text ?? known[key]?.title), said = named || holder.named ? word(key) : null;
+      const values = entries.map(entry => entry[key]), within = values.filter(isRecord), own = under(holder.own, named ? said! : label(key, undefined));
+      const part = { at: [...at, key], name: said === null ? null : under(holder.name, said), own, schema: held };
+      return [...(values.some(isScalar) ? [{ ...part, list: false }] : []), ...(values.some(filledList) ? [{ ...part, list: true }] : []),
+        ...(within.length ? partsOf(within, held, part.at, { named, name: named ? part.name! : holder.name, own }) : [])];
     });
   };
   const partAt = (entry: unknown, { at }: Part): unknown => at.reduce((held, key) => isRecord(held) ? held[key] : undefined, entry);
@@ -128,13 +134,14 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   /** A list of like things as a table; of single words, one under the other. What is inside its entries stands under each. */
   function listView(items: readonly unknown[], schema: Schema | undefined, rows: number): string {
     const some = items.slice(0, rows), entries = some.filter(isRecord), parts = partsOf(entries, schema);
-    if (!entries.length && some.some(isScalar)) return some.filter(isScalar).map(item => renderObjectRow({ name: shown("", item, schema) })).join("");
-    if (!parts.length) return renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
-    // Those that have a word for the person; all of them, by their own names, where none has.
-    const single = parts.filter(({ list }) => !list), named = single.filter(({ name }) => name !== null), flat = named.length ? named : single, lists = parts.filter(({ list }) => list);
+    if (!some.length) return renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
+    if (!entries.length) return some.filter(isScalar).map(item => renderObjectRow({ name: shown("", item, schema) })).join("");
+    // Those that have a word for the person; all of them, by their own names, where none has. A list without one goes as well where anything else has.
+    const named = parts.filter(({ name }) => name !== null), single = named.filter(({ list }) => !list), flat = single.length ? single : parts.filter(({ list }) => !list), lists = (named.length ? named : parts).filter(({ list }) => list);
     const said = (entry: unknown, part: Part): string => { const value = partAt(entry, part); return isScalar(value) ? shown(part.at.at(-1)!, value, part.schema) : ""; };
-    if (lists.length) return entries.map(entry => `<h3>${escapeHtml(flat.map(part => said(entry, part)).filter(Boolean).join(" · "))}</h3>`
-      + lists.map(part => { const value = partAt(entry, part); return Array.isArray(value) ? listView(value, part.schema?.items, Infinity) : ""; }).join("")).join("");
+    if (!parts.length) return "";
+    if (lists.length) return entries.map(entry => (flat.some(part => said(entry, part)) ? `<h3>${escapeHtml(flat.map(part => said(entry, part)).filter(Boolean).join(" · "))}</h3>` : "")
+      + lists.map(part => { const value = partAt(entry, part); return filledList(value) ? (part.name === null ? "" : `<h4>${escapeHtml(part.name)}</h4>`) + listView(value, part.schema?.items, Infinity) : ""; }).join("")).join("");
     return renderTable({ head: flat.map(({ name, own }) => name ?? own), rows: entries.map(entry => flat.map(part => said(entry, part))) });
   }
   /** What an action answered. One that is one thing under its name is that thing: `at` is the way to it, `whole` what it came in. */
@@ -151,7 +158,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   }
   /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. What was filled in stands in the form and is not said again. */
   function answerView({ action }: Declared, { whole, output, schema, at }: Answer, input: Readonly<Record<string, unknown>>, rows: number): string {
-    const view = action!.result_view, first = presentActionResult(view, whole), taken = new Set([view?.title_pointer, view?.text_pointer].map(at => at?.slice(1)));
+    const view = action!.result_view, first = presentActionResult(view, whole), taken = new Set([view?.title_pointer, view?.text_pointer, view?.truncated_pointer].map(at => at?.slice(1)));
     let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
     if (Array.isArray(output)) return lead + listView(output, schema?.items, rows);
     if (isScalar(output)) return lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`;

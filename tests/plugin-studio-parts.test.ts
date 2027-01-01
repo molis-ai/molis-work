@@ -67,6 +67,12 @@ test("what an answer has no word for is named before the person meets it, and wh
     { capability_id: "units.check", action: action(["plugin"], { ok: { type: "boolean" } }) },
   ] } as never);
   assert.deepEqual(found, [{ capability_id: "units.convert", unnamed: ["category", "kind (its choices)"] }, { capability_id: "units.list", unnamed: ["units.symbol"] }]);
+  // What holds others is said before them, but for the one thing, and the one list, that an answer is. Whether it was cut short has a sentence of the platform's.
+  const made = { type: "object", properties: { country: { type: "string", ...word }, years: { type: "array", items: { type: "number" } } } }, unnamed = (output: object, more: object = {}) => answersUnnamed({ actions: [{ capability_id: "a", action: action(["user"], output, more) }] } as never).flatMap(one => one.unnamed);
+  assert.deepEqual(unnamed({ units: { type: "array", items: { type: "object", properties: { made } } } }), ["units.made", "units.made.years"]);
+  assert.deepEqual([unnamed({ unit: { type: "object", properties: { made } } }), unnamed({ unit: { type: "object", properties: { made, name: { type: "string", ...word } } } })], [[], ["unit.made", "unit.made.years"]]);
+  assert.deepEqual(unnamed({ near: list, far: { ...list, ...word } }).filter(name => !name.includes(".")), ["near"]);
+  assert.deepEqual(unnamed({ units: { ...list, items: { type: "string" } }, cut: { type: "boolean" } }, { result_view: { summary: "Listed", truncated_pointer: "/cut" } }), []);
 });
 
 /** What the standard page shows of an answer, in the order it is read. Only the places it draws into are here, and nobody presses anything. */
@@ -87,12 +93,24 @@ test("the standard page shows all that the rows of an answer hold, however deep 
   assert.deepEqual(await answered(list({ customer, total: { type: "number", title: "Total" } }), { orders: [{ customer: ann, total: 5 }, { customer: null, total: 8 }] }), [...heads, "Total", "Ann", "Lyon", "5", "8"]);
   assert.deepEqual(await answered(list({ customer }), { orders: [{ customer: ann }, { customer: ben }] }), [...heads, "Ann", "Lyon", "Ben", "Turin"], "a row of nothing else is no empty table");
   const items = { type: "array", title: "Items", items: { type: "object", properties: { what: { type: "string", title: "What" } } } }, trip = { type: "object", title: "Trip", properties: { days: { type: "number", title: "Days" }, items } };
-  assert.deepEqual(await answered(list({ trip }), { orders: [{ trip: { days: 3, items: [{ what: "Train" }] } }] }), ["3", "What", "Train"], "a list inside it stands under its row");
+  assert.deepEqual(await answered(list({ trip }), { orders: [{ trip: { days: 3, items: [{ what: "Train" }] } }] }), ["3", "Trip · Items", "What", "Train"], "a list inside it stands under its row, by its name");
   assert.deepEqual(await answered({}, { orders: [{ by: { who: "Ann" } }] }), ["by · who", "Ann"], "where nothing has a word, each goes by its own name");
+
+  // A list with nothing in it is none: a table stays one, and a row whose own is empty says nothing of it. Two in one row are told apart.
+  const what = { type: "string", title: "What" }, words = (title?: string) => ({ type: "array", ...(title ? { title } : {}), items: { type: "string" } }), tagged = { type: "object", title: "Customer", properties: { name: { type: "string", title: "Name" }, tags: words("Tags"), places: words("Places") } };
+  const given = (name: string, tags: string[], places: string[] = []) => ({ customer: { name, tags, places } });
+  assert.deepEqual(await answered(list({ what, customer: tagged }), { orders: [{ what: "Train", ...given("Ann", []) }, { what: "Taxi", ...given("Ben", []) }] }), ["What", "Customer · Name", "Train", "Ann", "Taxi", "Ben"]);
+  assert.deepEqual(await answered(list({ customer: tagged }), { orders: [given("Ann", ["Often"], ["Lyon"]), given("Ben", [])] }), ["Ann", "Customer · Tags", "Often", "Customer · Places", "Lyon", "Ben"]);
+  // What nobody gave a word is not said by what it is called in the code, nor by a usual word that might be anybody's.
+  const open = { type: "object", properties: { surface: { type: "string" }, title: { type: "string" }, rows: words() } }, held = { orders: [{ what: "Train", open: { surface: "main", title: "Train 7", rows: ["4"] } }] };
+  assert.deepEqual(await answered(list({ what, open }), held), ["What", "Train"]);
+  assert.deepEqual(await answered(list({ what, open: { ...open, properties: { ...open.properties, title: { type: "string", title: "Headline" } } } }), held), ["What", "Headline", "Train", "Train 7"]);
 
   const view = { result_view: { summary: "Summed up", title_pointer: "/said", truncated_pointer: "/cut" } }, [whole, cut] = [await answered(view, { said: "So far", cut: false }), await answered(view, { said: "So far", cut: true })];
   assert.deepEqual(whole, ["So far"]);
   assert.deepEqual([cut.length, cut[0]], [2, "So far"], "what came is there, and that it is not all of it");
+  const named = { output_schema: { type: "object", properties: { cut: { type: "boolean", title: "Cut short" }, parts: words("Parts") } }, result_view: { summary: "Summed up", truncated_pointer: "/cut" } };
+  assert.deepEqual(await answered(named, { cut: false, parts: ["One"] }), ["One"], "what only says whether it was cut is no part of the answer, by whatever name");
 });
 
 test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {

@@ -55,8 +55,9 @@ export function tellPages(browsers: BrowserHost, conversations: BrowserConversat
 }
 
 /** What one page looks like, for the list. Only the person's own page asks, and nothing of it is kept outside this process. */
-export async function sendGlance(browsers: BrowserHost, projectId: string, conversation: string | null, response: ServerResponse): Promise<void> {
+export async function sendGlance(browsers: BrowserHost, projectId: string, conversation: string | null, response: ServerResponse, assertCurrent?: () => void): Promise<void> {
   const jpeg = await browsers.existingPage(projectId, conversation)?.glance();
+  assertCurrent?.();
   if (!jpeg) { response.writeHead(204, { "cache-control": "no-store" }); response.end(); return; }
   response.writeHead(200, { "content-type": "image/jpeg", "content-length": jpeg.byteLength, "cache-control": "no-store", "x-content-type-options": "nosniff" });
   response.end(jpeg);

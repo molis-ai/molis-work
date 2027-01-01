@@ -424,6 +424,27 @@ test("117-2 a task whose words are changed keeps its plugin where whoever change
   assert.equal(world.hands.size, 0, "nobody is chosen for a task that is gone");
 });
 
+test("P2-8 schedule.tasks.update rolls back assistant hand_to when the local DB write fails", async t => {
+  const bench = await scheduleBench(t), { world } = bench;
+  world.takers = ["coder", "other"].map(plugin_id => ({ ...CODER, plugin_id, lets: true }));
+  const { id, instructions } = await bench.create({ repeat: daily(), hand_to: { plugin_id: "coder", folder: "main" } });
+  assert.deepEqual(world.hands.get(id), { hand_to: { plugin_id: "coder", folder: "main" }, text: instructions });
+
+  // 1) Local DB failure while caller authority stays valid rolls back Assistant's arranged hand_to.
+  bench.db.exec("CREATE TEMP TRIGGER fail_schedule_update BEFORE UPDATE ON schedule_tasks BEGIN SELECT RAISE(ABORT, 'simulated disk error'); END");
+  await assert.rejects(bench.call(scheduleActions.update, { task_id: id, instructions: "改成新的", hand_to: { plugin_id: "other", folder: "main" } }), /simulated disk error/);
+  bench.db.exec("DROP TRIGGER fail_schedule_update");
+  assert.deepEqual(world.hands.get(id), { hand_to: { plugin_id: "coder", folder: "main" }, text: instructions }, "assistant hand_to rolls back to prior choice and instructions");
+
+  // 2) Concurrent deletion before local DB write clears Assistant's arranged hand_to instead of leaving an orphan.
+  world.chosen = () => {
+    world.chosen = () => {};
+    bench.db.prepare("DELETE FROM schedule_tasks WHERE task_id = ?").run(id);
+  };
+  await assert.rejects(bench.call(scheduleActions.update, { task_id: id, hand_to: { plugin_id: "other", folder: "main" } }), { code: "schedule.not_found" });
+  assert.equal(world.hands.has(id), false, "deleted task leaves no orphaned scheduled hand_to");
+});
+
 test("117-2 a card that is up, stopped or cannot be shown leaves the task and the plugin chosen for it as they were asked for, never one without the other", async t => {
   const bench = await scheduleBench(t), { world } = bench, other = { ...CODER, plugin_id: "other", title: "Other" }, stop = new AbortController();
   world.takers = [{ ...CODER, lets: true }, other];

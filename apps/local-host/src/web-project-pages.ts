@@ -44,6 +44,7 @@ import { installedPluginEntries } from "./project-plugin-http.js";
 import { stageErrorsOf } from "./project-plugin-stages.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectSettingForms } from "./web-plugin-settings.js";
 import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -244,7 +245,13 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       if (req.method === "GET" && url.pathname === prefix) {
         // The setup a conversation proposed for the project it is in, for that conversation's own panel: the space's one open proposal.
         if (url.searchParams.get("proposal") === "1") {
+          accountCurrent?.();
           const projectId = url.searchParams.get("project");
+          if (projectId) {
+            const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+            if (!visibleProjects(home, [project]).length) throw new ActionError("actions.missing", "Project not found", { text_key: "workbench.index.project-not-found" });
+            accountCurrent?.();
+          }
           const open = projectId ? withContextJourneys(home, store => store.arrangingIn(projectId)) : null;
           sendJson(res, 200, { open: open?.arrangement?.proposal ? { id: open.id, proposal: open.arrangement.proposal } : null });
           return true;

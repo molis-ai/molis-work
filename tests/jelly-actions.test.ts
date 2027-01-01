@@ -1143,7 +1143,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     { id: "n2", title: "周报", day: null, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "周报\n内容二", body_marks: [], other_title: null },
   ];
   const noteQueries: Array<string | undefined> = [];
-  const noteSaves: Array<{ id?: string; body: string; day: string | null; title?: unknown; read_title?: unknown }> = [];
+  const noteSaves: Array<{ id?: string; body: string; title?: unknown; read_title?: unknown }> = [];
   const createdItems: string[] = [];
   let failSave = false;
   let mergeNextSave: string | null = null;
@@ -1184,7 +1184,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
           }
           case "jelly.note.save": {
             const body = String(input.body ?? "");
-            noteSaves.push({ id: input.id as string | undefined, body, title: input.title, read_title: input.read_title, day: (input.day as string | null) ?? null });
+            noteSaves.push({ id: input.id as string | undefined, body, title: input.title, read_title: input.read_title });
             if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
             const merged = mergeNextSave ?? body;
             mergeNextSave = null;
@@ -1192,7 +1192,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
               const existing = notes.find(n => n.id === input.id)!;
               existing.body = merged;
               if (typeof input.title === "string") existing.title = input.title;
-              existing.day = (input.day as string | null) ?? null;
+              if (input.day !== undefined) existing.day = input.day as string | null;
               existing.revision += 1;
               return { note: structuredClone(existing) };
             }
@@ -1302,6 +1302,21 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(dayArea.focusCalls, 0);
   assert.equal(dayArea.selectionCalls, 0);
 
+  // The note moved while today's editor was still open. Save to it, then show today's empty page.
+  const daily = notes[0]!;
+  daily.day = null;
+  daily.revision++;
+  dayArea.setUserValue("带上展板");
+  dayArea.dispatch("input");
+  dayArea.dispatch("compositionstart");
+  advanceTimers(800);
+  await waitIdle();
+  dayArea.setUserValue("带上展板和海报");
+  dayArea.dispatch("compositionend");
+  advanceTimers(800);
+  await waitIdle();
+  assert.deepEqual([daily.day, daily.body, dayArea.value], [null, "带上展板和海报", ""]);
+
   // 3. quickAdd ignores WebKit candidate-confirming Enter within 500ms after compositionend.
   quickEl.setUserValue("开会");
   quickEl.dispatch("compositionstart");
@@ -1397,12 +1412,17 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(noteArea.valueWrites, 0);
 
   // 5. Merged server body must not overwrite textarea while IME composition is active.
+  const moved = notes[0]!;
+  moved.day = today;
+  moved.revision++;
   mergeNextSave = "你好\n远程合并";
   noteArea.setUserValue("你好世界");
   noteArea.dispatch("input");
   noteArea.dispatch("compositionstart");
   advanceTimers(800);
   await waitIdle();
+  assert.equal(moved.day, today, "editing the text keeps the date assigned in another window");
+  assert.equal(view.querySelector("[data-jelly-note-day]")?.value, today);
   assert.equal(noteArea.valueWrites, 0, "merged response must defer rewriting textarea during IME composition");
   noteArea.dispatch("compositionend");
 

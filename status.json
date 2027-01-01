@@ -1,6 +1,6 @@
 {
-  "revision": "932fea5259f11e023eb4379670b4bd642330f9e5",
-  "generatedAt": "2027-01-01T13:59:24Z",
+  "revision": "f981f07dd2b6fd0a911c05d741a1214524a243b9",
+  "generatedAt": "2027-01-01T14:11:21Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -6558,13 +6558,15 @@
         "5042",
         "5047",
         "5048",
-        "5049"
+        "5049",
+        "5054"
       ],
       "openPrs": [
         "5042",
         "5047",
         "5048",
-        "5049"
+        "5049",
+        "5054"
       ],
       "parts": [],
       "who": "",
@@ -9208,7 +9210,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/932fea5259f11e023eb4379670b4bd642330f9e5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f981f07dd2b6fd0a911c05d741a1214524a243b9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10221,16 +10223,8 @@
       "title": "讨论摘录测试等撤销按钮可见再点击，分别核实拖放和键盘撤销"
     },
     {
-      "number": 5027,
-      "title": "打开或搜索讨论时，按页读取消息和结论依据"
-    },
-    {
       "number": 5028,
       "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
-    },
-    {
-      "number": 5029,
-      "title": "助理看项目进展时遵守本人选择的时间，已看过的变化不再重复读取"
     },
     {
       "number": 5030,
@@ -10241,16 +10235,8 @@
       "title": "57 · 关掉对话的最后一个标签前，AI 还在做事就先问"
     },
     {
-      "number": 5032,
-      "title": "首页测试只打包一次，关闭时实际检查区块释放"
-    },
-    {
       "number": 5033,
       "title": "57 · 三处页面不再定时读，有变化才读"
-    },
-    {
-      "number": 5034,
-      "title": "汇总时内容有变，直接回到需要重新确认的那一组"
     },
     {
       "number": 5035,
@@ -10303,6 +10289,10 @@
     {
       "number": 5052,
       "title": "新建项目带资料时，一次存好选择和所在步骤"
+    },
+    {
+      "number": 5053,
+      "title": "删除项目时保留其他项目还在用的文件夹，显示保留位置"
     }
   ]
 }

@@ -75,6 +75,7 @@ function closesWithTest(t: TestContext, runtime: HomeRuntime) {
   const runtimes = [runtime];
   runtimesOf.set(t, runtimes);
   t.after(async () => {
+    runtimesOf.delete(t); // one served from here on, by a test that ran out of time, gets a hook of its own
     const steps: CleanupStep[] = [];
     const step = (name: string, release: () => unknown) => steps.push([name, () => within(name, Promise.resolve(release()))]);
     for (const one of runtimes.toReversed()) {

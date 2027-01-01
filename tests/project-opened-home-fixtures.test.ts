@@ -206,6 +206,8 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
 
 test("a Home served again after a stop keeps its directory until the last Host on it has closed, and one that fails to close leaves no other open", async t => {
   const hooks: (() => unknown)[] = [], scope = { after: (hook: () => unknown) => { hooks.push(hook); } } as unknown as TestContext, stood: boolean[] = [];
+  // Whatever fails below, the real test still closes both, so this file ends.
+  t.after(async () => { t.mock.restoreAll(); for (const hook of hooks) await hook(); });
   const first = await serveHomeRuntime(scope);
   await first.host.close();
   const again = await serveHomeRuntime(scope, { homeDirectory: first.home }), { host } = again, close = host.close.bind(host);

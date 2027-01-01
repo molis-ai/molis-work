@@ -229,6 +229,71 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 **守着它的用例**（`tests/security-invariants-plugin-studio-sandbox-copy.test.ts`，12 个）：副本试完，本人的库一个字没变；两个空间各拷各的，试完临时目录是空的；草稿在副本里调模型、派 AI、联网、读写磁盘、起程序、调别的插件，全被拒；副本和小队的沙箱、和在用的插件不在一个进程，最后一份副本没了进程也结束；把内容写进报错、错误码、字段名、日志、找不到的词条名，小队的结果和宿主日志里都搜不到；停着的插件不因为副本在跑就算开着；没有本人会话的请求读不到，QA 的监听答「没有」；换了构建、删了草稿、断过电，副本都没了；空间不够就不开始。
 
+#### ③ 要改的条文（2027-01-01 本人同意）
+
+放宽的只有 A 一处，B、C 收紧，D 是新加的一条。下面只列要换的句子，同一条里别的字不动。
+
+**A. `S-closed-permissions`、`S-94`：换了新版以后，还没同意过的权限可以在插件行里补给（放宽）**
+
+现在写的：
+
+> (`S-94`) … and afterwards no audience and no entry point can switch them item by item, except that the person turns on again what they themselves had taken back ([S-closed-permissions](S-closed-permissions.md), user decision, 2026-12-24)
+>
+> (`S-94` ②) … and the plugins page offers no switch but the one that turns those on again …
+
+改成：
+
+> (`S-94`) … except that the person turns on again what they themselves had taken back, and agrees to what a version that took the installed one's place asks for where they have not agreed to it yet (both in [S-closed-permissions](S-closed-permissions.md))
+>
+> (`S-94` ②) … and the plugins page offers no switch but those two …
+
+`S-closed-permissions` 加一段：
+
+> **What was never agreed to here.** When a version takes the installed one's place, what it asks for besides is agreed to in the space where the person pressed. In every other space, and where the version did not start or the Host stopped before the agreement was written, it is still refused, and the plugin's row names it (`unagreed_permissions`). `plugins.installed.permissions` with `agree` gives it, under the conditions of ①: the credential of the project settings entry, and the installation the row named, which is that very version. It gives only what was named, what that version's Manifest declares and what nothing is decided about yet, and only in this space, this computer's files and network included. What the person took back is not among them and stays off. No round asks for it, and nothing gives it while the person is not there.
+
+**B. `S-closed-permissions`、`S-package-install-sheet`：换新版的单子不再顺带打开收回过的权限（收紧）**
+
+现在写的：
+
+> (`S-closed-permissions`) ② Agreeing on an install sheet that marked them (`reopen_permissions`); an entry that shows no mark, such as the command line, leaves them off, and so does the sheet that only adds what is installed elsewhere.
+>
+> (`S-package-install-sheet`) … one the person had taken back carries a mark saying so, and only a sheet that showed the mark turns it on again …
+
+改成：
+
+> (`S-closed-permissions`) ② Agreeing on an install sheet that marked them (`reopen_permissions`), for a plugin that is not installed; an entry that shows no mark, such as the command line, leaves them off, and so do the sheet that only adds what is installed elsewhere and the sheet of a version that takes the installed one's place, which says that they stay off.
+>
+> (`S-package-install-sheet`) … one the person had taken back carries a mark saying so, and only a sheet that showed the mark turns it on again; on the sheet of a version that takes the installed one's place the mark says that it stays off, and agreeing leaves it so …
+
+**C. `S-plugin-trial`：试用中自动换新，改成逐条比（收紧）**
+
+现在写的：
+
+> … are made as the person right before the change and right after it, for at most thirty seconds in all while the installation is held, and a list that had entries may not stand empty while most of them are in none of the answers.
+
+改成：
+
+> … are made as the person right before the change and right after it, for at most thirty seconds in all while the installation is held. Every entry that was there is to be there still and to say what it said, and every row of an old table that a declared step (`moved`) copies is to be recorded as copied. What the version before says otherwise when it is asked twice is not held against the new one, and an entry that came besides is no loss. Before any of this the version was tried on copies of what the plugin keeps ([S-studio-sandbox-contained](S-studio-sandbox-contained.md)), and it goes in with nobody pressing only when all of it was found there as it was.
+
+**D. 新加 `S-plugin-earlier-version`：留着上一版，换回去，清掉旧的**
+
+现在没有这一条。换新版成功后，上一版的包当场就删。
+
+> When another package takes an installed plugin's place, the package before it is kept, one and no more, and the installation's record names it (`previous`), written in the same commit as the new one. A replacement that is undone leaves the record as it was.
+>
+> **Going back** is a replacement like any other ([S-84](S-84.md)): the person's own press on the sheet, for the installation they saw. The platform does it by itself only where [S-plugin-trial](S-plugin-trial.md) says so. The package comes from the platform's own store and is checked against the digest in the record; nobody hands it in. Going back gives no permission that was not agreed to, turns on none that was taken back, and changes no table.
+>
+> **Clearing what is left of the earlier version** cannot be undone. It is the person's own act with the credential of the project settings entry; agents, plugins, a plugin's page, workflows and MCP are refused. It is for exactly the installation they saw. It ends the way back first, and then empties, in every space, the old tables that the installed version's declared steps copy from. The record of what was copied stays, so that none of it comes back. Nothing is cleared where the rows of any space, one in the recycle bin among them, are not all recorded as copied or cannot be read; where the installed version is one the person went back to; where a table that stays refers to an old one or a trigger stands on one; and where the old rows have numbers that SQLite gives and the person has gone back since, as one number may then be two entries. All spaces are looked at before the first is cleared, and each once more in the transaction that clears it.
+
+**守着它们的用例**
+
+| 条文 | 用例（故意违反，要被拒） |
+| --- | --- |
+| A | 助理、工作流、MCP、插件页面、没有设置凭证的请求来补，都被拒，权限一样没多；拿上一版的行来补，被拒；没列出来的、包里没写的、本人收回过的，补不上；在甲项目补了，乙项目仍然没有；没人在场时不补 |
+| B | 收回过一样，换上新版，即使请求里写了 `reopen_permissions`，它还关着；换回旧版也一样；没装着时从单子装，照旧能打开 |
+| C | 新版少显示一条、改了一条里的一个数、有一行没登记：都换回原来那版；旧版自己两次答得不一样的，不误判 |
+| D | 写记录前后各断一次电，`previous` 和装着的那版总是对得上；别人来换回、清掉，都被拒；包的内容和记录对不上，不换；有一个项目没抄完（含回收站里的）、正用着换回来的那版、别的表连着旧表、旧表上有触发器、号码是自动编的又换回过：都不清，一条不少；清完重启，删掉的不回来 |
+
 ## 4. 边界情况
 
 最右边是第 7 节守着它的用例。

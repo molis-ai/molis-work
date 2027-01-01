@@ -103,8 +103,8 @@ export function installComplete(page: TodoPage): void {
       if (leaves) await stepOut(id, row);
       else {
         // A search keeps the row. Its next click must use the confirmed status even if reloading fails.
-        const index = state.items.indexOf(item);
-        if (index >= 0) state.items[index] = { ...item, status: payload.item.status };
+        const index = state.items.findIndex(entry => entry.id === id && entry.revision === item.revision);
+        if (index >= 0) state.items[index] = { ...state.items[index]!, status: payload.item.status };
       }
       if (!page.host.scope.alive) return;
       const result = finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title: payload.item.title });

@@ -759,9 +759,12 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   }
   {
     const s = setup({ still: true, onLoad: async () => { throw new Error("List unavailable"); } });
-    (s.page.state as { query: string }).query = "Task";
+    const state = s.page.state as { query: string; items: unknown[] };
+    state.query = "Task";
     const tick = () => (s.page.completeRow as (id: string) => Promise<void>)("t1");
-    await tick();
+    const saving = tick();
+    state.items = structuredClone(state.items); // Same rows reloaded before the write answered.
+    await saving;
     assert.equal(s.failures.length, 0);
     assert.equal(s.notes.length, 1);
     assert.ok(s.notes[0]!.text.includes(word("todo.note.completed", { title: "Task 1" })));

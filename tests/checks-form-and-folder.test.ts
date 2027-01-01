@@ -30,14 +30,14 @@ test("the card says what of a repository's check is another than it was, at ever
     return inWords("zh", () => renderRepositoryAsk({ rows: [{ ...base, ...now, check_id: "audit", origin: "repository", on: false, unseen: true, was: { ...base, ...was } }], busy: false, look }));
   };
   const changes = (...of: Parameters<typeof card>) => [...card(...of).matchAll(/<dt>([^<]*)<\/dt><dd><del>([^<]*)<\/del> <ins>([^<]*)<\/ins>/gu)].map(([, ...found]) => found);
-  for (const when of ["step-failed", "conversation", "after-changes"] as const) assert.deepEqual(changes({ when, matcher: "Bash" }, { when }), [["只看", "Bash", "不限"]], when);
-  assert.deepEqual(changes({ when: "before-step", steps: "edit", matcher: "Write" }, { when: "before-step", steps: "edit", matcher: "Write|Edit" }), [["拦什么", "改文件，只限 Write", "改文件"]]);
-  assert.deepEqual(changes({ when: "before-step", steps: "edit", matcher: "Write|Edit" }, { when: "before-step", steps: "edit", matcher: "Edit|Write" }), [["只看", "Write|Edit", "Edit|Write"]], "written another way is still said");
-  assert.deepEqual(changes({ timeout_ms: 5000 }, {}), [["最多跑", "5 秒", "不限时"]]);
-  assert.match(words(card({ timeout_ms: 5000 }, {})), /「Audit」的设置变了，先停着/);
-  assert.match(words(card({ command: "sh old.sh" }, {})), /「Audit」的命令变了，先停着/);
+  for (const when of ["step-failed", "conversation", "after-changes"] as const) assert.deepEqual(changes({ when, matcher: "Bash" }, { when }), [["匹配规则", "Bash", "不限"]], when);
+  assert.deepEqual(changes({ when: "before-step", steps: "edit", matcher: "Write" }, { when: "before-step", steps: "edit", matcher: "Write|Edit" }), [["适用步骤", "修改文件，只限 Write", "修改文件"]]);
+  assert.deepEqual(changes({ when: "before-step", steps: "edit", matcher: "Write|Edit" }, { when: "before-step", steps: "edit", matcher: "Edit|Write" }), [["匹配规则", "Write|Edit", "Edit|Write"]], "written another way is still said");
+  assert.deepEqual(changes({ timeout_ms: 5000 }, {}), [["超时限制", "5 秒", "不限时"]]);
+  assert.match(words(card({ timeout_ms: 5000 }, {})), /「Audit」的配置已变更，已暂停运行/);
+  assert.match(words(card({ command: "sh old.sh" }, {})), /「Audit」的命令已变更，已暂停运行/);
   const fresh = (look: boolean) => inWords("zh", () => words(renderRepositoryAsk({ rows: ["a", "b"].map(id => ({ check_id: id, display_name: id, command: id, when: "after-changes" as const, origin: "repository" as const, on: false, unseen: true as const })), busy: false, look })));
-  assert.match(fresh(true), /挑着开/); assert.doesNotMatch(fresh(false), /挑着开/);
+  assert.match(fresh(true), /逐条选择/); assert.doesNotMatch(fresh(false), /逐条选择/);
 });
 
 test("while hooks.json cannot be read the list says that its checks before a step block it, in every language", () => {
@@ -45,10 +45,10 @@ test("while hooks.json cannot be read the list says that its checks before a ste
   const view = (checks: AgentCheckRow[]): AgentChecksView => ({ folders: [], folder: { workspace_id: "w", name: "app", read_only: false }, checks, sandboxed: true, broken: { line: 4, text: '"hooks": <' } });
   const list = (locale: "zh" | "en" | "ja", checks: AgentCheckRow[]) => inWords(locale, () => renderChecksList({ view: view(checks), picked: new Set(), busy: false }));
   assert.ok(list("zh", [row("before-step")]).includes("&quot;hooks&quot;: &lt;"), "the line itself, escaped");
-  assert.match(words(list("zh", [row("before-step"), row("after-changes")])), /第 4 行写错了。里面开着的「动手前」检查会先拦住.*会拦住 AI 的这一步.*先不跑/);
-  assert.match(words(list("zh", [row("after-changes")])), /里面那几条先不跑/);
+  assert.match(words(list("zh", [row("before-step"), row("after-changes")])), /第 4 行格式有误。已开启的「执行步骤前」检查会暂停对应步骤.*配置文件无法读取，将暂停此步骤.*配置文件无法读取，暂不运行/);
+  assert.match(words(list("zh", [row("after-changes")])), /其中的检查已暂停运行/);
   const english = words(list("en", [row("before-step")]));
-  assert.match(english, /will block that step/); assert.doesNotMatch(english, /on hold/, "elsewhere on the page that is a check that does not run");
+  assert.match(english, /will pause that step/); assert.doesNotMatch(english, /on hold/, "elsewhere on the page that is a check that does not run");
   assert.match(words(list("ja", [row("before-step")])), /保留/);
 });
 

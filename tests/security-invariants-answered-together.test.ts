@@ -2,15 +2,22 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentReviewLaterAnswer } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { WebSessions } from "@molis-ai/molis-work-host-base";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ReviewDecisionStore } from "../horizontal/agent-host/dist/review-decisions.js";
 import { LaterSteps } from "../horizontal/agent-host/dist/adapters/prologue-later-steps.js";
 import { PrologueApprovalBridge, type ProloguePending, type ProloguePendingPort } from "../horizontal/agent-host/dist/adapters/prologue-approvals.js";
 import { assistantGateway, until, write } from "./fixtures/assistant-gateway.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { personalPartition } from "./fixtures/assistant-partition.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
+import { testProjectReference } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // Decision 143 ③: the same thing done to several is one card, answered once. The runtime makes changes one after another, so the card of the first
@@ -107,6 +114,42 @@ test("S-answered-together P1-4: ongoing DecisionBoundary failing between step 1 
   const done = await w.over();
   assert.deepEqual(w.saved(), ["一"]);
   assert.equal(done.rounds.at(-1)!.phase, "completed");
+});
+
+// The steps have their turn after the page's request was answered: over real HTTP, with a real Web session, by each way a page answers a card.
+for (const way of ["the conversation", "the list of what waits"] as const) test(`S-answered-together from ${way}, what was answered still stands once its request was answered, and ends with the person's session`, { timeout: 60_000 }, async t => {
+  let now = 0;
+  const sessions = new WebSessions("answered-together", () => now, 60_000), f = await serveHomeRuntime(t, {}, { webSessions: sessions });
+  t.after(() => sessions.close());
+  const agents = ensureSystemAgentService(f.host, f.home);
+  t.mock.getter(agents, "ready", () => Promise.resolve());
+  const { store } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home), agentHost: agents.agentHost, agentReady: () => agents.ready, projectTitle: async () => null });
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "一起改三处", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }), run = { session_id: "session", run_id: "run" };
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: run.session_id });
+  const queue = agents.agentHost.reviews as AgentReviewQueue, document = { kind: "tool-operation" as const, tool: "notes.write", summary_text: [{ literal: "记一条" }], fields: [] };
+  queue.bindDecisionStore(reviewDecisionStorage().store);
+  const request = queue.request({ reference: { owner: { kind: "agent-review", project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "first", version: "v1" }, review_id: "first",
+    project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, run, kind: "tool-operation", document, later: [{ step_id: "second", version: "v2", document }], requested_at: new Date().toISOString() });
+  let kept: ReturnType<AgentReviewQueue["decisionBoundary"]>;
+  queue.registerDecisionHandler("first", async (_input, commit) => { kept = queue.decisionBoundary("first"); return commit(); });
+  const page = await fetch(f.origin), proof = /<meta name="molis-work-page-session" content="([^"]+)"/.exec(await page.text())![1]!;
+  const said = { version: "v1", decision: "approve", later: [{ step_id: "second", version: "v2", decision: "approve" }] };
+  const [path, body] = way === "the conversation" ? [`/api/assistant/works/${work.work_id}/reviews/first`, said] : ["/api/agent/reviews/decide", { ...said, review_id: "first" }];
+  const response = await f.request(path, { method: "POST", authorized: false, body,
+    headers: { cookie: page.headers.getSetCookie().map(value => value.split(";")[0]).join("; "), "x-molis-work-page-session": proof } });
+  // The request is over, whatever it says: this Home runs no round, so the conversation route has none to draw once the answer is recorded.
+  await response.text();
+  assert.deepEqual([queue.receipt("first")?.status, queue.receipt("first")?.decided_by], ["approved", LOCAL_PERSON_ACTOR_ID]);
+  const stands = () => kept!.assertCurrent!(request);
+  stands();
+  if (way === "the conversation") {
+    store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true });
+    assert.throws(stands, { code: "assistant.scope" });
+    store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: false });
+    stands();
+  }
+  now = 60_001;
+  assert.throws(stands, { code: "actions.forbidden" }, "nothing is done on the answer of a session that is over");
 });
 
 test("S-answered-together P1-4: failed or unapproved first step rolls back kept later answers and LaterSteps.drop clears on round end", async () => {

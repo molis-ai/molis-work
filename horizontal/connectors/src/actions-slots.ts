@@ -291,7 +291,7 @@ export function connectorPluginSlotHandlers(home: string, directory: PluginSlotD
  * never naming a record. A caller in a project sees that project's records only; one at the Home sees every project's. A plugin keeps no
  * connection of its own, so the platform, which holds the bindings, is the one to say where an account is used.
  */
-export const connectorPluginSlotUsages = defineConnectorUsagesAction("connectors.plugin_slot.usages", "插件连接槽使用的连接", [CONNECTOR_MANAGEMENT_READ], "home");
+export const connectorPluginSlotUsages = defineConnectorUsagesAction("connectors.plugin_slot.usages", "Connections used by plugin connection slots", [CONNECTOR_MANAGEMENT_READ], "home");
 
 /** One use of a connection: an installation slot, or one plugin slot's `per_record` bindings in one project; `scopes` are its binding rows. */
 interface SlotUse { usage_id: string; install_id: string; plugin_id: string; slot_id: string; project_id?: string; scopes: string[] }
@@ -332,7 +332,10 @@ export function connectorPluginSlotUsagesHandler(home: string, directory: Plugin
       const manifest = await manifestOf(use);
       const declared = matchPluginConnectionSlot(manifest?.connections, use.slot_id);
       const project = use.project_id === undefined ? undefined : (await names).get(use.project_id) ?? use.project_id;
-      return { usage_id: use.usage_id, title: `${manifest?.name ?? use.plugin_id} · ${manifest && declared ? connectorHost().text.plugin(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), declared.reason, declared.reason_text, resolve)) : use.slot_id}`, enabled: found.connected, actions: [],
+      const pluginLabel = manifest
+        ? connectorHost().text.plugin(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve))
+        : use.plugin_id;
+      return { usage_id: use.usage_id, title: `${pluginLabel} · ${manifest && declared ? connectorHost().text.plugin(manifest, resolve => resolveManifestText(pluginTextOwner(manifest), declared.reason, declared.reason_text, resolve)) : use.slot_id}`, enabled: found.connected, actions: [],
         detail: project === undefined
           ? readWorkbenchText("workbench.connectors.usage.installation")
           : readWorkbenchText("workbench.connectors.usage.records", undefined, textArgs({ project, count: use.scopes.length })) };

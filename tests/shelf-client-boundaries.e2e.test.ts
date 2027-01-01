@@ -793,7 +793,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   // The photo's format is this Mac's to read and not a model's: one action stays, the others say why they do not.
   await evaluate(`${row("IMG_0042.HEIC")}.click()`);
   await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
-  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」仅支持本机提取文字：当前模型无法读取该格式"]);
+  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」仅支持本机提取文字：当前模型无法读取此格式"]);
   await back();
 
   // A table's cells keep what was typed in them: the escapes the reader writes are never shown, and none of them opens a column.
@@ -827,7 +827,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await evaluate(`${row("资料")}.querySelector('.shelf-glyph').click()`);
   await waitFor("document.querySelector('[data-shelf-child=\"录音.m4a\"]')");
   await evaluate("document.querySelector('[data-shelf-child=\"录音.m4a\"]').click()");
-  await waitFor(`${shown}.includes('暂不支持在此预览该类型文件')`);
+  await waitFor(`${shown}.includes('暂不支持在此预览此类型文件')`);
   await back();
 
   await evaluate(`${row("报价.docx")}.click()`);

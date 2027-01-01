@@ -25,7 +25,7 @@ export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: strin
   "system:team-ai": { module: "team-ai", title: "团队 AI" },
   "system:memory": { module: "memory", title: "记忆" }, "system:contextual": { module: "contextual", title: "选区推荐" },
   "system:knowledge": { module: "knowledge", title: "项目资料" }, "system:skills": { module: "skills", title: "技能" },
-  "system:sessions": { module: "sessions", title: "外部会话" }, "system:agent-host": { module: "agent-host", title: "智能体执行" },
+  "system:sessions": { module: "sessions", title: "外部会话" }, "system:agent-host": { module: "agent-host", title: "AI 执行" },
   "system:automation": { module: "automation", title: "项目自动化建议" },
   "system:calendar": { module: "calendar", title: "重复规则" }, "system:mainline": { module: "mainline", title: "事项" },
   "system:computer": { module: "computer", title: "电脑控制" },

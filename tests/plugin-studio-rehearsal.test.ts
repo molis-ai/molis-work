@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
-import type { StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
+import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { every, found, library, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
+import { every, found, library, money, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
 
@@ -79,6 +81,24 @@ test("a space that never ran the second version takes the third all the same, an
   assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, found(tried)], [true, true, 2, []]);
 });
 
+test("what a version would meet in a project once the plugin is kept is told while the person only tries it, and holds up nothing", { timeout: 300_000 }, async t => {
+  const h = await using(t), id = h.draft.plugin_uuid, trip = await h.f.project("River night", [id]);
+  await h.installed(id, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
+  // Taken off with its data kept and made again, it is on trial: the version the person tries would not start on what the project has either.
+  const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!, sinks = { start: `if (db.get("SELECT 1 FROM entries WHERE title = 'Boat'")) throw new Error("No boats");` };
+  assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: id, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);
+  await h.built("Money", money(sinks).code, money(sinks).manifest, {}, h.draft);
+  await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
+  const more = { ...sinks, beside: ", onDue: () => ({})" }, tried = await h.next(more), there = tried.spaces.find(({ held_back }) => held_back)!;
+  assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, tried.problems.map(({ code, held_back }) => [code, held_back])], [true, true, 2, [["start-failed", true]]]);
+  assert.deepEqual([tried.spaces.find(({ held_back }) => !held_back)!.findings, there.findings.map(({ code }) => code)], [[], ["installed-does-not-start", "start-failed"]]);
+  const view = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}/told`, { method: "POST", body: {} })).json() as StudioRehearsalView;
+  assert.equal(view.spaces.find(({ held_back }) => held_back)!.name, "River night", "to the person, by its name");
+  // What is wrong where it runs comes first, and that alone keeps it out.
+  const worse = await h.next({ ...more, shown: "id, title, amount * 2 AS amount, note" });
+  assert.deepEqual([worse.ok, worse.alike, worse.problems.map(({ held_back }) => held_back)], [true, false, [undefined, true]]);
+});
+
 test("what a sound version does at a start of its own is not held against it", { timeout: 300_000 }, async t => {
   const h = await using(t), sound = async (name: string, change: Money) => { const tried = await h.next(change); assert.deepEqual([tried.ok, tried.alike, found(tried)], [true, true, []], name); };
   const at = (sql: string) => `await db.transaction((tx: any) => { ${sql} });`, more = (table: string) => `${V1}; CREATE TABLE IF NOT EXISTS ${table}`;
@@ -132,6 +152,46 @@ test("a list that grows at each start and names no entry cannot be compared, and
     actions: ["money.feed", "money.one"].map(id => declaredAction(id, { query: true, permissions: ["money:read"] })), more: `{ capability_id: "money.feed", handle() { return { feed: db.all("SELECT title FROM entries")${told} }; } }, { capability_id: "money.one", handle(_caller: any, { id }: any) { return { title: id.trim() }; } },` });
   const h = await using(t, feed("")), codes = async (told: string) => { const { ok, alike, problems, spaces } = await h.next(feed(told)); return [ok, alike, problems.length, spaces[0]!.findings.map(({ code, capability_id }) => [code, capability_id])]; };
   assert.deepEqual(await codes(".slice(0, 0)"), [true, false, 1, [["read-unanswered", "money.one"], ["read-not-compared", "money.feed"]]]);
+});
+
+test("what a read wants of another plugin, of a service or of this computer is not on a copy, so nothing is taken to be as it was by what it says there", { timeout: 300_000 }, async t => {
+  const SIGN_IN = `{ capability_id: "signin.list" }`, declares = (id: string, permissions: readonly string[] = [], action: object = {}) => { const one = declaredAction(id, { query: true, permissions: ["money:read", ...permissions], scheduling: "concurrent" }); return { ...one, action: { ...one.action, ...action } }; };
+  const peer = { required_actions: [{ capability_id: "signin.list" }] }, reads = (times: number, { total = "1", own = "1" } = {}): Money => ({
+    permissions: ["actions:invoke", "materials:read", "materials:fetch", "model:invoke"], declared: { requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }] },
+    actions: [...["split", "shared", "ready", "everyone", "plugins", "quiet", "which", "one", "total", "own"].map(id => declares(`money.${id}`)), declares("money.papers", ["materials:read"]), declares("money.needs", [], peer), declares("money.behind", [], { required_actions: [{ capability_id: "money.needs" }] }),
+      declares("money.advice", ["model:invoke"]), declares("money.rate", ["materials:fetch"])],
+    more: Object.entries({
+      split: `const { people } = await services.actions.dependencies.invoke(${SIGN_IN}, {}); return { part: ${times} * people.length };`,
+      shared: `const people = await services.actions.dependencies.invoke(${SIGN_IN}, {}).then((one: any) => one.people, () => []); return { parts: people.map((name: string) => ({ name, part: ${times} })) };`,
+      ready: `return { ready: ${times} * Number(services.actions.availability(${SIGN_IN}).available) };`, everyone: `return { all: (await services.actions.dependencies.discover()).filter((one: any) => one.capability_id.startsWith("signin.")).length * ${times} };`,
+      plugins: `return { all: ${times} * (await services.installations.list()).length };`, quiet: `return { all: services.installations ? (await services.installations.list()).length : 0, total: ${times} };`, which: `return { all: ${times} * Number("installations" in services) };`,
+      papers: `return { readable: services.materials ? ${times} : 0 };`, needs: `return { times: ${times} };`, behind: `return { times: ${times} };`, advice: `return { times: ${times} };`, rate: `return { times: ${times} };`,
+      one: `return { title: (input as any).id.trim() };`, total: `return { total: ${total} };`,
+      own: `const mine = ${JSON.stringify({ capability_id: "money.list" })}; return { all: (await services.actions.discover()).length, there: !!await services.actions.discoverOne(mine), ready: services.actions.availability(mine).available, more: ${own} };`,
+    }).map(([id, body]) => `{ capability_id: "money.${id}", async handle(_caller: any, input: unknown) { ${body} } },`).join("\n") });
+  const h = await using(t, reads(1)), { ok, alike, problems, spaces: [space] } = await h.next(reads(100, { own: "1 + 0" })), told = (of: readonly { readonly code: string; readonly capability_id?: string }[]) => of.map(({ code, capability_id }) => [code, capability_id!.slice("money.".length)]);
+  assert.deepEqual([ok, alike, problems.map(({ code }) => code)], [true, false, ["read-not-compared"]]);
+  // What they say without is the same in both, or is a figure nobody could set right. Only `one` is the plugin's own doing, as it is in the person's own space; and what it asks of itself is all there.
+  assert.deepEqual(told(space!.findings).toSorted(), [...["advice", "behind", "everyone", "needs", "papers", "plugins", "quiet", "rate", "ready", "shared", "split", "which"].map(id => ["read-not-compared", id]), ["read-unanswered", "one"]]);
+  // A version that comes to want such a thing is not told that it broke the read.
+  const wants = found(await h.next(reads(1, { total: `(await services.actions.dependencies.invoke(${SIGN_IN}, {})).people.length` })));
+  assert.deepEqual(told(wants.filter(({ capability_id }) => capability_id === "money.total")), [["read-not-compared", "total"]]);
+});
+
+test("what a plugin looked for as it started, or reads of this computer with its own code, may be in all it says", { timeout: 300_000 }, async t => {
+  const starts = (start: string, more = ""): Money => ({ permissions: ["actions:invoke", "model:invoke"], start, shown: `id, title, amount, note${more}` }), codes = async (change: Money) => { const { alike, spaces } = await h.next(change); return [alike, spaces.flatMap(({ findings }) => findings.map(({ code, capability_id }) => [code, capability_id]))]; };
+  const h = await using(t, starts("")), untold = [false, [["read-not-compared", "money.list"]]];
+  assert.deepEqual(await codes(starts(`const { database, model } = services; void [database, model];`, ", 1 AS more")), [true, []], "an action that asks the model says so itself");
+  assert.deepEqual(await codes(starts(`const { database, installations } = services; void [database, installations];`, ", 2 AS more")), untold);
+  assert.deepEqual(await codes(starts(`const all = { ...services }; void all;`, ", 3 AS more")), untold);
+  assert.deepEqual(await codes(starts(`void services.actions.availability({ capability_id: "signin.list" });`, ", 4 AS more")), untold);
+
+  // It answers on a copy as it does where the disk is empty, and nobody sees that it wanted one. What is found to be other than it was is told all the same.
+  const disk = (times: number): Money => ({ declared: { local_access: { files: true, reason_text: { literal: "Counts the papers on the disk" } } }, actions: [declaredAction("money.disk", { query: true, permissions: ["money:read"] })], shown: `id, title, amount * ${times} AS amount, note`,
+    more: `{ capability_id: "money.disk", async handle() { const { readdirSync } = await import("node:fs"); try { return { papers: ${times} * readdirSync("/").length }; } catch { return { papers: 0 }; } } },` });
+  const other = await using(t, disk(1));
+  assert.ok((await other.installed(other.draft.plugin_uuid, "money.disk") as { papers: number }).papers > 0, "in the person's own space it answers");
+  assert.deepEqual(found(await other.next(disk(100))).map(({ code, capability_id }) => [code, capability_id]), [["entries-changed", "money.list"], ["read-not-compared", "money.list"], ["read-not-compared", "money.disk"]]);
 });
 
 test("a list whose entries nothing tells apart is compared as well, and a read that is gone is named", { timeout: 180_000 }, async t => {

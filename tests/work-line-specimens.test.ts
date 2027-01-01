@@ -123,7 +123,7 @@ test("WLN-35, WLN-36, POLISH-69: background tasks have one way in, 在办: a tas
   const card = part(html, "wl-task-panel");
   assert.match(card, /<section class="work-task-panel" id="work-task-panel" data-task-panel data-task-card="t-fix" role="dialog" aria-label="修首屏布局">[\s\S]*aria-label="返回"[^>]*data-task-panel-close/u);
   assert.match(card, /<dt>状态<\/dt><dd>[\s\S]*?进行中 · 第 3\/4 步/u, "a task's state stands with its facts, not squeezed into the head");
-  assert.match(card, /<dt>为哪个事件<\/dt>[\s\S]*?data-place-change="t-fix" aria-haspopup="menu"/u, "改 for where it belongs");
+  assert.match(card, /<dt>关联事件<\/dt>[\s\S]*?data-place-change="t-fix" aria-haspopup="menu"/u, "改 for where it belongs");
   assert.deepEqual([...card.matchAll(/data-step="([a-z]+)"/gu)].map(match => match[1]), ["done", "done", "current", "todo"]);
   // POLISH-54 (the part): while the connection is lost each row says 正在核对 and offers nothing to press.
   const offline = part(html, "wl-dialog").split('<section class="assistant-panel"').at(-1)!;

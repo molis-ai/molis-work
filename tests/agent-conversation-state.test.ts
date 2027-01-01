@@ -199,12 +199,12 @@ test("2A-2 replies that move nothing forward stop the round with its reason, and
 });
 
 test("2A-2 the file a round writes for a step does not make its own report on that step stale", { timeout: 60_000 }, async t => {
-  const c = await conversation(t, [() => openTask("note", "写便条"), () => ({ name: "write", input: { path: "note.txt", text: "明天见" } }), finish("note"), () => "写好了。"]);
+  const c = await conversation(t, [() => openTask("note", "写便条"), () => ({ name: "write", input: { path: "note.txt", text: "明天见" } }), finish("note"), () => "写好了。", () => "便条不用跑什么，写好了。"]);
   const run = await c.start("写张便条");
   await until(async () => { for (const review of c.queue.list("project", "pending")) await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); return c.seen.length >= 3; });
   const done = await ended(c.at.adapter, run);
   assert.equal(done.phase, "completed", done.stop_reason);
-  assert.deepEqual([c.seen.length, await states(c.at.adapter, c.session)], [4, { note: "done" }], "reported once, with the version it read before it wrote");
+  assert.deepEqual([c.seen.length, await states(c.at.adapter, c.session)], [5, { note: "done" }], "reported once, with the version it read before it wrote; then asked once about the file nothing looked at (115-7)");
 });
 
 test("2A-2 a round has no turn limit unless its caller gives one", { timeout: 60_000 }, async t => {

@@ -1,23 +1,30 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PluginPackageStore, pluginTrialRenewalOf } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createProjectsSchema, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { createProjectsSchema, partitionEnablementKey, partitionEnablementOwner, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { BUILDER_PLUGIN_ID, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { partitionPluginScope } from "../apps/local-host/dist/partition-plugin-scope.js";
+import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
+import { spacesKept } from "../apps/local-host/dist/plugin-studio/sandbox-copy.js";
 import { pluginCallUnderWay } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { asHostLook } from "../apps/local-host/dist/extension-host/host-adapters.js";
 import { outOfSight, shownIn } from "../apps/local-host/dist/plugin-holdings.js";
 import { assertTrialMayJoin, renewTrial, TRIAL_NOT_BACK, trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
 import { packageInstallHtml } from "../apps/workbench/dist/package-install-card.js";
-import { codeBundle, packageAuthor, type PackageFiles } from "./fixtures/code-package.js";
+import { codeBundle, packageAuthor, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
@@ -407,6 +414,80 @@ test("S-plugin-trial a plugin on trial joins no project; kept, it does, and late
   assert.equal(h.record().trial, undefined);
   await addProjectPlugin(h.f.web, h.project.project_id, ID);
   assert.ok((await members()).includes(ID));
+});
+
+/** A page of its own, and one in the settings. */
+const withPages: Change = (files, manifest) => {
+  withStage(files, manifest);
+  const contribution_id = manifest.plugin_uuid + ".settings", [stage] = manifest.ui.contributions;
+  const descriptor = { contribution_id, kind: "settings-page", label: manifest.name, surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] };
+  files["index.mjs"] = files["index.mjs"]!.replace("views: [", `views: [{ descriptor: ${JSON.stringify(descriptor)} }, `);
+  manifest.ui = { ...manifest.ui, contributions: [stage!, contribution_id], views: [...manifest.ui.views!.map(view => ({ ...view, contribution_id: stage! })), { view_id: "settings", slot: "settings", title: manifest.name, contribution_id }] };
+};
+
+test("S-plugin-trial on trial it runs in the personal space alone: a project that lists it, before the trial or since, keeps it in its list and has it again once it is kept, open all the while", slow, async t => {
+  const h = await trialHome(t), P = h.project.project_id, later = await h.f.project("Listed by another computer"), Q = later.project_id;
+  const catalog = h.f.host.ensureWebCatalog(h.f.home, openMolisWorkProjectCatalog);
+  const lists = (id: string) => catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.projectPluginMembership(id).plugins.includes(ID));
+  const there = async (id: string) => { const answer = await h.f.request(h.at(id) + "/api/plugin-trust/overview"); return (await answer.json() as { plugins: PluginInstalledView[] }).plugins.find(row => row.plugin_id === ID)?.state; };
+  const runs = (id: string) => existingPartitionPluginHost(h.f.home)!.assembly.started(ID, id)?.platform.supervisor.state(ID)?.status === "running";
+  const offers = async (id: string, reference: typeof later.reference) => (await operationsOf(h.f.host.actionClient(reference), person(id), ID)).length;
+  const notes = async (id: string, reference: typeof later.reference, operation: string, input: unknown = {}) => operate(h.f.host.actionClient(reference), person(id), await operationsOf(h.f.host.actionClient(reference), person(id), ID), operation, input);
+  await h.agree(h.version("1", withPages), null as never);
+  await addProjectPlugin(h.f.web, P, ID);
+  await notes(P, h.project.reference, "notes.add", { text: "the project's" });
+  const [listed] = (await operationsOf(h.f.host.actionClient(h.project.reference), person(P), ID)).filter(view => view.action.local_id === "notes.list");
+  const { install_id, installation_generation, manifest_digest } = h.record();
+  assert.equal((await h.f.request(h.home + "/api/plugin-trust/installed/uninstall", { method: "POST", body: { plugin_id: ID, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);
+  const library = () => readFileSync(partitionPluginScope(h.f.home, P, ID, install_id).libraryPath());
+  const before = library();
+  assert.equal((await h.agree(h.version("2", withPages))).trial?.state, "starts");
+  // What another computer, or another person of the team, turned on comes in with the sync, past every press.
+  const db = openTestSqlite(join(h.f.home, "projects", "catalog.db")), { spaceId } = readStorageSpace(h.f.home)!;
+  partitionEnablementOwner(db, { spaceId, actorId: "another", authorize: () => {} }).apply(partitionEnablementKey(Q, ID), { format: 1, spaceId, entry: { partition_id: Q, plugin_uuid: ID, enabled: true, changed_at: new Date().toISOString() } });
+  db.close();
+  await catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.noteSyncedPluginMembership());
+  await existingPartitionPluginHost(h.f.home)!.refresh(Q);
+  const off = async () => {
+    for (const [id, reference] of [[P, h.project.reference], [Q, later.reference]] as const) {
+      assert.deepEqual([await lists(id), await there(id), runs(id), await offers(id, reference)], [true, "disabled", false, 0]);
+      await assert.rejects(h.f.host.actionClient(reference).invoke(person(id), { capability_id: listed!.capability_id, provider_id: listed!.provider.provider_id }, {}), { code: "actions.plugin_disabled", text_key: "workbench.plugin-trial.off-here" });
+      // Its card there says why, and offers nothing to press: it is there again by itself.
+      const { groups } = await (await h.f.request(h.at(id) + "/api/host/surface-home", { method: "POST", body: {} })).json() as { groups: { owner_plugin_id?: string; state: string; plugin_card?: object }[] };
+      const card = groups.find(group => group.owner_plugin_id === ID);
+      assert.deepEqual([card?.state, card?.plugin_card], ["disabled", { on_trial: true }]);
+      const settings = await (await h.f.request(`/settings/${ID}?project=${encodeURIComponent(id)}`)).text();
+      assert.ok(settings.includes('data-settings-plugin-status="trial"'), "and so does its page in the settings");
+      await assert.rejects(addProjectPlugin(h.f.web, id, ID), { code: "plugin.trial_only" });
+      assert.equal((await h.f.request(h.at(id) + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: ID } })).status, 403);
+    }
+    assert.deepEqual(spacesKept(h.f.home, { plugin_uuid: ID, install_id }).map(({ partition_id, held_back }) => [partition_id, held_back === true]).sort(), [[PERSONAL_SPACE_PROJECT_ID, false], [P, true]].sort(), "a better version is tried on a copy of what is there too, as one of a space it does not run in");
+    // Whoever lists what a space runs is told so; what is stored, and a copy of the project takes along, says nothing of it.
+    const rows = (await (await h.f.request("/api/settings/project-plugins")).json() as { projects: { project_id: string; switched_off?: string[] }[] }).projects;
+    for (const id of [P, Q]) {
+      assert.deepEqual(rows.find(row => row.project_id === id)?.switched_off, [ID]);
+      assert.deepEqual((await h.f.host.actionClient(id === P ? h.project.reference : later.reference).invoke(person(id), { capability_id: partitionPluginActions.get.capability_id }, {}) as { switched_off?: string[] }).switched_off, [ID]);
+      assert.equal(await catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.projectPluginMembershipWithRevision(id).switched_off), undefined);
+    }
+    assert.ok(library().equals(before), "what it kept there is as it was");
+    assert.equal(await h.state(), "running");
+  };
+  await h.notes("notes.add", { text: "mine" });
+  await off();
+  // Something else added there brings it in no more than a better version does.
+  await addProjectPlugin(h.f.web, P, h.other.id);
+  assert.equal((await h.renew(h.version("3", withPages))).status, "replaced");
+  await off();
+  // A version that would run as one for the whole Home would run in them: it is none to try, whatever it takes the place of.
+  const wide = h.version("4", (files, manifest) => { withPages(files, manifest); return { ...manifest, runtime: { scope: "home" } }; }), refusal = await h.sheet({ operation: "preview", bundle: wide, trial: { ref: DRAFT } });
+  assert.deepEqual([refusal.status, (await refusal.json() as { code: string }).code], [409, "plugin.trial_only"]);
+  assert.equal((await h.renew(wide)).status, "kept");
+  await off();
+  assert.equal((await h.sheet({ operation: "keep", plugin_id: ID, target: { install_id, installation_generation: h.record().installation_generation, manifest_digest: h.record().manifest_digest } })).status, 200);
+  assert.deepEqual([runs(P), runs(Q)], [true, true], "at once, with nobody asking for it there");
+  assert.deepEqual([await there(P), await there(Q)], ["running", "running"]);
+  assert.deepEqual(await notes(P, h.project.reference, "notes.list"), [{ id: "1", text: "the project's" }]);
+  assert.deepEqual(await notes(Q, later.reference, "notes.list"), []);
 });
 
 test("S-plugin-trial uninstalling it, or putting another package in its place, ends the trial and the agreement with it", slow, async t => {

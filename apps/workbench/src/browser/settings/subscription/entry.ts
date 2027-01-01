@@ -57,7 +57,7 @@ function createController(root: HTMLElement) {
   let round: Round | undefined;
   let owner: Subject | undefined, sub: BillingSubscription | undefined, balance: BillingBalance | undefined;
   let subAt = 0, balanceAt = 0, catalogAt = 0;
-  let catalogNotice = "", notice = "";
+  let catalogNotice = "", notice = "", unread = false;
   let plans: BillingPlan[] = [], options: BillingPlan[] = [], renewal = false, interval: BillingInterval = "MONTH";
   let chosen: BillingPlan | undefined, submitting = false;
   let intent: { key: string; ownerId: string; planId: string; interval: BillingInterval } | undefined;
@@ -89,6 +89,7 @@ function createController(root: HTMLElement) {
     subAt = balanceAt = catalogAt = 0;
     plans = [];
     notice = catalogNotice = "";
+    unread = false;
     focused = undefined;
     scrollTop = 0;
     showHome();
@@ -135,7 +136,7 @@ function createController(root: HTMLElement) {
   }
 
   function notices() {
-    find("[data-notices]").innerHTML = [notice, catalogNotice].filter(Boolean)
+    find("[data-notices]").innerHTML = (unread ? `<p class="sub-notice" role="alert" data-unread>${t("offline")} ${btn("refresh", "retry")}</p>` : "") + [notice, catalogNotice].filter(Boolean)
       .map(key => `<p class="sub-notice" role="status">${t(key)}</p>`).join("");
   }
 
@@ -169,6 +170,13 @@ function createController(root: HTMLElement) {
     const result = await read<BillingSubscription>("subscriptions" + suffix);
     if (!alive(r)) return;
     refreshing(false);
+    if ("error" in result && result.error === "offline" && sub) {
+      // What was read before stays. The round is not confirmed, so nothing can be ordered from it.
+      unread = true;
+      r.pending--;
+      showHome();
+      return notices();
+    }
     if ("error" in result) return fail(result.error, result.expired === true);
     const next = result.data;
     if (!next || next.product !== "WORK" || typeof result.ownerId !== "string" || !result.ownerId || !["USER", "TENANT"].includes(result.ownerKind)
@@ -181,6 +189,7 @@ function createController(root: HTMLElement) {
     owner = { ownerId: result.ownerId, ownerKind: result.ownerKind, spaceId: result.spaceId };
     sub = next;
     subAt = Date.now();
+    unread = false;
     r.confirmed = true;
     r.pending--;
     if (space) { space.textContent = t(sub.ownerKind); space.hidden = false; }
@@ -196,10 +205,11 @@ function createController(root: HTMLElement) {
     if (!alive(r) || !owner) return;
     if ("data" in result && (!sameSubject(owner, result) || result.data?.product !== "WORK"
       || !sameOwner(owner, result.data))) return conflict(r);
+    r.pending--;
+    if ("error" in result && !r.confirmed) return;
     balance = "data" in result ? result.data : undefined;
     balanceAt = balance ? Date.now() : 0;
     find("[data-balance]").innerHTML = creditMetric(balance, false);
-    r.pending--;
   }
 
   async function loadCatalog(r: Round, suffix: string) {
@@ -208,6 +218,11 @@ function createController(root: HTMLElement) {
     if (!alive(r) || !owner || !sub) return;
     if ("data" in result && !sameSubject(owner, result)) return conflict(r);
     const items = "data" in result && Array.isArray(result.data?.items) ? result.data.items : undefined;
+    if (!items && !r.confirmed) {
+      r.catalogPending = false;
+      r.pending--;
+      return;
+    }
     plans = (items ?? []).filter(p => p.ownerKind === sub!.ownerKind && p.product === "WORK");
     plans.sort((a, b) => a.currency.localeCompare(b.currency) || a.monthlyPriceMinor.length - b.monthlyPriceMinor.length
       || a.monthlyPriceMinor.localeCompare(b.monthlyPriceMinor));

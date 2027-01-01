@@ -49,20 +49,22 @@ async function open(end: "coding" | "assistant", measured: boolean, width: numbe
 
 for (const end of ["coding", "assistant"] as const) for (const measured of [false, true]) for (const [width, height] of [[380, 900], [320, 480]] as const)
   test(`${end}: a step's words start on one line, grow, stop at the platform's limit and stay through a redraw (${width}×${height}${measured ? ", measured" : ""})`, { timeout: 60_000, skip }, async () => {
-    const page = await open(end, measured, width, height), field = "document.querySelector('.mw-step-change__words textarea')";
+    const page = await open(end, measured, width, height), field = "document.querySelector('.mw-step-words textarea')";
     const draw = (html: string) => page.evaluate(`boards.${end}(place, ${JSON.stringify(html)})`);
     const look = () => page.evaluate<{ height: number; scrolls: boolean }>(`(() => { const field = ${field}; return { height: Math.round(field.getBoundingClientRect().height), scrolls: field.scrollHeight > field.clientHeight + 1 }; })()`);
     const type = (text: string) => page.command("Input.insertText", { text });
     await draw(board({ at: "guide" }));
-    assert.deepEqual(await look(), { height: 30, scrolls: false }, "one line");
+    // Written in the step's own line: one line of the line's type, with no box around it.
+    assert.deepEqual(await look(), { height: 20, scrolls: false }, "one line");
+    assert.equal(await page.evaluate(`${field}.closest(".mw-task-line[data-step=guide]") !== null`), true, "the field stands in the step's line");
     await page.evaluate(`globalThis.kept = ${field}; kept.focus(); kept.setSelectionRange(kept.value.length, kept.value.length)`);
     await type("，给第一次用的客户看，讲清楚怎么开始、哪里容易出错，再配上两张图说明每一步要点哪里");
     const grown = await look();
-    assert.ok(grown.height > 30 && !grown.scrolls, JSON.stringify(grown));
+    assert.ok(grown.height > 20 && !grown.scrolls, JSON.stringify(grown));
 
     // Another step comes in while the person writes.
     await draw(board({ at: "guide" }, task("ship", "queued", { title: "发出去", changeable: true })));
-    assert.deepEqual(await page.evaluate(`[${field} === kept, document.activeElement === kept, kept.value.startsWith("写说明，给第一次"), document.querySelectorAll("[data-step-order] option").length]`), [true, true, true, 3]);
+    assert.deepEqual(await page.evaluate(`[${field} === kept, document.activeElement === kept, kept.value.startsWith("写说明，给第一次"), document.querySelectorAll(".mw-step-menu--order [role=menuitemcheckbox]").length]`), [true, true, true, 3]);
     assert.deepEqual(await look(), grown);
 
     await type("\n又一行".repeat(30));
@@ -70,15 +72,15 @@ for (const end of ["coding", "assistant"] as const) for (const measured of [fals
     assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     // A new step's field starts on one line again, whatever was in the one before.
     await draw(board({ at: "+" }));
-    assert.deepEqual(await look(), { height: 30, scrolls: false });
+    assert.deepEqual(await look(), { height: 20, scrolls: false });
     // Sent, the same field is there for the next step, empty and on one line.
     await page.evaluate(`globalThis.sent = []; globalThis.kept = ${field}; kept.focus();
       globalThis.hand = boards.boardHand(place, { at: "+" }, { change: async change => { sent.push(change.title); return { told: true }; }, goOn() {}, redraw() {}, explain: String });
       place.addEventListener("submit", event => hand.submit(event))`);
     await type("第一行\n第二行\n第三行");
-    assert.ok((await look()).height > 30);
+    assert.ok((await look()).height > 20);
     await page.evaluate("kept.form.requestSubmit()");
     await page.wait("sent.length === 1 && kept.value === ''");
     assert.equal(await page.evaluate(`${field} === kept`), true);
-    assert.deepEqual(await look(), { height: 30, scrolls: false });
+    assert.deepEqual(await look(), { height: 20, scrolls: false });
   });

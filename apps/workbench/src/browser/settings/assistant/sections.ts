@@ -293,42 +293,26 @@ const ASSISTANT_PREFERENCES = "/api/assistant/preferences";
 const MODEL_PREFERENCES = "/api/settings/model-preferences";
 const fetchPreferences = (path: string, body?: object) => molisWorkRequest<{ values: Preference[] }>(path, { body });
 
+type PreferenceInput = HTMLInputElement | HTMLSelectElement;
+
 function bindPreferenceForm<T>(
-  fields: Map<string, (item: Preference, options?: { preserveDraft?: boolean }) => void>,
-  reload: (options?: { preserveDraft?: boolean }) => Promise<void>,
+  initial: ReturnType<typeof fetchPreferences>,
   key: string,
   form: HTMLFormElement,
   reset: HTMLButtonElement,
   source: HTMLElement,
   error: HTMLElement,
   value: () => T,
-  paint: (value: T) => void,
+  paint: (value: T, show: (field: PreferenceInput, next: number | string) => void) => void,
 ) {
   const save = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+  const path = key === MODEL_IDLE_SETTING ? MODEL_PREFERENCES : ASSISTANT_PREFERENCES;
   let latest: Preference | undefined;
   let pending: { change: SettingLayerChange<T>; expected_revision: string; request_id: string } | undefined;
   save.disabled = true;
-  const markClean = () => {
-    for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
-      field.defaultValue = field.value;
-      if ("checked" in field) field.defaultChecked = field.checked;
-    }
-    for (const select of form.querySelectorAll<HTMLSelectElement>("select")) {
-      for (const option of select.options) option.defaultSelected = option.selected;
-    }
-  };
-  const isDirty = () => {
-    for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
-      if ("checked" in field && (field.type === "checkbox" || field.type === "radio")) {
-        if (field.checked !== field.defaultChecked) return true;
-      } else if (field.value !== field.defaultValue) return true;
-    }
-    for (const select of form.querySelectorAll<HTMLSelectElement>("select")) {
-      for (const option of select.options) if (option.selected !== option.defaultSelected) return true;
-    }
-    return false;
-  };
-  const render = (item: Preference, options?: { preserveDraft?: boolean }) => {
+  const snapshot = () => new Map([...form.querySelectorAll<PreferenceInput>("input, select")].map(field => [field, field.value]));
+  const saved = snapshot();
+  const render = (item: Preference, before = saved) => {
     latest = item;
     if (item.state !== "ok") {
       save.disabled = true;
@@ -338,10 +322,15 @@ function bindPreferenceForm<T>(
       error.textContent = item.reason;
       return;
     }
-    if (!(options?.preserveDraft && isDirty())) {
-      paint(item.value as T);
-      markClean();
-    }
+    // A reply advances the saved value even when the person has typed something else since submitting.
+    const keepRange = key === "assistant.lookback" && [...before].some(([field, value]) => field.value !== value);
+    paint(item.value as T, (field, next) => {
+      const text = String(next);
+      const display = keepRange || field.value !== before.get(field) ? field.value : text;
+      saved.set(field, text);
+      if ("defaultValue" in field) field.defaultValue = text;
+      if (field.value !== display) field.value = display;
+    });
     save.disabled = false;
     reset.hidden = item.source === "provider_default";
     source.textContent = globalThis.t.text(
@@ -350,9 +339,20 @@ function bindPreferenceForm<T>(
         : "workbench.settings-assistant.my-preference",
     );
   };
-  fields.set(key, render);
+  const load = async (read: ReturnType<typeof fetchPreferences>) => {
+    try {
+      const item = (await read).values.find(value => value.key === key);
+      if (item) render(item);
+    } catch (failure) {
+      error.setAttribute("role", "alert");
+      molisWorkRequest.show(error, failure);
+      error.hidden = false;
+    }
+  };
+  void load(initial);
   const write = async (change: SettingLayerChange<T>) => {
     if (!latest || latest.state !== "ok" || save.disabled) return;
+    const before = snapshot();
     const request = { key, layer: "personal", expected_revision: latest.revision, change };
     if (!pending || JSON.stringify(pending.change) !== JSON.stringify(change) || pending.expected_revision !== latest.revision)
       pending = { ...request, request_id: crypto.randomUUID() };
@@ -360,16 +360,17 @@ function bindPreferenceForm<T>(
     reset.disabled = true;
     error.hidden = true;
     try {
-      const result = await fetchPreferences(key === MODEL_IDLE_SETTING ? MODEL_PREFERENCES : ASSISTANT_PREFERENCES, pending);
+      const result = await fetchPreferences(path, pending);
       pending = undefined;
-      render(result.values[0]);
+      render(result.values[0], before);
     } catch (failure) {
       error.setAttribute("role", "alert");
-      molisWorkRequest.show(error, failure, undefined, { retry_save: () => void write(change), retry: () => void write(change) });
+      const retry = () => "set" in change ? form.requestSubmit() : reset.click();
+      molisWorkRequest.show(error, failure, undefined, { retry_save: retry, retry });
       error.hidden = false;
       if (["assistant.setting_conflict", "model_settings.setting_conflict"].includes((failure as UiRequestFailure).code ?? "")) {
         pending = undefined;
-        await reload({ preserveDraft: true });
+        await load(fetchPreferences(path));
       }
     } finally {
       save.disabled = latest?.state !== "ok";
@@ -384,7 +385,7 @@ function bindPreferenceForm<T>(
 }
 
 export function bindPreferences(root: HTMLElement) {
-  const fields = new Map<string, (item: Preference, options?: { preserveDraft?: boolean }) => void>();
+  const preferences = fetchPreferences(ASSISTANT_PREFERENCES);
   const rangeForm = root.querySelector<HTMLFormElement>("[data-assistant-lookback]")!;
   const count = rangeForm.querySelector<HTMLInputElement>("[data-lookback-count]")!;
   const unit = rangeForm.querySelector<HTMLSelectElement>("[data-lookback-unit]")!;
@@ -393,43 +394,25 @@ export function bindPreferences(root: HTMLElement) {
   const idleError = idleForm.querySelector<HTMLElement>("[data-model-idle-error]")!;
   const budgetForm = root.querySelector<HTMLFormElement>("[data-assistant-budgets]")!;
   const budgetError = budgetForm.querySelector<HTMLElement>("[data-budgets-error]")!;
-  const load = async (path: string, errors: HTMLElement[], options?: { preserveDraft?: boolean }) => {
-    try {
-      for (const item of (await fetchPreferences(path)).values) fields.get(item.key)?.(item, options);
-    } catch (failure) {
-      for (const error of errors) {
-        error.setAttribute("role", "alert");
-        molisWorkRequest.show(error, failure);
-        error.hidden = false;
-      }
-    }
-  };
-  const loadPreferences = async (options?: { preserveDraft?: boolean }) => {
-    await Promise.all([
-      load(ASSISTANT_PREFERENCES, [rangeError, budgetError], options),
-      load(MODEL_PREFERENCES, [idleError], options),
-    ]);
-  };
   bindPreferenceForm(
-    fields, loadPreferences, "assistant.lookback", rangeForm,
+    preferences, "assistant.lookback", rangeForm,
     rangeForm.querySelector<HTMLButtonElement>("[data-inherit]")!,
     root.querySelector<HTMLElement>("[data-lookback-source]")!, rangeError,
     () => ({ count: Number(count.value), unit: unit.value }),
-    (value) => { count.value = String(value.count); unit.value = value.unit; },
+    (value, show) => { show(count, value.count); show(unit, value.unit); },
   );
   bindPreferenceForm(
-    fields, loadPreferences, MODEL_IDLE_SETTING, idleForm,
+    fetchPreferences(MODEL_PREFERENCES), MODEL_IDLE_SETTING, idleForm,
     idleForm.querySelector<HTMLButtonElement>("[data-inherit]")!,
     idleForm.querySelector<HTMLElement>("[data-model-idle-source]")!, idleError,
     () => (idleForm.elements.namedItem("minutes") as HTMLInputElement).valueAsNumber,
-    (value) => { (idleForm.elements.namedItem("minutes") as HTMLInputElement).value = String(value); },
+    (value, show) => show(idleForm.elements.namedItem("minutes") as HTMLInputElement, value),
   );
   bindPreferenceForm(
-    fields, loadPreferences, ASSISTANT_BUDGET_SETTING, budgetForm,
+    preferences, ASSISTANT_BUDGET_SETTING, budgetForm,
     budgetForm.querySelector<HTMLButtonElement>("[data-inherit]")!,
     budgetForm.querySelector<HTMLElement>("[data-budgets-source]")!, budgetError,
     () => Object.fromEntries(assistantBudgetFields.map((field) => [field, (budgetForm.elements.namedItem(field) as HTMLInputElement).valueAsNumber])),
-    (value) => { for (const field of assistantBudgetFields) (budgetForm.elements.namedItem(field) as HTMLInputElement).value = String(value[field]); },
+    (value, show) => { for (const field of assistantBudgetFields) show(budgetForm.elements.namedItem(field) as HTMLInputElement, value[field]); },
   );
-  void loadPreferences();
 }

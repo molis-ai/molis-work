@@ -26,8 +26,13 @@ test("the delegation budget saved in Assistant settings survives a Host restart"
         if (initial === 999) {
           await page.click(form + " summary");
           await page.fill(field, "2");
+          await page.evaluate(`document.querySelector('${form}').addEventListener("submit", () => {
+            const next = document.querySelector('${field}');
+            next.value = "3"; next.dispatchEvent(new Event("input", { bubbles: true }));
+          }, { once: true })`);
           await page.click(form + " [type=submit]");
           await page.wait(`document.querySelector('${form} [data-inherit]')?.hidden === false`);
+          assert.equal(await page.evaluate(`document.querySelector('${field}').value`), "3", "a second edit stays in the box while 2 is saved");
         }
         const budget = host.assistantStore!().preferences.budgets(LOCAL_PERSON_ACTOR_ID);
         assert.equal(budget.activeDelegations, 2);

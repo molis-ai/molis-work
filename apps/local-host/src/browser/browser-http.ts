@@ -438,25 +438,26 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {
         throw browserErrors.invalid("Invalid browser upload filename", { key: "workbench.desktop-shelf.invalid-filename" });
       }
-      const dir = path.join(ports.browsers().uploadsRoot, randomUUID());
+      const browser = ports.browsers(), written: string[] = [];
       try {
-        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         let total = 0;
-        const written = files.map((file, index) => {
+        for (const [index, file] of files.entries()) {
           const bytes = Buffer.from(String(file.data ?? ""), "base64");
           total += bytes.byteLength;
           if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed("Browser upload exceeds the byte limit", { key: "common.error.browser-file-too-large" });
-          const target = path.join(dir, names[index]!);
+          // Files from different folders can have the same name. The page owns each copy's parent directory.
+          const target = path.join(browser.uploadsRoot, randomUUID(), names[index]!);
+          written.push(target);
+          fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
           fs.writeFileSync(target, bytes, { mode: 0o600 });
-          return target;
-        });
+        }
         await page.chooseFiles(String(body.chooser_id ?? ""), written);
-        json(200, { chosen: written.map(file => path.basename(file)) });
       } catch (error) {
         // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
-        ports.browsers().removeUpload(dir);
+        for (const file of written) browser.removeUpload(path.dirname(file));
         throw error;
       }
+      json(200, { chosen: names });
       return true;
     }
     if (match[3] && request.method === "GET") {

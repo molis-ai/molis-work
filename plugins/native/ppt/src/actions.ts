@@ -190,8 +190,7 @@ const outlineInput = { ...object({ ...identity, read_version: version, text: { .
 type OutlineInput = InferActionInput<typeof outlineInput>;
 const deckResult = { result_subject: { id: "presentation.id", revision: "presentation.version" } } as const;
 const takenBack = { undo: { capability_id: "ppt.restore", input: { id: "presentation.id", version: "revision" } } } as const;
-/** A deck that is new with the call. */
-const recordChange = { invalidates: indexedTopics, result_subject: { ...deckResult.result_subject, made: true } } as const, deckChange = { ...afterWrite, ...deckResult, ...takenBack };
+const recordChange = { invalidates: indexedTopics, ...deckResult }, deckChange = { ...afterWrite, ...deckResult, ...takenBack };
 const pageRequest = object(PAGE_REQUEST_PROPERTIES, []);
 /** One table column a chart can use, and the choice of table a chart is drawn from. */
 const tableChoice = { provider_id: id, item_id: id, group_by: id, value: { type: ["string", "null"], minLength: 1 } } as const;
@@ -199,7 +198,7 @@ const documentPage = object({ next_cursor: PAGE_REQUEST_PROPERTIES.cursor, items
 /** Picture bytes are for the page that shows or places them; a model would only be handed long Base64. */
 const forPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user", "workflow"] } });
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject" | "undo">>> = {
-  create: { ...recordChange, ...takenBack }, outline: { ...recordChange, ...takenBack }, outline_ai: recordChange,
+  create: { ...recordChange, result_subject: { ...deckResult.result_subject, made: true }, ...takenBack }, outline: { ...recordChange, ...takenBack }, outline_ai: recordChange,
   update: deckChange, "images.add": deckChange, "charts.set": deckChange,
   delete: { ...afterWrite, undo: { capability_id: "ppt.restore", input: { id: "presentation_id", version: "version" } } }, restore: { ...afterWrite, result_subject: false },
   // The same figures read again leave the deck as it was: a refresh says a new version only when it wrote one.

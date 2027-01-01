@@ -74,10 +74,12 @@ export function projectRuntimeFactory(parts: ProjectRuntimeParts): LocalHostOpti
       options.onRuntimeOpen?.(reference); await parts.local.observation?.projectOpened(reference.project_id);
       const store = new LocalProjectDatabase(reference.storage_key, { homeStorage });
       const clock = options.clock ?? (() => new Date());
-      const versions = openProjectVersionStores(store, clock, (projectId, { version_uuid, ...became }) => {
+      const versions = openProjectVersionStores(store, clock, (projectId, change) => {
         parts.local.search?.changed(ARTIFACTS_PROVIDER_ID, projectId);
-        if (options.homeDirectory) partitionObjectsChanged(options.homeDirectory, projectId, ARTIFACTS_PROVIDER_ID, [{ kind: ARTIFACT_SUBJECT_KIND, id: version_uuid }],
-          workBehind(currentPluginInvocation()?.caller ?? runningHandlerWork()), became);
+        if (!options.homeDirectory || !change) return;
+        const { version_uuid, ...became } = change;
+        partitionObjectsChanged(options.homeDirectory, projectId, ARTIFACTS_PROVIDER_ID, [{ kind: ARTIFACT_SUBJECT_KIND, id: version_uuid }],
+          workBehind(runningHandlerWork() ?? currentPluginInvocation()?.caller), became);
       }, options.homeDirectory);
       const runtime: MolisWorkProjectRuntime = { store, ...versions, project_id: reference.project_id };
       try {

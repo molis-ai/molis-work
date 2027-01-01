@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { ActionError, RUN_MISSED_GRACE_MS, runIsMissed, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -24,7 +25,7 @@ export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
  * An entry may repeat (`repeat`, batch 125): the registry keeps its rule and puts it on its next time by itself once it was woken or
  * missed, so no plugin runs a clock of its own. `due_at` is always its next time, worked out by the SDK's one calendar arithmetic.
  *
- * It is also where every change of an object is reported (`changed`, 120-4): one line each, with what happened, where the object stands now and the
+ * It is also where every change of an object that its owner names is reported (`report`, 120-4): one line each, with what happened, where the object stands now and the
  * pieces of work it was done for, whether or not anyone waits for it, and kept for 30 days. Whoever waits keeps only how far it has heard, so one that
  * begins to wait can also be handed what changed a while before (`subscribe`).
  *
@@ -67,7 +68,7 @@ CREATE TABLE IF NOT EXISTS due_done (
 );
 CREATE INDEX IF NOT EXISTS due_done_at ON due_done (done_at);
 CREATE INDEX IF NOT EXISTS due_done_expired ON due_done (due_at, install_id, partition_id, entry_key, source) WHERE outcome = 'expired';
-CREATE TABLE IF NOT EXISTS due_watches (
+CREATE TABLE IF NOT EXISTS due_waits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,
@@ -83,14 +84,14 @@ CREATE TABLE IF NOT EXISTS due_watches (
   UNIQUE (install_id, partition_id, entry_key),
   CHECK ((subject_plugin IS NULL) = (subject_kind IS NULL) AND (subject_id IS NULL OR subject_kind IS NOT NULL))
 );
-CREATE TABLE IF NOT EXISTS due_watches_under_way (
+CREATE TABLE IF NOT EXISTS due_waits_under_way (
   install_id TEXT NOT NULL,
   partition_id TEXT NOT NULL,
   entry_key TEXT NOT NULL,
   PRIMARY KEY (install_id, partition_id, entry_key),
-  FOREIGN KEY (install_id, partition_id, entry_key) REFERENCES due_watches (install_id, partition_id, entry_key) ON DELETE CASCADE
+  FOREIGN KEY (install_id, partition_id, entry_key) REFERENCES due_waits (install_id, partition_id, entry_key) ON DELETE CASCADE
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS due_watches_subject ON due_watches (partition_id, subject_plugin, subject_kind, subject_id);
+CREATE INDEX IF NOT EXISTS due_waits_subject ON due_waits (partition_id, subject_plugin, subject_kind, subject_id);
 CREATE TABLE IF NOT EXISTS due_changes (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   partition_id TEXT NOT NULL,
@@ -103,7 +104,10 @@ CREATE TABLE IF NOT EXISTS due_changes (
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS due_changes_subject ON due_changes (partition_id, subject_plugin, subject_kind, subject_id, seq);
+CREATE INDEX IF NOT EXISTS due_changes_kind ON due_changes (partition_id, subject_plugin, subject_kind, seq);
+CREATE INDEX IF NOT EXISTS due_changes_partition ON due_changes (partition_id, seq);
 CREATE INDEX IF NOT EXISTS due_changes_at ON due_changes (at);
+CREATE TABLE IF NOT EXISTS due_changes_let_go (partition_id TEXT PRIMARY KEY, at TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS due_change_works (
   seq INTEGER NOT NULL REFERENCES due_changes (seq) ON DELETE CASCADE,
   plugin_uuid TEXT NOT NULL,
@@ -136,7 +140,11 @@ interface WatchRow {
   readonly quiet_ms: number; readonly most_ms: number; readonly heard: number; readonly missing: number; readonly under_way: number;
 }
 interface ChangeRow { readonly seq: number; readonly subject_plugin: string; readonly subject_kind: string; readonly subject_id: string; readonly what: ObjectChange["what"]; readonly state: string | null; readonly revision: string | null; readonly at: string }
-const isSubject = (subject: Subject): boolean => [subject.plugin_uuid, subject.kind, subject.id].every(part => typeof part === "string" && part !== "");
+/** How long an object's kind and id may be: they are its address. What does not fit in it is no address, and is refused. */
+const ADDRESS_CHARS = { plugin_uuid: 200, kind: 200, id: 1_024 } as const;
+const isSubject = (subject: Subject): boolean => (["plugin_uuid", "kind", "id"] as const).every(part => typeof subject[part] === "string" && subject[part] !== "" && subject[part].length <= ADDRESS_CHARS[part]);
+/** An owner may point at any text of its answer as the version. One that is no plain token is kept as its digest: equal where the version is, and nothing else. */
+const versionToken = (revision: string): string => /^[A-Za-z0-9_.:+/=-]{1,200}$/u.test(revision) ? revision : `sha256:${createHash("sha256").update(revision).digest("hex")}`;
 const ONE_OBJECT = "partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?";
 /** Whether a watch is of a change, both rows at hand. */
 const OF_CHANGE = "(w.subject_plugin IS NULL OR w.subject_plugin = c.subject_plugin AND w.subject_kind = c.subject_kind AND (w.subject_id IS NULL OR w.subject_id = c.subject_id))";
@@ -271,8 +279,8 @@ export class DueRegistry {
       // One whose own time went by while it was held runs now that it may, and is not missed.
       this.db.prepare(`UPDATE due_entries SET held_until = CASE WHEN due_at < ? THEN ? WHEN held_until IS NOT NULL AND due_at <= ? THEN ? END
         WHERE partition_id = ? AND source = 'plugin' AND repeat_json IS NULL AND (${READY} > ?) AND (work = 1 OR EXISTS
-          (SELECT 1 FROM due_watches AS w WHERE w.install_id = due_entries.install_id AND w.partition_id = due_entries.partition_id AND w.entry_key = due_entries.entry_key AND NOT EXISTS
-            (SELECT 1 FROM due_watches_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key)))`)
+          (SELECT 1 FROM due_waits AS w WHERE w.install_id = due_entries.install_id AND w.partition_id = due_entries.partition_id AND w.entry_key = due_entries.entry_key AND NOT EXISTS
+            (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key)))`)
         .run(to ?? "", to, at, at, partitionId, at);
     });
   }
@@ -311,12 +319,13 @@ export class DueRegistry {
     this.keepWatch(owner, entryKey, { subject_plugin: of?.plugin_uuid ?? null, subject_kind: of?.kind ?? null, subject_id: of?.id ?? null, quiet_ms, most_ms, under_way: 0 }, () => {
       if (!since) return { heard: this.lastSeq(), missing: 0 };
       if ("revision" in since) {
-        const at = this.db.prepare(`SELECT MAX(seq) AS seq FROM due_changes WHERE ${ONE_OBJECT} AND revision = ?`).get(owner.partition_id, of!.plugin_uuid, of!.kind, of!.id!, since.revision) as { seq: number | null };
+        const at = this.db.prepare(`SELECT MAX(seq) AS seq FROM due_changes WHERE ${ONE_OBJECT} AND revision = ?`).get(owner.partition_id, of!.plugin_uuid, of!.kind, of!.id!, versionToken(since.revision)) as { seq: number | null };
         // Never reported at that version: what is known of it is handed over, and its owner is asked for the rest.
         return at.seq === null ? { heard: 0, missing: 1 } : { heard: at.seq, missing: 0 };
       }
       const from = iso(since.at), { seq } = this.db.prepare("SELECT MIN(seq) AS seq FROM due_changes WHERE partition_id = ? AND at >= ?").get(owner.partition_id, from) as { seq: number | null };
-      return { heard: seq === null ? this.lastSeq() : seq - 1, missing: Date.parse(from) < this.now().getTime() - CHANGE_KEPT_MS ? 1 : 0 };
+      const gone = this.db.prepare("SELECT at FROM due_changes_let_go WHERE partition_id = ?").get(owner.partition_id) as { at: string } | undefined;
+      return { heard: seq === null ? this.lastSeq() : seq - 1, missing: Date.parse(from) < this.now().getTime() - CHANGE_KEPT_MS || gone !== undefined && from <= gone.at ? 1 : 0 };
     });
   }
 
@@ -333,16 +342,17 @@ export class DueRegistry {
       // A time kept under this name before is not one of the object's.
       this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = 'plugin' AND entry_key = ?").run(owner.install_id, owner.partition_id, entryKey);
       const { heard, missing } = from();
-      this.db.prepare("INSERT INTO due_watches (install_id, plugin_id, partition_id, entry_key, subject_plugin, subject_kind, subject_id, quiet_ms, most_ms, heard, missing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      this.db.prepare("INSERT INTO due_waits (install_id, plugin_id, partition_id, entry_key, subject_plugin, subject_kind, subject_id, quiet_ms, most_ms, heard, missing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(owner.install_id, owner.plugin_id, owner.partition_id, entryKey, watch.subject_plugin, watch.subject_kind, watch.subject_id, quiet_ms, most_ms, heard, missing);
-      if (watch.under_way) this.db.prepare("INSERT INTO due_watches_under_way VALUES (?, ?, ?)").run(owner.install_id, owner.partition_id, entryKey);
+      if (watch.under_way) this.db.prepare("INSERT INTO due_waits_under_way VALUES (?, ?, ?)").run(owner.install_id, owner.partition_id, entryKey);
       this.placeWatch({ ...owner, entry_key: entryKey });
     });
   }
 
   /**
    * An object of a partition changed, was made or was deleted (`gone`); `by` names the pieces of work it was done for. `revision`: the version it is at
-   * now, where whoever tells knows it: one that was told last is the same object saved again as it was. Answers whether an entry waits for that.
+   * now, where whoever tells knows it: one that was told last is the same object saved again as it was, whether or not it is said again where it
+   * stands. One that was deleted and is there again is new. Answers whether an entry waits for that.
    */
   changed(partitionId: string, subject: Subject, by: readonly PieceOfWork[] = [], became: Omit<ReportedChange, "subject"> = {}): boolean {
     return this.report(partitionId, [{ subject, ...became }], by);
@@ -352,28 +362,34 @@ export class DueRegistry {
     if (!partitionId || !changes.every(({ subject }) => isSubject(subject))) throw new ActionError("actions.input_invalid", "A change names its object", { text_key: "common.error.invalid" });
     return this.write(() => {
       const at = this.now().toISOString(), waiting = new Map<number, WatchRow>();
-      for (const { subject, gone, made, state: said, revision } of changes) {
+      for (const { subject, gone, made, state: said, revision: version } of changes) {
+        const revision = version === undefined ? null : versionToken(version);
         const key = [partitionId, subject.plugin_uuid, subject.kind, subject.id] as const, state = said !== undefined && OBJECT_STATE_WORD.test(said) ? said : null;
-        const last = this.db.prepare(`SELECT what, state, revision FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).get(...key) as Pick<ChangeRow, "what" | "state" | "revision"> | undefined;
-        if (!gone && revision !== undefined && last && last.what !== "gone" && last.revision === revision && last.state === state) continue;
+        const last = this.db.prepare(`SELECT seq, what, state, revision FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).get(...key) as Pick<ChangeRow, "seq" | "what" | "state" | "revision"> | undefined;
+        if (!gone && revision !== null && last && last.what !== "gone" && last.revision === revision && (state === null || last.state === null || last.state === state)) {
+          if (last.state === null && state !== null) this.db.prepare("UPDATE due_changes SET state = ? WHERE seq = ?").run(state, last.seq);
+          continue;
+        }
         const { lastInsertRowid: seq } = this.db.prepare("INSERT INTO due_changes (partition_id, subject_plugin, subject_kind, subject_id, what, state, revision, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(...key, gone ? "gone" : made ? "made" : "changed", state, revision ?? null, at);
+          .run(...key, gone ? "gone" : made || last?.what === "gone" ? "made" : "changed", state, revision, at);
         // Of each plugin's pieces the first that is worked for is whose change it is.
         const makers = new Map<string, string>();
         for (const { plugin_uuid, work, led } of by) if (!led && !makers.has(plugin_uuid)) makers.set(plugin_uuid, work);
         for (const { plugin_uuid, work } of by) this.db.prepare("INSERT OR IGNORE INTO due_change_works VALUES (?, ?, ?, ?)").run(seq, plugin_uuid, work, makers.get(plugin_uuid) === work ? 0 : 1);
-        const watches = this.db.prepare(`SELECT w.* FROM due_watches AS w JOIN due_changes AS c ON c.seq = ? WHERE w.partition_id = c.partition_id AND ${OF_CHANGE}`).all(seq) as unknown as WatchRow[];
+        const watches = this.db.prepare(`SELECT w.* FROM due_waits AS w JOIN due_changes AS c ON c.seq = ? WHERE w.partition_id = c.partition_id AND ${OF_CHANGE}`).all(seq) as unknown as WatchRow[];
         for (const watch of watches) waiting.set(watch.id, watch);
       }
       for (const watch of waiting.values()) this.placeWatch(watch);
-      this.db.prepare(`DELETE FROM due_changes AS c WHERE at < ? AND NOT EXISTS (SELECT 1 FROM due_watches AS w WHERE w.partition_id = c.partition_id AND w.heard < c.seq AND ${OF_CHANGE})`)
-        .run(new Date(Date.parse(at) - CHANGE_KEPT_MS).toISOString());
+      const old = new Date(Date.parse(at) - CHANGE_KEPT_MS).toISOString(), heard = `at < ? AND NOT EXISTS (SELECT 1 FROM due_waits AS w WHERE w.partition_id = c.partition_id AND w.heard < c.seq AND ${OF_CHANGE})`;
+      // How far back it still reaches is kept: a clock that was set back would not tell. By the index on the time, or each write would walk the whole log.
+      this.db.prepare(`INSERT INTO due_changes_let_go SELECT partition_id, MAX(at) FROM due_changes AS c INDEXED BY due_changes_at WHERE ${heard} GROUP BY partition_id ON CONFLICT (partition_id) DO UPDATE SET at = MAX(at, excluded.at)`).run(old);
+      this.db.prepare(`DELETE FROM due_changes AS c INDEXED BY due_changes_at WHERE ${heard}`).run(old);
       return waiting.size > 0;
     });
   }
   private watchOf({ install_id, partition_id, entry_key }: Pick<DueEntryRecord, "install_id" | "partition_id" | "entry_key">) {
-    return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_watches_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way
-      FROM due_watches AS w WHERE install_id = ? AND partition_id = ? AND entry_key = ?`).get(install_id, partition_id, entry_key) as unknown as WatchRow | undefined;
+    return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way
+      FROM due_waits AS w WHERE install_id = ? AND partition_id = ? AND entry_key = ?`).get(install_id, partition_id, entry_key) as unknown as WatchRow | undefined;
   }
   /** Puts a watching entry where the changes that are still to be handed over have it, or takes it off when there are none. */
   private placeWatch(entry: DueEntryOwner & { readonly entry_key: string }): void {
@@ -409,7 +425,7 @@ export class DueRegistry {
   asItStands(entry: DueEntryRecord): DueEntryRecord { return { ...entry, change: this.changeOf(entry)! }; }
   private forget(owner: Pick<DueEntryOwner, "install_id" | "partition_id">, entryKey: string): boolean {
     const key = [owner.install_id, owner.partition_id, entryKey] as const;
-    const watched = Number(this.db.prepare("DELETE FROM due_watches WHERE install_id = ? AND partition_id = ? AND entry_key = ?").run(...key).changes) > 0;
+    const watched = Number(this.db.prepare("DELETE FROM due_waits WHERE install_id = ? AND partition_id = ? AND entry_key = ?").run(...key).changes) > 0;
     // An entry that waited for a change has nothing of its own to fall due for.
     if (watched) this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = 'plugin' AND entry_key = ?").run(...key);
     return watched;
@@ -480,20 +496,24 @@ export class DueRegistry {
     const sql = partitionId === undefined ? "install_id = ?" : "install_id = ? AND partition_id = ?";
     const parameters = partitionId === undefined ? [installId] : [installId, partitionId];
     return this.write(() => {
-      for (const table of ["due_done", "due_watches"]) this.db.prepare(`DELETE FROM ${table} WHERE ${sql}`).run(...parameters);
+      for (const table of ["due_done", "due_waits"]) this.db.prepare(`DELETE FROM ${table} WHERE ${sql}`).run(...parameters);
       return Number(this.db.prepare(`DELETE FROM due_entries WHERE ${sql}`).run(...parameters).changes);
     });
   }
 
-  /** Lets go of what was reported of a plugin's objects, in one partition or in all of them: its data went. */
+  /** Lets go of what was reported of a plugin's objects, in one partition or in all of them: its data went. Nobody is woken for what is no longer there. */
   forgetObjects(pluginUuid: string, partitionId?: string): void {
-    this.write(() => { this.db.prepare(`DELETE FROM due_changes WHERE subject_plugin = ?${partitionId === undefined ? "" : " AND partition_id = ?"}`).run(pluginUuid, ...(partitionId === undefined ? [] : [partitionId])); });
+    const [here, only] = partitionId === undefined ? ["", []] : [" AND partition_id = ?", [partitionId]];
+    this.write(() => {
+      this.db.prepare(`DELETE FROM due_changes WHERE subject_plugin = ?${here}`).run(pluginUuid, ...only);
+      for (const wait of this.db.prepare(`SELECT * FROM due_waits WHERE (subject_plugin IS NULL OR subject_plugin = ?)${here}`).all(pluginUuid, ...only) as unknown as WatchRow[]) this.placeWatch(wait);
+    });
   }
 
   /** Clears a partition's entries, when it is deleted. */
   clearPartition(partitionId: string): number {
     return this.write(() => {
-      for (const table of ["due_done", "due_watches", "due_changes", "due_holds"]) this.db.prepare(`DELETE FROM ${table} WHERE partition_id = ?`).run(partitionId);
+      for (const table of ["due_done", "due_waits", "due_changes", "due_changes_let_go", "due_holds"]) this.db.prepare(`DELETE FROM ${table} WHERE partition_id = ?`).run(partitionId);
       return Number(this.db.prepare("DELETE FROM due_entries WHERE partition_id = ?").run(partitionId).changes);
     });
   }
@@ -621,7 +641,7 @@ export class DueRegistry {
   private remove(entry: DueEntryRecord, outcome: "woken" | "expired", at: string): boolean {
     if (entry.change) {
       // What changed while the wake was under way is still to be heard, and gets its own time. One that was registered anew meanwhile was handed nothing yet.
-      this.db.prepare("UPDATE due_watches SET heard = ?, missing = CASE WHEN ? THEN 0 ELSE missing END WHERE id = ?").run(entry.change.upto, entry.change.missing ? 1 : 0, entry.change.watch);
+      this.db.prepare("UPDATE due_waits SET heard = MAX(heard, ?), missing = CASE WHEN ? THEN 0 ELSE missing END WHERE id = ?").run(entry.change.upto, entry.change.missing ? 1 : 0, entry.change.watch);
       if (!this.watchOf(entry)) return false;
       this.placeWatch(entry);
       return true;

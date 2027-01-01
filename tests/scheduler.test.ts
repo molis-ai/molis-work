@@ -580,8 +580,19 @@ test("S-partition-wake-scope only the platform subscribes to a kind or a project
   registry.watch(plugin, "mine", { subject: of("a"), ...times });
   registry.subscribe(owner, "all", { to: "project", ...times });
   for (const state of ["小王的报价是三万", "the offer is 30 000", "x".repeat(65), ""]) registry.changed("p1", of("a"), [], { state });
+  // A version is any text its owner points at: one that is no plain token is kept as its digest, and is still told apart from the next.
+  const words = "小王的报价是三万。".repeat(1_000);
+  registry.subscribe(owner, "version", { to: of("v"), ...times });
+  assert.deepEqual([registry.changed("p1", of("v"), [], { revision: words }), registry.changed("p1", of("v"), [], { revision: words })], [true, false]);
+  later(2 * minutes);
+  assert.match(hand("version")!.changes![0]!.revision!, /^sha256:[0-9a-f]{64}$/u);
+  registry.subscribe(owner, "read", { to: of("v"), since: { revision: words }, ...times });
+  assert.equal(hand("read"), undefined, "the version that was read is found by it");
+  for (const subject of [of("x".repeat(1_025)), of("a", "k".repeat(201))]) {
+    assert.throws(() => registry.changed("p1", subject), { code: "actions.input_invalid" }); assert.throws(() => registry.watch(plugin, "x", { subject, ...times }), { code: "actions.input_invalid" });
+  }
   registry.changed("p1", of("b"), [], { state: "waiting-input" }); later(2 * minutes);
-  assert.deepEqual(said(hand("all")), [["a", "changed", null], ["b", "changed", "waiting-input"]]);
+  assert.deepEqual(said(hand("all")), [["a", "changed", null], ["v", "changed", null], ["b", "changed", "waiting-input"]]);
   const mine = hand("mine");
   assert.deepEqual([mine?.others, "changes" in mine!, "missing" in mine!], [true, false, false], "a plugin is told that it changed, and no more");
 });
@@ -604,8 +615,41 @@ test("120-4 a great many changes come in parts, none left out; each is kept for 
   assert.deepEqual(hand("all")?.changes?.map(({ subject }) => subject.id), ["later"]);
   registry.changed("p1", of("newest"));
   assert.deepEqual(since("gone", begun), [1, true], "what is older is let go of, and it says so");
-  registry.forgetObjects("forms", "p1"); registry.subscribe(owner, "after", { to: "project", since: { at: start }, ...times });
+  registry.watch({ ...owner, plugin_id: "reader" }, "reads", { subject: of("newest"), ...times }); registry.changed("p1", of("newest"));
+  registry.forgetObjects("forms", "p1");
+  assert.deepEqual([registry.readyAt(owner, "reads"), registry.readyAt(owner, "all")], [null, null], "nobody is woken for what went with its plugin's data");
+  registry.subscribe(owner, "after", { to: "project", since: { at: start }, ...times });
   assert.deepEqual([hand("after")?.changes, registry.changed("p1", of("x"))], [[], true]);
   registry.clearPartition("p1");
   assert.deepEqual([registry.changed("p1", of("x")), registry.entries({ partition_id: "p1" }).items], [false, []]);
+});
+
+test("120-4 the same version is one change, said with where it stands or without; one that was deleted and is there again is new", t => {
+  const { registry, owner, times, of, later, minutes, hand, said } = changeRegister(t), told = (became: Parameters<typeof registry.changed>[3]) => registry.changed("p1", of("a"), [], became);
+  registry.subscribe(owner, "one", { to: of("a"), ...times });
+  // An action that names only the version, and one beside it that says the state too, are of one change.
+  assert.deepEqual([told({ revision: "6" }), told({ revision: "6", state: "open" }), told({ revision: "6" }), told({ revision: "6", state: "open" }), told({ revision: "6", state: "closed" })], [true, false, false, false, true]);
+  later(2 * minutes);
+  assert.deepEqual(said(hand("one")), [["a", "changed", "closed"]]);
+  told({ gone: true }); told({ revision: "7" }); later(2 * minutes);
+  assert.deepEqual(said(hand("one")), [["a", "made", null]]);
+});
+
+test("120-4 a wake that ends after a later one does not bring back what that one was handed", async t => {
+  const { registry, owner, times, of, later, minutes, at } = changeRegister(t), plugin = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
+  registry.watch(plugin, "mine", { subject: of("a"), ...times }); registry.subscribe(owner, "all", { to: "project", ...times });
+  const due = () => registry.dueNow({}, new Date(at())).due;
+  registry.changed("p1", of("a")); later(2 * minutes);
+  const first = due(); registry.changed("p1", of("a")); later(2 * minutes);
+  const second = due();
+  assert.deepEqual([first.length, second.length], [2, 2]);
+  for (const entry of [...second, ...first]) registry.settle(entry);
+  assert.deepEqual([due(), registry.entries().items], [[], []]);
+});
+
+test("120-4 a clock that was set ahead and back: what was let go of meanwhile is said to be missing", t => {
+  const { registry, owner, times, of, later, hand, at } = changeRegister(t), day = 86_400_000, began = at();
+  registry.changed("p1", of("a")); later(60 * day); registry.changed("p1", of("b")); later(-60 * day);
+  registry.subscribe(owner, "time", { to: "project", since: { at: began }, ...times });
+  assert.equal(hand("time")?.missing, true);
 });

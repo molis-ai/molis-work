@@ -199,6 +199,7 @@ export class LingguangStore {
       updated_at: now,
     };
     insertSparkRow(this.db, record);
+    this.changes.made("lingguang_spark", record.id);
     return record;
   }
 
@@ -276,6 +277,7 @@ export class LingguangStore {
       }
       insertSparkRow(this.db, { id: targetId, title: carried.title, body: carried.body, source: carried.source,
         status: carried.status, created_at: carried.created_at, updated_at: carried.updated_at });
+      this.changes.made("lingguang_spark", targetId);
       for (const talk of carried.conversations) {
         this.db.run("INSERT INTO conversations (id, spark_key, spark_ids_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
           [talk.id, targetId, JSON.stringify([targetId]), talk.created_at, talk.updated_at]);
@@ -342,6 +344,7 @@ export class LingguangStore {
     const { title, body, status, updated_at } = { ...this.get(id), ...next };
     if (updated_at !== expected) throw changedSince();
     this.db.run("UPDATE sparks SET title = ?, body = ?, status = ?, updated_at = ? WHERE id = ?", [title, body, status, nextTimestamp(updated_at), id]);
+    this.changes[next.status ? "made" : "changed"]("lingguang_spark", id);
   }
 
   detail(id: string): LingguangSparkDetail {

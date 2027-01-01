@@ -99,9 +99,12 @@ function assertOnlyBrought(artifacts: ArtifactsApplicationApi, projectId: string
   }
 }
 
-/** Which version of the 成果库 was added or moved on, and where it stands now: every write here of this project's own goes through its journal. */
-export interface ArtifactVersionChange { readonly version_uuid: string; readonly made: boolean; readonly state: "available" | "unavailable" | "archived" }
-const VERSION_STATES: Readonly<Record<string, ArtifactVersionChange["state"]>> = { "artifact.published": "available", "artifact.version_registered": "available", "artifact.unavailable": "unavailable", "artifact.archived": "archived" };
+/**
+ * Which version of the 成果库 was added or archived here, as its journal says it. One that cannot be read while the plugin that keeps it is off, and one
+ * synced or restored, is not told.
+ */
+export interface ArtifactVersionChange { readonly version_uuid: string; readonly made: boolean; readonly state: "available" | "archived" }
+const VERSION_STATES: Readonly<Record<string, ArtifactVersionChange["state"]>> = { "artifact.published": "available", "artifact.version_registered": "available", "artifact.archived": "archived" };
 
 /**
  * The 成果库 and the process items of one open project library. The project's runtime opens them once, and the Host's actions, the
@@ -109,12 +112,16 @@ const VERSION_STATES: Readonly<Record<string, ArtifactVersionChange["state"]>> =
  * of its own for a read opens a pair with it. Each refuses an undeclared type of a producer the Host holds a Manifest for, and any write by a plugin that is no longer in effect (A7, S-69.1, S-70.4).
  * `home`: where the owners that keep their own versions are asked when one is not found by its UUID.
  */
-export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string, change: ArtifactVersionChange) => void, home?: string): ProjectVersionStores {
+export function openProjectVersionStores(store: LocalProjectDatabase, clock: () => Date = () => new Date(), artifactChanged?: (projectId: string, change?: ArtifactVersionChange) => void, home?: string): ProjectVersionStores {
   const appendEvent: typeof store.appendEvent = event => {
     const cursor = store.appendEvent(event);
     // Publication, archive and availability share this journal. Refresh after the synchronous transaction unwinds.
-    const state = event.objectType === "artifact" ? VERSION_STATES[event.type] : undefined;
-    if (artifactChanged && state) queueMicrotask(() => artifactChanged(event.projectId, { version_uuid: String(actionDotPathValue(event.payload, "version_uuid")), made: state === "available", state }));
+    if (artifactChanged && event.objectType === "artifact") queueMicrotask(() => {
+      const state = VERSION_STATES[event.type], version_uuid = String(actionDotPathValue(event.payload, "version_uuid"));
+      // A write that was taken back at its commit added nothing, and a library closed meanwhile tells nothing more.
+      const stands = () => { try { return Boolean(artifacts.query.peekArtifactVersion?.(event.projectId, { version_uuid })); } catch { return false; } };
+      artifactChanged(event.projectId, ...(state && stands() ? [{ version_uuid, made: state === "available", state }] : []));
+    });
     return cursor;
   };
   const journal = { now: () => clock().toISOString(), appendEvent, eventCursor: store.eventCursor.bind(store), declared: projectTypeDeclared(store.db) };

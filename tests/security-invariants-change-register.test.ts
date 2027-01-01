@@ -11,11 +11,11 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // S-partition-wake-scope, what the platform itself waits for (120-4), on a real Host with real plugins. The register's own rules are tests/scheduler.test.ts.
-const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), FORM = builtinPluginUuid("form"), DATASET = builtinPluginUuid("dataset"), RISK = builtinPluginUuid("risk");
+const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), FORM = builtinPluginUuid("form"), DATASET = builtinPluginUuid("dataset"), RISK = builtinPluginUuid("risk"), LINGGUANG = builtinPluginUuid("lingguang"), SCHEDULE = builtinPluginUuid("schedule"), PPT = builtinPluginUuid("ppt");
 const LOOKER = "system.looker", TIMES = { quiet_ms: 60_000, most_ms: 60_000 };
 
 async function world(t: TestContext) {
-  const s = await openTestHome(t, { catalogPolicy: false }), project = await s.createProject("等着的", [TODO, PAGES, FORM, DATASET, RISK]), project_id = project.project_id;
+  const s = await openTestHome(t, { catalogPolicy: false }), project = await s.createProject("等着的", [TODO, PAGES, FORM, DATASET, RISK, LINGGUANG, SCHEDULE, PPT]), project_id = project.project_id;
   const call = async <T>(provider_id: string, capability_id: string, input: object, at = project) => await s.host.actionClient(at.reference).invoke(await s.host.localPersonContext(at.reference), { capability_id, provider_id }, input) as T;
   const handed: DueEntryRecord[] = [], waits = platformDueEntries(s.home, LOOKER);
   t.after(attachPlatformDue(s.home, LOOKER, { due: async entry => { handed.push(entry); }, missed: () => undefined }));
@@ -55,6 +55,29 @@ test("S-partition-wake-scope the platform hears of what is made, changed and del
   const kept = JSON.stringify(s.rows());
   assert.ok(kept.includes(item.id));
   for (const words of ["小王的报价", "报名表", "可能晚一周"]) assert.ok(!kept.includes(words));
+});
+
+test("S-partition-wake-scope what is put back after it was deleted is new again, and what is only added to is not", { timeout: 120_000 }, async t => {
+  const s = await world(t);
+  s.subscribe("all", { to: "project" });
+  /** What `act` does to an object is told as `what`; `versioned`: once the answer of the action was read too, which comes a moment later. */
+  const became = async <T>(what: string, act: () => Promise<T>, idOf: (made: T) => string, versioned = false): Promise<T> => {
+    const from = s.rows().length, made = await act(), id = idOf(made);
+    for (const end = Date.now() + 20_000; !s.rows().slice(from).some(row => row.subject_id === id && row.what === what && (!versioned || row.revision !== null)); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < end, `${what}: ${JSON.stringify(s.rows().slice(from))}`);
+    assert.deepEqual((await s.told()).all!.filter(([one]) => one === id).map(([, was]) => was), [what]);
+    return made;
+  };
+  const { document } = await became("made", () => s.call<{ document: { id: string } }>(PAGES, "pages.create", { title: "方案" }), made => made.document.id);
+  const { removal_id } = await became("gone", () => s.call<{ removal_id: string }>(PAGES, "pages.delete", { id: document.id }), () => document.id);
+  await became("made", () => s.call(PAGES, "pages.restore", { removal_id }), () => document.id);
+  const { spark } = await became("made", () => s.call<{ spark: { id: string } }>(LINGGUANG, "lingguang.create", { body: "一个念头" }), made => made.spark.id);
+  const { discarded } = await became("gone", () => s.call<{ discarded: object }>(LINGGUANG, "lingguang.discard", { ids: [spark.id] }), () => spark.id);
+  await became("made", () => s.call(LINGGUANG, "lingguang.restore", { discarded }), () => spark.id);
+  const { item } = await became("made", () => s.call<{ item: { id: string } }>(SCHEDULE, "schedule.tasks.create", { title: "周报", instructions: "写周报", at: new Date(Date.now() + 86_400_000).toISOString() }), made => made.item.id);
+  const { change_id } = await became("gone", () => s.call<{ change_id: string }>(SCHEDULE, "schedule.tasks.delete", { id: item.id }), () => item.id);
+  await became("made", () => s.call(SCHEDULE, "schedule.tasks.revert", { change_id }), () => item.id);
+  const { presentation } = await became("made", () => s.call<{ presentation: { id: string } }>(PPT, "ppt.create", { title: "汇报" }), made => made.presentation.id, true);
+  await became("changed", () => s.call(PPT, "ppt.outline", { id: presentation.id, text: "# 一\n- 二" }), () => presentation.id, true);
 });
 
 test("S-partition-wake-scope the 成果库 says exactly which version was added, moved with its object or taken back", { timeout: 120_000 }, async t => {

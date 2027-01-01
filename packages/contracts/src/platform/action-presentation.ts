@@ -534,28 +534,23 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
     const id = at(output, action.result_subject.id);
     return typeof id === "string" && id ? { subject: { kind, id }, revision: action.result_subject.revision ? token(at(output, action.result_subject.revision)) : null } : null;
   }
-  const found = resultRecord(output);
+  // Undeclared: the output itself, or its one nested record, when it carries an id and a version or revision.
+  const record = (value: unknown) => isRecord(value) && typeof value.id === "string" ? value : null;
+  const nested = output && typeof output === "object" ? Object.values(output as Record<string, unknown>).map(record).filter(Boolean) : [];
+  const found = record(output) ?? (nested.length === 1 ? nested[0]! : null);
   if (found) return { subject: { kind, id: String(found.id) }, revision: token(found.version ?? found.revision) };
-  const named = action.input_subject ? at(input, action.input_subject.id) : isRecord(input) ? input.id : undefined;
+  const named = action.input_subject ? at(input, action.input_subject.id) : record(input)?.id;
   return typeof named === "string" && named ? { subject: { kind, id: named }, revision: null } : null;
 }
 
-/** Undeclared: the output itself, or its one nested record, when it carries an id. */
-function resultRecord(output: unknown): Record<string, unknown> | null {
-  const record = (value: unknown) => isRecord(value) && typeof value.id === "string" ? value : null;
-  const nested = output && typeof output === "object" ? Object.values(output as Record<string, unknown>).map(record).filter(Boolean) : [];
-  return record(output) ?? (nested.length === 1 ? nested[0]! : null);
-}
-
 /**
- * Where the object of `actionResultSubject` stands now, in its owner's word (`result_subject.state`; undeclared, the `status` of the record it is read
- * from), and whether it is there only since this call. Undefined where the answer does not say.
+ * Where the object a declared `result_subject` names stands now, in its owner's word, and whether it is there only since this call. Left out where the
+ * action does not say.
  */
 export function actionResultStanding(action: Pick<ActionDefinition["action"], "subject_kinds" | "result_subject" | "intake">, output: unknown): { readonly state?: string; readonly made?: true } {
   const declared = action.result_subject;
-  if (declared === false) return {};
-  const state = declared ? declared.state && actionDotPathValue(output, declared.state) : resultRecord(output)?.status;
-  const made = declared?.made || action.intake !== undefined && action.intake.item_kind === actionResultKind(action);
+  if (!declared) return {};
+  const state = declared.state && actionDotPathValue(output, declared.state), made = declared.made || action.intake !== undefined && action.intake.item_kind === actionResultKind(action);
   return { ...(typeof state === "string" && state ? { state } : {}), ...(made ? { made } : {}) };
 }
 

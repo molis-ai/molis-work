@@ -7817,6 +7817,7 @@
         "other": "已跳过 {n} 份可能包含密码的文件。如需使用，请单独选择。"
       }
     },
+    "workbench.arrange.materials.partial": "{name}（已选 {n}）",
     "workbench.arrange.materials.one-by-one": "逐项选择",
     "workbench.arrange.materials.more": {
       "plural_arg": "n",

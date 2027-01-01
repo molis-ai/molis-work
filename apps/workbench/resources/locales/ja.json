@@ -7777,6 +7777,7 @@
         "other": "パスワードを含む可能性のあるファイル {n} 件を除外しました。必要なファイルは個別に選んでください。"
       }
     },
+    "workbench.arrange.materials.partial": "{name}（{n} 件選択中）",
     "workbench.arrange.materials.one-by-one": "個別に選択",
     "workbench.arrange.materials.more": {
       "plural_arg": "n",

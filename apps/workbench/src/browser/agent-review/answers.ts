@@ -1,5 +1,5 @@
 import { agentReviewDeckDecisions, type DeckChoice, type ReviewDecision } from "./decisions.js";
-import { all, cardId, choiceWord, deckCards, deckRun, focusOn, keyboardIn, labelOf, membersOf, noteOf, versionOf, type ReviewDecks } from "./deck.js";
+import { all, cardId, choiceWord, deckCards, deckRun, defaultOption, focusOn, keyboardIn, labelOf, membersOf, noteOf, versionOf, type ReviewDecks } from "./deck.js";
 import type { ReviewMemory } from "./memory.js";
 import { isAbort, type ReviewRequests, type ReviewResult } from "./requests.js";
 import type { AgentReviewHost, ReviewList } from "./entry.js";
@@ -45,13 +45,13 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     const answered = picks.filter(({ review_id, later_of }) => sending.some(input => input.review_id === (later_of ?? review_id)));
     const lines = answered.map(({ review_id, choice }) => { const card = cardOf(review_id)!, name = thing(card, review_id); return choiceWord(choice!) + " · " + labelOf(card) + (name ? " · " + name : ""); });
     if (!await host.confirm(t.text("workbench.agent-review.deck-confirm", { n: answered.length }) + "\n" + lines.join("\n"))) {
-      if (cards.length === 1) memory.saveChoice(cardId(cards[0]!), null);
+      if (cards.length === 1) memory.saveChoice(cardId(cards[0]!), versionOf(cards[0]!), null);
       if (deck.isConnected) decks.hydrate(deck);
       return;
     }
     const here = list.showing(), hadFocus = container.contains(document.activeElement);
     if (!here.current() || decks.submitting.has(run) || !deck.isConnected || JSON.stringify(picks) !== JSON.stringify(answers())) return;
-    decks.submitting.add(run); for (const input of sending) busy.add(input.review_id);
+    decks.submitting.set(run, answered.length); for (const input of sending) busy.add(input.review_id);
     decks.status.delete(run); decks.hydrate(deck);
     const results: ReviewResult[] = [];
     const single = async (input: ReviewDecision): Promise<ReviewResult> => {
@@ -70,19 +70,18 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     } catch (error) { failure = error as Error; }
     finally { decks.submitting.delete(run); for (const input of sending) busy.delete(input.review_id); }
     if (!here.current()) return;
-    let saved = 0;
-    const back: string[] = [];
+    let saved = 0, returned = 0, firstBack: string | undefined;
     for (const result of results) {
       const id = result.review_id, input = sending.find(item => item.review_id === id), card = cardOf(id);
       if (!input || !card || !result.receipt && memory.submission(input)) continue;
-      memory.saveChoice(cardId(card), null);
-      if (result.receipt) { saved += 1 + (input.later?.length ?? 0); memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
-      else { back.push(id); decks.returned.set(id, { version: input.version, label: labelOf(card), code: result.code, reason: reasonText(result.reason) }); }
+      const count = 1 + (input.later?.length ?? 0);
+      if (result.receipt) { saved += count; memory.clearChoice(id); memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
+      else { returned += count; firstBack ??= id; memory.saveChoice(id, versionOf(card), null); decks.returned.set(id, { version: input.version, label: labelOf(card), code: result.code, reason: reasonText(result.reason) }); }
     }
     const said = failure ? failure.message || t.text("workbench.agent-review.unavailable")
-      : [saved ? t.text("workbench.agent-review.deck-saved", { n: saved }) : "", back.length ? t.text("workbench.agent-review.deck-returned", { n: back.length }) : ""].filter(Boolean).join(" ");
+      : [saved ? t.text("workbench.agent-review.deck-saved", { n: saved }) : "", returned ? t.text("workbench.agent-review.deck-returned", { n: returned }) : ""].filter(Boolean).join(" ");
     if (said) decks.status.set(run, { text: said, alert: failure !== null, ...(failure ? { error: failure } : {}) });
-    if (back.length || !failure) decks.setPage(run, back[0] ?? null);
+    if (returned || !failure) decks.setPage(run, firstBack ?? null);
     for (const { receipt } of results) if (receipt) host.onDecision({ receipt, error: null });
     if (failure) host.onDecision({ receipt: null, error: failure.message });
     if (!here.current()) return;
@@ -90,14 +89,14 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     await list.refresh();
     // Someone who has gone on to something else meanwhile, as to write a message, is not called back.
     if (!hadFocus || !keyboardIn(container) || !here.current()) return;
-    const target = landing(run, back[0], failure !== null, sending[0]!.review_id);
+    const target = landing(run, firstBack, failure !== null, sending[0]!.review_id);
     if (target) { focusOn(target); target.scrollIntoView({ block: "nearest" }); }
   };
   /** Where the keyboard lands on what a submission left: the first card handed back, else the first answer's result. */
   const landing = (run: string, back: string | undefined, failed: boolean, first: string): HTMLElement | null | undefined => {
     if (back) {
       const card = all(container, "[data-deck-card]").find(item => membersOf(item).some(({ review_id }) => review_id === back));
-      return card && !card.hidden ? card.querySelector<HTMLElement>(".agent-review-op.is-default:not([disabled])") ?? card : null;
+      return card && !card.hidden ? defaultOption(card) ?? card : null;
     }
     if (failed) return deckOf(run)?.querySelector<HTMLElement>("[data-deck-submit]:not([disabled]),[data-deck-card]:not([hidden])");
     const row = all(container, "[data-agent-review-item]").find(item => cardId(item) === first && !item.hasAttribute("data-deck-card"));
@@ -107,7 +106,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
   const choose = async (deck: HTMLElement, card: HTMLElement | null | undefined, choice: DeckChoice) => {
     if (!card || decks.submitting.has(deckRun(deck)) || busy.has(cardId(card))) return;
     if (choice !== "later" && (choice === "note") !== Boolean(noteOf(card).trim())) return;
-    memory.saveChoice(cardId(card), { version: versionOf(card), choice });
+    memory.saveChoice(cardId(card), versionOf(card), choice);
     decks.returned.delete(cardId(card)); decks.status.delete(deckRun(deck));
     if (deckCards(deck).length > 1) { decks.advance(deck, card); return; }
     // One card: the answer is the submission. 「稍后处理」 only leaves it pending.
@@ -165,9 +164,9 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
         const option = all<HTMLButtonElement>(here, ".agent-review-op")[Number(event.key) - 1];
         if (option && !option.disabled) { event.preventDefault(); void choose(deck, here, option.dataset.deckChoice as DeckChoice); }
       } else if (event.key === "Enter" && target === here) {
-        const choice = decks.chosen(here), fallback = here.dataset.deckDefault;
-        if (!choice && fallback) { event.preventDefault(); void choose(deck, here, fallback as DeckChoice); }
-        else if (choice && cards.length > 1) { event.preventDefault(); decks.advance(deck, here); }
+        const option = defaultOption(here);
+        if (option) { event.preventDefault(); void choose(deck, here, option.dataset.deckChoice as DeckChoice); }
+        else if (decks.chosen(here) && cards.length > 1) { event.preventDefault(); decks.advance(deck, here); }
       }
     },
   };

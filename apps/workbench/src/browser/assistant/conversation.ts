@@ -1,6 +1,5 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, renderButton, renderNote, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -9,7 +8,7 @@ import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-gro
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import { folderReceipt, questionEditors } from "./question-editors.js";
-import { notedLines, notedUnder } from "../memory/noted.js";
+import { notedLines, notedSince } from "../memory/noted.js";
 import { drawRound, goOnAction, settledWords, type ReadingContext } from "./reading.js";
 import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
@@ -641,11 +640,11 @@ export function createConversation(options: Options) {
   const notedOf = (round: Round): string => {
     const view = session.view;
     if (!view) return "";
-    const under = notedUnder(view.rounds.map(one => ({ id: one.run_id, started_at: one.started_at, over: one.phase === "unknown" || isTerminalOrReconcilingAgentPhase(one.phase), spoken: !one.written_by && !one.goes_on })));
-    if (under?.id !== round.run_id) return "";
+    const since = notedSince(view.rounds, round.run_id);
+    if (since === undefined) return "";
     // Stopped, the person says it differently: what the night added waits for an answer that stands.
-    const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, under.since) : [];
-    return notedLines([...view.memory_changes ?? [], ...night], under.since, { project_id: view.work.scope.project_id, title: session.project?.title });
+    const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, since) : [];
+    return notedLines([...view.memory_changes ?? [], ...night], since, { project_id: view.work.scope.project_id, title: session.project?.title });
   };
   /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 151). */
   const putInOf = (round: Round): string => {

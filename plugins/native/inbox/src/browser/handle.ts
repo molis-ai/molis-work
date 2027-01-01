@@ -6,7 +6,7 @@ import { focusFallback, inView, isActive, keyOf, titleOf, type InboxPage } from 
 const uiText = globalThis.t;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
-interface Change { key: string; title: string; to: AttentionStatus; undo?: InboxUndoStatusInput }
+interface Change { key: string; title: string; to: AttentionStatus; undo?: InboxUndoStatusInput; advanced?: AbortSignal }
 
 const NOTE: Record<string, [one: string, many: string]> = {
   done: ["inbox.note.done", "inbox.note.done-count"],
@@ -57,6 +57,8 @@ const nextWaiting = (page: InboxPage, key: string) => {
  * keyboard goes to the row that took the place of the one it was on (to its mark, if it was on a mark).
  */
 async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promise<void> {
+  if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
+  if (!page.host.scope.alive) return;
   const going = rows.filter(row => row.isConnected && !row.hidden);
   const shown = page.shownRows();
   const active = document.activeElement;
@@ -65,8 +67,6 @@ async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promi
   const at = holder ? shown.indexOf(holder) : -1;
   const following = holder ? [...shown.slice(at + 1), ...shown.slice(0, at).reverse()].find(row => !going.includes(row)) : undefined;
   const list = page.q("[data-inbox-rows]")!;
-  if (!isCraftStill()) await pause(motionDuration("--dur-arrive", 320));
-  if (!page.host.scope.alive) return;
   reflow(list, () => {
     page.applyView();
     page.paintPicks();
@@ -78,9 +78,9 @@ async function stepOutRows(page: InboxPage, rows: readonly HTMLElement[]): Promi
 }
 
 async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: readonly Change[]): Promise<void> {
-  const { host, state } = page;
+  const { host } = page;
   if (!host.scope.alive) return;
-  const restored: string[] = [];
+  let returnTo: Change | undefined;
   let refused: unknown;
   for (const change of changes) {
     if (!host.scope.alive) return;
@@ -88,7 +88,7 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
     inFlight.add(change.key);
     try {
       await host.invokeAction({ capability_id: "inbox.entry.status.undo" }, change.undo);
-      restored.push(change.key);
+      if (change.advanced) returnTo = change;
     } catch (error) {
       if (isAbort(error)) return;
       refused ??= error;
@@ -97,7 +97,7 @@ async function takeBackChanges(page: InboxPage, inFlight: Set<string>, changes: 
   if (!host.scope.alive) return;
   try { await page.refreshEntries(changes.map(change => change.key)); } catch (error) { reportFailure(page, error); }
   if (!host.scope.alive) return;
-  if (restored.length === 1 && state.selected) page.open(restored[0]!, true);
+  if (returnTo?.advanced && !returnTo.advanced.aborted) page.open(returnTo.key, true);
   if (refused !== undefined) reportFailure(page, refused);
 }
 
@@ -159,6 +159,7 @@ export function installHandle(page: InboxPage): void {
   page.handleDetail = async (button) => {
     const key = button.dataset.inboxEntryKey ?? "", to = button.dataset.inboxAction as AttentionStatus;
     if (!host.scope.alive || !key || !to || inFlight.has(key)) return;
+    const { selection } = page;
     const row = page.rowOf(key), status = button.closest<HTMLElement>("[data-inbox-detail]")?.querySelector<HTMLElement>("[data-inbox-action-status]");
     inFlight.add(key);
     let change: Change;
@@ -170,10 +171,11 @@ export function installHandle(page: InboxPage): void {
       return;
     } finally { inFlight.delete(key); }
     if (!host.scope.alive) return;
-    const advance = to !== "open" && state.selected === key;
+    const advance = to !== "open" && state.selected === key && !selection.aborted;
     const next = advance ? nextWaiting(page, key) : "";
     settleRow(row, to); page.applyView(); page.paintPicks();
-    if (advance) { if (next) page.open(next, true); else page.collapse(true); }
+    if (advance && !next) page.collapse(true);
+    if (next && page.open(next, true)) change.advanced = page.selection;
     await page.refreshEntries([key]).catch(error => reportFailure(page, error));
     if (host.scope.alive) offerUndo(page, inFlight, [change]);
   };

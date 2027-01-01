@@ -1,16 +1,8 @@
 # 06 批 · 项目资料与文件阅读
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/batch-06-materials)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态为可交互定样；一骏于 2026-11-09 选定 A「就地预览」。本稿承接第 06 批 M2，沿用已定的来源分组、最近用过最多五份和 Coding 文件区抬头。本机文件、导入文件和项目内容共用搜索、打开和加入任务的交互。[第 06 批](../../../../specs/post-anticorruption-roadmap/reference/batches/06.md) · [资料统一设计 §8](../../../../specs/product-flow-governance/workspace-and-materials-design.md#8-决策记录) · [Coding 目录 C](../coding-execution-states/README.md#目录)
-
-## 打开样张
-
-从本工作树根目录起静态预览。
-
-~~~sh
-python3 -m http.server 4436 --bind 127.0.0.1 --directory docs/design
-~~~
-
-打开 [项目资料原型](http://127.0.0.1:4436/archive/batch-06-materials/)。用上方控制条切方案、状态、宽度、语言和外观。也可在新标签页直接打开 [A 的品牌指南](http://127.0.0.1:4436/archive/batch-06-materials/?view=reader)、[B 的品牌指南](http://127.0.0.1:4436/archive/batch-06-materials/?scheme=b&view=reader) 或 [A 的选择器](http://127.0.0.1:4436/archive/batch-06-materials/?view=picker)。重开保留当前标签页的阅读位置、目录展开和任务草稿。重置恢复该链接的初始设置。
 
 ## 两案的区别
 

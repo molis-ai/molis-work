@@ -2,7 +2,7 @@
 
 # 06 批各包调用成本
 
-状态：已随第 06 批 [#2009](https://github.com/molis-ai/molis-work/pull/2009) 合入 main `a720834a09`（2026-11-13）。对应 [06-4](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-4) 的 N47～51；实现与定向证据见下文，绝对计数是探针证据，不是仓库内断言。
+状态：已随第 06 批 [#2009](https://github.com/molis-ai/molis-work/pull/2009) 合入 main `a720834a09`（2026-11-13）。对应 [06-4](../../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-4) 的 N47～51；实现与定向证据见下文，绝对计数是探针证据，不是仓库内断言。
 
 ## 范围与方案
 

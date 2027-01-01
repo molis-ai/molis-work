@@ -131,7 +131,7 @@ Coding、个人助理及原生外部工具的领域数据仍归原主人。Sessi
 
 2026-12-20 一骏确认[高保真里的六个场景](../../docs/design/external-sessions/README.md)，要求[单独开一批](../post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1)。从找记录到存下整理稿，在同一个项目里走完。页面和整理合在一项验收。控制、交接仍归 115。
 
-**现状与问题**　主线 `1e3301461a` 的[页面](../../apps/workbench/src/sessions/ui.ts)把操作、筛选和首次接入挤在左栏。没有来源时，右侧还让人选择不存在的会话。工作台已有[全局目录](../../horizontal/sessions/src/index.ts)，页面里又放一份列表。「开始整理」跳到 `/onboarding?project=…&sessions=1`，[引导读取器](../../apps/local-host/src/context-onboarding-sessions.ts)按项目逐页读取。只想整理眼前两条记录时，既丢了阅读位置，又无法把输入限定到这两条。
+**现状与问题**　主线 `1e3301461a` 的[页面](../../apps/workbench/src/sessions/ui.ts)把操作、筛选和首次接入挤在左栏。没有来源时，右侧还让人选择不存在的会话。工作台已有[全局目录](../../horizontal/sessions/src/index.ts)，页面里又放一份列表。「开始整理」跳到 `/onboarding?project=…&sessions=1`，[引导读取器](https://github.com/molis-ai/molis-work/blob/1e3301461a059397d82914a20252613324d8333f/apps/local-host/src/context-onboarding-sessions.ts)按项目逐页读取。只想整理眼前两条记录时，既丢了阅读位置，又无法把输入限定到这两条。
 
 #### 从接入到阅读
 

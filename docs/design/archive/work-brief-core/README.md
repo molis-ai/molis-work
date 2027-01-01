@@ -1,4 +1,6 @@
-# Work Brief 首页与简报核心：可点的定样（路线书第 19 批）
+# Work Brief 首页与简报核心：定样（路线书第 19 批）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/work-brief-core)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：用户已定（2026-11-04）：首页、版本、来源、下一步四块都用方案 A（一页简报、版本条加当时／现在、句后角标、选项卡片）；决定记在[原需求 §7](../../../../specs/work-brief/spec.md#design-decisions)。2026-11-04 按组件板实件重做（版式与取舍不变，只换成 `mw-*` 实件），用户已确认。产品代码已随第 19 批实现（#2077）；本目录保留为定样与对照原型。
 
@@ -20,16 +22,6 @@
 | 窄屏的标题栏 | 标题被版本按钮挤成竖排 | 标题一行，版本与刷新换到下一行 | 行不折成竖排 |
 
 组件板新增只剩**句后角标**一处；插件色标与提示里的按钮已有现成实件。
-
-## 怎么打开
-
-先按[组件板实件](../component-board/README.md#生成)生成 `component-board/dist/`，再在仓库根目录运行，然后打开 <http://127.0.0.1:4422/archive/work-brief-core/>：
-
-```sh
-python3 -m http.server 4422 --bind 127.0.0.1 --directory docs/design
-```
-
-顶上一条斜纹是**原型控制**，不是产品的一部分：切区域（首页、版本、来源、下一步）、每块的状态、中英文和浅深色；「重置」清掉本页记住的选择（`localStorage` 键 `molis-proto.work-brief-core.v2`）。四块拼在同一页简报上，各块的状态可以组合着看。宽度 1440、1024、375 都能看。
 
 ## 选定的样子（四块都是 A）
 

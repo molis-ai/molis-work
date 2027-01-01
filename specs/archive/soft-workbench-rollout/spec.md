@@ -2,7 +2,7 @@
 
 > 归档（2026-10-01，合入后梳理）：判定为**已实现**。#101 合 main；待用户验收；原生 macOS 包与胶囊、OAuth 授权成功态未验。剩余事项已移到[统一待办清单](../../BACKLOG.md)：BL-008。
 
-状态：已完成本地升级与验证（2026-09-28），待用户验收；未提交、未发布。任务书：`docs/prompts/soft-workbench-ui-upgrade.md`。视觉基准：`docs/design/soft-workbench/` 原型（用户已认可）。原型自己的需求仍在 `specs/archive/soft-workbench-ui/spec.md`，那是原型验收，不是本次正式验收。迁移清单：同目录 [inventory.md](inventory.md)。
+状态：已完成本地升级与验证（2026-09-28），待用户验收；未提交、未发布。任务书：`docs/prompts/soft-workbench-ui-upgrade.md`。视觉基准：`docs/design/soft-workbench/` 原型（用户已认可）。原型自己的需求仍在 `specs/archive/soft-workbench-ui/spec.md`，那是原型验收，不是本次正式验收。迁移清单：同目录 [inventory.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/soft-workbench-rollout/inventory.md)。
 
 ## 目标
 

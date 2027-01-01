@@ -1,5 +1,7 @@
 # 第 39 批：权限选择、授权管理与审批来源
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/authorization-review)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：用户于 2026-11-13 选择 **B：列表加详情栏，窄屏上下排列**。本目录是静态交互定样，不是已接入的产品；合同稿与验收边界在 [Agent 批准需求](../../../../specs/archive/agent-approval/spec.md#batch-39-kickoff)。
 
 ## 选定与未选
@@ -7,18 +9,6 @@
 采用 B：桌面同时看到授权列表和当前详情，收窄、撤销不离开当前上下文；窄屏按列表、详情顺序排列。权限选择用选择区加范围预览，审批来源用并列记录。用户明确选择该方向；没有据此认可尚未实现的后端或真实操作体验。
 
 A 的详情直接在列表条目下展开，保留作比较；未选，因为桌面上展开后列表较长，切换多份授权要滚动更多。两套都沿用三种已定权限方式与默认「仅这项工作」，没有增加一种权限模式。
-
-## 打开
-
-从工作树根启动：
-
-```sh
-python3 -m http.server 4439 --bind 127.0.0.1 --directory docs/design
-```
-
-访问 `/archive/authorization-review/?scheme=B&surface=manage`。`scheme=A|B`，`surface=choose|manage|review`，`lang=zh|en`，`theme=light|dark`，`scene=normal|restored|expired|revoked|unknown|error|empty|loading`。顶部控件可切换，不属于产品界面。
-
-按钮只改变当前页内存：授权后转管理；收窄保留原范围外的拒绝；撤销显示影响并确认；第一次模拟保存失败保留选择，重试可以成功；重启后原等待已取消、已到期的请求都没有决定按钮；仍 pending 但授权撤销时仅可关闭；结果未知只核对、不重放。刷新后重置演示数据。恢复状态在合同评审核查真适配器后修正，不再把「重启后记录」一概画成可拒绝的 pending。
 
 ## 实件与走查
 

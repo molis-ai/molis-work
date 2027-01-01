@@ -1,18 +1,12 @@
 # 智能呈现：四种基础形态定样
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/intelligent-surfaces-forms)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：方案已定（2026-11-03，用户选 B：插件领头），记入 [`specs/intelligent-surfaces/spec.md`](../../../../specs/intelligent-surfaces/spec.md) §15 决策记录。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。产品没有实现；页面里全是示例数据，不连 Home、不调模型。
 
 需求出处：[`specs/intelligent-surfaces/spec.md`](../../../../specs/intelligent-surfaces/spec.md) 第一片（§13）：名字片、行、卡片、速览四种形态；Goals、Inbox、Coding 三个插件；落在插件内、对话、项目讨论、等你四处；只有确定组合。§13 写明这四种形态和 Work Brief、基础首页要用的公共呈现组件是同一套，所以这里定的也是那一套的样子。
 
 第 15 批已补 [B 方案四形态实件标本](specimens/README.md)（独立入口 `specimens/`）：复用真实状态环、行、预览卡与浮层／底部弹层，补三宽、中英文、深浅与异常。它仍是设计标本，不是产品完成或用户验收；下面的原始定样保留历史方案与模拟边界。
-
-## 打开
-
-```bash
-python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
-```
-
-再打开 `http://localhost:4410/archive/intelligent-surfaces-forms/`。顶部带斜纹边的一条是原型控制：方案、位置、异常、中英文、深浅、重置。
 
 ## 三个方案
 

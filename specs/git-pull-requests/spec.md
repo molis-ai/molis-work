@@ -1,14 +1,14 @@
 # Git 插件的 PR、检查、评论和提交签名（第 115-9 步）
 
-状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 已做「去修复」和「提交并推送一张卡」，Coding 对话标题下也写着是哪个 PR；⑤ 留话 已做。五步都用替身的 GitHub 和临时仓库验过，**没有用真实 GitHub 账号验过**（用户 2026-12-23 决定先不跑，直接收尾），所以第 6 节里要真实账号的几条都是「未验证」。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
+状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 已做「去修复」和「提交并推送一张卡」，Coding 对话标题下也写着是哪个 PR；⑤ 留话 已做。五步都用替身的 GitHub 和临时仓库验过，**没有用真实 GitHub 账号验过**（用户 2026-12-23 决定先不跑，直接收尾），所以第 6 节里要真实账号的几条都是「未验证」。定样记录见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
 
 ## 1. 做完是什么样
 
 PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在首页原处展开，没过的检查和别人的评论点一下就让 AI 去修，批准推送、回复、评审和合并都在它下面做完。提交带签名，GitHub 上显示 Verified。
 
-## 2. 现在有什么、缺什么
+## 2. 立项时的差距
 
-按 `origin/main` `70b1732879` 核对：
+下表按立项时的 `70b1732879` 记录。实现情况见页首，后续确认规则见[决定 146](../post-anticorruption-roadmap/reference/decisions.md#decision-146)。
 
 | 事情 | 已经有的 | 要补的 |
 | --- | --- | --- |

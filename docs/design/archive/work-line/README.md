@@ -1,5 +1,7 @@
 # 事项线：方向原型
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/work-line)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：方向原型，不是定样（2026-11-12）。用户看过第二版并认可「一条线」的方向，看过第三版后弹窗定了四项（[`specs/work-line/spec.md`](../../../../specs/work-line/spec.md) §12）。正式定样随路线书第 32 批第 3 项做，按组件板实件重做，三种宽度、中英文、深浅色、异常状态都要有。产品没有实现；页面里全是演示数据，不连 Home、不调模型，进展靠定时器模拟。
 
 需求出处：[`specs/work-line/spec.md`](../../../../specs/work-line/spec.md)。
@@ -11,14 +13,6 @@
 - **没有 390 宽。** 窄到 1100 以下只是把名字收起来。
 - **没有异常状态。** 排队、失败、断线后核对、读不到都没画。
 - **安放是假的。** 「放到哪」靠几个关键词判断，只为演示两拍的样子。
-
-## 打开
-
-```bash
-python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
-```
-
-再打开 `http://localhost:4410/archive/work-line/`。右上角三个按钮：侧边、深浅色、重置。
 
 ## 可以试的路径
 

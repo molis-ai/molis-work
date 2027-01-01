@@ -47,10 +47,10 @@ Coding 的 TaskBoard 按每项任务的 Story Point 加权展示整体预计进�
 | 发现 | 证据等级与当前判断 | 落点 |
 | --- | --- | --- |
 | Finder 默认执行器 `await` 回调版 `execFile`，立即返回 ChildProcess，输出流被当作空字符串，误报取消 | 旧检出最小真实进程实验复现；最新主线实现仍在。[目录选择器](../../apps/local-host/src/directory-picker.ts) | R1，待修 |
-| Coding 状态更新替换工具组与列表节点，可能重启动画并干扰阅读位置 | ~~新主线仍有 `innerHTML` 重建~~ 已不成立：时间线按调用号保留节点、只改变化的文字（VUX-13，`d7077301f`；第 12 批核账）；旧专用旋转样式已被共享状态体系替换，不能继续把旧缓动当作当前根因；滚动与帧耗时未实测。[时间线](../../plugins/native/coding/src/page/timeline.ts)、[状态体系](../archive/status-ring-system/spec.md) | R7，测量并修复 |
-| 模型窗口被 Runtime 默认上限截住，Coding 固定 12,000 tokens 开始压缩，另有跨轮摘要 | 新主线静态确认；旧包默认窗口 120,000 仅是当时测量，不推定所有新版 SDK 仍相同。[冻结配置](../../horizontal/agent-host/src/adapters/prologue-frozen.ts)、[角色](../../plugins/native/coding/src/roles.ts)、[摘要](../../plugins/native/coding/src/history-digest.ts) | R4，待统一 |
+| Coding 状态更新替换工具组与列表节点，可能重启动画并干扰阅读位置 | ~~新主线仍有 `innerHTML` 重建~~ 已不成立：时间线按调用号保留节点、只改变化的文字（VUX-13，`d7077301f`；第 12 批核账）；旧专用旋转样式已被共享状态体系替换，不能继续把旧缓动当作当前根因；滚动与帧耗时未实测。[时间线](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/coding/src/page/timeline.ts)、[状态体系](../archive/status-ring-system/spec.md) | R7，测量并修复 |
+| 模型窗口被 Runtime 默认上限截住，Coding 固定 12,000 tokens 开始压缩，另有跨轮摘要 | 新主线静态确认；旧包默认窗口 120,000 仅是当时测量，不推定所有新版 SDK 仍相同。[冻结配置](../../horizontal/agent-host/src/adapters/prologue-frozen.ts)、[角色](../../plugins/native/coding/src/roles.ts)、[摘要](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/coding/src/history-digest.ts) | R4，待统一 |
 | 只把最后五条用户补充交给摘要模型；备用摘要不带执行中的补充 | 生产函数最小实验复现；最新主线及 Claude Coding 分支仍有对应逻辑 | Claude 输入回执需求 §20，P0 |
-| thinking 覆盖显式输出预算，记录 8,192、实际请求 32,768 | 旧检出通过真实适配器、SDK、本地 HTTP/SSE 模型替身复现；**最新主线已修正**，`runModelParams` 以显式预算优先，已有组合断言。本次未在新树重新运行测试。[参数解析](../../horizontal/agent-host/src/adapters/prologue-run-params.ts)、[用例](../../tests/model-thinking.test.ts) | R4，保留回归，不再列待修 |
+| thinking 覆盖显式输出预算，记录 8,192、实际请求 32,768 | 旧检出通过真实适配器、SDK、本地 HTTP/SSE 模型替身复现；**最新主线已修正**，`runModelParams` 以显式预算优先，已有组合断言。本次未在新树重新运行测试。[参数解析](../../horizontal/agent-host/src/adapters/prologue-common.ts)、[用例](../../tests/model-thinking.test.ts) | R4，保留回归，不再列待修 |
 | SDK 自动读取项目规则的信任参数未接入 | 新主线适配层未找到 `projectTrusted`，上下文装配仅见窗口/压缩；不等于模型完全不能自行读 AGENTS.md。[运行装配](../../horizontal/agent-host/src/adapters/prologue-run.ts) | R3，待接通 |
 | ~~助理继续 Coding 会话时不带已选 Skill、MCP；启动端缺省为空~~ | 已不成立（第 12 批核账 2026-11-04）：助理经执行方六个角色开始一轮时带会话存的方法、MCP 工具与来源；`tests/coding-work-executor.test.ts` 的 CHO-03 断言方法到达。[委派入口](../../horizontal/assistant/src/assistant-executor.ts) | R2，已在 main |
 | 动作发现不到统一提示“没有可用 Coding 插件” | 最新主线静态确认；用户当时事件缺日志，未确定是安装、激活、版本、项目还是发现失败 | R2，需分类诊断与实操复现 |

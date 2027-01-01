@@ -1,5 +1,7 @@
 # 33-2 · 材料核对、改范围与 Coding 一轮里的材料（定样）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/materials-recovery)保留当时的演示与操作说明。下文记录定样时的选择。
+
 **状态**：用户 2026-11-04 全部选定：材料核对 **B**、改范围与换模型 **A**、Coding 一轮里的材料 **A**（看过「走一遍」切片后定）；决定记在 [onboarding-coverage §10](../../../../specs/onboarding-coverage/spec.md#10-决策记录) 与 [CHO §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。产品代码已随第 33 批（[#2082](https://github.com/molis-ai/molis-work/pull/2082)）合入。里面全是示例数据。
 
 这是路线书[第 33 批](../../../../specs/post-anticorruption-roadmap/reference/batches/33.md)第 2 项「材料、大清单与重启接续」的样张。只读核查（同批文件「本批核账 · 第 2 项」）发现，[04 的 Onboarding 全程](../../onboarding-full-journey/README.md)和 [#1783 的 33 定样](../coding-env-recovery/README.md)已经画了大文件夹清点、三种整理失败、缩小范围、采用部分失败、关掉后重开和从 Coding 缺项补齐工作目录，这里不重画；只补它们没覆盖、界面上有差别的三处：
@@ -9,14 +11,6 @@
 | 材料核对：读到了什么 | [ONB-35～38](../../../../specs/onboarding-coverage/spec.md#4-验收标准)、§3.14「真实文件支持与遗漏说明」 | 04 只在文件行上标「重复」「读不了」「只留引用」；没有画「发现、选中、读好、用到、带进项目」五件事怎样核对，按规则不读的怎样说，代码目录里没有常见后缀的文件怎样按内容认，像密钥的文件怎样不外发；清单的「恢复上次选择」「授权没了」「空文件夹 ≠ 时间范围里没有」也没有 |
 | 改范围与换模型 | ONB-40、42、45 | 04 只画了失败后缩小范围；增补材料、换模型、旧结果晚到时，只重做哪一部分、旧摘要怎样不冒充新范围，没有画 |
 | Coding 一轮里的材料 | 33 的「材料和任务在各种中断后都能接着做」、CHO-12、ONB-44 的后半段 | Coding 读材料（`plugins/native/coding/src/materials.ts`）在 main 上读不到就整轮停下，但界面怎样说哪一份、留下了什么、怎样接着，#1783 的四块里没有 |
-
-## 怎么打开
-
-```bash
-python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 <http://127.0.0.1:4416/archive/materials-recovery/>。顶上的斜纹条是原型控制：选「块」、切「方案」A／B／C 和「状态」，换中英文和浅深色；勾「标出组件板新增」看哪些部件组件板上还没有。
 
 ## 沿用了什么
 

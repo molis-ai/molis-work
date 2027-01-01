@@ -52,9 +52,9 @@
 代码依据：
 
 - [行为目录](../../apps/local-host/src/recommendation-catalog.ts)、[首页白名单](../../packages/contracts/src/modules/functions.ts)、[首页点击处理](../../apps/workbench/src/browser/project-home.ts)。
-- [判断触发](../../plugins/native/feed/src/application.ts)、[判断服务](../../modules/judgment-rules/src/service.ts)、[判断模型调用](../../modules/judgment-rules/src/provider.ts)、[判断结果投影](../../apps/local-host/src/web-view.ts)。
-- [工作流程模板转换](../../plugins/native/workflows/src/model.ts)、[Actions 定位](../../docs/modules/actions.md)、历史 Execution 边界（`modules/execution` 已于 #268 删除）。
-- [现有对外 MCP Server](../../apps/local-host/src/mcp-server.ts)、[MCP 目录](../../apps/local-host/src/mcp-catalog.ts)、[协议适配](../../apps/mcp/src/protocol.ts)、[Agent 外部 MCP 接入](../../horizontal/agent-host/src/adapters/prologue-mcp.ts)。现有协议入口的 resources/list 返回空列表，不能把宣告支持 resources 视为内容已经打通。
+- [判断触发](../../plugins/native/feed/src/application.ts)、[判断服务](../../modules/judgment-rules/src/service.ts)、[判断模型调用](../../modules/judgment-rules/src/provider.ts)、[判断结果投影](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/web-view.ts)。
+- [工作流程模板转换](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/workflows/src/model.ts)、[Actions 定位](../../docs/modules/actions.md)、历史 Execution 边界（`modules/execution` 已于 #268 删除）。
+- [现有对外 MCP Server](../../apps/local-host/src/mcp-server.ts)、[MCP 目录](../../apps/local-host/src/mcp-authority.ts)、[协议适配](../../apps/mcp/src/protocol.ts)、[Agent 外部 MCP 接入](../../horizontal/agent-host/src/adapters/prologue-mcp.ts)。现有协议入口的 resources/list 返回空列表，不能把宣告支持 resources 视为内容已经打通。
 - 工作流程手写支持名单与分发（`apps/local-host/src/workflows-native-plugin-http.ts`，W5-01-WORKFLOWS 已删）、[函数固定目的地](../../packages/contracts/src/modules/functions.ts)。它们是此次必须替换的扩展障碍。
 
 ## 3. 架构中的职责

@@ -103,13 +103,15 @@ components:
 
 # Design System: Molis Work Context Onboarding
 
+> 2026-09-25 的[原型与验证记录](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/molis-work-onboarding/oauth-redesign)保留在 Git 历史中。现行引导见[工作台入口](../../../../../apps/workbench/src/browser/onboarding/entry.ts)与[需求](../../../../../specs/onboarding-coverage/spec.md)。
+
 ## Overview
 
 **Creative North Star: "安静的中性色工作台"**
 
 本记录描述已实现的来源清单、读入状态和项目建议页面。沿用 Molis Work 的 Linear × coss.ui 视觉世界：中性色承载阅读与操作，细线区分内容，少量靛蓝提示来源、引用和进度。说明、材料与动作清楚分层，视觉密度随任务阶段变化。
 
-这是局部切片记录，不替代[根设计系统](../../../../../DESIGN.md)。代码依据为 [样式](../../../../../apps/workbench/src/styles/arrival.ts)、[客户端](../../../../apps/workbench/src/scripts/context-onboarding.ts)和 [renderer](../../../../apps/workbench/src/context-onboarding-renderer.ts)；范围依据为[本轮约定](review/contract.md)。双栏清单是本次首屏表达，不能据此规定整个产品的页面结构。图稿中的账号、目录和模型结果不成为组件默认内容；`review-*` 截图采用固定模型响应，只能证明相应排版和交互，不证明真实模型质量或真实账号授权已验收。
+这是局部切片记录，不替代[根设计系统](../../../DESIGN.md)。代码依据为 [样式](../../../../../apps/workbench/src/styles/arrival.ts)、[客户端](https://github.com/molis-ai/molis-work/blob/9559afc7c27dd44ef797e36b2abcfc984b0bc68f/apps/workbench/src/scripts/context-onboarding.ts)和 [renderer](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/workbench/src/context-onboarding-renderer.ts)；范围依据为[本轮约定](review/contract.md)。双栏清单是本次首屏表达，不能据此规定整个产品的页面结构。图稿中的账号、目录和模型结果不成为组件默认内容；`review-*` 截图采用固定模型响应，只能证明相应排版和交互，不证明真实模型质量或真实账号授权已验收。
 
 **Key Characteristics:**
 

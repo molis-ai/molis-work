@@ -1,31 +1,13 @@
 # 能力包：定样（路线书第 09 批 9-11）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/capability-pack)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：**已定：A 列表＋包详情**（用户 2026-11-09）。原型里只留 A。没有写产品代码；spec 由第 09 批合同台按本页「已定的规则」改，组件板新增由 D 轨补标本、合审，再按规则 7 实现。
 
 这是参考原型，不是产品界面。
 
 - 需求：[能力包](../../../../specs/archive/capability-pack/spec.md)；排期：[第 09 批](../../../../specs/post-anticorruption-roadmap/reference/batches/09.md) 9-11。
 - 技能的三档与详情**原样复用**第 08 批已定、已实现的那一块（[技能包定样](../skill-packs/README.md)，产品代码 `apps/workbench/src/settings-skills.ts`），不重出样。
-
-## 怎么打开
-
-在本分支的工作树根目录起一个静态服务，然后打开 <http://127.0.0.1:4461/archive/capability-pack/>（端口被占就换一个）：
-
-```bash
-python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design
-```
-
-页面底部一条斜纹是**原型控制**，不是产品：切画面（16 个）、中英文、浅深色；「重置」清掉本页记住的选择（`localStorage` 键 `molis-proto.capability-pack.v3`）。地址的 `#` 后面也能直接指定，例如 `#v=role&l=en&t=dark`，加 `&shot=1` 隐去控制条。
-
-原型只用组件板实件：`../kit/kit.js`（`window.mwKit` 的渲染函数、图标表、视觉基础脚本）、`../kit/kit.css`、`../kit/settings.css`（带第 08 批的列表＋详情部件）。`pack.css` 只排位置、只用令牌，里面用三种注释标出：`[原型]`、`[kit 缺]`、`[组件板新增]`。
-
-本分支先按 main `416ee8cef0` 重新生成了 `docs/design/kit/`（提交 `78f61f6e4b`）：第 08 批合入后 kit 没有更新，缺列表＋详情这几块。D 轨若另有重生成，以 D 轨的为准，这个提交可以丢掉。
-
-截图由 `shots.mjs` 生成（一次性无头 Chrome、一次性配置目录，不碰任何 Home）：
-
-```bash
-node docs/design/capability-pack/shots.mjs .impeccable/qa/review/capability-pack
-```
 
 ## 已定的规则（用户 2026-11-09）
 

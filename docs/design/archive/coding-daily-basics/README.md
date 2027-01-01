@@ -1,16 +1,10 @@
 # 35-2 · Coding A 期定样（命令与说明文件、图片、代码理解工具、写后检查与格式化）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/coding-daily-basics)保留当时的演示与操作说明。下文记录定样时的选择。
+
 **状态**：用户已选定（2026-11-04：四块都是 A），记在 [Coding 与 Agent 工作流优化需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。产品代码等第 35 批第 2 项的前置（08、11、33）合入后再写。里面全是示例数据。
 
 这是路线书[第 35 批](../../../../specs/post-anticorruption-roadmap/reference/batches/35.md)第 2 项「先定样：命令、图片、工具准备与诊断」的样张。对应需求：[Coding 下一阶段](../../../../specs/coding-plugin/next-requirements.md) A1 说明文件与 `/init`、A2 命令模板、A3 图片输入、A4 工具获取（CLS-01～03）、A4-2 诊断与审查前格式化。现状核查见第 35 批文件的「本批核账」。
-
-## 怎么打开
-
-```bash
-python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 <http://127.0.0.1:4416/archive/coding-daily-basics/>。顶上的斜纹条是原型控制：选「块」、切「方案」A／B／C 和「状态」，换中英文和浅深色；勾「标出组件板新增」看哪些部件组件板上还没有。
 
 ## 沿用了什么
 

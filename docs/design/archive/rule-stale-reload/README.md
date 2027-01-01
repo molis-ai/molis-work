@@ -6,25 +6,6 @@
 
 场景：你在判断规则编辑器或 Feed 的规则页改了内容，提交时这条规则已经被别处改过（另一个窗口、助理或别的调用方）。N14 把这些提交改成必须带版本检查之后，这件事会更常被发现，所以要给它一个样子。
 
-## 怎么打开
-
-在仓库根目录运行，然后打开 <http://127.0.0.1:4431/archive/rule-stale-reload/>：
-
-```sh
-pnpm build
-node docs/design/rule-stale-reload/export.mjs
-python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
-```
-
-第二步生成产品标记和页面样式（`dist/`，不入库）。顶上两行斜纹条是原型控制，不是产品界面：选页面、状态、数据量（常规、最挤、最空），切中英文和深浅色；第二行写这个状态里什么是模拟的。
-
-某个状态可以从地址直接打开，例如 `#h=editor&st=conflict&d=plain&l=zh&t=light`。
-
-**直接试一遍：** 状态选「正常编辑」，在「判断说明」里打几个字。280 毫秒后自动保存碰到别处的改动，光标不动，底部出现提示。点「载入最新版」，再点「放回」。
-
-- **画面是什么做的：** 控件和令牌取自组件板实件 [`../kit/`](../../kit/README.md)；编辑器和 Feed 的标记由产品自己的 `renderFunctionsWorkbench`、`renderFeedWorkbench` 生成，样式是产品样式表，英文来自产品词典。Feed 上方的标签条省略了，与这件事无关。
-- **什么是模拟的：** 规则内容、别处的改动、保存、断网和时长。不连任何服务，不碰任何 Home。
-
 ## 这一屏要回答什么
 
 - **用户此刻要知道：** 我写的没丢；这条规则变了；这次没存上。
@@ -104,7 +85,6 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 ## 走查结果
 
-重新生成：`node docs/design/rule-stale-reload/shots.mjs <目录> --all`（截图和版面检查）、`node docs/design/rule-stale-reload/keys.mjs`（键盘）。截图不入库（[仓库卫生](../../../system/REPOSITORY-HYGIENE.md)）。
 
 **这次做了的（2026-11-06）：**
 

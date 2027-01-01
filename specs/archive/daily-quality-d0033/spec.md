@@ -22,4 +22,4 @@
 
 ## 2026-11-10 关闭核对
 
-D0033-01、D0033-02 与 D0109 打印回收在 main `98bcdd13e` 共同复验通过；详细场景、测试清理补修与限制见[本轮记录](../../../docs/reviews/daily-quality/2026-11-10-frame-closure.md)。原文中的 PR 待核回状态由本节结算。
+D0033-01、D0033-02 与 D0109 打印回收在 main `98bcdd13e` 共同复验通过；详细场景、测试清理补修与限制见[本轮记录](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/reviews/daily-quality/2026-11-10-frame-closure.md)。原文中的 PR 待核回状态由本节结算。

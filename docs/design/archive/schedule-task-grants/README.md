@@ -1,4 +1,6 @@
-# 定时任务能读的数据：可点的定样（路线书第 18 批 P1）
+# 定时任务能读的数据：定样（路线书第 18 批 P1）
+
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/schedule-task-grants)保留当时的演示与操作说明。下文记录定样时的选择。
 
 状态：用户已定（2026-11-04，第二轮）：**F 开关即生效**；决定写进[主动助理 §5.4.1](../../../../specs/proactive-assistant/spec.md) 的决策记录与[实施方案 §3.7](../../../../specs/proactive-assistant/schedule-task-reads.md)。D、E 留在原型里对照，不实现。
 
@@ -23,25 +25,6 @@
 - 按统筹派单，两块的样由 E 轨一并出，平台那一块请 D 轨共审。
 
 控件、条目行、开关、标签、状态、提示、页签、表单，都由组件板的渲染函数画出（`window.MW`，见[组件板实件](../component-board/README.md)），样式就是组件板现行的那一份。`grants.css` 只排位置，只用组件板令牌。
-
-## 怎么打开
-
-先按[组件板实件](../component-board/README.md#生成)生成 `component-board/dist/`。再在仓库根目录运行下面的命令，然后打开 <http://127.0.0.1:4422/archive/schedule-task-grants/>：
-
-```sh
-python3 -m http.server 4422 --bind 127.0.0.1 --directory docs/design
-```
-
-页面顶上一条斜纹是**原型控制**，不是产品的一部分。用它可以切换：
-
-- 方案（D／E／F）；
-- 区域（任务详情／新建任务）；
-- 状态；
-- 中英文和浅深色。
-
-「重置」会清掉本页记住的选择（`localStorage` 键 `molis-proto.schedule-task-grants.v2`）。
-
-宽度 1440、1024、390 都看过。
 
 ## 三个方案（都不弹窗）
 

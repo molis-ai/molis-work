@@ -1,6 +1,6 @@
 # 06-3 N43／46 投影与归属
 
-状态：N43／46 已实现并随第 06 批 [#2009](https://github.com/molis-ai/molis-work/pull/2009) 合入 main `a720834a09`（2026-11-13）；预算与拒绝路径已验证，BCC-05／06 的受控反例都已补进 `tests/call-budget.test.ts`。见[宿主调用成本需求](spec.md)和[第 06 批交付](../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-3)。设计对照第 06 批 `a12e8cd8a` 和本地 `origin/main` `c7873a0f2`，合并基点为 `54a12642c`。实现与改前后实测见下文。
+状态：N43／46 已实现并随第 06 批 [#2009](https://github.com/molis-ai/molis-work/pull/2009) 合入 main `a720834a09`（2026-11-13）；预算与拒绝路径已验证，BCC-05／06 的受控反例都已补进 `tests/call-budget.test.ts`。见[宿主调用成本需求](spec.md)和[第 06 批交付](../../post-anticorruption-roadmap/reference/batches/06.md#batch-06-item-3)。设计对照第 06 批 `a12e8cd8a` 和本地 `origin/main` `c7873a0f2`，合并基点为 `54a12642c`。实现与改前后实测见下文。
 
 ## 接回主线已有实现
 
@@ -68,7 +68,7 @@ Home 的兼容 `subject-offers` 引用有 36 次配置位置读取同时命中�
 
 内核的首行查找随本次目录推进，已经读过的条目按动作 id 和版本保存，遇到所需条目就停。宿主只在一次展示内共用该查找、场景首行、按原顺序分组的启用绑定和从原目录派生的事项选项。普通绑定回调之后，内核用原 caller 现读自己的目录；配置查询的两个 Host 分支共用同一次发现。内置登记通过校验后一次遍历建立两张索引，自定义目录按其输入建立索引。live reach 将一次解析所得的内置登记传到等待后的判定，外装 Home 登记仍再次读取。
 
-**BCC-05。** 在 `a3f449b65` 和候选实现各运行一次相同的 [HTTP 预算用例](../../tests/call-budget.test.ts)，每组取三个隔离请求的中位数。下表的动作与场景行计数包含真实目录返回后所有读到的数组元素，含建索引和保留的枚举。归属数为真实 `reachEntry` 调用。静态登记行包含同请求内的原有枚举；两张内置索引初始化时共访问 23 行，一次完成。
+**BCC-05。** 在 `a3f449b65` 和候选实现各运行一次相同的 [HTTP 预算用例](../../../tests/call-budget.test.ts)，每组取三个隔离请求的中位数。下表的动作与场景行计数包含真实目录返回后所有读到的数组元素，含建索引和保留的枚举。归属数为真实 `reachEntry` 调用。静态登记行包含同请求内的原有枚举；两张内置索引初始化时共访问 23 行，一次完成。
 
 | 请求 | 动作目录行 | 场景目录行 | 归属解析 | 内置登记行 |
 | --- | ---: | ---: | ---: | ---: |
@@ -87,7 +87,7 @@ Home 的兼容 `subject-offers` 引用有 36 次配置位置读取同时命中�
 
 **BCC-05 补（Files 退役 S4，2026-11-11）。** 平台资料服务的 8 个动作依赖 `projects.directories.get` 与 `projects.workspace.files.read`，两者在按 id 排序的目录里靠后，依赖查找的惰性扫描每次发现多读 459 行（每次 883 → 1342，六个代表请求全部超预算）。改为：`HostAvailability.views` 在投影本身逐行读取时顺带建依赖索引，依赖都在策略的 await 之后才查，届时投影已读完全部行，所以不再二次扫描；投影与依赖快照不是同一个数组时照旧惰性扫描。计数仍是真实返回目录上的全部下标访问（含建索引所用的那次读取），每次发现降到 722 行，预算按实测下调：简介 2649 → 2166、右侧 5298 → 4332、其余四项 883 → 722。曾试过在 Kernel 建目录时预先建索引，因为测量看不到建索引的访问、违反本节「不能用旧谓词归零代替」，已撤回。
 
-**BCC-07。** 项目内实际保存的混合启停绑定保持原顺序，首条拒绝和后续可用分支正确，菱形和真实动作／场景循环分别通过与拒绝。宽元数据展示无法补普通绑定的授权。绑定回调等待期间撤掉判断权威或换掉 provider，返回拒绝且原 binding revision 保持。真实配置回调等待期间重新注册场景，返回 `actions.provider_changed`。Home 事项推荐先核精确来源再核执行动作，替换插件的提供方后拒绝原绑定。见[依赖](../../tests/action-dependencies.test.ts)、[项目作用域](../../tests/action-service.test.ts)、[Home 推荐](../../tests/home-action-scenes.test.ts)和[配置](../../tests/functions-scene-configuration.test.ts)用例。
+**BCC-07。** 项目内实际保存的混合启停绑定保持原顺序，首条拒绝和后续可用分支正确，菱形和真实动作／场景循环分别通过与拒绝。宽元数据展示无法补普通绑定的授权。绑定回调等待期间撤掉判断权威或换掉 provider，返回拒绝且原 binding revision 保持。真实配置回调等待期间重新注册场景，返回 `actions.provider_changed`。Home 事项推荐先核精确来源再核执行动作，替换插件的提供方后拒绝原绑定。见[依赖](../../../tests/action-dependencies.test.ts)、[项目作用域](../../../tests/action-service.test.ts)、[Home 推荐](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/tests/home-action-scenes.test.ts)和[配置](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/tests/functions-scene-configuration.test.ts)用例。
 
 **BCC-08。** 内置隐藏和嵌入过滤、Home 运行态身份、外装 Home 和未知项目 Runtime 的判定沿同一条 reach。真实外装 Home 插件的写入口在项目隐藏后拒绝此前已展示的引用；恢复显示后撤安装 grant，旧引用仍被拒，原存储读到空值。见个人插件拒绝用例（`tests/security-invariants-hidden-personal-plugin.test.ts`，已删）。
 

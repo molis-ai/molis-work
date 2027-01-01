@@ -1,16 +1,10 @@
 # 12 · Coding 执行定样（目录、规则和模式、恢复、计划卡与任务板）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/coding-execution-states)保留当时的演示与操作说明。下文记录定样时的选择。
+
 **状态**：用户已选定（2026-11-04）：目录 C，规则和模式、恢复、计划卡与任务板都是 A；记在 [Coding 与 Agent 工作流优化需求书 §11](../../../../specs/coding-harness-optimization/spec.md#11-决策记录)。原型里选定的方案标 ✓、打开时默认就是它。第 12 批已按此实现（2026-11-14，`bd3e22358a`）；里面全是示例数据。
 
 这是路线书[第 12 批](../../../../specs/post-anticorruption-roadmap/reference/batches/12.md)「先定样：目录／规则／恢复；复用 03、04」的样张。核账见 `specs/coding-harness-optimization/audit-2026-11-batch12.md`（PR #1759）。
-
-## 怎么打开
-
-```bash
-python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
-```
-
-然后打开 <http://127.0.0.1:4416/archive/coding-execution-states/>（要从 `docs/design` 起服务，因为组件板的实件在旁边的 `../kit/`）。顶上的斜纹条是原型控制，不是产品界面：先选「块」，再切「方案」A／B／C 和「状态」，中英文、浅深色都能换；「重置」回到初始。
 
 ## 用组件板的实件画
 
@@ -21,12 +15,6 @@ python3 -m http.server 4416 --bind 127.0.0.1 --directory docs/design
 - **色彩分工**：Molis 核对过的用绿底（`--green-soft`），AI 对自己的说明用淡强调色底加虚线边，等人处理的用琥珀底（`--amber-soft`），失败用红底；状态一律用组件板的状态环和状态词，不自画图标。
 - **动效与曲线**：按下 130ms、移动 250ms、进场 420ms、落定 640ms；曲线 `--ease-quint`、`--ease-spring`；只动 transform 和 opacity。切换块、方案、状态时整屏只升起一次，列表逐行错开 32ms、最多 12 行；弹层从触发按钮那边长出来；抽屉从两侧滑入；减少动态效果时全部关掉。
 - **反馈**：「先核对」「核对」按下后按钮原地转圈、宽度不变，0.9 秒后那一行带落定底色出现「核对过」，底部出提示条；换模式、发送、撤销都有带状态环的提示条，提示条停在输入框上方，不盖住输入框的按钮。
-
-组件板改了以后，先 `pnpm build`，再重新生成：
-
-```bash
-node docs/design/kit/build.mjs
-```
 
 ## 复用了什么
 

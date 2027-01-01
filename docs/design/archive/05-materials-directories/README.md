@@ -1,40 +1,15 @@
 # 目录实现片与指定文件夹片定样（第 05 批）
 
-状态：已定（用户 2026-11-08 看实物定）。A 选 **A3 选项就是确认**，B 选 **B1 就地指定**，都是原来推荐的方案；决定、理由和否掉的方案记在 spec 第 3 节「定样」。另外两个方案留在原型里作对照。产品未实现；合同和规则见 [`specs/shared-sources-and-surfaces/spec.md`](../../../../specs/shared-sources-and-surfaces/spec.md) 第 3 节「永久删除怎么做」和「另一台设备上的引用」。
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/05-materials-directories)保留当时的演示与操作说明。下文记录定样时的选择。
+
+状态：已定（用户 2026-11-08 看实物定）。A 选 **A3 选项就是确认**，B 选 **B1 就地指定**，都是原来推荐的方案；决定、理由和否掉的方案记在 spec 第 3 节「定样」。另外两个方案留在原型里作对照。定样时的合同和规则见 [`specs/shared-sources-and-surfaces/spec.md`](../../../../specs/shared-sources-and-surfaces/spec.md) 第 3 节「永久删除怎么做」和「另一台设备上的引用」。
 
 - **A 永久删除项目：** 项目的默认输出目录里还有文件时，设置页的删除确认框要问一句删还是留。
 - **B 指定文件夹：** 另一台设备上的引用，要在这台电脑上指定对应的文件夹才读得到。这一组定第 3 节列的六个状态。
 
-## 怎么打开
-
-先在仓库根目录生成产品标记和样式（`dist/`，不入库）：
-
-```sh
-pnpm build
-node docs/design/05-materials-directories/export.mjs
-```
-
-然后有两种打开方式：
-
-- 直接在浏览器里打开这个文件：`file://<仓库>/docs/design/05-materials-directories/index.html`。
-- 或者起一个本机服务，再打开 <http://127.0.0.1:4436/archive/05-materials-directories/>：
-
-  ```sh
-  python3 -m http.server 4436 --bind 127.0.0.1 --directory docs/design
-  ```
-
-顶上两行斜纹条是原型控制，不是产品界面。第一行选组、方案（★ 是用户定的方案）、状态、数据量（常规、最挤、最空），切中英文和深浅色；第二行写这个状态里什么是模拟的。
-
-每个画面都能从地址直接打开，例如 `#g=b&o=b1&st=refused&d=plain&l=zh&t=light`。
-
-- **画面是什么做的：**
-  - 控件、令牌和图标取自组件板（[`../kit/`](../../kit/README.md) 和 `export.mjs` 从这次构建取的同一套）。
-  - A 组的设置页和删除确认框是产品自己的标记（`createProjectSettingsFolds`），样式是产品的设置页样式表，英文来自产品词典。新加的部分写进这个确认框里。
-  - B 组的资料面板按 03 定下的方案 A 搭：按来源分组，最上面是「最近用过」（[`../workbench-shared-paths/`](../workbench-shared-paths/README.md)）。
-  - 工作台的外框是简化的：两张纸和一个输入条，标签条和底栏的其他部分没有画。
-- **什么是模拟的：** 项目、文件夹、文件、对话、Goal、删除、读取结果和 Agent 的进展都是示例数据。斜纹小标「模拟」标在页面上发生的地方。原型不连任何服务，不碰任何 Home。
-
 ## A 永久删除项目
+
+以下选择只适用于本项目独用的默认输出目录。若其他项目仍在使用该文件夹，设置页会保留文件并显示可复制的路径，详见[现行目录规则](../../../../specs/shared-sources-and-surfaces/spec.md#3-项目目录与默认工作目录)和[确认框实现](../../../../apps/workbench/src/browser/settings/project/entry.ts)。
 
 **这一屏要回答什么。** 你要永久删除一个项目，Molis Work 为它建的默认输出目录里还有文件，Agent 和插件写出的东西默认都在这里。你要决定这些文件跟着删，还是留在电脑上。两种都不能撤销：删了文件就没了（包括没提交的代码）；留下的文件夹以编号命名，Molis Work 以后不再列出它。
 
@@ -147,11 +122,7 @@ node docs/design/05-materials-directories/export.mjs
 
 ## 截图
 
-```sh
-node scripts/machine-slot.mjs run browser --label 05-dir-design -- node docs/design/05-materials-directories/shots.mjs .impeccable/qa/review/05-materials-directories --all
-```
-
-它用一次性的 Chrome 和一次性的本机服务，覆盖所有方案和状态：
+当时的截图脚本在独立浏览器和本机服务中检查以下场景。
 
 - 宽度 1440、1024、390，中英文，深浅色。
 - 每组还有拼图，在 `sheets/` 下。

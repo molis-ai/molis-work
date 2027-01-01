@@ -56,7 +56,7 @@
 
 - 已有首次使用、新建项目、版本更新三种引导模式；项目选择器已经链接到新项目引导。新项目引导主要承接材料导入，不能据此认为完整场景设置已实现。
 - 模型配置已有[独立切片](../archive/onboarding-model-link/spec.md)，来源读取和中断恢复已有[进度切片](../archive/onboarding-intake-progress/spec.md)。本书保留相应要求，后续逐条复用和核验，不以旧状态句推断代码没有这些能力，也不将局部工程证据当作整项验收。
-- [全局设置目录](../../apps/workbench/src/settings-sections.ts)与[项目设置](../../apps/workbench/src/project-settings-pages.ts)已有实际入口；覆盖清单见 §3.11。角色、能力和工作约定需要在适合的时刻进入引导，不能只在结束时给一组设置链接。
+- [全局设置目录](../../apps/workbench/src/settings-navigation.ts)与[项目设置](../../apps/workbench/src/project-settings-pages.ts)已有实际入口；覆盖清单见 §3.11。角色、能力和工作约定需要在适合的时刻进入引导，不能只在结束时给一组设置链接。
 - Adeptify 的归档设计包含 persona 动态访谈、目标候选、AI 团队蓝图，以及回到首页接上第一步、留下第一份成果。保留这条体验路径；旧模块不直接搬入新平台，归档记录不证明当前可运行。
 
 ### 1.1 实际使用反馈与首要闭环
@@ -403,8 +403,8 @@ Molis Work 自己提供几套做好、试过的场景包（下称**官方场景�
 
 - 用户 2026-10-27 的讨论、实际使用报告与决定：跨项目个人助理、项目助理团、AI 新交互首页，以及材料带入路径与文件支持问题；本轮只完善需求与顺序。
 - Adeptify 归档[首次路径设计](https://github.com/molis-ai/archive/blob/84ed5b2f2/adeptify/docs/product/module-design-and-hifi/cross-module/01-product-design.md)与[内置角色说明](https://github.com/molis-ai/archive/blob/84ed5b2f2/adeptify/docs/standards/rule_llm_call.md)：参考体验与职责，不照搬旧存储或实现。
-- 已有引导：[设计稿](../../docs/design/archive/molis-work-onboarding/proposal.md)、[宿主入口](../../apps/local-host/src/web-onboarding.ts)、[状态与恢复](../../apps/local-host/src/context-onboarding-service.ts)、[渲染入口](../../apps/workbench/src/onboarding-renderer.ts)。
-- 设置事实：[全局目录](../../apps/workbench/src/settings-sections.ts)、[插件设置声明](../../apps/workbench/src/plugin-settings-catalog.ts)、[项目设置](../../apps/workbench/src/project-settings-pages.ts)、[项目设置分组](../../apps/workbench/src/project-settings-folds.ts)。引导只持有准备草稿和进度，采用后的正式值仍归原主人。
+- 已有引导：[设计稿](../../docs/design/archive/molis-work-onboarding/proposal.md)、[宿主入口](../../apps/local-host/src/web-catalog.ts)、[状态与恢复](../../apps/local-host/src/context-onboarding-service.ts)、[渲染入口](../../apps/workbench/src/onboarding-renderer.ts)。
+- 设置事实：[全局目录](../../apps/workbench/src/settings-navigation.ts)、[插件设置声明](../../apps/workbench/src/plugin-settings-catalog.ts)、[项目设置](../../apps/workbench/src/project-settings-pages.ts)、[项目设置分组](../../apps/workbench/src/project-settings-folds.ts)。引导只持有准备草稿和进度，采用后的正式值仍归原主人。
 - [技能包](../archive/skill-packs/spec.md)拥有内容做法与共同目录；[主动助理](../proactive-assistant/spec.md)拥有持续理解、委托和主动行为；本书组织初次与按需配置，不复制这些能力。
 - [视觉体验 VUX-51～59](../visual-ui-experience/spec.md#copy-guidance)拥有全产品文案、下一步和帮助的呈现要求；本书拥有这些入口触发后的提问、准备、配置采用和返回。两处共同验同一条真实路径，不各建一套文案目录、配置或进度。
 - [自动化建议](../archive/automation-recommender/spec.md)提供有依据的只读推荐，不自动安装的原边界保留；用户选择后的场景采用由本书承接。[快速创建](../context-program/quick-create.md)继续拥有创建对象的动线，本书补齐准备过程。

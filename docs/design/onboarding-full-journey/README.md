@@ -1,23 +1,11 @@
-# Onboarding 全程：可点的定样（路线书第 04 批）
+# Onboarding 全程：定样（路线书第 04 批）
 
 > [!NOTE]
-> 本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，仅保留本说明供设计追溯。
+> [原型源码与操作说明](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/onboarding-full-journey)保存在 Git 历史中。下文记录定样时的选择与验证范围。
 
-状态：用户已批准版面（2026-11-04，按「让版面说话」重做后的第二版）；同日按组件板实件重做，用户已确认。用户否掉了先前的三版（独立引导页、对话加方案草稿、在工作台里就地准备），定下全程都用打开软件时那套沉浸式全屏框架；这一版按它重做。后续引导按[118-1 定样](../whole-product/README.md#onboarding-118)重做，[118-2](../../../specs/post-anticorruption-roadmap/reference/batches/118.md#batch-118-2-progress) 记录了实施情况。
+状态：用户已批准版面（2026-11-04，按「让版面说话」重做后的第二版）；同日按组件板实件重做，用户已确认。用户否掉了先前的三版（独立引导页、对话加方案草稿、在工作台里就地准备），定下全程都用打开软件时那套沉浸式全屏框架；这一版按它重做。现行流程见[引导入口](../../../apps/workbench/src/browser/onboarding/entry.ts)与[引导需求](../../../specs/onboarding-coverage/spec.md)。
 
 这是参考原型，不是产品界面。需求来源是[场景搭建与渐进式 Onboarding](../../../specs/onboarding-coverage/spec.md)（§3.1～3.15、ONB-01～49）和[视觉体验 · 文案与按需帮助](../../../specs/visual-ui-experience/spec.md#copy-guidance)（VUX-51～59），排期见[第 04 批](../../../specs/post-anticorruption-roadmap/reference/batches/04.md)。框架、控件、图标、token 和动效都是产品自己的：页面加载 [`../kit/`](../kit/README.md) 生成的产品样式表（`arrival.css`）、图标 sprite 和到达动效脚本，部件用组件板的 `mw-*` 标记。组件板上还没有的已选定部件标「组件板新增」，交 D 轨补标本。本目录只剩版面编排（`proto.css`）、示例数据（`data.js`）和交互（`app.js`）。定下的细节写进原需求 §10 的决策记录。
-
-## 怎么打开
-
-在仓库根目录运行，然后打开 <http://127.0.0.1:4431/onboarding-full-journey/>：
-
-```sh
-pnpm build
-node docs/design/kit/build.mjs
-python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
-```
-
-第二步生成产品样式（`docs/design/kit/dist/`，不入库）。不跑这一步，页面没有样式。顶上一条斜纹是**原型控制**，不是产品的一部分：切场景、状态、中英文和浅深色；「从头再来」清掉本页记住的进度。
 
 ## 框架：和第一次打开软件时一样
 
@@ -97,9 +85,3 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 - **项目首页是占位**：首页长什么样，要等第 03 批的「智能呈现」定样后补上（原需求 §3.10）。成员的「改」只演示入口，没有展开职责与资料范围的编辑；这一块要接第 03 批的助理路径，同样等它定样后补。
 - 所有文件夹、文件、模型、摘要、成员和采用结果都是示例数据（`data.js`），用定时器模拟读取、整理和采用。没有读任何真实文件夹、没有调用模型，也没有连真实 Home。密钥输入框不保存任何内容。进度存在浏览器的 `localStorage`（`molis-proto.onboarding-full-journey.v4`），不代表产品的持久化、授权或恢复已经做好。
 - `window.protoJump` 只用于截图时直接跳到某个状态，不是产品接口。
-
-<!-- 从设计索引保留的说明与决策；后续只在本目录维护。 -->
-
-Onboarding 全程的可点定样：首次使用、新项目、已有项目加做法、从 Coding 的缺项进入再回去；全部画在打开软件时那套沉浸式全屏框架里（开场大字、一问一景、底栏步骤条与 ↵），含失败、改范围、部分采用失败与重启接续
-
-用户于 2026-11-04 批准版面，同日确认按组件板实件重做的版本。出稿时尚未实现，首页与成员编辑是占位，里面是示例数据。

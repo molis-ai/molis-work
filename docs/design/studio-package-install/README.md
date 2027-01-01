@@ -1,7 +1,7 @@
 # 创作台做的插件怎样安装、升级和恢复（第 47 批定样）
 
 > [!NOTE]
-> **已由[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / 第 `113-5` 批取代（历史原型）**：插件已取消版本号与签名体系，本原型中 `1.0.0 → 1.1.0` 版本升级头与签名信任区仅作历史参考；现行安装与同 UUID 替换确认单见 `skills/molis-plugin-dev/authoring.md` 与 `114.md`。本目录的静态原型文件（`index.html`、`app.js`、`proto.css`）已从工作树移除并保留在 Git 历史中，仅保留本说明供历史溯源。
+> **已由[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / 第 `113-5` 批取代（历史原型）**：插件已取消版本号与签名体系，本原型中 `1.0.0 → 1.1.0` 版本升级头与签名信任区仅作历史参考；现行安装与同 UUID 替换确认单见 [插件创作说明](../../../skills/molis-plugin-dev/authoring.md)和[第 114 批](../../../specs/post-anticorruption-roadmap/reference/batches/114.md)。[原型源码与操作说明](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/studio-package-install)保存在 Git 历史中。下文记录定样时的选择与验证范围。
 
 状态：已定（2026-11-21，用户选 C：确认嵌在安装阶段里；第二版同日确认「可以，照这个做」）。产品实现随第 47 批；整页是按情形演的模拟，不连 Home、不调模型、不真的打包或安装，插件「会议签到」和它的数据都是假的（沿[创作台主路径定样](../plugin-studio-main-path/README.md)的例子）。
 
@@ -12,14 +12,6 @@
 第 47 批把创作台做出来的插件搬到和所有插件同一条安装路上：创作台只打一份在这台 Mac 上签了名的安装包，装不装、给哪些权限，由 Molis Work 自己画的确认界面让本人确认——和装别人做的插件是同一个确认。插件页面（包括创作台）不能替人显示、预先勾选或按下这个确认。
 
 所以要定的是：**这个确认出现在哪里、长什么样**。创作台「对话加阶段」的版面已在第 03 批定过，不在这里重选。
-
-## 打开
-
-```bash
-python3 -m http.server 4447 --bind 127.0.0.1 --directory docs/design
-```
-
-再打开 <http://127.0.0.1:4447/studio-package-install/>。顶上一条是原型控制：情形、中英文、深浅、重来。
 
 ## 选定的方案（2026-11-21，用户选 C）
 
@@ -58,7 +50,7 @@ python3 -m http.server 4447 --bind 127.0.0.1 --directory docs/design
 - 升级时不显示版本说明和记录条数（现在没有来源），只写「数据都保留」和这一版新要几项权限。
 - 「填密钥」一步只在开了「用密钥」而且有没存过的密钥时出现。
 - 不是这台电脑签的、本人也没信任过的发布者，安装单只说明「还没信任这个发布者」并指到 设置 › 插件。
-- 创作台里安装单放在画布的「安装」页签（现行创作台还没有阶段条；新创作台的阶段条只报位置、不锁顺序，随第 114 批创作台专项，见 [114](../../../specs/post-anticorruption-roadmap/reference/batches/114.md)）。
+- 创作台里安装单放在画布的「安装」页签（当时的创作台还没有阶段条；新创作台的阶段条只报位置、不锁顺序，随第 114 批创作台专项，见 [114](../../../specs/post-anticorruption-roadmap/reference/batches/114.md)）。
 
 ## 同时定下的（2026-11-21）
 

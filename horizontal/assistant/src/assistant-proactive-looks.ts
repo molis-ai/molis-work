@@ -1,4 +1,4 @@
-import { ActionError, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, type ExactActionReference, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveHandIn, proactiveHandInSchema, type ProactiveHold, type ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { assistantRoundOpen, assistantStateUnknown } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -95,7 +95,7 @@ const didByHand = ({ fact, outcome, detail, entry, actor }: OccasionRecord): boo
  */
 async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, signal: AbortSignal): Promise<KeptSuggestion[]> {
   const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
-  const thing = (subject: ActionSubject) => { const key = JSON.stringify([subject.kind, subject.id]), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
+  const thing = (subject: ActionSubject) => { const key = actionSubjectKey(subject), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
   const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
   const records = new Map(ids.length ? (await reads.invoke({ capability_id: observationActions.recordsQuery.capability_id, provider_id: OBSERVATION_PROVIDER_ID }, { record_ids: ids, use: "assistant", limit: ids.length }) as { records: readonly OccasionRecord[] })
     .records.map(record => [record.record_id, record] as const) : []);

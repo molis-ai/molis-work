@@ -1,6 +1,6 @@
 import { installedRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assistantMethod, assistantRoundOpen, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantMethod, assistantCanStop, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostMethodInstallId } from "./agent-definitions/host-methods.js";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
@@ -399,7 +399,7 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
     },
     endConversation: async (home, work_id) => {
       const assistant = homeAssistant(home), { work } = await assistant.read(work_id);
-      if (assistantRoundOpen(work.state)) await assistant.control(work_id, { kind: "stop" });
+      if (assistantCanStop(work.state)) await assistant.control(work_id, { kind: "stop" });
     },
     // A scene that made its own project was adopted from outside every project; one for a space the person has, inside it.
     adopted: async (home, adoption_id, project_id) => {

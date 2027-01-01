@@ -2,7 +2,7 @@ import { isGraphqlRead } from "@molis-ai/molis-work-contracts/platform/plugin-co
 import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern, regexPatternSafetyProblem } from "./oauth-pattern.js";
 import { assertJsonSchema } from "./json-schema.js";
-import { isNonBlankText as text, isRecord } from "./json-value.js";
+import { isNonBlankText as text, isPositiveSafeInteger, isRecord } from "./json-value.js";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isLocalOnlyHostname, isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { INTEGRATION_KINDS, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -312,7 +312,7 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   const limit = value.max_query_characters;
   if (limit !== undefined) {
     if (value.kind !== "web_search") problems.push(`Integration ${id}: only web search takes max_query_characters`);
-    else if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0) problems.push(`Integration ${id}: max_query_characters must be a positive integer`);
+    else if (!isPositiveSafeInteger(limit)) problems.push(`Integration ${id}: max_query_characters must be a positive integer`);
   }
   if (value.read_methods !== undefined) {
     if (value.kind !== "source" && value.kind !== "web_search") problems.push(`Integration ${id}: only sources and web search take read_methods`);

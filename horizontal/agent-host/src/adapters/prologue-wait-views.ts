@@ -1,6 +1,6 @@
 import { type BackgroundTask, type ExactRef, type HeldWait, type Runtime, type SubagentHandle, type WaitCondition } from "@prologue/sdk";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -343,7 +343,7 @@ type Stopping = NonNullable<Parameters<AgentCollaborationPort["control"]>[4]>;
 async function controlPrologueWait(
   ctx: WaitsViewContext,
   project: string,
-  control: AgentCollaborationControl,
+  control: Parameters<AgentCollaborationPort["control"]>[1],
   actorId?: string,
   start?: () => Promise<unknown>,
   stopping?: Stopping,
@@ -365,7 +365,7 @@ async function controlPrologueWait(
     });
     return readSessionWaitView(ctx, session);
   }
-  if (control.kind === "cancel-wait") await giveUp(ctx, wait, at, actorId, control.note, stopping);
+  if (control.kind === "cancel-wait") await giveUp(ctx, wait, at, actorId, control.note, stopping, control.by_round);
   // Over with some of what the round handed out, and waiting for the rest: the round started now takes it up.
   else if (wait.state !== "waiting") { if (!together.gathering(wait)) await giveStepBack(ctx, wait, at, actorId, control.note ?? tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"); }
   else await runtime.waits.continueEarly(wait.ref.id, control.note || (tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"));
@@ -397,8 +397,11 @@ const takenBy = (runtime: Runtime, wait: StepWait): string | undefined => {
   return next?.wait.ref.id !== wait.ref.id ? undefined : next.state === "started" ? next.run?.id : next.claim?.mode === "deliver" ? next.claim.run.id : undefined;
 };
 
-/** The person gives the wait up. `stopping`: with this round, which may be the one that has it to take up. */
-async function giveUp(ctx: WaitsViewContext, wait: StepWait, at: number, actorId: string | undefined, note: string | undefined, stopping: Stopping | undefined): Promise<void> {
+/**
+ * The person gives the wait up. `stopping`: with this round, which may be the one that has it to take up. `by_round`: a round of the conversation does it as
+ * they asked. It is at work and says what comes of that: nothing counts as given up, and a part ends with that round and brings back what it answers.
+ */
+async function giveUp(ctx: WaitsViewContext, wait: StepWait, at: number, actorId: string | undefined, note: string | undefined, stopping: Stopping | undefined, by_round?: true): Promise<void> {
   const { runtime, sessions, starts, together } = ctx, session = wait.session.id, said = note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait";
   const next = () => {
     const now = continuationViewOf(runtime, starts, wait);
@@ -407,11 +410,11 @@ async function giveUp(ctx: WaitsViewContext, wait: StepWait, at: number, actorId
   };
   // Written before anything ends: whoever hears that the wait is gone finds why. One that cannot be given up leaves nothing said of it.
   let takeBack: (() => Promise<void>) | undefined;
-  const write = async (let_go?: Parameters<WaitSessions["givenUp"]>[2]) => { takeBack = await sessions.givenUp(session, iso(at), let_go); };
+  const write = async (let_go?: Parameters<WaitSessions["givenUp"]>[2]) => { if (!by_round) takeBack = await sessions.givenUp(session, iso(at), let_go); };
   next();
   try {
     // A part that waited there has nothing left to go on from: its step ends, and the wait with it, so whoever handed it out hears of it.
-    if (await sessions.endParts(session, actorId, said, wait.scope, () => write())) return;
+    if (!by_round && await sessions.endParts(session, actorId, said, wait.scope, () => write())) return;
     if (wait.state === "waiting") { await write(); await runtime.waits.cancel(wait.ref.id, said); return; }
     const continuation = next();
     if (continuation?.state === "eligible") {

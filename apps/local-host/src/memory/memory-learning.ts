@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isNonEmptyString } from "@molis-ai/molis-work-contracts/platform/json";
+import { isNonEmptyString, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentRunView, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -190,7 +190,7 @@ interface PluginLearningPorts {
   assistantSourceWork?: AssistantMemorySourceWork;
 }
 
-const asObject = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+const asObject = (value: unknown): Record<string, unknown> | null => isRecord(value) ? value : null;
 const onlyKeys = (value: Record<string, unknown>, keys: string[]) => Object.keys(value).length === keys.length && Object.keys(value).every(key => keys.includes(key));
 const OWNER_KEYS = ["actor_id", "project_id", "plugin_id", "install_id", "installation_generation"];
 const keyForPluginLearning = (payload: Pick<PluginLearningPayload, "owner" | "session_id" | "run_id">) =>
@@ -334,6 +334,14 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
       throw error;
     }
   };
+  const beforeRunLearning = (context: ActionExecutionContext, owner: PluginLearningOwner, payload: PluginLearningPayload,
+    original: NonNullable<Awaited<ReturnType<typeof pluginLearningOriginals>>>, current: () => void) => async () => {
+      await context.beforeEffect();
+      const next = await pluginLearningOriginals(input.adapter(), payload);
+      if (!next || !isDeepStrictEqual(next, original) || await input.projectExists?.(owner.project_id) !== true)
+        throw memoryErrors.forbidden("Original input, run or project changed", { key: "workbench.memory.error.learning-changed" });
+      current();
+    };
   const enqueue = async (context: ActionExecutionContext, request: PluginMemoryLearningRequest) => {
     const { owner, reference } = await pluginLearningOwner(input, context), assertCurrent = pluginLearningAuthority(input, context, owner), check = pluginLearningSourceCheck(context);
     await input.ready(); assertCurrent();
@@ -344,13 +352,7 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
     const key = keyForPluginLearning(payload), refs = original.sources.map(({ event_id, version }) => ({ event_id, version, session_id: request.session_id }));
     const current = () => { assertCurrent(); check(refs);
       if (!input.service.worthLearning(original.caller, original.said)) throw memoryErrors.off("Run or policy no longer allows memory formation", { key: "workbench.memory.error.learning-changed" }); };
-    const beforeEffect = async () => {
-      await context.beforeEffect();
-      const next = await pluginLearningOriginals(input.adapter(), payload);
-      if (!next || !isDeepStrictEqual(next, original) || await input.projectExists?.(owner.project_id) !== true)
-        throw memoryErrors.forbidden("Original input, run or project changed", { key: "workbench.memory.error.learning-changed" });
-      current();
-    };
+    const beforeEffect = beforeRunLearning(context, owner, payload, original, current);
     await beforeEffect(); input.attachQueue();
     const schedule = input.adapter().schedule;
     if (!schedule) throw memoryErrors.unavailable("Memory learning queue is unavailable", { key: "common.error.unavailable" });
@@ -381,13 +383,8 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
         check(payload.sources.map(ref => ({ ...ref, session_id: payload.session_id }))); binding.assert_current();
         if (!input.service.worthLearning(original.caller, original.said)) throw memoryErrors.off("Run or policy no longer allows memory formation", { key: "workbench.memory.error.learning-changed" });
       };
-      const control: AgentMemoryExecutionControl = { assert_current: current, beforeEffect: async () => {
-        await context.beforeEffect();
-        const next = await pluginLearningOriginals(input.adapter(), payload);
-        if (!next || !isDeepStrictEqual(next, original) || await input.projectExists?.(owner.project_id) !== true)
-          throw memoryErrors.forbidden("Original input, run or project changed", { key: "workbench.memory.error.learning-changed" });
-        current();
-      } };
+      const control: AgentMemoryExecutionControl = { assert_current: current,
+        beforeEffect: beforeRunLearning(context, owner, payload, original, current) };
       await control.beforeEffect();
       const service = controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, ctl => prologueMemoryBackend(input.store, ctl), control);
       const result = await learnFromWork(service, { ...original, caller: { ...original.caller, operation_id: task.key, ...(context.signal ? { signal: context.signal } : {}) } });

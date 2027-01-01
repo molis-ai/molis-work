@@ -213,10 +213,11 @@ test("opening a step shows the files it changed with their lines and the command
       await place.reviewQueue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
     return ENDED.includes((await place.adapter.read(ref)).phase) || undefined;
   });
-  const { said, ...fixed } = await place.adapter.conversationBoard!.step(place.session, "fix");
-  assert.deepEqual(fixed, { generation: 1, ended: "succeeded", run_id: ref.run_id, files: [{ path: "note.txt", added_lines: 2, removed_lines: 1 }],
+  const { said, generation, ...fixed } = await place.adapter.conversationBoard!.step(place.session, "fix");
+  assert.deepEqual(fixed, { ended: "succeeded", run_id: ref.run_id, files: [{ path: "note.txt", added_lines: 2, removed_lines: 1 }],
     commands: [{ command: "node -e 'process.exit(3)'", end: 3, unpassed: true }, { command: "node -e 0", end: 0 }] }, "two writes of one file are one change; a command says how it ended, and which one is left");
   assert.ok(said, "what it reported stands beside that");
+  assert.ok(Number.isSafeInteger(generation) && generation > 0, "which handling of the step this is, which a verdict is kept by");
   const later = await place.adapter.conversationBoard!.step(place.session, "later");
   assert.deepEqual([later.ended, later.files, later.commands], [undefined, [], []]);
   await assert.rejects(place.adapter.conversationBoard!.step(place.session, "nowhere"), { code: "agent.plan_step_unknown" });

@@ -236,6 +236,16 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "不用记下",
     "无需记住",
     "不必记",
+    // What is not to be remembered begins with a word that could also say how
+    "工资卡在招行，尾号 4821，不要记账号",
+    "别记名字和电话",
+    "不要记成员的手机号",
+    "不要记漏洞细节",
+    "别记反馈人的姓名",
+    "不要记错误日志里的密钥",
+    "别记混合云的账单",
+    "不用记流程",
+    "別記帳號",
     // Traditional Chinese
     "這條不要記住",
     "請不要幫我記住這件事",
@@ -250,6 +260,9 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "Please do not keep that in your memory",
     "never remember my temporary token",
     "I'd rather you don't remember this one",
+    "Please really don't remember this",
+    "Let's agree we don't remember this",
+    "We never keep that in memory",
     // Japanese polite & colloquial forms
     "これは覚えないでください",
     "覚えておかないで",
@@ -291,16 +304,14 @@ test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Ch
     "ログを記録しないで",
     "ファイルを保存しないで",
     "記憶にない事項は確認して",
-    // Asked to be right about it, or about keeping accounts and names, not about remembering
+    // Asked to be right about it, which bans nothing
     "交付日期改到 5 月 8 号，别记错了",
     "抬头写青石设计，不要记成青山",
     "两家供应商别记混了",
-    "报销不用记账号",
-    "签到无需记名",
     "別記錯了，是下午三點",
     "I don't remember where we put the config. From now on always keep it in /etc/app",
     "I never remember to add the owner, so always add it",
-    "we do not remember who asked for it",
+    "they still don't remember who asked for it",
   ];
   for (const text of allowed) assert.equal(DO_NOT_REMEMBER.test(text), false, `expected no veto: ${text}`);
 });

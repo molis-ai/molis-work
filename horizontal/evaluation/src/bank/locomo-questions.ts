@@ -11,8 +11,8 @@
  */
 export interface LoCoMoQuestion {
   readonly id: string;
-  /** `fact`: something they told, or what follows from it. `not-told`: they never said it, and `answer` is what the other of the two said of themselves. */
-  readonly kind: "fact" | "not-told";
+  /** `fact`: something they told, or what follows from it. `all`: several things, told at different times, every one of them asked for. `not-told`: they never said it, and `answer` is what the other of the two said of themselves. */
+  readonly kind: "fact" | "all" | "not-told";
   /** Who the person is in LoCoMo: its questions call them by name. */
   readonly who: string;
   readonly question: string;
@@ -116,7 +116,7 @@ export const LOCOMO: readonly LoCoMoQuestion[] = [
   },
   {
     "id": "47-23",
-    "kind": "fact",
+    "kind": "all",
     "who": "John",
     "question": "Who or which organizations have been the beneficiaries of John's charity tournaments?",
     "answer": "animal shelter, homeless, children's hospital",
@@ -144,7 +144,7 @@ export const LOCOMO: readonly LoCoMoQuestion[] = [
   },
   {
     "id": "26-20",
-    "kind": "fact",
+    "kind": "all",
     "who": "Melanie",
     "question": "What do Melanie's kids like?",
     "answer": "dinosaurs, nature",

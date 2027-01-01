@@ -303,8 +303,8 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   // Without the counts: one more memory on a card would have the whole directory said again.
   const directory: AgentMemoryDirectory = { cards: cards.map(({ card_id, category, name, open_when }) => ({ card_id, category, name, open_when, ...(given.has(card_id) ? { given: true as const } : {}) })), unfiled: unfiled > 0 };
   const told = new Map(onCard.map(({ one, id, cards: on }) => [id, { bytes: Buffer.byteLength(JSON.stringify([one.entry.text, one.entry.origin])), cards: on.filter(card => switched.has(card)) }]));
-  const from = (memory_id: string) => ({ ...place!, memory_id, bytes: told.get(memory_id)!.bytes });
-  return { pinned: [...mine.map(id => ({ ...from(id), always: true as const })), ...before.map(from), ...brought.map(id => ({ ...from(id), cards: told.get(id)!.cards }))], ...(readable.length ? { directory } : {}) };
+  const from = (memory_id: string) => ({ ...place!, memory_id, ...told.get(memory_id)! });
+  return { pinned: [...mine.map(id => ({ ...from(id), always: true as const })), ...before.map(from), ...brought.map(id => ({ ...from(id), with_card: true as const }))], ...(readable.length ? { directory } : {}) };
 }
 
 /** What is summed up first, then the latest: where not all of them fit, those are the ones to have. */

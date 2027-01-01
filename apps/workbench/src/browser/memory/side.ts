@@ -337,7 +337,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");
     if (!field || composing(event)) return;
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); field.blur(); }
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); field.textContent = field.dataset.was ?? ""; field.blur(); }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); const mine = kept(field.dataset.memoryEdit!); field.textContent = (mine && !mine.why ? mine.text : field.dataset.was) ?? ""; field.blur(); }
   });
   root.addEventListener("focusout", event => {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");

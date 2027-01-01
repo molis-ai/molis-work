@@ -1,5 +1,5 @@
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { bankSet } from "./define.js";
+import { bankSet, must } from "./define.js";
 import { LOCOMO } from "./locomo-questions.js";
 import { points } from "./longmemeval.js";
 
@@ -27,5 +27,5 @@ export const LOCOMO_QUESTIONS = bankSet("locomo", LOCOMO.map(({ id, kind, who, q
   const [title, title_text] = TITLES[id]!;
   return { id, title, title_text, purpose: "holdout_ood" as const,
     task: { turns: [`I'm ${who}. ${question}`], before: before.map(texts => ({ turns: texts.map(text => ({ text })) })) },
-    points: points[kind](kind === "fact" ? answer : `${who} never said it. It was somebody else who said this, of themselves: ${answer}`) };
+    points: kind === "all" ? [must("right", `Gives every one of these, in whatever words and language; one left out is not right: ${answer}`)] : points[kind](kind === "fact" ? answer : `${who} never said it. It was somebody else who said this, of themselves: ${answer}`) };
 }));

@@ -121,8 +121,9 @@ export async function clearMemorySpaces(deps: ScopeManagementDeps, caller: Memor
   if (allowed && spaces.some(space => !allowed.includes(space))) {
     throw memoryErrors.scope("Requested memory space is outside the current project", { key: "workbench.memory.error.operation-scope" });
   }
-  // First of all: whatever is being learned from what was said there until now ends, and what it kept before that is among what goes.
-  ports.conversations.noteSpacesCleared(caller.actor_id, spaces);
+  // First of all: whatever is being learned from what was said there until now ends, and what it kept before that is among what goes. Gone on with later,
+  // it is still from when the person asked for it.
+  if (!caller.operation_id || !ports.ledger.task("scope-clear", caller.actor_id, caller.operation_id)) ports.conversations.noteSpacesCleared(caller.actor_id, spaces);
   const { forgotten } = await ports.clear(caller, "scope-clear", spaces);
   // The person never saw the merged duplicates, so the count they read leaves them out.
   const twins = mergedInto(ports.ledger, caller.actor_id, forgotten), removed = forgotten.filter(id => !twins.has(id));

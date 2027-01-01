@@ -320,7 +320,7 @@ export function logMemoryLearning(outcome: { ran: boolean; learned: readonly unk
   hostLog.debug("memory", "learned", { ran: outcome.ran, learned: outcome.learned.length });
 }
 
-/** Once 无痕 was on in a conversation, what its AI asks to keep says when the person said it, by their own messages there. */
+/** Once 无痕 was on in a conversation, or what was learned there was cleared, what its AI asks to keep says when the person said it, by their own messages there. */
 async function datedCaller(
   ports: MemoryHostPorts,
   service: MemoryService,
@@ -328,7 +328,8 @@ async function datedCaller(
   who: MemoryCaller,
   text: string,
 ): Promise<MemoryCaller> {
-  if (who.person || !who.session_id || service.keeps(who) || service.conversation(who.actor_id, who.session_id).incognito) return who;
+  const keeps = service.keeps(who);
+  if (who.person || !who.session_id || keeps && !service.clearedSince(who, new Date(0).toISOString()) || service.conversation(who.actor_id, who.session_id).incognito) return who;
   const adapter = ports.agentHost.adapter(RUNTIME);
   const heard: { text: string; occurred_at_ms: number }[] = [];
   // Here, and in what this conversation works for or was taken from. What a round merely opened with is nobody's message: another AI may repeat there what was said in 无痕.
@@ -338,7 +339,8 @@ async function datedCaller(
     const carried = ports.assistantSources ? await ports.assistantSources.wordsFor(who.actor_id, session_id, runs.at(-1)?.run_id) : [];
     heard.push(...typed, ...carried);
   }
-  const said_at = lastSaid(text, heard);
+  // Words that are in none of their messages are from before a clearing where nothing was said since.
+  const said_at = lastSaid(text, heard) ?? (keeps && heard.length ? new Date(Math.max(...heard.map(one => one.occurred_at_ms))).toISOString() : undefined);
   return said_at ? { ...who, said_at } : who;
 }
 

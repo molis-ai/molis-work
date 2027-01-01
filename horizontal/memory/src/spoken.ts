@@ -33,10 +33,10 @@ export const uncheckedReason = (): string => tryUiText("workbench.memory.uncheck
 // 不收「记录/記錄/記録、保存、store、残す」这类也用来说日志和文件的词，免得挡住「不要记录日志」「不要記錄日誌」「ログを記録しないで」这类长期约定。
 export const DO_NOT_REMEMBER = new RegExp(
   [
-    // Simplified & Traditional Chinese (exclude 记得/記得 and 记录/記錄, and asking for it to be right: 别记错了, 不要记成…, 不用记账)
-    String.raw`(?:不要|[别別]|不用|[无無][需須]|不必)(?:[帮幫]我)?(?:[记記]住|[记記]下|[记記])(?![得录錄错錯混成反漏串岔账賬帐帳名流])`,
-    // English: asked of the reader, not told of oneself (“I don't remember where…”)
-    String.raw`(?<!\b(?:i|we|they|he|she|really|honestly|still)\s+)(?:don['’]?t|do not|never)\s+(?:remember|keep\s+(?:this|that|it)?\s*in\s+(?:your\s+)?memory)`,
+    // Simplified & Traditional Chinese (exclude 记得/記得 and 记录/記錄; and asking for it to be right, which is no ban: 别记错了, 别记混了, 不要记成青山)
+    String.raw`(?:不要|[别別]|不用|[无無][需須]|不必)(?:[帮幫]我)?(?:[记記]住|[记記]下|[记記](?!(?:[错錯混串漏反]|岔)(?:了|啦|$|[，。、！？,.!?\s])|成(?![员員果绩績本功就分长長交立])))(?![得录錄])`,
+    // English (not what someone tells of themselves: “I don't remember where…”)
+    String.raw`(?<!\b(?:i|they|he|she)\s+(?:(?:really|honestly|still|just)\s+)?)(?:don['’]?t|do not|never)\s+remember|(?:don['’]?t|do not|never)\s+keep\s+(?:this|that|it)?\s*in\s+(?:your\s+)?memory`,
     // Japanese: 覚える / おぼえる (plain, polite, colloquial, 覚えておく / 覚えとく)
     String.raw`(?:覚え|おぼえ)(?:(?:て(?:おか|い)|とか)?(?:ないで|なくて(?:いい|よい|結構|大丈夫|構わない|かまわない|構いません|かまいません|よろしい))|(?:ておく|とく|る)な|て(?:ほしく|欲しく)ない|ないように|る必要(?:は|が)?(?:ない|ありません))`,
     // Japanese: 記憶 (plain, polite, colloquial, 記憶に残す / 入れる / 留める)

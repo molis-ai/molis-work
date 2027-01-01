@@ -47,7 +47,7 @@ export class AssistantMemoryBridge {
   /** The Assistant acting for the person in one work (or the person themselves, for the settings and the panel). */
   private memoryCaller(work: StoredWork | null, projectId: string | null, person = false): MemoryCaller {
     return { actor_id: this.actorId, project_id: work ? workPartition(work) : projectId, consumer: "assistant",
-      ...(work ? { work: { work_id: work.work_id, title: work.title } } : {}), ...(person ? { person: true } : {}),
+      ...(work ? { work: workNamed(work) } : {}), ...(person ? { person: true } : {}),
       // Its conversation, which the person may have kept out of their memory (无痕).
       ...(work?.session_id ? { session_id: work.session_id } : {}),
       // The Character carrying this work: its own memories come along, and only in its work.
@@ -316,11 +316,18 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   const quiet = !!work.session_id && memory.conversation(input.actorId, work.session_id).incognito;
   const forms = !quiet && bound.includes(here) && formationAllowed(prefsIn(input, MEMORY_EVERYWHERE), prefs) && prefs.enabled;
   if (!mayRead && !forms) return undefined;
-  /** What the person took back is no ground for anything new; what else they said here still is. */
-  const standing = (sources: readonly AgentMemorySourceSnapshot[]) => sources.filter(source => memory.sourceAllowed(input.actorId, [source]));
+  const cleared = (occurred_at_ms: number) => memory.clearedSince(caller, new Date(occurred_at_ms).toISOString());
+  /** What the person took back is no ground for anything new, nor what they said before they had it all forgotten; what else they said here still is. */
+  const standing = (sources: readonly AgentMemorySourceSnapshot[]) => sources.filter(source => memory.sourceAllowed(input.actorId, [source]) && !cleared(source.occurred_at_ms));
+  /** Nothing was said here since then, or it is from before that they asked: whatever the model still knows of it is not kept. */
+  const assertSaidSince = (available: readonly AgentMemorySourceSnapshot[], asked_at?: string) => {
+    if (available.length && available.every(source => cleared(source.occurred_at_ms)) || asked_at && cleared(Date.parse(asked_at)))
+      throw memoryErrors.off("What was learned here was cleared since this was said", { key: "workbench.memory.error.learning-changed" });
+  };
   const propose: AgentMemoryTools["propose"] = async (request, call) => {
-    const invocation = await memoryInvocation(input, call, true, standing, true), { sources } = invocation;
+    const invocation = await memoryInvocation(input, call, true, standing, true), { sources, available } = invocation;
     try {
+      assertSaidSince(available);
       const candidate = await invocation.memory.propose({ ...invocation.caller, source_use: "explicit" }, { text: request.text, kind: "preference", applies: request.applies.trim() ? { task: cutHead(request.applies.trim(), 200) } : {},
         basis: "inferred", why: request.why, from: "work", ...(request.card_id ? { card_id: request.card_id } : {}), ...(request.new_card ? { new_card: request.new_card } : {}) }, sources.length ? { sources: sources.map(({ event_id, version }) => ({ event_id, version })) } : {});
       return { candidate_id: candidate.candidate_id, note: "memorySuggested" };
@@ -344,6 +351,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
       }), { sources: selected, available } = invocation, originals = [...available].reverse().map(source => source.text);
       const said_at = lastSaid(request.text, available);
       try {
+        assertSaidSince(available, said_at ?? lastSaid(request.said, available));
         const result = await invocation.memory.write({ ...invocation.caller, ...(said_at ? { said_at } : {}), ...(request.replaces ? { context_selection: true } : {}) }, { ...(request.for_character ? { for_character: true } : {}), text: request.text, said: request.said, ...(request.card_id ? { card_id: request.card_id } : {}), ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),
           ...(request.expires_at ? { expires_at: request.expires_at } : {}) },
           { originals, ...(selected.length ? { sources: selected.map(({ event_id, version }) => ({ event_id, version })) } : {}) });
@@ -396,6 +404,9 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
     } }),
   };
 }
+
+/** The work as memory hears of it. Until it is named, a work goes by the person's whole first message: that is no name to note anywhere. */
+const workNamed = ({ work_id, title, title_is_words }: Pick<StoredWork, "work_id" | "title" | "title_is_words">): { work_id: string; title?: string } => ({ work_id, ...(title_is_words ? {} : { title }) });
 
 /** A platform memory candidate as the Assistant's work view has always shown it. */
 export function assistantCandidate(candidate: MemoryCandidate): AssistantMemoryCandidate {
@@ -588,7 +599,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
       || workPartition(current) !== projectId) return null;
     return { source: { actor_id: actor, work_id: workId, session_id: task.session_id, run_id: trigger.run_id, sources: refs },
       request: { caller: { current_scene: "assistant", spaces: [...spaces], actor_id: actor, project_id: projectId, consumer: "assistant", session_id: task.session_id, said_at: saidAt(snapshots), operation_id: task.key,
-        work: { work_id: workId, title: current.title },
+        work: workNamed(current),
         ...(current.character ? { character: { id: current.character.character_id, title: current.character.title } } : {}) }, said, sources: snapshots, ...(earlier.length ? { earlier } : {}) } };
   } finally { db.close(); }
 }
@@ -624,7 +635,7 @@ export async function assistantConversationSources(home: string, adapter: AgentR
       last = run;
     }
     if (!last || !rounds.length) return null;
-    return { rounds, caller: { current_scene: "assistant", spaces: [...last.memory_spaces!], actor_id, project_id: projectId, consumer: "assistant" as const, session_id, work: { work_id, title: work.title },
+    return { rounds, caller: { current_scene: "assistant", spaces: [...last.memory_spaces!], actor_id, project_id: projectId, consumer: "assistant" as const, session_id, work: workNamed(work),
       ...(work.character ? { character: { id: work.character.character_id, title: work.character.title } } : {}) },
       current: () => opened(async again => { const now = await learnableWork(again, adapter, conversation).catch(() => undefined); return !!now && workPartition(now) === projectId; }) };
   });

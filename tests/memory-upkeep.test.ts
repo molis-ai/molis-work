@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
-  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost, tidyPortions,
+  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost, tidyPortion,
   type MemoryCaller, type PatternsAsked,
 } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
@@ -450,14 +450,41 @@ test("116-5: what the person closed to the Assistant, by its card or altogether,
   assert.deepEqual(await night(), []);
 });
 
-test("116-5: more than one question holds is compared in several, each new one with every other; nothing new asks nothing", () => {
-  const one = (memory_id: string, size: number) => ({ entry: { memory_id, version: 1, text: "字".repeat(size) }, meta: { state: "active" } }) as Parameters<typeof tidyPortions>[0][number], mark = (id: string) => `${id}:1:active`;
-  const ids = (parts: ReturnType<typeof tidyPortions>) => parts.map(part => part.map(({ entry }) => entry.memory_id));
-  const few = [one("a", 10), one("b", 10)], many = ["a", "b", "c", "d"].map(id => one(id, 16_000)), fresh = one("new", 100);
-  assert.deepEqual(ids(tidyPortions(few, new Set([mark("a"), mark("b")]))), [["a", "b"]]);
-  assert.deepEqual(ids(tidyPortions([...many, fresh], new Set(["a", "b", "c", "d"].map(mark)))), [["new", "a"], ["new", "b"], ["new", "c"], ["new", "d"]]);
-  assert.deepEqual(ids(tidyPortions(many, new Set(["a", "b", "c", "d"].map(mark)))), []);
-  assert.deepEqual(ids(tidyPortions(many, new Set())), [["a"], ["b"], ["c"], ["d"]], "the first time, as many questions as they need");
+test("116-5: more than one question holds is compared in several, until every new one stood beside every other once; nothing new asks nothing", () => {
+  const one = (memory_id: string, size: number) => ({ entry: { memory_id, version: 1, text: "字".repeat(size) }, meta: { state: "active" } }) as Parameters<typeof tidyPortion>[0][number], mark = (id: string) => `${id}:1:active`;
+  const ask = (all: ReturnType<typeof one>[], known: string[]) => {
+    const settled = new Set(known.map(mark)), through = new Set<string>(), asked: string[][] = [];
+    let open: { part: string[]; with: string[] } | undefined;
+    for (let next; (next = tidyPortion(all, { settled, through, ...open })); ) {
+      assert.ok(asked.push([...next.part, ...next.beside].map(item => item.entry.memory_id)) < 40, "it comes to an end");
+      const part = next.part.map(item => mark(item.entry.memory_id));
+      if (next.last) { for (const item of part) { settled.add(item); through.add(item); } open = undefined; }
+      else open = { part, with: [...open?.with ?? [], ...next.beside.map(item => mark(item.entry.memory_id))] };
+    }
+    return asked;
+  };
+  const together = (asked: string[][], a: string, b: string) => asked.filter(ids => ids.includes(a) && ids.includes(b)).length;
+  const many = ["a", "b", "c", "d"].map(id => one(id, 16_000)), fresh = one("new", 100);
+  assert.deepEqual(ask([one("a", 10), one("b", 10)], ["a"]), [["b", "a"]], "while they fit it is one question");
+  assert.deepEqual(ask(many, ["a", "b", "c", "d"]), []);
+  const later = ask([...many, fresh], ["a", "b", "c", "d"]);
+  assert.deepEqual(["a", "b", "c", "d"].map(id => together(later, "new", id)), [1, 1, 1, 1]);
+  const first = ask([...many, fresh], []), ids = ["a", "b", "c", "d", "new"];
+  for (const [at, a] of ids.entries()) for (const b of ids.slice(at + 1)) assert.equal(together(first, a, b), 1, `${a} with ${b} the first time`);
+});
+
+test("116-5: with fewer questions a night than it takes, tidying goes on the next night from where it was, and what was found is kept", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-09-30T04:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), ids: string[] = [], seen = new Map<string, number>();
+  for (let at = 0; at < 5; at++) ids.push((await memory.write({ ...person(), operation_id: `long-${at}` }, { text: `第 ${at} 条` + "字".repeat(15_000) })).memory!.memory_id);
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, 2);
+  let asked = 0, nights = 0;
+  const tidy = async (entries: { memory_id: string }[]) => { asked += 1; const at = entries.map(one => one.memory_id).sort();
+    for (const [n, a] of at.entries()) for (const b of at.slice(n + 1)) seen.set(`${a} ${b}`, (seen.get(`${a} ${b}`) ?? 0) + 1);
+    return { duplicates: [], conflicts: at.includes(ids[0]!) && at.includes(ids[1]!) ? [{ a: ids[0]!, b: ids[1]!, why: "相反" }] : [] }; };
+  for (let before = -1; before !== asked && nights < 30; nights++) { before = asked; clock.now = new Date(clock.now.getTime() + 86_400_000); await memory.upkeep(person(), { tidy }); if (nights === 0) assert.ok(asked > 0 && asked <= 2, `${asked} the first night`); }
+  assert.ok(nights < 30, "it comes to an end");
+  assert.equal(seen.size, 10, "every two stood in one question");
+  assert.equal((await memory.pairs(person())).length, 1);
 });
 
 test("116-5: what the night did is listed however much the person did since", async t => {

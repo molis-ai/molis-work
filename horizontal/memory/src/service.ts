@@ -348,6 +348,8 @@ export class MemoryService {
   }
   /** Whether what an AI heard here may be kept: `said_at` says when, and once 无痕 was on nothing is kept without it. */
   keeps(caller: MemoryCaller): boolean { return this.conversations.keeps(caller); }
+  /** Whether the person had what was learned here, or in the whole space, forgotten since this was said. */
+  clearedSince(caller: MemoryCaller, said_at: string): boolean { return this.conversations.clearedSince({ ...caller, said_at, space: spaceOf(caller) }); }
   /** Incognito prevents adding long-term memories, including on request. */
   private assertKept(caller: MemoryCaller): void {
     if (!this.conversations.keeps(caller)) throw memoryErrors.off(INCOGNITO_REASON, { key: "workbench.memory.error.incognito" }, { reason: "incognito" });

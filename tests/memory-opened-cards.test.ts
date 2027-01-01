@@ -118,7 +118,7 @@ async function scripted(t: TestContext, window?: number) {
 }
 const open = (card_id: string) => ({ name: "list-memories", input: { card_id } });
 
-test("what the runtime does not bring the look-up answers with: one kept in another plugin's work is opened as before", { timeout: 120_000 }, async t => {
+test("116-5: one kept in another plugin's work is opened as any other on its card, and looked at counts as used", { timeout: 120_000 }, async t => {
   const { f, sent, manager, keep, round } = await scripted(t), TEXT = "提交说明用英文写";
   await round(await codingTalk(f), [{ name: "remember", input: { text: TEXT, said: "以后" + TEXT, kind: "convention", card_id: CARDS[0]! } }], "以后" + TEXT);
   const [waiting] = (await manager().invoke(memoryActions.candidates, {})).candidates;
@@ -126,7 +126,7 @@ test("what the runtime does not bring the look-up answers with: one kept in anot
   await keep("别处没有的一条");
   const talk = assistantTalk(f);
   assert.equal((await round(talk, [open(CARDS[0]!)])).phase, "completed");
-  assert.ok(answers(sent.at(-1)!).includes(TEXT));
+  assert.ok(words(sent.at(-1)!).includes(TEXT));
   const { rounds } = await f.web.get<AssistantWorkView>(`/projects/${f.project.project_id}/api/assistant/works/${talk.work()}`);
   assert.deepEqual(rounds[0]!.memories_used?.used.map(one => one.text).sort(), [TEXT, "别处没有的一条"].sort(), "both were looked at, whichever way they came");
   assert.ok((await manager().invoke(memoryActions.list, {})).items.every(one => one.last_used));

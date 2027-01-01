@@ -103,6 +103,8 @@ export interface SurfacePluginCard {
   start?: SurfaceHomeStart[];
   open?: { kind: "stage"; installation: SurfaceInstallationRef; view_id: string };
   enable?: SurfaceHomeEnable;
+  /** With `disabled`: the person is only trying it in their own space, and it is back here by itself once they keep it. */
+  on_trial?: true;
   /** How many more the plugin has than the home read of it. */
   rest?: number;
   /**
@@ -290,7 +292,7 @@ const PLUGIN_CARD_SCHEMA = { type: "object", properties: {
   start: { type: "array", minItems: 1, uniqueItems: true, items: START_SCHEMA },
   open: { type: "object", required: ["kind", "installation", "view_id"],
     properties: { kind: { const: "stage" }, installation: INSTALLATION, view_id: text } },
-  enable: ENABLE_SCHEMA, rest: { type: "integer", minimum: 1 },
+  enable: ENABLE_SCHEMA, on_trial: { const: true }, rest: { type: "integer", minimum: 1 },
   lede: { type: "object", required: ["label", "sentences"], properties: {
     label: OWNED_TEXT_REF_SCHEMA, subject: ACTION_SUBJECT_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
     invite: { type: "object", required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } }, latest: presentationLedeLatestSchema(OWNED_TEXT_REF_SCHEMA) } },

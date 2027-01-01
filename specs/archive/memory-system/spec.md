@@ -2,7 +2,7 @@
 
 > 归档（2026-10-01，合入后梳理）：判定为**已实现**。M1–M5 经 #130 合 main；用户验收待做。剩余事项已移到[统一待办清单](../../BACKLOG.md)：BL-005、BL-022、BL-035、BL-036、BL-037。
 
-> 状态：M1–M5 已完成，工程验证和真实场景验证都记在第 17 节；全量对基线无新增失败（17.9），已对 main 开 PR、等合入（2026-10-01）；用户本人的验收待做。分支 `feature/memory-system`，基于 `feature/system-assistant` 2e837e8f。目标与推进方式见 [goal-prompt.md](goal-prompt.md)。
+> 状态：M1–M5 已完成，工程验证和真实场景验证都记在第 17 节；全量对基线无新增失败（17.9），已对 main 开 PR、等合入（2026-10-01）；用户本人的验收待做。分支 `feature/memory-system`，基于 `feature/system-assistant` 2e837e8f。目标与推进方式见 [goal-prompt.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/memory-system/goal-prompt.md)。
 > 关系：独立目标。承接[系统级助理 spec 第 12 节](../system-assistant/spec.md)的记忆要求，以及助理分支 P8 已做的第一版（[implementation.md](../system-assistant/implementation.md) 第 13 节）。动态交互目标（另一会话，分支 `feature/contextual-interaction`）通过本系统的读取动作使用记忆，并把界面行为信号交给本系统。
 
 ## 0. 一句话

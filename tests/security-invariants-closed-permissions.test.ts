@@ -7,6 +7,7 @@ import type { AuthorizationList } from "@molis-ai/molis-work-contracts/services/
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { currentProjectPluginPlatforms } from "../apps/local-host/dist/project-plugin-state.js";
 import { packageInstallHtml, packageInstallTiles, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
@@ -280,4 +281,62 @@ test("C-09 packageInstallTiles unions closed.scopes when collapsing multiple net
     assert.ok(html.includes("workbench.closed-permissions.every-project"), `${entry.label}: renders every-project scope warning`);
     assert.ok(html.includes("workbench.closed-permissions.you-took-it-back"), `${entry.label}: renders took-it-back badge`);
   }
+});
+
+/** The same package asking for more, as another version of it. */
+const asking = (publisher: ReturnType<typeof packageAuthor>, version: string, ...permissions: string[]) => codeBundle(publisher, (_files, manifest) => {
+  (manifest.permissions as unknown as object[]).push(...permissions.map(permission => ({ permission, reason: "For the work" })));
+}, { version });
+
+test("C-09 C-11 the sheet of a version that takes the installed one's place turns nothing on again, forward or back, whatever the request says", sandboxTimeout, async t => {
+  const f = await person(t, []), publisher = packageAuthor(), off = () => f.off(PACKAGE_PLUGIN_ID);
+  type Shown = { preview_id: string; replacing: boolean; closed_permissions?: ClosedPluginPermission[] };
+  const put = async (given: object) => {
+    const shown = await f.home.web.post<Shown>(f.base + "/install/preview", given);
+    await f.home.web.post(f.base + "/install/confirm", { preview_id: shown.preview_id, consent: true, reopen_permissions: true });
+    return shown;
+  };
+  await put({ bundle: asking(publisher, "1", "vcs:run") });
+  f.deny(PACKAGE_PLUGIN_ID, "vcs:run");
+  const next = await put({ bundle: asking(publisher, "2", "vcs:run", "connections:use") });
+  assert.deepEqual([next.replacing, next.closed_permissions?.map(item => item.permission)], [true, ["vcs:run"]], "the sheet names it");
+  assert.deepEqual([await off(), f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec"), f.holds(PACKAGE_PLUGIN_ID, "connections:use", "external_send")], [["vcs:run"], false, true]);
+  await put({ previous: { plugin_id: PACKAGE_PLUGIN_ID, target: (await f.row(PACKAGE_PLUGIN_ID))!.uninstall_target } });
+  assert.deepEqual([await off(), f.holds(PACKAGE_PLUGIN_ID, "vcs:run", "exec")], [["vcs:run"], false]);
+});
+
+test("C-05 C-09 C-11 what a version asks for besides is agreed to where the person pressed; elsewhere its row names it, and only their press there gives it, there alone", sandboxTimeout, async t => {
+  const f = await person(t, []), publisher = packageAuthor(), id = PACKAGE_PLUGIN_ID, service = f.home.host.permissions!.service;
+  const other = (await f.home.createProject("Another one", [])).project_id, at = (project: string) => `/projects/${encodeURIComponent(project)}/api/plugin-trust`;
+  const rowIn = async (project: string) => (await f.home.web.get<Overview>(at(project) + "/overview")).plugins.find(item => item.plugin_id === id && item.state !== "uninstalled")!;
+  const put = async (project: string, bundle: object) => { const { preview_id } = await f.home.web.post<{ preview_id: string }>(at(project) + "/install/preview", { bundle }); await f.home.web.post(at(project) + "/install/confirm", { preview_id, consent: true }); };
+  const holds = (project: string, permission: string, effect: "exec" | "external_send") => service.holdsService({ plugin_uuid: id, space: project, permission, effect });
+  const first = asking(publisher, "1");
+  await put(f.project, first);
+  await put(other, first);
+  assert.deepEqual([(await rowIn(f.project)).unagreed_permissions, (await rowIn(other)).unagreed_permissions], [undefined, undefined]);
+  const before = await rowIn(other);
+  await put(f.project, asking(publisher, "2", "vcs:run", "connections:use", "terminal:run", "commands:read"));
+  // Taken back there before they ever said yes to it: that is an answer, and no question is left.
+  service.patchToggleSync({ principal: { kind: "human", entry: "workbench" }, project_id: other }, { scope: { kind: "partition", partitionId: other }, subjectKey: `plugin:${id}`, capability: "service:terminal:run", enabled: false });
+  const row = await rowIn(other);
+  assert.deepEqual([(await rowIn(f.project)).unagreed_permissions, [...row.unagreed_permissions ?? []].sort(), holds(other, "vcs:run", "exec")], [undefined, ["commands:read", "connections:use", "vcs:run"], false], "what reaches this computer among them");
+
+  const path = at(other) + "/installed/permissions", body = { plugin_id: id, target: row.uninstall_target, agree: ["vcs:run", "terminal:run", "browser:use"] };
+  assert.ok((await f.send(path, body, { "x-molis-work-control-token": undefined })).status >= 400, "without the control token");
+  assert.ok((await f.send(path, body, { origin: "http://127.0.0.1:1" })).status >= 400, "from another origin");
+  assert.equal((await f.send(path, body, { "x-molis-plugin-page": "page" })).status, 403, "a plugin's own page");
+  for (const audience of ["user", "agent", "workflow", "mcp", "plugin"] as const) {
+    await assert.rejects(f.home.host.actionClient(f.home.host.projects().find(item => item.project_id === other)!).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, permissions: ["plugin-install:write"], principal: simulatedPrincipal(audience), project_id: other },
+      { capability_id: "plugins.installed.permissions" }, body), (error: { code?: string }) => ["actions.forbidden", "actions.not_found", "host.plugin_caller_invalid"].includes(error.code ?? ""), `${audience} without the settings entry`);
+  }
+  assert.equal((await f.send(path, { ...body, target: before.uninstall_target })).body.code, "actions.provider_changed", "the row of the version before");
+  assert.equal(holds(other, "vcs:run", "exec"), false);
+  const agreed = await f.send(path, body) as { status: number; body: { agreed?: string[] } };
+  assert.deepEqual([agreed.status, agreed.body.agreed], [200, ["vcs:run"]], "not what was taken back, nor what it does not ask for");
+  assert.deepEqual([holds(other, "vcs:run", "exec"), holds(other, "connections:use", "external_send"), holds(other, "terminal:run", "exec")], [true, false, false]);
+  assert.deepEqual([(await rowIn(other)).unagreed_permissions?.toSorted(), service.listGrantsSync({ subjectKey: `plugin:${id}` }).filter(grant => grant.scope.kind === "home")], [["commands:read", "connections:use"], []]);
+  // Switched off, it says so still, before the press that switches it on and agrees to the rest (S-84).
+  await f.home.web.post(at(other) + "/installed/disable", { plugin_id: id });
+  assert.deepEqual([(await rowIn(other)).state, (await rowIn(other)).unagreed_permissions?.toSorted()], ["disabled", ["commands:read", "connections:use"]]);
 });

@@ -4,7 +4,7 @@
 
 状态：修复已经 [#2157](https://github.com/molis-ai/molis-work/pull/2157)（`820c13d498`）于 2026-11-19 合入 main；真实外部工具、真实模型和本人验收待执行（2026-11-21 三天复核补记）。此前：修复已实现，隔离 Home 的目标路径已复验。基于已合入的 #2123 及独立复核提交 `38219496f49c90518d0d799b94ef898108914e56`。真实外部工具、真实模型和本人验收待执行。
 
-范围依据：[第 35 批路线书](../post-anticorruption-roadmap/reference/batches/35.md)、[Onboarding](../onboarding-coverage/spec.md)、[Sessions](../sessions-rebuild/spec.md) SRB-09 及合同 §10.2、§12 第 16 项、Coding A1～A4、[决定 51](../post-anticorruption-roadmap/reference/decisions.md#decision-51)及已确认的方案 A。沿现有 Actions、Agent Host 和平台对话附件服务验证。CLS-02 联网下载留第 65 批第 2 项，K-4 留 Prologue 上游。A1 受审写入和第 31 批已有授权能力继续回归。
+范围依据：[第 35 批路线书](../../post-anticorruption-roadmap/reference/batches/35.md)、[Onboarding](../../onboarding-coverage/spec.md)、[Sessions](../../sessions-rebuild/spec.md) SRB-09 及合同 §10.2、§12 第 16 项、Coding A1～A4、[决定 51](../../post-anticorruption-roadmap/reference/decisions.md#decision-51)及已确认的方案 A。沿现有 Actions、Agent Host 和平台对话附件服务验证。CLS-02 联网下载留第 65 批第 2 项，K-4 留 Prologue 上游。A1 受审写入和第 31 批已有授权能力继续回归。
 
 | 编号 | 验收 |
 | --- | --- |
@@ -26,10 +26,10 @@
 
 | 验收 | 路径与证据 |
 | --- | --- |
-| B35-R1、R2、R3 | 工作台「外部会话 → 开始整理」、新建项目、项目级 HTTP 引导。断言原文、时间、来源与实际采用位置，覆盖撤权再开、晚到答复、部分读取失败及跨引导去重。用例见 [浏览器入口](../../tests/context-onboarding-sessions.e2e.test.ts)、[新建项目](../../tests/context-onboarding-blank.e2e.test.ts)和 [宿主回归](../../tests/context-onboarding-sessions.test.ts)。 |
-| B35-R4、R5、R6 | 助理的文档和图片随引用回读。验证 v1 库落下的文档引用、真正重启后的原件字节、删项目后共享附件保留及沙箱每轮一次读图。用例见 [附件权限](../../tests/security-invariants-conversation-attachments.test.ts)、[重启](../../tests/assistant-image-restart-http.test.ts)、[侧栏](../../tests/assistant-open-object.e2e.test.ts)、[删项目](../../tests/project-deletion-assistant.test.ts)和沙箱（`tests/plugin-sandbox.test.ts`，已删除）。 |
-| Coding A1～A3、B35-R7 | 实际 `/init` 经审查写入。项目和个人命令的预览及模型输入逐字对照。实际粘贴、拖放、切换模型或只发文字，核对 Agent Host 请求及回读的两张图。见 [命令](../../tests/coding-commands.e2e.test.ts)、[图片](../../tests/coding-images.e2e.test.ts)、[重启](../../tests/coding-images-http.test.ts)。 |
-| Coding A4、B35-R8 | 实装 TypeScript Language Server 5.1.3 与 TypeScript 5.9.3。在宿主上通过新旧文本对比查到 TS2322，格式化成功，下一次干净改动显示通过。缺工具、启动失败、迟到旧诊断和审查卡最终写盘由 [工具识别](../../tests/code-intelligence-readiness.test.ts)、[诊断](../../tests/code-intelligence-write-check.test.ts)和 [文件审查](../../tests/coding-review-card.test.ts)覆盖。 |
+| B35-R1、R2、R3 | 工作台「外部会话 → 开始整理」、新建项目、项目级 HTTP 引导。断言原文、时间、来源与实际采用位置，覆盖撤权再开、晚到答复、部分读取失败及跨引导去重。用例见 [浏览器入口](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/tests/context-onboarding-sessions.e2e.test.ts)、[新建项目](https://github.com/molis-ai/molis-work/blob/27e85c684a2bd5bf67b6639f1cd919773ab19e3b/tests/context-onboarding-blank.e2e.test.ts)和 [宿主回归](../../../tests/context-onboarding-sessions.test.ts)。 |
+| B35-R4、R5、R6 | 助理的文档和图片随引用回读。验证 v1 库落下的文档引用、真正重启后的原件字节、删项目后共享附件保留及沙箱每轮一次读图。用例见 [附件权限](../../../tests/security-invariants-conversation-attachments.test.ts)、[重启](../../../tests/assistant-image-restart-http.test.ts)、[侧栏](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/tests/assistant-open-object.e2e.test.ts)、[删项目](../../../tests/project-deletion-assistant.test.ts)和沙箱（`tests/plugin-sandbox.test.ts`，已删除）。 |
+| Coding A1～A3、B35-R7 | 实际 `/init` 经审查写入。项目和个人命令的预览及模型输入逐字对照。实际粘贴、拖放、切换模型或只发文字，核对 Agent Host 请求及回读的两张图。见 [命令](../../../tests/coding-commands.e2e.test.ts)、[图片](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/tests/coding-images.e2e.test.ts)、[重启](../../../tests/coding-images-http.test.ts)。 |
+| Coding A4、B35-R8 | 实装 TypeScript Language Server 5.1.3 与 TypeScript 5.9.3。在宿主上通过新旧文本对比查到 TS2322，格式化成功，下一次干净改动显示通过。缺工具、启动失败、迟到旧诊断和审查卡最终写盘由 [工具识别](../../../tests/code-intelligence-readiness.test.ts)、[诊断](../../../tests/code-intelligence-write-check.test.ts)和 [文件审查](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/tests/coding-review-card.test.ts)覆盖。 |
 
 Sessions 继续保管许可、会话来源和历史。引导通过公开动作读与复核，分项目暂存原文。本人采用后，Pages 和成果库持有固定版本，Todo 保存选中的待办。模型请求由 Agent Host 发送。对话附件库持有文件字节和提取文字，Coding 与助理保存引用，按各自安装、项目或当前工作读取。
 

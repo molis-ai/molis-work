@@ -13,6 +13,7 @@ test("114-2 the Studio looks things up as the person: what they may use is there
   const catalog = pluginStudioCatalog({ home: home.home, host: home.host, permissions: () => home.host.permissions?.service,
     personalSpace: async () => project.reference, person: (space, signal) => home.host.localPersonContext(space, signal) });
   const actions = await catalog.actions({ locale: "zh" }), create = actions.find(({ capability_id }) => capability_id === "todo.items.create");
+  assert.deepEqual([create?.provider_id, create?.title], [todo, "新建待办"], "what somebody called of it is named by its plugin and its own id");
   assert.deepEqual([create?.available, create?.settings], [true, undefined], "an action that asks for a permission of its owner's is not said to be missing");
   assert.ok(actions.every(({ available, settings }) => !available || settings === undefined), "a way back is given only for what cannot be used");
 
@@ -36,6 +37,7 @@ test("114-2 what a build is comes from its package: its pages and what it does b
   const read = (path: string) => { const locale = /^locales\/(.+)\.json$/u.exec(path)?.[1]; return locale && words[locale] ? JSON.stringify({ format_version: 1, owner, locale, messages: words[locale] }) : null; };
   const made = catalog.made(manifest, read, { locale: "zh" });
   assert.deepEqual([made.pages, made.does], [["单位换算"], ["记住常用的", "列出单位"]], "taking back and answering other plugins is nothing the person would ask it for");
+  assert.deepEqual([made.titles["units.save"], made.titles["units.back"]], ["记住常用的", "撤销"], "each action has its name, whoever it is for");
   assert.deepEqual(made.reasons, { "storage:private": "记住你常用的" }, "why it uses something is said to the person, not in the developer's words");
   assert.deepEqual(made.offers, [{ at: "assistant", names: ["记住常用的", "列出单位"] }, { at: "plugin", names: ["核对"] }], "what was made for other plugins is said, not what they could call anyway");
   assert.deepEqual(catalog.made(manifest, read, { locale: "en" }).does, ["Save units", "List units"]);

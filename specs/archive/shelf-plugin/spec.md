@@ -100,7 +100,7 @@ Molis Work 有左目录、右内容区、macOS 桌面（主窗口、菜单栏、
 **进货、出货、轮盘、快捷键**
 
 - 接收：文件、文件夹、PDF、图片、纯文本 / Markdown、URL、网站抓取（标题 + 链接 + 正文 md + 截图）、多文件组合。先放着，不放下就跑。
-- 菜单栏图标接拖入。只有拖拽板里真有货才出轮盘（划选文字、拖窗口、空 dummy 拖都不出），规则见 [`specs/archive/shelf-drop-wheel-arming/spec.md`](../shelf-drop-wheel-arming/spec.md)。拖文件约 0.18s 后，指针位置钉住六瓣轮盘：正上起顺时针为加入材料、发给终端、总结、抽取、翻译、转 MD。圆心空洞。出圈 + 18pt 淡出，把拖还给底下 App。顶边 80pt 安全区不出轮盘。拖到已打开的 Shelf 工作面时藏轮盘，用面板落点。Recipe 瓣用默认选项立刻跑，不走确认页。设置 → 外观可关轮盘。轮盘不开关面板、不改 Goal 胶囊。瓣的材质、淡入淡出和悬停回弹见 [`specs/archive/shelf-drop-wheel-craft/spec.md`](../shelf-drop-wheel-craft/spec.md)。
+- 菜单栏图标接拖入。只有拖拽板里真有货才出轮盘（划选文字、拖窗口、空 dummy 拖都不出），规则见 [`specs/archive/shelf-drop-wheel-arming/spec.md`](../shelf-drop-wheel-arming/spec.md)。拖文件约 0.18s 后，指针位置钉住六瓣轮盘：正上起顺时针为加入材料、发给终端、总结、抽取、翻译、转 MD。圆心空洞。出圈 + 18pt 淡出，把拖还给底下 App。顶边 80pt 安全区不出轮盘。拖到已打开的 Shelf 工作面时藏轮盘，用面板落点。Recipe 瓣用默认选项立刻跑，不走确认页。设置 → 外观可关轮盘。轮盘不开关面板、不改 Goal 胶囊。瓣的材质、淡入淡出和悬停回弹见 [`specs/archive/shelf-drop-wheel-craft/spec.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-drop-wheel-craft/spec.md)。
 - ⌘V 把当前剪贴板直接上架。别处复制的本地文件自动进材料，不占剪贴板历史。隐蔽 / 密码类型不记历史。历史点选只预览，不上架、不改系统剪贴板；复制切为当前；加入材料走 Ingest；URL 走抓页。
 - 全局快捷键（设置可改，必须带修饰键），默认与 DropAgent 相同：⌃⌥D 打开 / 关闭 Shelf 工作面；⌃⌥W 抓当前 Safari / Chrome / Edge 页；⌃⌥A 加入前台选中的本地文件。抓页与前台文件的权限、失败提示、不装扩展，整段采用 DropAgent 对应 spec。
 - 拖出交系统认的货（文件 / 字 / 图 / 链接），多形态同时带，接不住弹回，不弹错误窗。默认复制，架子上还在。多选一次拖出所选项。落点保证与尽力清单采用 `02-prototype-design.md` 第 6 节。

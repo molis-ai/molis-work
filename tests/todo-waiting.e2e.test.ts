@@ -3,14 +3,14 @@ import test from "node:test";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { mailbox } from "./fixtures/letter-mailbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
-const chrome = sharedGoalChrome(), TODO = builtinPluginUuid("todo"), CARD = "[data-letter-area]";
+const TODO = builtinPluginUuid("todo"), CARD = "[data-letter-area]";
 const access = { actor: "user" as const, actorId: "test" }, contact = { channel: "email" as const, address: "terrace@venue.example" };
 const pad = (value: number) => String(value).padStart(2, "0");
 const day = (offset: number) => { const at = new Date(); at.setDate(at.getDate() + offset); return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`; };
@@ -18,8 +18,7 @@ const day = (offset: number) => { const at = new Date(); at.setDate(at.getDate()
 // The letter card itself is held by tests/security-invariants-letter-card.e2e.test.ts.
 test("125-2 waits by person: the drafted letter goes out only on the person's own steady press, then everything it asked about is nudged, and one undo takes that back", { timeout: 150_000 }, async t => {
   const drafts: string[] = [];
-  const browser = await openGoalBrowser(t, "user", undefined, async (prompt: string) => { drafts.push(prompt); return JSON.stringify({ subject: "露台的两件事", letter: `您好，想再确认 ${drafts.length === 1 ? "两件事" : "一件事"}。` }); },
-    undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  const browser = await openProject(t, async (prompt: string) => { drafts.push(prompt); return JSON.stringify({ subject: "露台的两件事", letter: `您好，想再确认 ${drafts.length === 1 ? "两件事" : "一件事"}。` }); }, { projectPlugins: ["todo"] });
   if (!browser) return;
   const { homeDirectory, projectId, origin, command, sessionId } = browser;
   const store = <T>(run: (value: ReturnType<typeof openTodoStore>) => T): T => { const opened = openTodoStore(homeDirectory, undefined, projectId!); try { return run(opened); } finally { opened.close(); } };
@@ -106,7 +105,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
 });
 
 test("an existing to-do previews the remaining dates after the first of three is done", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  const browser = await openProject(t, null, { projectPlugins: ["todo"] });
   if (!browser) return;
   const { homeDirectory, projectId, origin, command, sessionId } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -160,7 +159,7 @@ test("an existing to-do previews the remaining dates after the first of three is
 });
 
 test("125-2 a to-do repeats by the shared editor; done, it says when the next one is, and what is done unfolds under the page", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  const browser = await openProject(t, null, { projectPlugins: ["todo"] });
   if (!browser) return;
   const { homeDirectory, projectId, origin, command, sessionId } = browser;
   const store = <T>(run: (value: ReturnType<typeof openTodoStore>) => T): T => { const opened = openTodoStore(homeDirectory, undefined, projectId!); try { return run(opened); } finally { opened.close(); } };

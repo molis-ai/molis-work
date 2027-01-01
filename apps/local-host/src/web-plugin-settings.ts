@@ -18,6 +18,7 @@ import { assertStageInstallation, installedStageIdentity, installedStagePath, ru
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { runningPluginDirectory } from "./plugin-directory.js";
+import { pluginsHeldBack } from "./plugin-install-records.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { pluginSettingsContext } from "./plugin-local-tools-service.js";
@@ -429,7 +430,8 @@ export async function buildPluginSettingsContent(input: {
     if (disabledInProject && effectiveContextProject) {
       settings_notice = { plugin_id: pluginId, label, state: "enable", project_id: effectiveContextProject.project_id, revision: membership.revision ?? "" };
     } else if (!settings_frame) {
-      const state = isFailed ? (supervisorState?.status === "blocked" || record?.state === "quarantined" ? "blocked" : "failed") : "disabled";
+      const onTrial = serverOptions.homeDirectory && effectiveContextProject && pluginsHeldBack(serverOptions.homeDirectory, effectiveContextProject.project_id).has(pluginId);
+      const state = onTrial ? "trial" : isFailed ? (supervisorState?.status === "blocked" || record?.state === "quarantined" ? "blocked" : "failed") : "disabled";
       settings_notice = { plugin_id: pluginId, label, state, code: supervisorState?.code ?? recoveryError ?? record?.last_error_code };
     }
     // The checks of a folder go on whoever works there, so the platform's list of them stays where it is while the plugin that gives it a place is off.

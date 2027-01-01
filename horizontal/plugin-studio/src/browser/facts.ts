@@ -2,7 +2,7 @@ import { agentRoundOver, type AgentConversationBoardView, type AgentRunView, typ
 import type { AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
 import type { StudioPlan, StudioPlanState } from "../plan.js";
-import { type AskedQuestion, latestRound, toPick, tried, working } from "../progress.js";
+import { type AskedQuestion, latestRound, studioQaVerdict, toPick, tried, working } from "../progress.js";
 import type { StudioQaState, StudioRequirementState } from "../qa.js";
 import type { StudioRenewal } from "../trial.js";
 import type { StudioUse, StudioUses } from "../uses.js";
@@ -42,6 +42,13 @@ export function cutOff(facts: Pick<StudioFacts, "session" | "resting" | "stopped
   const latest = latestRound(facts, live);
   return !!facts.session?.recovery || facts.resting || facts.stopped || latest !== null && agentRoundOver(latest) && latest.phase !== "completed";
 }
+
+/** The work on the last build that worked came to its end, and QA saw all of it that can be seen there: only then is it said to be done. */
+export const done = (facts: Pick<StudioFacts, "session" | "waits" | "resting" | "stopped" | "qa">): boolean => studioQaVerdict(facts.qa) !== "continue" && !working(facts) && !cutOff(facts);
+
+/** What is wrong with the person's tables where something of theirs may stay behind, unseen. With the rest, the version does not go in at all, or what is there is seen as before. */
+const STAYS_BEHIND: ReadonlySet<NonNullable<StudioQaState["moved"]>[number]["code"]> = new Set(["plugin.declaration.moved_step_missing", "plugin.declaration.moved_reference_deferred", "plugin.declaration.moved_conflict_rollback"]);
+export const leavesBehind = ({ moved }: StudioQaState): boolean => moved?.some(({ code }) => STAYS_BEHIND.has(code)) === true;
 
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {
   if (facts.installed) return facts.installed.trial ? "trial" : "kept";

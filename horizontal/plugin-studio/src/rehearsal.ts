@@ -33,17 +33,20 @@ export interface StudioRehearsalFinding {
 /** One of the spaces the plugin keeps something in, by its place among them: its name is the person's. */
 export interface StudioRehearsedSpace {
   readonly place: number;
+  /** The plugin does not run there while the person is only trying it. It will once they keep it, so what is found there is told, and holds up nothing now. */
+  readonly held_back?: true;
   /** How long the new version took to start there, everything it copies included. */
   readonly started_ms?: number;
   readonly findings: readonly StudioRehearsalFinding[];
 }
 
 export interface StudioRehearsal {
-  /** Nothing stands in its way in any space. */
+  /** Nothing stands in its way in any space it runs in. */
   readonly ok: boolean;
   /** And all of it was found to be as it was: only then may it take a trial's place with nobody pressing (S-plugin-trial). */
   readonly alike: boolean;
-  readonly problems: readonly StudioSandboxProblem[];
+  /** The first of what was found where it runs, and the first of what was found where it is held back. */
+  readonly problems: readonly (StudioSandboxProblem & { readonly held_back?: true })[];
   readonly spaces: readonly StudioRehearsedSpace[];
 }
 

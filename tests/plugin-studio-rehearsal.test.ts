@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
-import type { StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
+import type { StudioRehearsalView, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { every, found, library, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
+import { every, found, library, money, type Money, moves, ONCE, using, V1, V2 } from "./fixtures/studio-money.js";
 
 // Batch 114-4 (decision 150): what trying a version on a copy tells of what it does to the data that is there.
 
@@ -77,6 +79,24 @@ test("a space that never ran the second version takes the third all the same, an
   await h.install((await h.drafts.package(h.draft.build_uuid)).bundle);
   const tried = await h.next(third);
   assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, found(tried)], [true, true, 2, []]);
+});
+
+test("what a version would meet in a project once the plugin is kept is told while the person only tries it, and holds up nothing", { timeout: 300_000 }, async t => {
+  const h = await using(t), id = h.draft.plugin_uuid, trip = await h.f.project("River night", [id]);
+  await h.installed(id, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);
+  // Taken off with its data kept and made again, it is on trial: the version the person tries would not start on what the project has either.
+  const { install_id, installation_generation, manifest_digest } = new PluginPackageStore(h.f.home).record(id)!, sinks = { start: `if (db.get("SELECT 1 FROM entries WHERE title = 'Boat'")) throw new Error("No boats");` };
+  assert.equal((await h.f.request(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/plugin-trust/installed/uninstall`, { method: "POST", body: { plugin_id: id, keep_data: true, target: { install_id, installation_generation, manifest_digest } } })).status, 200);
+  await h.built("Money", money(sinks).code, money(sinks).manifest, {}, h.draft);
+  await h.install((await h.drafts.package(h.draft.build_uuid)).bundle, { ref: h.draft.build_uuid });
+  const more = { ...sinks, beside: ", onDue: () => ({})" }, tried = await h.next(more), there = tried.spaces.find(({ held_back }) => held_back)!;
+  assert.deepEqual([tried.ok, tried.alike, tried.spaces.length, tried.problems.map(({ code, held_back }) => [code, held_back])], [true, true, 2, [["start-failed", true]]]);
+  assert.deepEqual([tried.spaces.find(({ held_back }) => !held_back)!.findings, there.findings.map(({ code }) => code)], [[], ["installed-does-not-start", "start-failed"]]);
+  const view = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${h.draft.build_uuid}/told`, { method: "POST", body: {} })).json() as StudioRehearsalView;
+  assert.equal(view.spaces.find(({ held_back }) => held_back)!.name, "River night", "to the person, by its name");
+  // What is wrong where it runs comes first, and that alone keeps it out.
+  const worse = await h.next({ ...more, shown: "id, title, amount * 2 AS amount, note" });
+  assert.deepEqual([worse.ok, worse.alike, worse.problems.map(({ held_back }) => held_back)], [true, false, [undefined, true]]);
 });
 
 test("what a sound version does at a start of its own is not held against it", { timeout: 300_000 }, async t => {

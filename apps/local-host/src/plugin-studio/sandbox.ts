@@ -312,11 +312,13 @@ function rehearsalProblem(finding: StudioRehearsalFinding, locale: string | null
 
 /** The try as the team and the renewal of a trial are told it: nothing of what the person keeps, their spaces' names included, is in it. */
 function rehearsalSaid({ spaces }: StudioRehearsalView, locale: string | null): StudioRehearsal {
-  const all = spaces.flatMap(({ findings }) => findings.filter(finding => !isNote(finding))), stop = all.filter(stopsReplacement), first = stop[0] ?? all.find(isDifference) ?? all[0];
+  const foundIn = (held: boolean) => spaces.flatMap(({ held_back, findings }) => held === !!held_back ? findings.filter(finding => !isNote(finding)) : []);
+  const first = (all: readonly StudioRehearsalFinding[]) => all.find(stopsReplacement) ?? all.find(isDifference) ?? all[0];
+  const all = foundIn(false), now = first(all), once_kept = first(foundIn(true));
   return {
-    ok: !stop.length, alike: !all.length,
-    problems: first ? [rehearsalProblem(first, locale)] : [],
-    spaces: spaces.map(({ place, started_ms, findings }) => ({ place, ...(started_ms === undefined ? {} : { started_ms }), findings: findings.map(({ told: _told, ...finding }) => finding) })),
+    ok: !all.some(stopsReplacement), alike: !all.length,
+    problems: [...(now ? [rehearsalProblem(now, locale)] : []), ...(once_kept ? [{ ...rehearsalProblem(once_kept, locale), held_back: true as const }] : [])],
+    spaces: spaces.map(({ place, held_back, started_ms, findings }) => ({ place, ...(held_back ? { held_back } : {}), ...(started_ms === undefined ? {} : { started_ms }), findings: findings.map(({ told: _told, ...finding }) => finding) })),
   };
 }
 

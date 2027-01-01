@@ -64,7 +64,9 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     },
     version: () => drafts.version(build_uuid)!, finish: () => { finished(); }, over: () => over,
     /** What an outside tool asked for is done: that is read from the files, a moment after the end of the work is told. */
-    theirsDone: async () => { while (drafts.elsewhere(build_uuid)) await new Promise(resolve => setImmediate(resolve)); },
+    theirsDone: async () => { for (const end = Date.now() + 10_000; drafts.elsewhere(build_uuid);) { assert.ok(Date.now() < end, "what the outside tool asked for is done"); await new Promise(resolve => setImmediate(resolve)); } },
+    /** Writes a line that leaves the build as it was. */
+    remark: async () => { const before = drafts.version(build_uuid); await appendFile(join(drafts.folders(build_uuid).draft, "src/index.ts"), "\n// Said for whoever reads it.\n"); assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true); assert.equal(drafts.version(build_uuid), before); },
     installed: async () => (await call<{ installed: { current: boolean; renewal: StudioRenewal | null } }>("drafts.get", { build_uuid })).installed };
 }
 /** Lets what was started after the answer come to where it would have acted. */
@@ -115,13 +117,17 @@ test("a version that shows anything otherwise on the copy waits for the person's
 });
 
 test("whoever makes a version hears that it cannot take the other one's place as they test it, once for each version", async t => {
-  const h = await studio(t, { rehearsal: { ok: false, reason: "expenses.list no longer reads" } }), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
+  const given = { trial: true, rehearsal: { ok: false, reason: "expenses.list no longer reads" } }, h = await studio(t, given), tested = () => h.call<{ replaces?: { ok: boolean; problems: { text: string }[] } }>("sandbox.test", { build_uuid: h.build_uuid });
   assert.partialDeepStrictEqual((await tested()).replaces, { ok: false, problems: [{ text: "expenses.list no longer reads" }] });
   await tested();
   assert.deepEqual(h.done, ["rehearsed"]);
   await h.change();
   await tested();
   assert.deepEqual(h.done, ["rehearsed", "rehearsed"]);
+  // Kept since, it runs in spaces where what was found held up nothing.
+  given.trial = false;
+  await tested();
+  assert.deepEqual(h.done, ["rehearsed", "rehearsed", "rehearsed"]);
 });
 
 test("one that asks for more waits for the person's sheet; another build leaves that behind", async t => {
@@ -155,7 +161,13 @@ test("what an outside tool asked for is made and checked, and waits for the pers
   await waits("nobody asked for it here");
   await h.call("session.send", { build_uuid: h.build_uuid, text: "How is it going?" });
   await waits("a question of theirs does not make it theirs");
+  // Done is done where a comment more was built into the same version, too: the next work is the person's own.
+  await h.call("session.send", { build_uuid: h.build_uuid, text: "Say what it is for" }, "mcp");
+  await h.change();
+  await h.remark();
+  await waits("it is the outside tool's all the same");
   // What is made for their own words is.
+  await h.call("session.send", { build_uuid: h.build_uuid, text: "Change it again" });
   await h.change();
   h.record("passed");
   h.finish();

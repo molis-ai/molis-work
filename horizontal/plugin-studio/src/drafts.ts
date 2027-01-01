@@ -150,6 +150,14 @@ const beforeWrite = async (call?: WriteCall) => {
 export const studioDraftPlugin = (home: string, buildUuid: string): string | null => (withStudioDatabase(home, db =>
   db.reader.prepare("SELECT plugin_uuid FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) as { plugin_uuid: string } | undefined)?.plugin_uuid ?? null;
 
+/** Whether two folders hold the same files with the same in them. */
+async function sameSource(one: string, other: string): Promise<boolean> {
+  const files = await listDraftFiles(one);
+  if (!isDeepStrictEqual(files, await listDraftFiles(other))) return false;
+  for (const { path } of files) if (!(await readFile(join(one, path))).equals(await readFile(join(other, path)))) return false;
+  return true;
+}
+
 /** The person's drafts: rows only through `home.db`'s one entry, files only under the Studio's owner folder in the personal partition. */
 export class StudioDrafts {
   /** `partitionRoot` is the personal partition's canonical root, resolved by the Host (the partition's owner is modules/projects). */
@@ -280,19 +288,25 @@ export class StudioDrafts {
   }
 
   /**
-   * Keeps a build that worked beside the source it came from. The same content is on disk once; coming back to it later is another entry of the
-   * list, since that is when it was the latest again.
+   * Keeps a build that worked beside the source it was last made from: a comment more makes the same build. The same content is on disk once; coming
+   * back to it later is another entry of the list, since that is when it was the latest again.
    */
   private async keep(buildUuid: string, folder: string, made: { source: string; build: string; version: string }, { words, own }: { words: string | null; own: boolean }): Promise<void> {
-    const at = join(folder, made.version);
-    if (!(await lstat(at).catch(() => null))?.isDirectory()) {
+    const at = join(folder, made.version), source = join(at, "source"), isFolder = async (path: string) => (await lstat(path).catch(() => null))?.isDirectory() === true, kept = await isFolder(at);
+    if (!kept || !await sameSource(made.source, source)) {
       const staged = join(folder, `.${made.version}.${randomUUID()}`);
+      // Two builds of the same content can end together: the first one in is as good as the second.
+      const place = (from: string, to: string) => rename(from, to).catch(async (error: NodeJS.ErrnoException) => { if (!await isFolder(to)) throw error; });
       try {
         await mkdir(staged, { recursive: true, mode: 0o700 });
         await cp(made.source, join(staged, "source"), { recursive: true, verbatimSymlinks: true });
-        await cp(made.build, join(staged, "build"), { recursive: true, verbatimSymlinks: true });
-        // Two builds of the same content can end together: the first one in is as good as the second.
-        await rename(staged, at).catch(async (error: NodeJS.ErrnoException) => { if (!(await lstat(at).catch(() => null))?.isDirectory()) throw error; });
+        if (kept) {
+          await rename(source, join(staged, "before")).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+          await place(join(staged, "source"), source);
+        } else {
+          await cp(made.build, join(staged, "build"), { recursive: true, verbatimSymlinks: true });
+          await place(staged, at);
+        }
       } finally { await rm(staged, { recursive: true, force: true }); }
     }
     const manifest = parseJson<{ actions?: { capability_id?: unknown }[]; ui?: { views?: { view_id?: unknown }[] } } | null>(readFileOrNull(join(made.build, PLUGIN_PACKAGE_FILES.manifest)), null);
@@ -417,10 +431,7 @@ export class StudioDrafts {
   async builtAll(buildUuid: string, kept_id: number): Promise<boolean> {
     const [latest] = this.builds(buildUuid);
     if (!latest || latest.kept_id <= kept_id || latest.version !== this.version(buildUuid)) return false;
-    const { draft } = this.folders(buildUuid), { source } = this.keptBuild(buildUuid, latest.version), now = await listDraftFiles(draft);
-    if (!isDeepStrictEqual(now, await listDraftFiles(source))) return false;
-    for (const { path } of now) if (!(await readFile(join(draft, path))).equals(await readFile(join(source, path)))) return false;
-    return true;
+    return sameSource(this.folders(buildUuid).draft, this.keptBuild(buildUuid, latest.version).source);
   }
 
   /** The draft's conversation with the Studio's builder, once its first round started one. */

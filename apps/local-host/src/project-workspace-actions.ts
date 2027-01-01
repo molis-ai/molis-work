@@ -14,6 +14,7 @@ import { writeDirectoryAccess } from "./directory-access.js";
 import { pickedDirectory, type pickLocalDirectory } from "./directory-picker.js";
 import { createMaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
+import { membershipTold } from "./plugin-install-records.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -216,7 +217,7 @@ export function projectPluginMembershipActionProvider(
       const saved = catalog.setPartitionPlugins(projectId, caller.actor_id, input);
       for (const { plugin_id } of switchesOn) catalog.setPartitionPluginDisabled(projectId, plugin_id, caller.actor_id, false);
       const now = switchesOn.length ? catalog.partitionPluginMembership(projectId) : saved;
-      return { before, on: catalog.enabledPartitionPlugins(projectId), saved: now, removed: members.filter(id => !now.plugins.includes(id)) };
+      return { before, on: catalog.enabledPartitionPlugins(projectId), saved: membershipTold(catalog.homeDirectory, projectId, now), removed: members.filter(id => !now.plugins.includes(id)) };
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
@@ -244,13 +245,13 @@ export function projectPluginMembershipActionProvider(
     } catch (error) {
       hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });
     }
-    const observation = await withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(projectId))
+    const observation = await withProjectCatalog(catalogOwner, catalog => membershipTold(catalog.homeDirectory, projectId, catalog.partitionPluginMembership(projectId)))
       .then(membership => ({ membership }), () => ({ committed_membership: saved }));
     throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
   const handlers = [
     bindActionHandler(partitionPluginActions.get, (_input, caller) =>
-      withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(caller.project_id!))),
+      withProjectCatalog(catalogOwner, catalog => membershipTold(catalog.homeDirectory, caller.project_id!, catalog.partitionPluginMembership(caller.project_id!)))),
     bindActionHandler(partitionPluginActions.set, (input, caller) => writeMembership(caller, input)),
   ];
   return {

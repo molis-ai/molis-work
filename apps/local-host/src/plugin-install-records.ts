@@ -1,3 +1,4 @@
+import type { VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readInstalledManifest, readPluginRuntimeRecords, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -221,6 +222,12 @@ export function pluginsHeldBack(home: string, partitionId: string): ReadonlySet<
     if (isHomePluginStoreRefusal(error)) return NONE;
     throw error;
   }
+}
+
+/** A space's members as they are told outside: one held back there is off like one the person switched off. What is stored, and goes along with a copy of the project, is theirs alone. */
+export function membershipTold<T extends Pick<VersionedProjectPluginMembership, "plugins" | "switched_off">>(home: string, partitionId: string, membership: T): T {
+  const held = pluginsHeldBack(home, partitionId), switched_off = membership.plugins.filter(id => held.has(id) || membership.switched_off?.includes(id));
+  return switched_off.length ? { ...membership, switched_off } : membership;
 }
 
 type PluginOff = Extract<ActionAvailability, { available: false }>;

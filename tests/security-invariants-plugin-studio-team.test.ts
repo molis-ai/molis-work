@@ -196,18 +196,19 @@ test("S-studio-sandbox-contained: what the person stops between the assistant's 
   assert.equal(await stopped(), false);
 });
 
-for (const where of ["the turn that handed the part out", "a later turn", "a turn that took its place"]) test(`S-studio-sandbox-contained: what the person stops in the middle of ${where} stops its members too, and going on hands out again`, { timeout: 90_000 }, async t => {
+for (const where of ["the turn that handed the part out", "a later turn", "a turn that took its place", "a turn that began since they last looked"]) test(`S-studio-sandbox-contained: what the person stops in the middle of ${where} stops its members too, and going on hands out again`, { timeout: 90_000 }, async t => {
   const working = Promise.withResolvers<void>(), leading = Promise.withResolvers<void>(), never = Promise.withResolvers<string>(), first = where === "the turn that handed the part out";
   const hold: StudioTurn = async () => { leading.resolve(); return never.promise; };
-  const world = await studioWorld(t, { lead: [() => openStep("server"), () => handTo("backend", "Write it"), ...first ? [] : [where === "a later turn" ? () => "Handed out." : () => never.promise], hold, () => ({ name: "board-open", input: { node: "server" } }), () => handTo("backend", "Write it after all"), () => "Handed out again.", finish],
+  const world = await studioWorld(t, { lead: [() => openStep("server"), () => handTo("backend", "Write it"), ...first ? [] : [where === "a turn that took its place" ? () => never.promise : () => "Handed out."], hold, () => ({ name: "board-open", input: { node: "server" } }), () => handTo("backend", "Write it after all"), () => "Handed out again.", finish],
     backend: [async () => { working.resolve(); return never.promise; }, () => "Written."] });
   let done = 0;
   const send = world.rounds.send.bind(world.rounds), sending = t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, finished: () => { done += 1; } }));
   t.after(() => never.resolve("late"));
   const { build_uuid } = await world.draft("Stop them");
   let { run_id } = await world.send(build_uuid, "Make it");
+  const seen = run_id;
   await working.promise;
-  if (where === "a later turn") await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  if (where === "a later turn" || where === "a turn that began since they last looked") await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
   if (!first) {
     // A file ends the turn that is on, and the members go on.
     const { attachment } = await world.call<{ attachment: { ref: unknown } }>("files.attach", { build_uuid, file_name: "notes.txt", data_base64: Buffer.from("November").toString("base64") });
@@ -216,7 +217,7 @@ for (const where of ["the turn that handed the part out", "a later turn", "a tur
   await leading.promise;
   const calls = world.calls.length, [part] = await world.parts(build_uuid);
   assert.deepEqual(await world.phases(part!.part_id), ["running"]);
-  await world.call("session.control", { build_uuid, run_id, control: { kind: "stop" } });
+  await world.call("session.control", { build_uuid, run_id: where === "a turn that began since they last looked" ? seen : run_id, control: { kind: "stop" } });
   await world.until(async () => (await world.phases(part!.part_id)).every(phase => ["stopped", "cancelled"].includes(phase)));
   const view = await world.until(async () => { const read = await world.call<{ waits: AgentCollaborationSessionView | null; session: { latest_run: { phase: string; ended_at?: string } } }>("session.get", { build_uuid }); return read.session.latest_run.ended_at && !openWaits(read.waits ?? undefined).length ? read : undefined; });
   await new Promise(resolve => setTimeout(resolve, 200));

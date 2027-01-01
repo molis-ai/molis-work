@@ -472,8 +472,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     catch (error) {
       signal?.throwIfAborted();
       const kind = actionErrorKind(error);
-      // Where the installed one does not start either, that this one does not is no fault of its own that could be told.
-      return ended(before ? [{ code: "start-failed", kind }, ...(kepts ? rowsLeft(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
+      // Where the installed one does not start either, that this one does not is no fault of its own that could be told. Held back there, neither was ever to start on it until now.
+      return ended(before || copy.space.held_back ? [{ code: "start-failed", kind }, ...(kepts ? rowsLeft(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
     }
     const started_ms = Math.round(performance.now() - began), now = await here.answers();
     if (before) {

@@ -14,8 +14,8 @@ import { copyPersonSettings } from "../person-settings/index.js";
 // temporary folder, with what one plugin keeps in one space of the person's and nothing else of theirs. It is laid out as a Home is, so what
 // opens a library, a file, a setting or a due entry of an installed plugin opens it here too, and finds only the copy.
 
-/** A space in which the plugin keeps something. */
-export interface CopiedSpace { readonly partition_id: string; readonly name: string }
+/** A space in which the plugin keeps something. `held_back`: it does not run there for now (`pluginsHeldBack`). */
+export interface CopiedSpace { readonly partition_id: string; readonly name: string; readonly held_back?: true }
 
 /** A plugin installed on this computer is the same in all of a Home's spaces, by its UUID. */
 interface CopiedPlugin { readonly plugin_uuid: string; readonly install_id: string }
@@ -34,14 +34,13 @@ export class NoRoomForCopy extends Error { constructor(readonly short: number) {
 
 const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The person's spaces in which this plugin keeps a library or files and may run now. One in the recycle bin is left as it is until it is taken out. */
+/** The person's spaces in which this plugin keeps a library or files. One in the recycle bin is left as it is until it is taken out. */
 export function spacesKept(home: string, { plugin_uuid, install_id }: CopiedPlugin): CopiedSpace[] {
   return partitionIdsOnDisk(home).flatMap(partition_id => {
-    if (pluginsHeldBack(home, partition_id).has(plugin_uuid)) return [];
     const reach = readPartitionReachSync(home, partition_id);
     if (reach === null || reach?.recycled) return [];
     const { root } = partitionPluginScope(home, partition_id, plugin_uuid, install_id);
-    return present(pluginLibraryFile(root, plugin_uuid)) || present(ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, name: reach?.name ?? "" }] : [];
+    return present(pluginLibraryFile(root, plugin_uuid)) || present(ownerFilesBase(root, plugin_uuid)) ? [{ partition_id, name: reach?.name ?? "", ...(pluginsHeldBack(home, partition_id).has(plugin_uuid) ? { held_back: true as const } : {}) }] : [];
   });
 }
 

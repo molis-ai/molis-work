@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -460,7 +461,14 @@ test("S-plugin-trial on trial it runs in the personal space alone: a project tha
       await assert.rejects(addProjectPlugin(h.f.web, id, ID), { code: "plugin.trial_only" });
       assert.equal((await h.f.request(h.at(id) + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: ID } })).status, 403);
     }
-    assert.deepEqual(spacesKept(h.f.home, { plugin_uuid: ID, install_id }).map(({ partition_id }) => partition_id), [PERSONAL_SPACE_PROJECT_ID], "a better version is tried on what the personal space has, and on nothing of theirs");
+    assert.deepEqual(spacesKept(h.f.home, { plugin_uuid: ID, install_id }).map(({ partition_id, held_back }) => [partition_id, held_back === true]).sort(), [[PERSONAL_SPACE_PROJECT_ID, false], [P, true]].sort(), "a better version is tried on a copy of what is there too, as one of a space it does not run in");
+    // Whoever lists what a space runs is told so; what is stored, and a copy of the project takes along, says nothing of it.
+    const rows = (await (await h.f.request("/api/settings/project-plugins")).json() as { projects: { project_id: string; switched_off?: string[] }[] }).projects;
+    for (const id of [P, Q]) {
+      assert.deepEqual(rows.find(row => row.project_id === id)?.switched_off, [ID]);
+      assert.deepEqual((await h.f.host.actionClient(id === P ? h.project.reference : later.reference).invoke(person(id), { capability_id: partitionPluginActions.get.capability_id }, {}) as { switched_off?: string[] }).switched_off, [ID]);
+      assert.equal(await catalog.withCatalog({ homeDirectory: h.f.home }, opened => opened.projectPluginMembershipWithRevision(id).switched_off), undefined);
+    }
     assert.ok(library().equals(before), "what it kept there is as it was");
     assert.equal(await h.state(), "running");
   };
@@ -469,6 +477,11 @@ test("S-plugin-trial on trial it runs in the personal space alone: a project tha
   // Something else added there brings it in no more than a better version does.
   await addProjectPlugin(h.f.web, P, h.other.id);
   assert.equal((await h.renew(h.version("3", withPages))).status, "replaced");
+  await off();
+  // A version that would run as one for the whole Home would run in them: it is none to try, whatever it takes the place of.
+  const wide = h.version("4", (files, manifest) => { withPages(files, manifest); return { ...manifest, runtime: { scope: "home" } }; }), refusal = await h.sheet({ operation: "preview", bundle: wide, trial: { ref: DRAFT } });
+  assert.deepEqual([refusal.status, (await refusal.json() as { code: string }).code], [409, "plugin.trial_only"]);
+  assert.equal((await h.renew(wide)).status, "kept");
   await off();
   assert.equal((await h.sheet({ operation: "keep", plugin_id: ID, target: { install_id, installation_generation: h.record().installation_generation, manifest_digest: h.record().manifest_digest } })).status, 200);
   assert.deepEqual([runs(P), runs(Q)], [true, true], "at once, with nobody asking for it there");

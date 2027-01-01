@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { csvRecords, inferColumnType } from "./csv.js";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems, fromSpreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -197,7 +198,7 @@ export class DatasetStore {
   edit(id: string, patch: Omit<DatasetEdit, "id">): { dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken } {
     const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
     // Columns taken out or put back reach every row.
-    return this.undoable(id, patch.columns || patch.restore ? undefined : [...ids, ...patch.removed_rows ?? []], () => {
+    return this.undoable(id, patch.columns || patch.restore || patch.insert_after !== undefined ? undefined : [...ids, ...patch.removed_rows ?? []], () => {
       const current = this.table(id), version = current.version + 1;
       const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
       const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
@@ -208,7 +209,18 @@ export class DatasetStore {
       const leaving = (patch.removed_rows ?? []).filter(row => !ids.includes(row));
       const removed = patch.keep_removed ? this.taken(current, columns, leaving) : undefined;
       this.records.remove(id, leaving);
-      this.records.patch(id, columns, rows);
+      if (patch.insert_after === undefined) this.records.patch(id, columns, rows);
+      else {
+        // Only one new row, next to the exact row that was visible when it was requested. No missing anchor may turn into an append.
+        if (sent.length !== 1 || patch.restore || patch.columns || leaving.length || !rows[0] || rows[0].added_at_version !== version)
+          throw invalidInput("An insertion needs a single new row");
+        const ordered = this.records.all(id, columns);
+        const index = ordered.findIndex(row => row.id === patch.insert_after);
+        if (index < 0)
+          throw datasetErrors.conflict("The table changed before insertion", { key: "dataset.error.changed-before-save" });
+        ordered.splice(index + 1, 0, rows[0]);
+        this.records.replace(id, columns, ordered);
+      }
       if (current.columns.some(column => !columns.some(kept => kept.id === column.id))) {
         // A removed column takes its cells with it, in every row.
         const held = this.records.all(id, [...columns, ...current.columns.filter(column => !columns.some(kept => kept.id === column.id))]);
@@ -492,13 +504,13 @@ export class DatasetStore {
 
   /**
    * Runs a write that takes the place of what the table holds (an import, a rollback, a whole rewrite) and first keeps what was there as
-   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. A table with nothing in it keeps none.
+   * a version. `when: "lost"` keeps one only if a row or column of it is gone afterwards. Even a table without columns can lose its title and description on rollback.
    */
   replacing(id: string, run: () => DatasetRecord, when: "always" | "lost" = "always"): { dataset: DatasetRecord; replaced_version_id?: string } {
     return this.atomically(() => {
       const before = this.get(id), dataset = run();
       const gone = (were: readonly { id: string }[], now: readonly { id: string }[]) => { const kept = new Set(now.map(one => one.id)); return were.some(one => !kept.has(one.id)); };
-      const keep = when === "always" ? before.columns.length > 0 : gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
+      const keep = when === "always" || gone(before.columns, dataset.columns) || gone(before.rows, dataset.rows);
       return { dataset, ...(keep ? { replaced_version_id: this.keepVersion(before, "").id } : {}) };
     });
   }
@@ -633,10 +645,10 @@ function appendedCsv(existing: readonly DatasetColumn[], parsed: { columns: Data
 }
 
 export function parseCsv(text: string): { columns: DatasetColumn[]; rows: DatasetRow[] } {
-  // Spreadsheet exports (ours included) start with a byte-order mark; it is not part of the first column's name.
-  const lines = csvRecords(text.replace(/^\ufeff/u, ""));
-  if (lines.length === 0) return { columns: [], rows: [] };
-  if (lines.some(row => row.length > lines[0]!.length)) throw datasetErrors.invalid("A CSV row has more fields than the header", { key: "dataset.error.csv-extra-columns" });
+  const lines = csvRecords(text, (message, problem) => datasetErrors.invalid(message, {
+    key: problem === "quote" ? "dataset.error.csv-invalid-quote" : problem === "unclosed" ? "dataset.error.csv-unclosed-quote" : "dataset.error.csv-extra-columns",
+  }));
+  if (!lines.length) return { columns: [], rows: [] };
   return rowsFromTable(lines[0]!, lines.slice(1));
 }
 
@@ -660,14 +672,6 @@ function rowsFromTable(headers: string[], data: string[][], ids?: string[]) {
     })),
     rows,
   };
-}
-
-function inferColumnType(values: readonly string[]): DatasetColumnType {
-  const filled = values.map((value) => value.trim()).filter((value) => value.length > 0);
-  if (filled.length === 0) return "text";
-  if (filled.every((value) => /^-?\d+(?:\.\d+)?$/.test(value))) return "number";
-  if (filled.every((value) => /^\d{4}-\d{2}-\d{2}$/.test(value))) return "date";
-  return "text";
 }
 
 interface FixedDataset {
@@ -711,31 +715,6 @@ export function toCsv(record: DatasetRecord, spreadsheet = false): string {
 function csvEscape(value: string): string {
   if (/[",\n\r]/.test(value)) return `"${value.replaceAll('"', '""')}"`;
   return value;
-}
-
-function csvRecords(text: string): string[][] {
-  const records: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false, closed = false, started = false;
-  const endRow = () => { if (started || row.length || cell) records.push([...row, cell]); row = []; cell = ""; closed = false; started = false; };
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i]!;
-    if (quoted) {
-      if (char !== '"') cell += char;
-      else if (text[i + 1] === '"') { cell += '"'; i++; }
-      else { quoted = false; closed = true; }
-      continue;
-    }
-    if (char === ",") { row.push(cell); cell = ""; closed = false; started = true; }
-    else if (char === "\n" || char === "\r") { if (char === "\r" && text[i + 1] === "\n") i++; endRow(); }
-    else if (char === '"' && cell === "" && !closed) { quoted = true; started = true; }
-    else {
-      if (closed || char === '"') throw datasetErrors.invalid("Invalid quoting in a CSV field", { key: "dataset.error.csv-invalid-quote" });
-      cell += char; started = true;
-    }
-  }
-  if (quoted) throw datasetErrors.invalid("Unterminated quoted CSV field", { key: "dataset.error.csv-unclosed-quote" });
-  endRow();
-  return records;
 }
 
 function recordBase(row: Omit<DatasetRowDb, "columns_json">, partition: string): Omit<DatasetRecord, "columns" | "rows"> {

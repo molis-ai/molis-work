@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Call, conversation, listed, type Reply, until, withdraw } from "./fixtures/assistant-conversation.js";
 
@@ -32,17 +32,18 @@ test("120-4 something else that comes does not have the conversation go on, and 
   // The person talks about something else meanwhile, and something else comes.
   await c.say("二加二？");
   await c.stands(2, "waiting");
+  const before = (await c.usage())!;
   await c.call(TODO, "todo.items.create", { title: "买茶歇" });
   await c.quiet();
   await until("the first judgment", () => judged.length === 1);
+  const after = await until("what it used", async () => { const usage = (await c.usage())!; return usage.tokens > before.tokens ? usage : undefined; });
+  assert.deepEqual([before.rounds, after.rounds], [2, 2], "the judgment is in what the conversation used, and is no round of it");
   assert.equal((await c.read()).rounds.length, 2, "nothing goes on for what is not it");
-  const before = (await c.usage())!;
   // Within half an hour no model is asked again; what comes meanwhile waits.
   await c.call(TODO, "todo.items.create", { title: "小王的报价：总价三万" });
   await c.quiet();
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal(judged.length, 1);
-  assert.deepEqual([before.rounds, before.tokens > 0], [2, true], "the judgment is in what the conversation used, and is no round of it");
 });
 
 test("120-4 the one that comes is read by the conversation again: it is told which object it is, as material and not as the person's words", { timeout: 180_000 }, async t => {
@@ -53,6 +54,10 @@ test("120-4 the one that comes is read by the conversation again: it is told whi
   await c.stands(1, "waiting");
   await c.call(TODO, "todo.items.create", { title: "买茶歇" });
   const { item } = await c.call<{ item: { id: string } }>(TODO, "todo.items.create", { title: "小王的报价：总价三万" });
+  // The project and its plugins sleep by the time it is quiet: to be read, what came has its plugin started.
+  const plugins = existingPartitionPluginHost(c.f.home)!;
+  await c.f.host.closeProject(c.project.reference); await plugins.stopPlugin(undefined);
+  assert.equal(plugins.platform(TODO, c.project.project_id), undefined);
   await c.quiet();
   const done = await c.stands(2, "completed");
   assert.equal(done.rounds[1]!.turns.at(-1)!.text, "报价到了，总价三万。");
@@ -101,6 +106,7 @@ test("120-4 a wait the person calls off takes its watch along, and no conversati
   c.another();
   await c.say("也等一下那个。");
   await c.stands(1, "completed");
-  assert.match(refused, /may not|cannot|not allowed|refused|not yours/iu);
+  assert.match(JSON.stringify((JSON.parse(refused) as unknown[]).at(-1)), /EFFECT_NOT_AUTHORIZED.*Nothing was run/u);
+
   assert.deepEqual(await c.waits(), []);
 });

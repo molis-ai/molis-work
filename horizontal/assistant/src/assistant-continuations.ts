@@ -169,7 +169,8 @@ export class AssistantContinuations {
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     for (const { wait: { wait_id } } of given)
       await inAssistantWorkEffect(adapter, authority, () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id, note, ...(by_round ? { by_round } : {}) }, this.ports.actorId));
-    this.ports.gaveUp?.(work);
+    // One that a round gives up, or begins with, is tidied away as that round ends: until then it is told of.
+    if (!by_round) this.ports.gaveUp?.(work);
     return given;
   }
   /**

@@ -70,8 +70,8 @@ function kindsOf(skills: readonly SkillCatalogEntry[]): ReadonlyMap<string, Skil
 const refused = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 
 /** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. */
-export async function readThing(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal): Promise<ActionSubjectContext | "gone" | undefined> {
-  const readers = findSubjectReaders(views, subject.kind).filter(view => view.availability.available);
+export async function readThing(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal, /** Whose kind it is, where that is known: another plugin may have one of that name. */ owner?: string): Promise<ActionSubjectContext | "gone" | undefined> {
+  const readers = findSubjectReaders(views, subject.kind, owner === undefined ? undefined : { plugin_id: owner }).filter(view => view.availability.available);
   if (readers.length !== 1) return undefined;
   try {
     const context = await readSubjectContext({ invoke: (_caller: unknown, reference: Parameters<LookReads["invoke"]>[0], input: unknown) => reads.invoke(reference, input) } as never, { ...(signal ? { signal } : {}) } as never, subject, actionReferenceOf(readers[0]!));

@@ -149,7 +149,6 @@ function openPassageListbox(
   windows: TextWindow[],
   onPick: (item: Passage) => void,
 ): void {
-  tools.querySelector("[data-" + name + "-passages]")?.remove();
   const list = passages(windows);
   if (!list.length) return;
   const box = document.createElement("ul");
@@ -458,6 +457,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
       return;
     }
     if (action === "drop") { state.held = null; paintHeld(); return; }
+    if (action === "quote" || action === "pin") tools.querySelector("[data-" + name + "-passages]")?.remove();
     if (action === "quote") {
       const range = selected(body, name, state);
       if (range === "split") { say(new Error(readText("workbench.materials-reader.split-selection"))); return; }
@@ -466,7 +466,6 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
       return;
     }
     if (action === "pin") {
-      tools.querySelector("[data-" + name + "-passages]")?.remove();
       if (ports) {
         menu ??= createPinPopoverMenu(name, button, (port) => { void capture(null, port); });
         showPinPopover(menu, button);
@@ -479,7 +478,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
   tools.addEventListener("mousedown", (event) => {
     if ((event.target as Element | null)?.closest?.(sel("quote"))) event.preventDefault();
   });
-  for (const container of [tools, held, body]) {
+  for (const container of [tools, body]) {
     container.addEventListener("click", (event) => {
       const button = (event.target as Element | null)?.closest?.<HTMLButtonElement>(sel());
       if (button) void act(button.getAttribute("data-" + name), button);

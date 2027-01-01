@@ -2835,7 +2835,7 @@ test("P2-8② conversation renderReviewGroup routes inTool delegated reviews to 
   ]);
 });
 
-test("P2-8⑦ team viewer read-only project hides empty-project write rows and suppresses centered home-start", () => {
+test("P2-8⑦ team viewer read-only project hides empty-project write rows and suppresses centered home-start", async () => {
   const body = new GroupElement("body");
   body.dataset.desktopSurface = "home";
   body.dataset.projectId = "proj-viewer";
@@ -2847,9 +2847,7 @@ test("P2-8⑦ team viewer read-only project hides empty-project write rows and s
   homeSurface.setAttribute("data-work-surface", "home");
   const startGroup = new GroupElement("section");
   startGroup.setAttribute("data-home-group", "start");
-  const row = new GroupElement("a");
-  row.className = "home-start__row";
-  startGroup.append(row);
+  startGroup.setAttribute("data-empty-project", "");
   homeSurface.append(startGroup);
   const slot = new GroupElement("div");
   slot.setAttribute("data-work-line-slot", "");
@@ -2875,10 +2873,10 @@ test("P2-8⑦ team viewer read-only project hides empty-project write rows and s
   const panel = new GroupElement("div");
   panel.hidden = true;
   const session = { curId: null, curEvent: null, works: [] };
-  const start = assistantModule("home-start", globals).createHomeStart({
+  const needsSetup = assistantModule("home-start", globals).createHomeStart({
     island, panel, session, signal: new AbortController().signal, say: t.text, maximized: () => false,
   });
-  start.paint(true);
+  assert.equal(await needsSetup(), false);
   assert.equal(body.hasAttribute("data-home-start"), false, "read-only team viewer never enters centered home-start");
 
   // Also verify renderHome omits .home-start__rows write entries when data-project-read-only="true", and includes them otherwise.
@@ -2892,9 +2890,10 @@ test("P2-8⑦ team viewer read-only project hides empty-project write rows and s
     arrangeHref: "/onboarding", cells: { editing: false, open: null, drawings: new Map() },
   };
   const readOnlyRendered = withPageText("en", [], () => renderHome(emptyData, new Map(), view));
-  assert.doesNotMatch(readOnlyRendered.column, /home-start__rows|data-home-start=|data-home-control="picker"/u);
+  assert.doesNotMatch(readOnlyRendered.column, /data-empty-project|home-start__rows|data-home-start=|data-home-control="picker"/u);
 
   delete body.dataset.projectReadOnly;
   const writableRendered = withPageText("en", [], () => renderHome(emptyData, new Map(), view));
   assert.match(writableRendered.column, /home-start__rows/u);
+  assert.match(writableRendered.column, /data-empty-project/u);
 });

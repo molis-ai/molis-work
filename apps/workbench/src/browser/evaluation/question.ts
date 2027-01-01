@@ -57,6 +57,8 @@ export const SET_NAMES: Readonly<Record<EvaluationSetId, { readonly name: string
   matters: { name: "workbench.settings-evaluation.set-matters", about: "workbench.settings-evaluation.set-matters-about" },
   patterns: { name: "workbench.settings-evaluation.set-patterns", about: "workbench.settings-evaluation.set-patterns-about" },
   mainline: { name: "workbench.settings-evaluation.set-mainline", about: "workbench.settings-evaluation.set-mainline-about" },
+  scenes: { name: "workbench.settings-evaluation.set-scenes", about: "workbench.settings-evaluation.set-scenes-about" },
+  longmemeval: { name: "workbench.settings-evaluation.set-longmemeval", about: "workbench.settings-evaluation.set-longmemeval-about" },
   studio: { name: "workbench.settings-evaluation.set-studio", about: "workbench.settings-evaluation.set-studio-about" },
 };
 

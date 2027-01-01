@@ -1,6 +1,6 @@
 {
-  "revision": "5ff91f5928af7746b73723419fa8e1da3297fabc",
-  "generatedAt": "2027-01-01T19:15:34Z",
+  "revision": "4591c51840f2a9709888ccadcb71e80d7a6a4efb",
+  "generatedAt": "2027-01-01T19:21:52Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9211,7 +9211,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5ff91f5928af7746b73723419fa8e1da3297fabc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4591c51840f2a9709888ccadcb71e80d7a6a4efb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10180,10 +10180,6 @@
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
     {
-      "number": 4964,
-      "title": "助理对话：面板有进有出，回答分清轻重，旁边不重复列资料"
-    },
-    {
       "number": 5028,
       "title": "57 · 准备：核对验收清单、走查步骤和造数脚本"
     },
@@ -10204,16 +10200,8 @@
       "title": "115-7 ③ · 一轮做完收成一行，步骤在记录里验收，去掉那个窗口"
     },
     {
-      "number": 5075,
-      "title": "从项目对话直接打开用过的技能，保留未保存的编辑"
-    },
-    {
       "number": 5077,
       "title": "切换对话时只显示当前步骤的文件和命令"
-    },
-    {
-      "number": 5078,
-      "title": "角色能力加载失败时由词典分隔提示和原始原因"
     },
     {
       "number": 5079,

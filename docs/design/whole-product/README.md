@@ -102,6 +102,7 @@
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-source` `ob-model` `ob-preview` `ob-todos` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
 | 120-1 输入与回执（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/120.md#batch-120-review)） | 原稿中间开始听写，保留光标。转写时又动过稿子，结果单独等你插入。回执就在原话旁，点开追到上一轮或材料，读不到和到限分开处理。 | `mic-first` `voice-denied` `voice` `voice-wait` `voice-fail` `voice-empty` `receipt` `receipt-handoff` `steer` `arrive` `arrive-limit` `arrive-off` `receipt-else` |
+| 120-4 等的东西到了，助理接着办（**待确认**；[怎么做](#waits-120-4)，[源码](b-waits-120-4.js)） | 在等的事在对话末尾各占一行：等什么、从几点起，旁边能现在就办或不等了。来过几样、都不是，点开看清单，能点「就是这个」。没法判断、收不到、到期，都在这一行说清，办法就在旁边。任务板上写「等报价」，点它到这一行。办到一半断了，按「继续执行」才往下走 | `wt` `wt-talk` `wt-two` `wt-no` `wt-cant` `wt-lost` `wt-here` `wt-unread` `wt-due` `wt-off` `wt-cut` `wt-auto` |
 | 121-1 智能呈现（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/121.md#batch-121-review)） | 全宽和分屏都在输入框内推荐下一步。首页首次记录后可移动、隐藏、找回和撤销，智能整理先预览。项目只投影有工作在进行的对话。 | `next-in` `next-split` `choose` `choose-one` `workcard` `workcard-text` `home-empty` `home-personal` `home` `home-split` `home-first-split` `tidy` `tidy-error` `home-error` `home-off` `confirm` `worklist` `accept` |
 | 121-2 在办圆钮（**已确认**，用户 2026-12-25，[决定 125](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)；[怎么做](#circle-121)，[源码](b-circle-121.js)） | 输入框左边那个圆点一次就看懂：批准看清后果，别人的话看原话，在做的看成果，助理的建议看依据，四种内容四种样子。一层平铺，只展开一件，答完自动换下一件。对话里先说这段对话，再说别处的 | `circle` `circle-split` `circle-ask` `circle-say` `circle-run` `circle-two` `circle-conv` `circle-max` `circle-chat` `circle-later` `circle-know` `circle-off` `circle-gone` `circle-bare` `circle-none` |
 | 121-3 自定义首页与工作卡（已确认，2026-12-27，[决定 132](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-132)；[怎么做](#home-121)，[源码](b-home-121.js)） | 首页是一张能自由摆的版：图片、文字、手绘、助理画的，和每个插件声明过的各种样子；拖到旁边就并排，拖角改宽度；说一句让助理排，先在原处看；对话里拼一张工作卡，点了就办，能留在首页 | `hm` `hm-free` `hm-free-ed` `hm-pic` `hm-add` `hm-edit` `hm-ask` `hm-pre` `hm-back` `hm-make` `hm-ink` `hm-draw` `hm-made` `hm-bad` `hm-kept` `wc` `wc-swap` `wc-send` `wc-text` `wc-plain` `wc-gone` `hm-fail` `hm-nomodel` `hm-save` `hm-split` `hm-me` |
@@ -1086,6 +1087,24 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - 还在做的一步、交给子任务做的一步，记录下面接着是那段对话。
 - 写「还要改」时旁边多一个「取消」，手机上没有 Esc 键。写到一半的话留着。
 
+
+<a id="waits-120-4"></a>
+
+## 120-4 怎么做（待确认）
+
+方案见 [120-4 方案](https://claude.ai/artifact/JjCnL5HkaBgdAPNHePZWNW)。画面都在 [b-waits-120-4.js](b-waits-120-4.js)，中、英、日都写了。人名、报价和邮件全是样例。
+
+| 定什么 | 怎么画 | 为什么 |
+| --- | --- | --- |
+| 在等的写在哪 | 对话末尾，一件一行，浅底不套框；接着说别的，它一直在最后 | 不用去别处找，也不打断正在聊的 |
+| 怎么停、怎么提前 | 同一行右边：「现在就办」「不等了」。停了以后提示条上有「接着等」 | 同一屏做完，能反悔，不弹窗 |
+| 任务板 | 那一步前面一个小钟，后面写「等报价」，不放按钮；点它到对话里那一行 | 沿用 91-2T 定的「板上没有按钮」 |
+| 来了几样，都不是 | 写「看过 3 样，都不像」，点开在原处列出来，每样右边「就是这个」；看不清的写「看不清，说不准」 | 判断错了本人一眼能纠正，平时不占地方 |
+| 没法判断、收不到、到期 | 还是那一行，换成一句实话加一个办法：设置模型、重新登录、接着等。任务板那一步变成「等你」 | 不当成没有新消息 |
+| 到了 | 照 120-1 定的样子：一行写明什么到了，点开是原件；下面是它做了什么，要发出去的停在卡上 | 已定稿的不改 |
+| 有话它没读到 | 先停下，给「连同那句一起办」和「先不办」 | 那句话可能正是「别更新了」 |
+| 办到一半断了 | 列出做完的，和说不准的那一步；按「继续执行」才往下走，先核对再写 | 中断时有些操作可能已经生效 |
+| 「自动」里 | 单独一组「在等的事」，和定时任务一样点开，能打开对话，能不等了 | 一处看全所有自己会动的 |
 
 <a id="follow-115-12"></a>
 

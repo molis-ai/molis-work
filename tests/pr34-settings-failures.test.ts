@@ -467,6 +467,7 @@ class FakeElement {
     }
     return !event.defaultPrevented;
   }
+  requestSubmit() { this.dispatchEvent(new FakeEvent("submit")); }
   click() {
     const ev = new FakeEvent("click");
     this.dispatchEvent(ev);
@@ -878,16 +879,17 @@ test("settings assistant preferences preserves user draft on save failure and co
 
   let serverRev = "rev-1";
   let saveError: Error | null = makeError("network down", { callId: "call-pref-1" });
-  const sentRevs: string[] = [];
+  const writes: unknown[] = [], reads: string[] = [];
   requestHandler = async (url, init) => {
     if (url.includes("/api/memory/overview")) throw makeError("memory down", { callId: "call-mem-1" });
     if (init?.body) {
       const body = init.body as { expected_revision: string; change: { set?: { count: number; unit: string } } };
-      sentRevs.push(body.expected_revision);
+      writes.push([body.expected_revision, body.change.set?.count]);
       if (saveError) throw saveError;
       serverRev = "rev-3";
       return { values: [{ key: "assistant.lookback", revision: serverRev, state: "ok", source: "personal", value: body.change.set }] };
     }
+    reads.push(url);
     return {
       values: [
         { key: "assistant.lookback", revision: serverRev, state: "ok", source: "provider_default", value: { count: 7, unit: "days" } },
@@ -910,25 +912,35 @@ test("settings assistant preferences preserves user draft on save failure and co
 
   // User edits draft -> save fails -> draft MUST stay "42".
   countInput.value = "42";
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  lookbackForm.requestSubmit();
   await flush();
   assert.equal(countInput.value, "42", "save failure must not overwrite draft with latest server value");
   assert.equal(lookbackErr.hidden, false);
   assert.equal(lookbackErr.getAttribute("role"), "alert");
 
+  countInput.value = "14";
+  (shownCalls.find(call => call.target === lookbackErr)!.steps!.retry_save as () => void)();
+  await flush();
+  countInput.value = "42";
+
   // Conflict reload updates latest revision while keeping draft "42".
   saveError = makeError("setting conflict", { code: "assistant.setting_conflict" });
   serverRev = "rev-2";
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  lookbackForm.requestSubmit();
   await flush();
   assert.equal(countInput.value, "42", "conflict reload must keep dirty user draft");
 
-  // Next submit uses fresh rev-2 and saves draft "42".
+  // The reply for 42 arrives after the next edit, even when that edit goes back to the old default.
   saveError = null;
-  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  lookbackForm.requestSubmit();
+  countInput.value = "7";
   await flush();
-  assert.deepEqual(sentRevs, ["rev-1", "rev-1", "rev-2"]);
-  assert.equal(countInput.value, "42");
+  assert.equal(countInput.value, "7");
+  assert.equal(countInput.defaultValue, "42");
+  lookbackForm.requestSubmit();
+  await flush();
+  assert.deepEqual(writes, [["rev-1", 42], ["rev-1", 14], ["rev-1", 42], ["rev-2", 42], ["rev-3", 7]]);
+  assert.equal(reads.filter(url => url === "/api/settings/model-preferences").length, 1, "a lookback conflict leaves model settings alone");
 });
 
 test("cross-space keeps master locked and hides empty state on load failure, unlocks after retry", async () => {

@@ -1,6 +1,6 @@
 {
-  "revision": "2a728f5f579cb6bc84e4a8cef1e8ab0bd2530464",
-  "generatedAt": "2027-01-01T03:45:35Z",
+  "revision": "53e5a1626e9efeb42d0cfe3585106c960088b7df",
+  "generatedAt": "2027-01-01T04:09:03Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9201,7 +9201,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2a728f5f579cb6bc84e4a8cef1e8ab0bd2530464/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/53e5a1626e9efeb42d0cfe3585106c960088b7df/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10166,10 +10166,6 @@
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
     },
     {
-      "number": 4816,
-      "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
-    },
-    {
       "number": 4846,
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
@@ -10276,6 +10272,22 @@
     {
       "number": 4963,
       "title": "重开项目只读当前视图，复用已读取的事项布局"
+    },
+    {
+      "number": 4964,
+      "title": "助理对话：面板有进有出，回答分清轻重，旁边不重复列资料"
+    },
+    {
+      "number": 4965,
+      "title": "编程计划已按本人选择结束，下一轮不再提醒助理等待继续"
+    },
+    {
+      "number": 4966,
+      "title": "在团队空间写文档时，保留已打开的草稿和保存结果"
+    },
+    {
+      "number": 4967,
+      "title": "在办里每项交办只显示一次，保留正确的对话归属"
     }
   ]
 }

@@ -42,11 +42,15 @@ function progressState(event: WorkLineEvent): string {
   return t.text("workbench.mainline.section-next");
 }
 
-/** The line with what the person said a moment ago of its conversations (`said`), which goes once the line says it too. */
-export function asSaid(line: ReturnType<MattersLine["read"]>, said: Map<string, boolean>): ReturnType<MattersLine["read"]> {
+export type ConversationChanges = Map<string, { open: boolean; after: number }>;
+
+/** A read started before this write can still arrive. The next full read wins even if someone else has already changed it again. */
+export function asSaid(line: ReturnType<MattersLine["read"]>, said: ConversationChanges): ReturnType<MattersLine["read"]> {
   if (!said.size) return line;
-  for (const [id, open] of said) if (!line.events.some(event => event.id === id && event.left_open === !open)) said.delete(id);
-  return said.size ? { ...line, events: line.events.map(event => said.has(event.id) ? { ...event, left_open: said.get(event.id)! } : event) } : line;
+  for (const [id, change] of said) {
+    if ((line.started !== undefined && line.started > change.after) || !line.events.some(event => event.id === id && event.left_open !== undefined)) said.delete(id);
+  }
+  return said.size ? { ...line, events: line.events.map(event => said.has(event.id) ? { ...event, left_open: said.get(event.id)!.open } : event) } : line;
 }
 
 /** The line of matters from what this window has read: the same rule the service runs for the Assistant. */

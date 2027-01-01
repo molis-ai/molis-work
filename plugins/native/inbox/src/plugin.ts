@@ -304,7 +304,7 @@ export function createInboxPlugin(): PluginDefinition {
         await assertReopens(entryOf(entryKey), status);
         const current = entryOf(entryKey);
         const saved = await handle(current, status, seenRevision ?? current.revision);
-        return { entry: recordOf(saved), ...(current.status === status ? {} : { before: current.status, after: handled(saved) }) };
+        return { entry: recordOf(saved), ...(current.status === saved.status ? {} : { before: current.status, after: handled(saved) }) };
       },
       undoStatus: async ({ entry_key: entryKey, status, after }) => {
         await assertReopens(entryOf(entryKey), status);

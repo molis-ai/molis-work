@@ -12,7 +12,6 @@ import {
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
-import type { KnowledgeAccess } from "@molis-ai/molis-work-service-knowledge";
 import { SearchService, findReferenceCandidates, openTextSearchIndex, readReferences, type SearchAccess } from "@molis-ai/molis-work-service-search";
 import { createKnowledgeHost, type KnowledgeHost, type KnowledgeHostPorts } from "./knowledge-actions.js";
 import { selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
@@ -54,8 +53,8 @@ export interface SearchHost {
   projectDeleted(projectId: string): void;
   confirmReferences(projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]): Promise<boolean[]>;
   readReferences(projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]): Promise<({ label: string; revision: string } | null)[]>;
-  knowledgeTally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
-  knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
+  knowledgeTally: KnowledgeHost["tally"];
+  knowledgeCatalog: KnowledgeHost["catalog"];
   knowledgeSettled(projectId: string): Promise<void>;
   aiReading: KnowledgeHost["aiReading"];
   keptFromAi: KnowledgeHost["keptFromAi"];
@@ -144,8 +143,8 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     projectDeleted,
     confirmReferences: async (projectId, picked, kinds) => (await read(projectId, picked, kinds)).map(found => found !== null),
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
-    knowledgeTally: (projectId, views, reader) => knowledge.tally(projectId, views, reader),
-    knowledgeCatalog: (projectId, views, words, catalogAccess) => knowledge.catalog(projectId, views, words, catalogAccess),
+    knowledgeTally: knowledge.tally,
+    knowledgeCatalog: knowledge.catalog,
     knowledgeSettled: projectId => knowledge.settled(projectId),
     aiReading: (caller, definition, input) => knowledge.aiReading(caller, definition, input),
     keptFromAi: (projectId, subject) => knowledge.keptFromAi(projectId, subject),

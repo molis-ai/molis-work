@@ -65,7 +65,7 @@ test('S-136 PCSYNC-21/25 discovering a Runtime collection never selects it; disa
   assert.deepEqual(f.service.status().unavailable, [selected]); assert.deepEqual(f.service.status().collections, []); assert.equal(f.readCount(), reads);
   await f.service.run(); assert.deepEqual(f.service.policy().selections, [selected]); assert.equal(f.readCount(), reads, 'disabled owner is not opened');
   assert.deepEqual(f.service.status().error,[{code:'sync.selections_unavailable',details:{count:1}}]);assert.equal(f.service.status().lastSuccess,lastSuccess,'an unavailable selection does not claim a new successful run');
-  // Decision 70: an upgrade is a new plugin UUID, never a format version inside the same identity.
+  // A plugin published under another UUID is another plugin (decision 70), also where it takes the place of this one.
   const replacement = 'b9c4f1d2-6a3e-4f57-9d18-2c7e5a0b3f61';
   f.enabled(true); f.replace(replacement); await f.service.run();
   assert.deepEqual(f.service.policy().selections, [selected], 'discovery cannot approve a replacement plugin');

@@ -366,7 +366,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
   const settled = afterPress(target => island.contains(target), lifetime.signal);
   const materials = createMaterials({ getWork, isLive: assistantRoundOpen, externalMentions: () => composer.externalMentions(), addFiles: (...args) => composer.addFiles(...args), pickFile: () => composer.pickFile(), conversation, stripPending: () => composer.stripPending(), api, blocks, kit, usageBox, panel, input, openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); }, heading, island, readText, session, settled, tray });
-  const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
+  const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input,
+    unavailable: () => host.showToast?.(readText("workbench.context-bus.action-no-longer-offered-what-have-open"), true),
+    addQuestion: text => void composer.offer(text, "append") });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({ newDraftKey, store, windows: windows ??= openWindows(), host, api: request, session, workAddress, getDraft: () => composer.getDraft(), input });
   const sender = createSend({ leaveCard: cardRoom.leave, entered: () => composer.syncComposer(), said: () => terminal.said(layout.spacious()), writeDoneWhen: (work, words) => { void doneWhen.write(work, words); }, inPartition, drafts, paintList, showError, readText, getWork, choices, materials, targeting, heading, scoped, tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, streaming: follower.streaming, renderer, poll });
@@ -375,12 +377,11 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const workItem = createWorkItem({ readText, compose, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, and a message whose fate is not known yet stay where they are. */
   const carries = () => !session.curId && !drafts.draftFor(null).sending;
-  const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
   /** Turns the input to another space (the project list); words that go along come after what was already written there. */
   const carryTo = async (id: string) => {
     if (!carries()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
     const words = await composer.unsent();
-    if (words === null) { toastUnread(); return; }
+    if (words === null) { composer.toastUnread(); return; }
     if (!words.trim()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }
     const origin = host.spaces?.().find(one => one.current)?.id;
     starters.setWords("");
@@ -388,7 +389,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     await switchTo(null);
     const kept = await composer.unsent();
     if (kept === null) {
-      toastUnread();
+      composer.toastUnread();
       if (origin) {
         host.moveTo?.(origin);
         await switchTo(null);
@@ -468,13 +469,7 @@ export function createAssistant(host: Host) {
     isOpen: () => Boolean(nodes.panel && !nodes.panel.hidden),
     fill: (text: string) => { mounted.starters.setWords(text); nodes.input.focus(); },
     /** Words put in the input for the person. What they had written there and not sent stays instead. False when that could not be read, so nothing was put there. */
-    offer: async (text: string): Promise<boolean> => {
-      const written = await mounted.composer.unsent();
-      if (written === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
-      else if (!written.trim()) mounted.starters.setWords(text);
-      nodes.input.focus();
-      return written !== null;
-    },
+    offer: (text: string) => mounted.composer.offer(text, "if-empty"),
     ask: (text: string) => mounted.composer.say(text, {}),
     /** A matter handed over from its page: a new conversation that belongs to it, whatever is open here. */
     matter: async (words: string, itemId: string) => {

@@ -166,10 +166,11 @@ test("a suggestion for another conversation waits for its draft when that could 
 
 test("a page that hands something to somebody opens a new conversation that names them, for the person to look over: nothing is sent, and what they had written stays before it", async () => {
   const document = new EventTarget(), done: string[] = [], named: unknown[] = [], notes: string[] = [], tray = { files: [] as Array<{ title: string; text: string }>, materialRevision: 0, delegatedMaterials: new WeakSet() }, targeting: Record<string, unknown> = {}, editorState = { sending: 0 };
+  const session = { signal: new AbortController().signal, works: [], curId: null as string | null, project: { id: "one" } }, draft = { sending: false };
   let unsent: string | null = "", words = "";
-  assistantModule("page-messages", { document, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal, works: [], curId: null, project: { id: "one" } }, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, readRole: noop, threadReply: { tidyThread: () => null },
-    heading: { startNew: async (kept: boolean) => { done.push("new"); if (!kept) { targeting.nextRemembering = undefined; targeting.nextChar = undefined; } } }, composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
+  assistantModule("page-messages", { document, window: listener, crypto, CustomEvent, TextEncoder }).createPageMessages({
+    session, tray, targeting, editorState, readText: t.text, display: {}, host: { showToast: (text: string) => notes.push(text) }, readRole: noop, threadReply: { tidyThread: () => null },
+    heading: { startNew: async (kept: boolean) => { done.push("new"); session.curId = null; if (!kept) { targeting.nextRemembering = undefined; targeting.nextChar = undefined; } } }, composer: { getDraft: () => session.curId ? {} : draft, askAssistant: noop, checkingReceipt: () => false, unsent: async () => unsent, name: (one: unknown) => named.push(one), say: async () => { done.push("sent"); } },
     materials: { paintMats: noop }, setPanel: (open: boolean) => { if (open) done.push("open"); }, setWords: (text: string) => { words = text; }, input: { value: "", focus: noop },
   });
   const coding = { id: "plugin:coding", title: "Coding" }, about = { source: { surface: "artifacts", title: "Result" }, materials: [{ title: "Brief", text: "Body" }] };
@@ -179,12 +180,21 @@ test("a page that hands something to somebody opens a new conversation that name
   Object.assign(targeting, { nextRemembering: { incognito: true }, nextChar: null });
   await hand({ name: coding });
   assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, null], "what they set for the next conversation holds, also with only a file in it");
+  const carry = () => document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, open: false, materials: [{ title: "Plan", text: "Second" }] } }));
+  carry();
+  assert.deepEqual([targeting.nextRemembering, targeting.nextChar, tray.files.map(file => file.text)], [{ incognito: true }, null, ["Body", "Second"]]);
   unsent = "half a thought";
   await hand({ name: coding, text: "Fix the button", personal: true });
   assert.deepEqual([words, targeting.nextScope], ["half a thought\n@Coding Fix the button", "personal"]);
   assert.deepEqual([targeting.nextRemembering, targeting.nextChar], [{ incognito: true }, undefined], "无痕 goes along anywhere, a role turned off is that space's alone");
   editorState.sending = 1;
+  session.curId = "other"; draft.sending = true;
+  carry();
+  assert.deepEqual([notes.pop(), tray.files.map(file => file.text)], [t.text("workbench.assistant-send.one-at-a-time"), ["Body", "Second"]]);
   assert.equal(await hand({ name: coding, text: "Meanwhile" }), false, "the page that asked is told it was not taken up");
+  draft.sending = false; // Only the other conversation is sending now.
+  carry();
+  assert.equal(tray.files.length, 3);
   editorState.sending = 0;
   assert.equal(words, "half a thought\n@Coding Fix the button", "a message on its way is not joined");
   unsent = null;
@@ -428,6 +438,24 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Needs attention");
 });
 
+test("a page suggestion stays with the document the person saw", () => {
+  const document = new EventTarget(), scope = new AbortController(), calls: string[] = [];
+  let id = "first";
+  document.addEventListener("molis:assistant-starters-request", event => document.dispatchEvent(new CustomEvent("molis:assistant-starters", {
+    detail: { request_id: (event as CustomEvent).detail.request_id, object_key: id, items: [{ key: "sum", label: "总结" }] },
+  })));
+  document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
+  const starters = assistantModule("catalog", { document, crypto, CustomEvent, window: { setTimeout }, clearTimeout, queueMicrotask }).createStarters({
+    signal: scope.signal, heading: { paintEmpty: noop }, tray: {}, materials: { pageCtx: () => ({ object: { id } }) }, unavailable: () => calls.push("unavailable"),
+  });
+  const [first] = starters.startersFor();
+  id = "second";
+  starters.useStarter(first);
+  starters.useStarter(starters.startersFor()[0]);
+  assert.deepEqual(calls, ["unavailable", "second"]);
+  scope.abort();
+});
+
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
 
   const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
@@ -438,7 +466,7 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const choices = assistantModule("choosers", { document }).createChoosers({ session, targeting, getWork: () => work, island: listener,
     api: (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })) });
   const menu = assistantModule("catalog", { document }).createCatalog({
-    choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
+    choices, compose: listener, session, tray: {}, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
   });
   const checkRequests = (partition: string) => {
     const asked = pending.splice(0);
@@ -492,15 +520,15 @@ test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple pi
   shown[0].pick();
   assert.deepEqual(files.map(file => file.method.ref.skill_id), ["second", "first"]);
   files.pop();
-  const active = await menu.mentions("first", signal);
+  const active = await menu.mentions("first", signal), slash = menu.commands()[0];
   firstState = "off";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a disabled skill cannot be attached from a stale menu");
   firstState = "manual";
   install = "replacement";
   await menu.readCatalog();
-  active[0].pick();
+  active[0].pick(); slash.run();
   assert.equal(files.length, 1, "a different installation cannot stand in for the original");
   const reopened = await menu.mentions("review", signal);
   tray.materialRevision++;
@@ -1570,7 +1598,8 @@ for (const kept of ["on this machine", "in a team space"] as const) {
     const place = windows();
     await place.open("closed").type("left behind"); place.close("closed");
     const a = place.open("a"), b = place.open("b");
-    assert.deepEqual(await Promise.all([a.back(), b.back()]), ["left behind", "left behind"]);
+    // In a, the first-task suggestion asks for the same draft as the input that is opening.
+    assert.deepEqual(await Promise.all([a.back(), a.draft.read(), b.back()]), ["left behind", "left behind", "left behind"]);
     await b.type("b went on");
     place.close("a"); place.close("b");
     assert.deepEqual([await place.open("a, loaded again").draft.read(), await place.open("b, loaded again").draft.read()], ["left behind", "b went on"]);

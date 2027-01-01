@@ -1,3 +1,4 @@
+import { requestAbortSignal } from "../web-http.js";
 import { execFile, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -361,11 +362,7 @@ const EVALUATION_ROUTES: Readonly<Record<string, ActionDefinition>> = {
  */
 export async function handleEvaluationHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry): Promise<boolean> {
   if (!url.pathname.startsWith("/api/evaluation/")) return false;
-  const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Evaluation request closed", { text_key: "common.error.cancelled" }));
-  const disconnected = () => { if (!response.writableEnded) cancel(); };
-  request.once("aborted", cancel);
-  response.once("close", disconnected);
+  const controller = requestAbortSignal(request, response, "Evaluation request closed");
   try {
     return await dispatchNativePluginJsonHttp(request, response, url, {
       prefix: "/api/evaluation",
@@ -383,7 +380,6 @@ export async function handleEvaluationHttp(request: IncomingMessage, response: S
       },
     });
   } finally {
-    request.off("aborted", cancel);
-    response.off("close", disconnected);
+    controller.dispose();
   }
 }

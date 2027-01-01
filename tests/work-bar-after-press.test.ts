@@ -500,15 +500,18 @@ test("a failed first read tells the matters menu to offer retry, a failed refres
 });
 
 test("122-4 a conversation the person just finished is among what is done at once, also when it was the latest already", () => {
-  const { env } = conversationBar(), done = () => env.doc.querySelector("[data-work-overview]")!.innerHTML;
-  const read = (left_open: boolean, occurred_at: string) => env.doc.dispatch("molis-work:attention", { detail: { tasks: { tasks: [], issues: [] }, line: { issues: [], events: [{ id: "e1", event_id: "w1", title: "找场地", summary: "14:20 已回复", content: "", facts: [], wing: "done", rank: 0, line_state: "done",
+  const { env, bar } = conversationBar(), done = () => env.doc.querySelector("[data-work-overview]")!.innerHTML;
+  const read = (left_open: boolean, occurred_at: string, started: number, partial = false) => env.doc.dispatch("molis-work:attention", { detail: { started, ...(partial ? { sources: [{ provider_id: "other", capability_id: "other.tasks" }] } : {}), tasks: { tasks: [], issues: [] }, line: { issues: [], events: [{ id: "e1", event_id: "w1", title: "找场地", summary: "14:20 已回复", content: "", facts: [], wing: "done", rank: 0, line_state: "done",
     left_open, occurred_at, waiting: false, needs_attention: false, tasks: { running: 0, waiting: 0, refs: [] }, subject: { kind: "assistant_work", id: "w1" }, open: null, source: { provider_id: "assistant", capability_id: "events" }, origin: { surface: "assistant", title: "助理", icon: "sparkles" } }] } } });
-  read(true, "2026-12-30T06:20:00.000Z");
+  read(true, "2026-12-30T06:20:00.000Z", 1);
+  read(true, "2026-12-30T06:20:00.000Z", 2, true);
+  assert.equal(bar.matters.read().started, 1, "a plugin refresh did not reread the conversation");
   env.doc.dispatch("keydown", { code: "KeyL", altKey: true, target: env.doc.body });
   env.doc.querySelector("[data-work-pop]")!.dispatch("click", { target: Object.assign(new FakeElement(env.doc, "[data-work-overview-open]")) });
   env.flushTimers();
   assert.doesNotMatch(done(), /找场地/u, "what they go on with is not done");
-  read(false, "2026-12-30T06:30:00.000Z");
+  read(false, "2026-12-30T06:30:00.000Z", 3);
+  assert.equal(bar.matters.read().started, 3);
   env.flushTimers();
   assert.match(done(), /找场地/u);
 });

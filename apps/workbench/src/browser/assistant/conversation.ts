@@ -3,7 +3,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderButton, renderNote, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { createMaterialTitle } from "./attachments.js";
@@ -642,6 +642,16 @@ export function createConversation(options: Options) {
     const { scope } = view.work, night = round.phase === "completed" ? options.nightly.under({ kind: "assistant", id: view.work.work_id, project_id: scope.project_id }, under.since) : [];
     return notedLines([...view.memory_changes ?? [], ...night], under.since, { project_id: view.work.scope.project_id, title: session.project?.title });
   };
+  /** The work item the platform put this conversation in by itself, said under the message that opened it (decision 151). */
+  const putInOf = (round: Round): string => {
+    const view = session.view;
+    if (!view || view.earlier_rounds || view.rounds[0]?.run_id !== round.run_id) return "";
+    return (view.undoable ?? []).flatMap(({ undo_id, put_in, state }) => {
+      if (!put_in) return [];
+      const out = state === "undone", text = globalThis.t.text(out ? "workbench.assistant-conversation.taken-out" : "workbench.assistant-conversation.put-in", { name: put_in.name }), undo = readText("workbench.assistant-island.undo");
+      return `<div class="assistant-put-in">${renderNote({ icon: out ? "undo" : "check", text, attrs: { role: "status" } })}${out ? "" : renderButton({ label: undo, variant: "secondary", attrs: { "data-put-in-undo": undo_id, "aria-label": globalThis.t.text("workbench.assistant-conversation.put-in-undo", { name: put_in.name }) } })}</div>`;
+    }).join("");
+  };
   const relations = createRoundRelations();
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round")), put = placer(node);
@@ -657,7 +667,7 @@ export function createConversation(options: Options) {
     };
     // The line keeps its place from the first word of the round to its end: right under what the person said, before anything was answered.
     let processPut = false;
-    const putProcess = () => { if (processPut) return; processPut = true; slot("process", parts.process); putReviews(node, work, round, put); };
+    const putProcess = () => { if (processPut) return; processPut = true; slot("put-in", putInOf(round)); slot("process", parts.process); putReviews(node, work, round, put); };
     // Over the reply to the words it came with: those that opened the round, or a message it was given while it ran.
     const putTerminal = (input?: string) => {
       // A message that waited for the next round is shown there; what it brought was kept with the round it was sent to.
@@ -711,7 +721,9 @@ export function createConversation(options: Options) {
       catch (error) { showWorkError(work.work_id, error); }
     });
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
-    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
+    const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image),
+      // The browser beside the page is this project's: a conversation of another one's has its page there.
+      undefined, live && work.state === "running" && work.scope.project_id === document.body.dataset.projectId ? () => { document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "browser", focus: true } })); } : undefined);
     for (const one of taken) put(one);
     slot("after", parts.after); relations.draw(node, round, work.scope.project_id === document.body.dataset.projectId, put); slot("memory", notedOf(round));
     const missed = session.view?.rounds.at(-1)?.run_id === round.run_id ? session.view.not_handed : undefined;

@@ -16,6 +16,8 @@ import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/a
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
+import { conversationLeftOpen } from "../apps/local-host/dist/evaluation/room.js";
+import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { lendHomeBrowser } from "@molis-ai/molis-work-service-browser";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
@@ -455,4 +457,26 @@ test("P2-6: evaluation bench child process routes model fetch() through inherite
   assert.match(done.answer.reply, /通过代理完成了回答/u);
   assert.ok(through.includes(`${PROXY_HOST}:443`), `expected CONNECT ${PROXY_HOST}:443 through proxy, got: ${JSON.stringify(through)}`);
   assert.ok(seenHosts.some(host => host === PROXY_HOST || host === `${PROXY_HOST}:443`), `expected TLS request for ${PROXY_HOST}, got: ${JSON.stringify(seenHosts)}`);
+});
+
+test("122-4 the naming decision alone cannot establish what the conversation became on the line", () => {
+  const source = { provider_id: "system.assistant.rules", capability_id: "assistant.events" };
+  const issue = { source, title: "Assistant events", code: "actions.execution_failed" };
+  const ended: WorkLineEvent = { id: "event", event_id: "w", subject: { kind: "assistant_work", id: "w" }, source,
+    origin: { surface: "assistant", title: "Assistant", icon: "list" }, title: "Booking", summary: "", content: "", facts: [], category: "personal",
+    placement: "occurred", occurred_at: "2026-12-24T02:00:00.000Z", needs_attention: false, open: null, wing: "done", rank: 0, waiting: false, tasks: { waiting: 0, running: 0, refs: [] } };
+  for (const said of [true, false]) {
+    assert.equal(conversationLeftOpen({ events: [], issues: [issue] }, "w", said), undefined);
+    assert.equal(conversationLeftOpen({ events: [], issues: [] }, "w", said), undefined);
+    assert.equal(conversationLeftOpen({ events: [ended], issues: [] }, "w", said), undefined, "ended but without an independent status");
+    for (const state of ["running", "answer", "unavailable"] as const) {
+      const active: WorkLineEvent = { ...ended, placement: "active", wing: "now", state };
+      assert.equal(conversationLeftOpen({ events: [active], issues: [] }, "w", said), state === "unavailable" ? undefined : said);
+    }
+    const other = { ...issue, source: { provider_id: "other", capability_id: "other.events" } };
+    assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: !said }], issues: [other] }, "w", said), !said, "the actual line wins despite an unrelated failure");
+    assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: said, subject: { kind: "note", id: "w" } }], issues: [] }, "w", said), undefined);
+  }
+  assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: false }], issues: [] }, "w", undefined), undefined, "a default false does not prove a decision");
+  assert.equal(conversationLeftOpen({ events: [{ ...ended, left_open: true }], issues: [] }, "w", undefined), true);
 });

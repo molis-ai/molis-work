@@ -1,3 +1,4 @@
+import { guidance, projectView, settingsView } from "./fixtures/settings-view.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -9,41 +10,14 @@ import {
   renderMolisWorkSettingsStylesheet,
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchStylesheet,
-  type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-
-const webService = {
-  provider: "macos-launchagent" as const,
-  state: "absent" as const,
-  supported: true,
-  owned: false,
-  running: false,
-  label: "Web",
-  plist_path: "",
-  command: [] as string[],
-  stdout_log: "",
-  stderr_log: "",
-  message: "",
-};
-
-const diagnostics = {
-  home_directory: "/tmp",
-  installation_state: "ready" as const,
-  version: "0.2.0",
-  release_directory: "/tmp",
-  project_count: 1,
-  launchers: [],
-};
 
 test("user settings left nav is grouped single-line categories", () => {
   // Which plugins the settings list is the Host's fact (W5-02 PR-B): without a project it is the personal ones, as the Host gives it.
   const html = renderMolisWorkSettings({
+    ...settingsView,
     section: "appearance",
     shown_plugins: [],
-    runtimes: [],
-    projects: [],
-    web_service: webService,
-    diagnostics,
   });
   assert.match(html, /class="settings-navigation settings-navigation--codex"/);
   assert.match(html, />界面与语言</);
@@ -55,13 +29,10 @@ test("user settings left nav is grouped single-line categories", () => {
   const navigation = html.slice(html.indexOf('class="settings-navigation'), html.indexOf("</nav>"));
   assert.doesNotMatch(navigation, /Gmail|Inbox|规划方法/);
   const withGoals = renderMolisWorkSettings({
+    ...settingsView,
     section: "appearance",
     enabled_plugins: [builtinPluginUuid("goals")],
     shown_plugins: [builtinPluginUuid("goals")],
-    runtimes: [],
-    projects: [],
-    web_service: webService,
-    diagnostics,
   });
   // Goals has no page in the global settings: the planning methods are Skills of the catalog (batch 41).
   assert.doesNotMatch(withGoals, /href="\/settings\/planning"/);
@@ -78,12 +49,10 @@ test("user settings left nav is grouped single-line categories", () => {
 
 test("global diagnostics and runtime pages use the same setting rows as project general", () => {
   const diagnosticsHtml = renderMolisWorkSettings({
+    ...settingsView,
     section: "diagnostics",
-    runtimes: [],
-    projects: [],
-    web_service: webService,
-    diagnostics: {
-      ...diagnostics,
+diagnostics: {
+      ...settingsView.diagnostics,
       launchers: [{ name: "CLI", path: "/tmp/molis-work", state: "ready" }],
     },
   });
@@ -102,11 +71,8 @@ test("global diagnostics and runtime pages use the same setting rows as project 
   assert.doesNotMatch(diagnosticsHtml, /class="diagnostics-summary"/);
   assert.doesNotMatch(diagnosticsHtml, /class="launcher-section"/);
   const runtimeHtml = renderMolisWorkSettings({
+    ...settingsView,
     section: "runtimes",
-    runtimes: [],
-    projects: [],
-    web_service: webService,
-    diagnostics,
   });
   // specs/screen-polish/p5-settings.md: nothing detected is one empty state in the document, with no section drawn around it.
   assert.match(runtimeHtml, /<section class="settings-document"[^>]*data-runtime-settings>/);
@@ -117,41 +83,7 @@ test("global diagnostics and runtime pages use the same setting rows as project 
 });
 
 test("workbench project gear opens a directory of categories and an exclusive settings surface", () => {
-  const html = renderMolisWorkWeb({
-    snapshot: {
-      board: {
-        project_id: "board-1",
-        title: "工作台",
-        active_goal_id: null,
-        created_at: "2026-01-01T00:00:00.000Z",
-        updated_at: "2026-01-01T00:00:00.000Z",
-      },
-      cursor: 0,
-      goals: [],
-      relations: [],
-      goal_tree_proposals: [],
-      
-    },
-    project: { project_id: "project-1", display_name: "工作台" },
-    projects: [{ project_id: "project-1", display_name: "工作台" }],
-    route_prefix: "/projects/project-1",
-    demo: false,
-    active_goal_id: null,
-    goals: [],
-    archived_goals: [],
-    trashed_goals: [],
-    counts: {},
-    input_bindings: [],
-    policy_bindings: [],
-    events: [],
-    feed: {
-      sources: [],
-      feed_items: [],
-      attention_entries: [],
-      runs: [],
-      out_rules: [],
-    },
-  } as MolisWorkWebView);
+  const html = renderMolisWorkWeb(projectView);
   assert.ok(html.includes("data-project-home"), "the current project offers a way home");
   const entry = html.split("<a ").find(link => link.split(">")[0]!.includes('data-directory-open="project-settings"'));
   assert.ok(entry?.split(">")[0]!.includes('href="/projects/project-1/settings"'), "the project menu opens settings at its root");
@@ -225,42 +157,12 @@ test("switching a settings category resets the stage body to the top", () => {
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:has\(\.guidance-editor:not\(\[hidden\]\)\)/);
 });
 
-test("project guidance keeps runtime notes on the title hint instead of the page floor", () => {
-  const html = renderMolisWorkProjectGuidanceSettings({
-    snapshot: {
-      board: {
-        project_id: "board-1",
-        title: "工作台",
-        active_goal_id: null,
-        created_at: "2026-09-17T00:00:00.000Z",
-        updated_at: "2026-09-17T00:00:00.000Z",
-      },
-      cursor: 0,
-      goals: [],
-      relations: [],
-      goal_tree_proposals: [],
-      
-    },
-    project: { project_id: "project-1", display_name: "工作台" },
-    projects: [{ project_id: "project-1", display_name: "工作台" }],
-    route_prefix: "/projects/project-1",
-    demo: false,
-    active_goal_id: null,
-    goals: [],
-    archived_goals: [],
-    trashed_goals: [],
-    counts: {},
-    input_bindings: [],
-    policy_bindings: [],
-    events: [],
-    feed: {
-      sources: [],
-      feed_items: [],
-      attention_entries: [],
-      runs: [],
-      out_rules: [],
-    },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [] });
+test("project guidance shows the scope switch, category filter and title hint", () => {
+  const html = renderMolisWorkProjectGuidanceSettings(projectView, guidance);
+  assert.match(html, /class="mw-toggle-group settings-scope-switch"/);
+  assert.match(html, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
+  assert.match(html, /data-settings-nav-filter/);
+  assert.match(html, /data-settings-nav-empty/);
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
@@ -268,51 +170,16 @@ test("project guidance keeps runtime notes on the title hint instead of the page
   assert.doesNotMatch(html, /class="settings-footnote"/);
 });
 
-test("91-0b settings navigation ships scope switch, project settings filter, molisCraft.turn, and retires input.settings-switch", () => {
+test("global settings links back to the current project and keeps the navigation filter", () => {
   const globalWithProject = renderMolisWorkSettings({
+    ...settingsView,
     section: "appearance",
-    context_project: { project_id: "project-1", display_name: "工作台" },
-    runtimes: [],
-    projects: [],
-    web_service: webService,
-    diagnostics,
+    context_project: projectView.project,
   });
   assert.match(globalWithProject, /class="mw-toggle-group settings-scope-switch"/);
   assert.match(globalWithProject, /href="\/projects\/project-1\/settings"[^>]*>本空间</);
   assert.match(globalWithProject, /data-settings-nav-filter/);
 
-  const projectHtml = renderMolisWorkProjectGuidanceSettings({
-    snapshot: {
-      board: {
-        project_id: "board-1",
-        title: "工作台",
-        active_goal_id: null,
-        created_at: "2026-09-17T00:00:00.000Z",
-        updated_at: "2026-09-17T00:00:00.000Z",
-      },
-      cursor: 0,
-      goals: [],
-      relations: [],
-      goal_tree_proposals: [],
-    },
-    project: { project_id: "project-1", display_name: "工作台" },
-    projects: [{ project_id: "project-1", display_name: "工作台" }],
-    route_prefix: "/projects/project-1",
-    demo: false,
-    active_goal_id: null,
-    goals: [],
-    archived_goals: [],
-    trashed_goals: [],
-    counts: {},
-    input_bindings: [],
-    policy_bindings: [],
-    events: [],
-    feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [] });
-  assert.match(projectHtml, /class="mw-toggle-group settings-scope-switch"/);
-  assert.match(projectHtml, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
-  assert.match(projectHtml, /data-settings-nav-filter/);
-  assert.match(projectHtml, /data-settings-nav-empty/);
   assert.doesNotMatch(PROJECT_SETTINGS_PAGE_STYLES, /input\.settings-switch/);
   assert.doesNotMatch(renderMolisWorkSettingsStylesheet(), /input\.settings-switch/);
 });

@@ -288,7 +288,7 @@ function frameAssetsProjection(data: unknown): UiStageProjection["frame_assets"]
 export async function handlePluginStageDataHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: PluginStageDataPorts): Promise<boolean> {
   if (request.method !== "GET" || !url.pathname.startsWith(PLUGIN_STAGE_PREFIX)) return false;
   const page = pluginPageRequest(request);
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Stage read cancelled", { text_key: "common.error.cancelled" }));
+  const disconnected = requestAbortSignal(request, response, "Stage read cancelled");
   const signal = page ? AbortSignal.any([disconnected.signal, page.signal]) : disconnected.signal;
   try {
     page?.assertCurrent();

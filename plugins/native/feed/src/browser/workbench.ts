@@ -348,12 +348,12 @@ function renderOutRulesSection(model: FeedUiModel, source: FeedUiSource): string
     }).join("")
     : `<p class="feed-source-empty">${uiText("feed.ui.no-capture-rules-yet-add-one-below-right")}</p>`;
   const form = `<section class="feed-rule-composer" data-feed-rule-composer>
-    <h3>${uiText("feed.ui.new-capture-rule")}</h3><p>${uiText("feed.ui.describe-what-matters-then-preview-which-messages-match")}</p>
+    <h3>${uiText("feed.ui.new-capture-rule")}</h3>
     <div class="feed-rule-modes" role="group" aria-label="${uiText("feed.ui.match")}"><button type="button" data-feed-rule-mode="keyword" aria-pressed="true">${uiText("feed.ui.keyword")}</button>${describing ? `<button type="button" data-feed-rule-mode="natural" aria-pressed="false">${uiText("feed.ui.describe-words")}</button>` : ""}<button type="button" data-feed-rule-mode="existing" aria-pressed="false">${uiText("feed.ui.reuse-rule")}</button></div>
     ${describing ? "" : `<p class="feed-rule-note" data-feed-rule-elsewhere>${uiText("feed.ui.described-rules-live-in-personal-space")} <a href="${objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: FEED_PLUGIN_ID })}">${uiText("feed.ui.set-up-in-personal-space")}</a></p>`}
     <label><span>${uiText("feed.ui.rule-name")}</span><input data-feed-out-rule-name placeholder="${uiText("feed.ui.e-g-product-feedback-follow-up")}"></label>
     <label data-feed-rule-field="keyword"><span>${uiText("feed.ui.message-contains")}</span><input data-feed-out-rule-contains placeholder="${uiText("feed.ui.e-g-bug")}"><small>${uiText("feed.ui.match-phrase-title-summary-tags-body")}</small></label>
-    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.which-messages-deserve-attention")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.e-g-reports-login-problems-failed-payments-lost")}"></textarea><small>${uiText("feed.ui.ai-judges-messages-description-trial-runs-use-model")} <a href="/settings/models">${uiText("feed.ui.open-model-settings")}</a></small></label>` : ""}
+    ${describing ? `<label data-feed-rule-field="natural" hidden><span>${uiText("feed.ui.messages-to-collect")}</span><textarea data-feed-rule-instructions rows="4" placeholder="${uiText("feed.ui.refund-example")}"></textarea><small><a href="/settings/models">${uiText("feed.ui.open-model-settings")}</a></small></label>` : ""}
     <div data-feed-rule-field="existing" hidden>${renderCaptureJudgmentSelect(model, "data-feed-out-rule-function-key")}<p>${uiText("feed.ui.reuse-rule-preview-its-results-here")}</p></div>
     ${renderAdmissionSelect(model, "data-feed-out-rule-admission")}
     <div class="feed-rule-preview" data-feed-rule-preview hidden aria-live="polite"></div>

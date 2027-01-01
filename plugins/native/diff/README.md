@@ -4,8 +4,10 @@ One comparison surface for three interchangeable kinds of input: two snapshots
 captured in Files, a change set a Coding Run prepared, and a change already in
 the Git working tree.
 
-Open materials keeps the comparison in place and opens Files in the side
-panel. Pin a version there to update the comparison.
+Open project materials keeps the comparison in place and opens Files in the side
+panel. Pin a version there to update the comparison. This action is in the
+empty page header, beside the two version numbers, and in the comparison's
+More menu. The current file's name, totals, folder and receipt lead the rows.
 
 Each kind of input can have something to compare at the same time. The page
 shows the one pinned last and offers the others beside the title; the choice
@@ -38,6 +40,12 @@ index from the fixed Coding input; refresh and hiding/reopening the surface
 retain the selection, and late responses cannot replace a newer choice. The
 file list remains available when the chosen file has no text rows. Coding's
 embedded reader keeps its own selector rather than rendering duplicate buttons.
+
+Use the changed-files menu or the previous and next arrows to move within a turn.
+The picker shows the receipt for each occurrence using `display.fileReviews`,
+in the same order as `files`. It receives no other files' text. The standalone
+reader uses `renderDiff` with `sides: false` and the SDK tokenizer to decorate
+text nodes. Layout and highlighting leave the copied patch unchanged.
 
 The `browse` and `comparison` views declare `refresh: { revalidate_on_visible: true }`: the page reads once when first shown,
 and the Host's refresh notice (`host.onRefresh`) brings every later showing and every input that becomes ready or

@@ -5,7 +5,7 @@ import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platf
 import type { DueInterval, DueRepeat, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord, DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import {
   openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
@@ -149,6 +149,13 @@ export class DueRegistry {
     // The same time again changes nothing, as with a rule: an owner says what it keeps each time it starts, and one held back keeps its hold.
     if (kept && !kept.repeat && kept.due_at === due_at && kept.work === entry.work && !this.watchOf(kept)) return kept;
     return this.put(owner, entry.entry_key, due_at, source, undefined, entry.work);
+  }
+
+  /** What one owner has registered here, as it is, into the registry of another Home, where a copy of it runs. */
+  copyInto(other: DueRegistry, { install_id, partition_id }: Pick<DueEntryOwner, "install_id" | "partition_id">): void {
+    const columns = ["install_id", "plugin_id", "partition_id", "entry_key", "due_at", "source", "registered_at", "repeat_json", "work", "held_until"];
+    const put = other.db.prepare(`INSERT OR REPLACE INTO due_entries (${columns.join(", ")}) VALUES (${sqlPlaceholders(columns.length)})`);
+    for (const row of this.db.prepare("SELECT * FROM due_entries WHERE install_id = ? AND partition_id = ?").all(install_id, partition_id) as Record<string, string | number | null>[]) put.run(...columns.map(column => row[column]!));
   }
 
   /** Registers (or changes) an entry that repeats, on its next time from now. Null when the rule has no time left: nothing stays under the key. */

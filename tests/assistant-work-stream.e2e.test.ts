@@ -52,7 +52,7 @@ test("PWA-134: pause at a model boundary, resume the same round and stop only th
     }); },
   });
   if (!browser) return;
-  const { command, sessionId, waitFor, evaluate, click } = browser;
+  const { waitFor, evaluate, click } = browser;
   const word = pageText("zh");
   const state = "document.querySelector('[data-assistant-work-state]')";
   const button = (kind: string) => '.assistant-summary [data-assistant-control="' + kind + '"]';

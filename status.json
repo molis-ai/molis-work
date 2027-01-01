@@ -1,6 +1,6 @@
 {
-  "revision": "5eb432a9b5b34abf9339426ceb06db555dd7c110",
-  "generatedAt": "2027-01-01T01:19:46Z",
+  "revision": "4b0b07ead31432532705e90bbb4767e28a20cb12",
+  "generatedAt": "2027-01-01T01:24:38Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9193,7 +9193,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5eb432a9b5b34abf9339426ceb06db555dd7c110/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/4b0b07ead31432532705e90bbb4767e28a20cb12/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10186,10 +10186,6 @@
       "title": "补齐工作台、插件和桌面端 21 组操作的等待、失败提示与重试"
     },
     {
-      "number": 4929,
-      "title": "项目首页切走后存完最后一次编辑，回来时读到最新内容"
-    },
-    {
       "number": 4930,
       "title": "首次设置和首页直接从可见列表数项目，省去第二次遍历项目库"
     },
@@ -10228,6 +10224,10 @@
     {
       "number": 4939,
       "title": "四个页面测试共用解析与选择逻辑，核实收件箱处理的是前 20 条"
+    },
+    {
+      "number": 4940,
+      "title": "建项目时取消整组聊天记录后，能单独勾回想交给助理的那份"
     }
   ]
 }

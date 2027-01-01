@@ -356,7 +356,7 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
     if (settled && running.active) announceChange(running, manifest.plugin_uuid, settled.target);
     return { ok: true, output, invalidated: stale.slice(before), ...keptOf() };
   } catch (error) {
-    return { ...refused(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", error, owner, ownRefusal(error) && !(owner && space.refusedBeside(error.code)) ? { refused_by: "plugin" } : {}), invalidated: stale.slice(before) };
+    return { ...refused(error instanceof ActionError ? error.code : "action-failed", "common.error.internal", error, owner, ownRefusal(error) ? { refused_by: owner && space.refusedBeside(error.code) ? "beside" : "plugin" } : {}), invalidated: stale.slice(before) };
   } finally { running.page = undefined; }
 }
 

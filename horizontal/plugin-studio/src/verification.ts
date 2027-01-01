@@ -87,6 +87,9 @@ export function wrongWith(need: StudioRequirement, run: Exercise, actions: Actio
       const reads = kinds.endsWith(" reopen invoke"), turned = reads ? run.slice(0, -2) : run;
       if (turned.some(({ kind, refused }) => kind !== "invoke" || !refused)) return "Checked by refused: one or more invokes with refused and then, to show that nothing was kept, reopen and an invoke that reads. Put what they need in place beforehand";
       if (!turned.some(isOwn)) return "Test this draft, not only a plugin beside it";
+      // What its declared input stops never reaches the plugin's code; whatever that code refuses, it may have kept before.
+      const writes = turned.find(step => isOwn(step) && step.refused !== "actions.input_invalid" && does(actions, step.capability_id, "command"));
+      if (!reads && writes && actions.some(({ operation }) => operation === "query")) return `${writes.capability_id} can write, and may have kept what it then refused: after it reopen, then invoke a query of this draft with checks for exactly what was there before`;
       return wrongAction(need, turned) ?? (reads ? wrongRead(last, actions) : undefined);
     }
     case "table":
@@ -97,10 +100,13 @@ export function wrongWith(need: StudioRequirement, run: Exercise, actions: Actio
       if (kinds !== "click reopen invoke") return "Checked by page_saved: one click or press, reopen, then an invoke that reads, with nothing in between";
       if (!does(actions, named ?? first.capability_id, "command")) return "Name on the control the capability_id of the command the page calls to save";
       return wrongControl(need, first) ?? wrongRead(last, actions);
-    case "saved":
+    case "saved": {
       if (run.length < 3 || run.at(-2)!.kind !== "reopen" || run.some(({ kind }, at) => kind !== "invoke" && at !== run.length - 2)) return "Checked by saved: invoke the write, reopen, then an invoke that reads, with nothing after the reopening but that";
-      if (!run.slice(0, -2).some(step => isOwn(step) && does(actions, step.capability_id, "command") && (!named || step.capability_id === named))) return `Call ${named ?? "the command of this draft that writes"} before you reopen it`;
+      const writes = run.slice(0, -2).filter(step => isOwn(step) && does(actions, step.capability_id, "command")), other = named && writes.find(step => step.capability_id !== named);
+      if (!writes.some(step => !named || step.capability_id === named)) return `Call ${named ?? "the command of this draft that writes"} before you reopen it`;
+      if (other) return `This requirement is about ${named}, and what ${other.capability_id} writes could stand for what that one lost: leave it out, and put what the run needs in place beforehand`;
       return wrongRead(last, actions);
+    }
   }
 }
 const wrongControl = (need: StudioRequirement, { capability_id }: Step): string | undefined =>
@@ -153,9 +159,10 @@ export async function verify(need: StudioRequirement, run: Exercise, { own, sand
     let observation: Observation, problem: string | undefined;
     if (kind === "invoke") {
       const { ok, error, counts, mismatches } = await ask(step), called = { kind, capability_id, ...(plugin_uuid ? { plugin_uuid } : {}), completed: ok };
-      const said = error && `${error.code}${error.refused_by ? "" : ", which is no refusal of the plugin's own"}${error.fields?.length ? ` (${error.fields.map(({ path, rule }) => `${path} ${rule}`).join(", ")})` : ""}: ${error.stack ?? error.text}`;
+      const whose = error?.refused_by === "beside" ? ", a code that a plugin beside this draft refuses with as well, so that the draft may only have handed it on: it needs one of its own" : error?.refused_by ? "" : ", which is no refusal of the plugin's own";
+      const said = error && `${error.code}${whose}${error.fields?.length ? ` (${error.fields.map(({ path, rule }) => `${path} ${rule}`).join(", ")})` : ""}: ${error.stack ?? error.text}`;
       if (step.refused) {
-        const right = !ok && error?.refused_by !== undefined && error.code === step.refused;
+        const right = !ok && (error?.refused_by === "plugin" || error?.refused_by === "declaration") && error.code === step.refused;
         observation = { ...called, refused: step.refused, ...(error?.fields ? { fields: error.fields } : {}), ok: right };
         if (!right) problem = ok ? `${at} took what it was to refuse with ${step.refused}` : `${at} was to be refused with ${step.refused}, and was with ${said}`;
       } else {

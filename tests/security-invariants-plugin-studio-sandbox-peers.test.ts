@@ -582,16 +582,19 @@ test("114-2 QA checks the destination after a retry, even when the draft reports
   assert.equal(good.result, "passed", JSON.stringify(good.verification));
   const refusing = async (...run: object[]) => {
     const { requirements, problems } = await h.studio<StudioQaState & { problems?: StudioQaProblem[] }>("qa.record", { build_uuid, version: h.drafts.version(build_uuid), findings: [{ requirement_id: unknown!.requirement_id, result: "passed", evidence: "Tried", run }] }, true);
-    return { ...requirements[1]!, recorded: problems?.[0]?.recorded };
+    return { ...requirements[1]!, recorded: problems?.[0]?.recorded, problem: problems?.[0]?.problem };
   };
   const follow = (input: object, refused: string) => ({ kind: "invoke", capability_id: "weekly.follow", input, refused });
   // A plugin beside it that is named refuses in its own name as the draft does.
   const refuses = (name: string, refused: string) => ({ kind: "invoke", plugin_uuid: signIn.plugin_uuid, capability_id: "signin.add", input: { name }, refused });
+  // It has no query that could tell what it kept.
   const own = await refusing(follow({ who: "nobody" }, "weekly.unknown"), refuses("nobody", "signin.unknown"), refuses("", "actions.input_invalid"));
   assert.equal(own.result, "passed", JSON.stringify(own));
   assert.deepEqual(own.verification?.steps[2]?.fields, [{ path: "/name", rule: "minLength" }]);
   assert.equal((await refusing(refuses("nobody", "signin.unknown"))).recorded, false, "the draft itself was not tried");
-  assert.equal((await refusing(follow({ who: "nobody", hands_on: true }, "signin.unknown"))).result, "failed", "what it only hands on is no refusal of its own");
+  const handed = await refusing(follow({ who: "nobody", hands_on: true }, "signin.unknown"));
+  assert.equal(handed.result, "failed", "what it only hands on is no refusal of its own");
+  assert.match(handed.problem!, /a plugin beside this draft/u);
   await h.built("Weekly", draftCode(false), manifest, {}, draft);
   const dropped = await check();
   assert.equal(dropped.result, "failed");

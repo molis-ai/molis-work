@@ -681,7 +681,7 @@ test("114-2 QA the examples QA is given work as they are written", { timeout: 60
   const of = (kind: string, more: (example: typeof examples[number]) => boolean = () => true) => examples.find(example => example.kind === kind && more(example))!;
   const h = await checksBooks(t, [{ statement: "Lists", expected: "One book", via: "action" }, { statement: "Press", expected: "It says so", via: "page" }, { statement: "Keeps", expected: "One more", via: "saved" }, { statement: "Refuses", expected: "It is not taken", via: "refused" }]);
   await h.put("Middlemarch");
-  for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record([example.refused ? 3 : 0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
+  for (const example of examples.filter(({ kind }) => kind === "invoke")) { const [answer] = await h.record(example.refused ? [3, [example, of("reopen"), counts(1)]] : [0, [example]]); assert.equal(answer!.result, "passed", `${JSON.stringify(example)} ${answer!.problem}`); }
   assert.ok(of("invoke", ({ refused }) => refused !== undefined) && of("invoke", ({ checks }) => checks !== undefined) && of("tables") && of("layout"));
   assert.equal((await h.record([2, [adds({ title: "Emma" }), of("reopen"), counts(2)]]))[0]!.result, "passed");
   for (const example of examples.filter(({ kind }) => kind === "click")) assert.equal((await h.record([1, [example]]))[0]!.result, "passed");

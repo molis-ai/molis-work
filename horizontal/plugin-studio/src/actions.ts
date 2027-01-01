@@ -52,8 +52,8 @@ export interface StudioSandboxProblem {
   readonly stack?: string;
   /** What exactly, for the team: names out of the plugin's own code. */
   readonly detail?: string;
-  /** Who turned a call down: the plugin whose action it is, under a code of its own, or what that action declares it takes (`declaration`; `fields`: what did not fit which rule). Absent for whatever else went wrong. */
-  readonly refused_by?: "plugin" | "declaration";
+  /** Who turned a call down: the plugin whose action it is, under a code of its own, or what that action declares it takes (`declaration`; `fields`: what did not fit which rule). `beside`: under a code that a plugin beside the draft refused with too, which the draft may only have handed on. Absent for whatever else went wrong. */
+  readonly refused_by?: "plugin" | "declaration" | "beside";
   readonly fields?: readonly { readonly path: string; readonly rule: string }[];
 }
 
@@ -209,7 +209,7 @@ const warning = {
   }],
 } as const;
 const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, stack: { type: "string" }, detail: { type: "string" },
-  refused_by: { enum: ["plugin", "declaration"] }, fields: { type: "array", items: { type: "object", properties: { path: { type: "string" }, rule: { type: "string" } }, required: ["path", "rule"] } } }, required: ["code", "text"] } as const;
+  refused_by: { enum: ["plugin", "declaration", "beside"] }, fields: { type: "array", items: { type: "object", properties: { path: { type: "string" }, rule: { type: "string" } }, required: ["path", "rule"] } } }, required: ["code", "text"] } as const;
 const kept = { type: "array", items: { type: "object", properties: { kind: { enum: ["send", "notice", "due"] }, plugin_uuid: { type: "string" }, capability_id: { type: "string" }, input: {}, title: { type: "string" }, body: { type: "string" }, entry_key: { type: "string" }, due_at: { type: "string" } }, required: ["kind", "plugin_uuid"] } } as const;
 const imported = { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" } }, required: ["sheet", "given", "kept"] } as const;
 const qaPageOutput = { type: "object", properties: { page: { type: "string" }, kept, problem: { type: "string" } }, required: ["page"] } as const;

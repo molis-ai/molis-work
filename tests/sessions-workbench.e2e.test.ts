@@ -707,6 +707,50 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await waitFor("document.querySelector('[data-control=resend]')");
 });
 
+test("showing and closing a handoff source already on screen keeps the earlier page on its way", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  // Use a position from the actual transcript. Only the suggested handoff note comes from the fixture.
+  await evaluate(`(() => {
+    const fetchPage = window.fetch.bind(window);
+    let end;
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init), path = new URL(request.url).pathname;
+      if (path.endsWith('/api/sessions/handoff/prepare'))
+        return Response.json({ task: 'Check contrast', items: [{ text: 'Latest change', position: end.position }] });
+      if (!path.endsWith('/api/sessions/history')) return fetchPage(request);
+      const earlier = (await request.clone().json()).from?.before;
+      const reply = await fetchPage(request);
+      if (earlier) await new Promise(resolve => { window.releaseEarlier = resolve; });
+      else end = (await reply.clone().json()).entries.at(-1);
+      return reply;
+    };
+    document.querySelector('[data-session-key]').click();
+  })()`);
+  await waitFor("document.querySelector('[data-detail-load-earlier]')?.checkVisibility() && document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  const source = `document.querySelector('[data-handoff="source:0"]')`;
+  await waitFor(`${source}?.checkVisibility()`);
+  assert.equal(await evaluate("document.querySelector('.mw-transcript').textContent.includes('预算复核')"), false);
+  await evaluate("document.querySelector('[data-detail-load-earlier]').click()");
+  await waitFor("typeof window.releaseEarlier === 'function'");
+  await evaluate(`${source}.click()`);
+  await waitFor("document.querySelector('.sessions-handoff-quote')?.textContent.includes('Updated contrast')");
+  await evaluate(`${source}.click()`);
+  assert.equal(await evaluate("!!document.querySelector('.sessions-handoff-quote')"), false);
+  await evaluate("window.releaseEarlier()");
+  await waitFor("document.querySelector('.mw-transcript')?.textContent.includes('预算复核')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-detail-load-earlier]').length"), 0);
+  assert.equal(await evaluate("document.querySelector('.mw-transcript').textContent.includes('Updated contrast')"), true);
+});
+
 for (const parallel of [false, true]) test(parallel ? "a stalled handoff returns to the original project and keeps only the chosen notes" :
   "a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { withTools: true });

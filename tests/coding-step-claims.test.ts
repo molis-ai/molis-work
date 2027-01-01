@@ -150,7 +150,8 @@ test("a person takes a step on, records its result, adds a step for themselves a
   const b = await bench(t, (_side, body, turn) => {
     const messages = JSON.stringify(body.messages);
     // The round's own request comes first; the ending review that follows also quotes the person's words, and is not the round.
-    if (JSON.stringify(body.messages).includes("现在每一步谁在负责")) { later ||= JSON.stringify(body.messages); return response("step-1 用户已完成，step-2 在本会话，插入的一步由用户处理。"); }
+    if (messages.includes("介绍一下目录")) return response("项目代码在根目录。");
+    if (messages.includes("现在每一步谁在负责")) { later ||= messages; return response("step-1 用户已完成，step-2 在本会话，插入的一步由用户处理。"); }
     if (turn === 1) { ({ board, prefix } = placeIn(JSON.stringify(body.system))); return response("", { name: "board-read", input: { board } }); }
     // The round only talks and takes no step up, so it stops for want of progress, leaving the graph as it was for the person.
     return response(messages.includes("board at version") ? "先停在这里，等用户安排。" : "…");
@@ -202,5 +203,16 @@ test("a person takes a step on, records its result, adds a step for themselves a
     // A question asked after the plan does not close it: the person can still take a step on.
     await amend({ kind: "assign", node: "plan-1.step-2", to: "me" });
     assert.equal(view.nodes.find(node => node.id === "step-2")!.owner?.kind, "person");
+    await amend({ kind: "resolve", node: "plan-1.step-2", state: "failed", note: "b 暂时改不了" });
+    await amend({ kind: "skip", node: "plan-1.step-2", reason: "先测其余部分" });
+    await amend({ kind: "assign", node: "plan-1.step-3", to: "me" });
+    await amend({ kind: "resolve", node: "plan-1.step-3", state: "succeeded" });
+    await amend({ kind: "resolve", node: own, state: "succeeded" });
+    const skipped = view.nodes.find(node => node.id === "step-2")!;
+    assert.deepEqual([skipped.state, skipped.skipped, view.terminal], ["failed", true, true]);
+    const unfinished = () => b.prompts.uses("system:agent-host/plan.unfinished").length;
+    assert.equal(unfinished(), 1);
+    assert.equal((await b.settle((await b.startPlain("介绍一下目录")).ref)).phase, "completed");
+    assert.equal(unfinished(), 1, "the next question must not reopen a plan the person already finished");
   } finally { await b.close(); }
 });

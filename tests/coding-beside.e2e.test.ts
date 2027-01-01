@@ -252,6 +252,8 @@ test("115-5: where both would change one file the person says which way, over th
   const left = await c.half(0, 2), right = await c.half(1, 2), asked = `document.querySelector("[data-coding-overlap]")`, choices = `[...${asked}.querySelectorAll("[data-coding-overlap-choice]")].map(node => node.dataset.codingOverlapChoice)`;
   await right.waitFor(`document.querySelector("[data-coding-fork-origin]")?.checkVisibility()`, 20_000);
   await c.receiver(words("coding.session.new-fork"));
+  const ownButton = 'document.querySelector("[data-coding-fork-folder=own]")';
+  await right.waitFor(`${ownButton}?.checkVisibility()`, 20_000);
   await c.say(`把 ${file} ${DROPDOWN}`);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
@@ -275,6 +277,18 @@ test("115-5: where both would change one file the person says which way, over th
   await right.waitFor(`document.querySelectorAll("[data-coding-turns] > [data-run] [data-kind=assistant]").length >= 2`, 40_000);
   assert.equal(await right.evaluate(`${asked}.hidden`), true);
 
+  // A branch of this branch shares its worktree. A clean project root cannot supply that tree's uncommitted work.
+  const trees = await c.home.call<{ worktrees: { canonical_path: string }[] }>(c.project, `/api/plugins/${CODING_PLUGIN_ID}/workspaces/${c.home.workspaceId}/worktrees`);
+  const tree = trees.body.worktrees[0]!.canonical_path;
+  await writeFile(join(tree, file), "export const sessions = [2];\n");
+  await c.page.viewport(2160, 900);
+  await right.click("[data-coding-fork]");
+  const nested = await c.half(2, 3);
+  await nested.waitFor(`document.querySelector("[data-coding-fork-origin]")?.textContent.includes(${JSON.stringify(words("coding.fork.same-folder"))})`, 20_000);
+  await nested.waitFor(`document.querySelector("[data-coding-workspace-label]")?.title === ${JSON.stringify(tree)}`, 20_000);
+  assert.equal(await nested.evaluate(`Boolean(${ownButton})`), false, "a nested branch cannot split the project root instead of its shared worktree");
+  await c.shot("fork-shared-worktree");
+
   await right.click("[data-coding-fork-folder=back]");
   await right.waitFor(`${origin}.includes(${JSON.stringify(words("coding.fork.same-folder"))})`, 20_000);
   // A change nobody committed would not come along: that way out is not offered, and the words can be taken back.
@@ -282,6 +296,17 @@ test("115-5: where both would change one file the person says which way, over th
   await c.say(`再把 ${file} 理一理`);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["wait", "parallel", "cancel"]);
+  assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "the origin no longer offers a folder either");
   await right.click("[data-coding-overlap-choice=cancel]");
   await right.waitFor(`${asked}.hidden && document.querySelector("[data-coding-status]").textContent.includes(${JSON.stringify(words("coding.overlap.not-sent"))})`, 10_000);
+  assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "taking back the send leaves the dirty branch unavailable");
+  await exec("git", ["commit", "-am", "save changes"], { cwd: c.home.directory });
+  await c.say(`再检查 ${file}`);
+  await right.waitFor(`${asked}.checkVisibility()`, 30_000);
+  assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
+  assert.equal(await right.evaluate(`Boolean(${ownButton})`), false, "only the overlap question can offer a folder during a send");
+  await right.click("[data-coding-overlap-choice=cancel]");
+  await right.waitFor(`${asked}.hidden && ${ownButton}?.checkVisibility()`, 20_000);
+  assert.equal(await right.evaluate(`${ownButton}?.checkVisibility()`), true);
+  await c.shot("fork-clean-again");
 });

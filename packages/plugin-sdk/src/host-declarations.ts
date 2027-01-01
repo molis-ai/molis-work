@@ -1,4 +1,5 @@
-import { isNonBlankText, isRecord, canonicalJsonText } from "./json-value.js";
+import { isRecord, recordItems } from "@molis-ai/molis-work-contracts/platform/json";
+import { isNonBlankText, canonicalJsonText } from "./json-value.js";
 import { intakeMaterial, isArtifactCompareAction, isArtifactPinAction, isArtifactPreviewAction, type ActionIntake, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -33,7 +34,7 @@ const ROLES: Readonly<Record<Role, { label: string; operation: "query" | "comman
  * answered, not thrown.
  */
 export function artifactDeclarationProblems(manifest: Pick<PluginManifest, "artifacts" | "actions">): string[] {
-  const produced = records(manifest.artifacts?.produces), consumed = records(manifest.artifacts?.consumes);
+  const produced = recordItems(manifest.artifacts?.produces), consumed = recordItems(manifest.artifacts?.consumes);
   const actions = declaredActions(manifest.actions);
   return [...produced.flatMap(type => producedTypeProblems(type, actions)), ...linkProblems(manifest.artifacts?.links),
     ...[...produced, ...consumed].flatMap(type => (["continue", "file"] as const).filter(field => type[field] !== undefined)
@@ -119,7 +120,7 @@ function roleProblems(type: Part, role: Role, actions: ReadonlyMap<string, Part>
 /** This Manifest's own actions by capability ID, skipping malformed entries. */
 export function declaredActions(actions: unknown): ReadonlyMap<string, Part> {
   const declared = new Map<string, Part>();
-  for (const definition of records(actions)) {
+  for (const definition of recordItems(actions)) {
     const reference = referenceOf(definition);
     if (reference !== null && isRecord(definition.action)) declared.set(reference, definition);
   }
@@ -134,10 +135,6 @@ function referenceOf(value: unknown): string | null {
 
 function keyOf(type: Part): string {
   return `${String(type.artifact_type_id)}@${String(type.schema_version)}`;
-}
-
-function records(value: unknown): Part[] {
-  return Array.isArray(value) ? value.filter(isRecord) : [];
 }
 
 // The shape of a Manifest's `attention` (PG-087, S9-0b): the kinds of subject the plugin's own objects are, which is what lets it add

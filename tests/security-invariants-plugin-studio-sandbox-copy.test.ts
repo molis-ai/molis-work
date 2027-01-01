@@ -121,8 +121,8 @@ test("S-studio-sandbox-contained: a name in an answer that no Manifest declares 
 });
 
 test("S-studio-sandbox-contained: what runs on a copy has a process of its own, apart from the team's sandbox and the plugins at work, which ends with the last copy", { timeout: 120_000 }, async t => {
-  // The plugins of one process share its descriptors, so one that holds what the person wrote could hand it to another through them. A process is
-  // told by when it began, on the clock all of them share: on Linux each sandbox counts its process ids from the start.
+  // Plugins of one process are not fully separated (S-extension-host-isolation, known gap ④), so what the person wrote is in one of its own. A
+  // process is told by when it began, on the clock all of them share: on Linux each sandbox counts its process ids from the start.
   const where = { actions: [declaredAction("money.where", { query: true, permissions: ["money:read"] })], more: `{ capability_id: "money.where", handle() { return { began: Number(process.hrtime.bigint()) / 1e6 - process.uptime() * 1e3 }; } },` };
   const h = await using(t, where), { build_uuid, plugin_uuid } = h.draft, one = (a: { began: number }, b: { began: number }) => Math.abs(a.began - b.began) < 5;
   const started = () => { const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }); assert.equal(ps.status, 0, ps.stderr); return ps.stdout.trim().split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(([pid, parent]) => parent === process.pid && pid !== ps.pid).map(([pid]) => pid!); };

@@ -14,7 +14,7 @@ import { connectorAssistantModel, modelMaterial, takingUpSteps, toolField, until
 const SOURCE = "Quarterly inventory: 17 blue notebooks remain.";
 const TITLE = "Inventory from the connected source";
 const SETUP_TITLE = "Unfinished connector setups in this session (current state)";
-type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; status: string }> };
+type SetupSnapshot = { requests: Array<{ authorization_id: string; status: string }> };
 // A separate process serves the actual MCP resource and records every read outside the Assistant.
 const RESOURCE_SERVER = `import {createInterface} from 'node:readline';
 import {appendFileSync} from 'node:fs';
@@ -43,10 +43,9 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     const call = (name: string, capability_id: string, provider_id: string, input: unknown) => ({ name, input: { capability_id, provider_id, input } });
     const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
     const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE });
-    // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
+    // The wait is preceded by a board-open: the first round adds the step.
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
-    if (scenario === "read-only") steps.push([6, { name: "board-open", input: { node: "setup" } }]);
-    const firstReadTurn = scenario === "read-only" ? 8 : 5;
+    const firstReadTurn = scenario === "read-only" ? 7 : 5;
     const catalogCursors = new Set<string>();
     const reply = (body: Record<string, unknown>, turn: number) => {
       if (turn === 1) return { name: "find-capabilities", input: { page_size: 1 } };
@@ -55,14 +54,14 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       if (turn === 4) return "等待本人填写来源凭据。";
       if (scenario === "read-only" && turn < firstReadTurn) {
         if (turn === 5) {
-          // ASC-34: withdrawn wait and current setup status are facts in the new request, not inferred from old replies.
+          // ASC-34: the wait that stands and the current setup status are facts in the new request, not inferred from old replies.
           const snapshot = modelMaterial(body.messages, SETUP_TITLE) as SetupSnapshot;
-          assert.equal(snapshot.previous_wait_withdrawn, true);
+          const { waiting } = modelMaterial(body.messages, "What this conversation waits for") as { waiting: Array<{ for: string }> };
+          assert.deepEqual(waiting.map(one => one.for), ["等待库存来源接入"]);
           assert.deepEqual(snapshot.requests.map(request => [request.authorization_id, request.status]), [[authorization, "prepared"]]);
           return call("read-capability", "connectors.authorization.read", "system.connectors", { authorization_id: authorization });
         }
-        if (turn === 6) return wait();
-        return "按最新要求继续等待，接好后只读取。";
+        return "继续等待，接好后只读取。";
       }
       // ASC-34: the continuation reads under the person's latest wording. A plain reply that only promises a read carries no
       // structured write-claim signal and is not reviewed or held (D-61 / D18), so the round reads straight away here.
@@ -177,7 +176,7 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   const snapshot = modelMaterial(model.requests.at(-1)?.messages, SETUP_TITLE) as SetupSnapshot;
   assert.deepEqual(snapshot.requests.map(row => row.authorization_id), [own.authorization_id]);
   assert.equal(snapshot.requests[0]?.status, "prepared");
-  assert.equal(snapshot.previous_wait_withdrawn, false, "a prior normal completion did not register a wait");
+  assert.equal(modelMaterial(model.requests.at(-1)?.messages, "What this conversation waits for"), undefined, "a prior normal completion did not register a wait");
   const capabilities = prefix + "/api/assistant/capabilities";
   const { capabilities: available } = await home.web.get<{ capabilities: { capability_id: string; expected: string }[] }>(capabilities);
   const expected = available.find(row => row.capability_id === "connectors.authorization.read")?.expected;

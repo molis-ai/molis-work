@@ -6,7 +6,7 @@ import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_DECIMAL, PRESENTATION_FORM_KINDS
   type PresentationBlockInput, type PresentationBlockLook, type PresentationBlockSeries, type PresentationBlockValue, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isRecord } from "./json-value.js";
+import { isPositiveSafeInteger, isRecord } from "./json-value.js";
 import { isCalendarDate } from "./local-date.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 import { say } from "#ui-text";
@@ -29,9 +29,6 @@ function closed(value: unknown, part: string, keys: readonly string[]): Record<s
 }
 function text(value: unknown, part: string): asserts value is string {
   if (typeof value !== "string" || value.length === 0) throw refused(part);
-}
-function positive(value: unknown, part: string): void {
-  if (!Number.isSafeInteger(value) || (value as number) < 1) throw refused(part);
 }
 function version(value: unknown): string {
   const reference = closed(value, "pin.version", ["version_uuid"]);
@@ -75,7 +72,7 @@ function range(value: unknown): void {
   const selected = closed(value, "range", ["anchor", "line", "length", "page"]);
   if (Object.keys(selected).length === 0) throw refused("range");
   if (selected.anchor !== undefined) text(selected.anchor, "range.anchor");
-  for (const key of ["line", "length", "page"]) if (selected[key] !== undefined) positive(selected[key], `range.${key}`);
+  for (const key of ["line", "length", "page"]) if (selected[key] !== undefined && !isPositiveSafeInteger(selected[key])) throw refused(`range.${key}`);
 }
 
 /**
@@ -253,7 +250,7 @@ function blockShapeProblems(gives: PresentationBlockGives, answer: unknown): str
   const { choices, choice, rest } = answer;
   const base = [...wrong("as_of", isMoment(answer.as_of)), ...wrong("choice", optional(choice, isName)),
     ...(choices === undefined ? [] : [...wrong("choices", Array.isArray(choices) && choices.length > 1), ...list("choices", choices, PRESENTATION_BLOCK_MAX_CHOICES, item => isRecord(item) && isName(item.id) && isWord(item.label))]),
-    ...wrong("rest", optional(rest, value => Number.isSafeInteger(value) && Number(value) > 0)), ...wrong("unit", optional(answer.unit, isWord))];
+    ...wrong("rest", optional(rest, isPositiveSafeInteger)), ...wrong("unit", optional(answer.unit, isWord))];
   if (gives === "value") {
     const { value, max, previous } = answer;
     const exact = isRecord(value) && Object.keys(value).length === 1 && typeof value.decimal === "string"

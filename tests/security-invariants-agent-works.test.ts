@@ -22,7 +22,7 @@ import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { cameOf } from "@molis-ai/molis-work-service-agent-host";
 import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { finishSteps } from "./fixtures/board-report.js";
+import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -505,9 +505,9 @@ test("S-agent-works what the person says in a conversation that waits does not f
 });
 
 test("S-agent-works a round of the person's that takes up what the work waited for is what the work goes on with, and is done as; stopped, the work leaves that round alone", { timeout: 180_000 }, async t => {
-  const theirs = held(), own: Reply[] = [], waiting = (): Reply[] => [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export."];
+  const theirs = held(), own: Reply[] = [], waiting = (end: string): Reply[] => [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: `export-${end}` } }], reason: "The export" } }), () => "Waiting for the export."];
   own.push(...park("kept"), ends(own, theirs.words), ...park("stopped"), ends(own, theirs.words));
-  const w = await world(t, { own, assistant: [...waiting(), theirs.reply, ...waiting(), theirs.reply] }), start = w.adapter.start.bind(w.adapter);
+  const w = await world(t, { own, assistant: [...waiting("kept"), theirs.reply, ...waiting("stopped"), theirs.reply] }), start = w.adapter.start.bind(w.adapter);
   t.after(() => theirs.release());
   // The Host's own start of the next round is on its way as the person says something: theirs is first, and takes up what came back.
   let asked = 0, go = Promise.withResolvers<void>();
@@ -516,9 +516,10 @@ test("S-agent-works a round of the person's that takes up what the work waited f
   for (const where of ["own", "assistant"] as const) for (const end of ["kept", "stopped"] as const) {
     const id = await w.start(where, { request_id: `${where}-${end}` }), { open } = await w.read(id), session = await w.session(where, open);
     await until("it to wait", async () => { await w.approveAll(); return (await w.rounds(session))[0]!.ended_at; });
-    if (where === "own") { const had = asked; await writeFile(join(w.folder, end), ""); await until("the Host to go on", () => asked > had); }
+    const had = asked;
+    await writeFile(join(w.folder, where === "own" ? end : `export-${end}`), "");
+    await until("the Host to go on", () => asked > had);
     const before = w.seen[where].length;
-    // The Assistant lets go of what it waited for itself as the person says something new.
     await say(w, open!, "Go on without it.");
     await until("the person's round to work", () => w.seen[where].length > before);
     go.resolve(); go = Promise.withResolvers();
@@ -863,7 +864,13 @@ test("S-agent-works each question and each end is told once, by whoever said so:
 
 const external = (file: string): Reply[] => [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: file } }], reason: "The export" } }), () => "Waiting for the export."];
 test("S-agent-works work its plugin stopped while it waited is not told as done, in any of the three places; what the person has waiting there of their own goes on", { timeout: 240_000 }, async t => {
-  const w = await world(t, { own: [...park("gate"), () => "Done."], shop: park("gate"), assistant: [...external("ready.txt"), ...["after", "meanwhile"].flatMap(when => [...external("first.txt"), ...external(`${when}.txt`), () => "Yours came."])] });
+  const assistant: Reply[] = [...external("ready.txt"), ...external("first.txt")];
+  // Beside a wait that still stands, theirs hangs on a step of its own; once the work was stopped, on the one the work had.
+  const board = (said: string) => /Conversation board: ([\w-]+)/u.exec(said)![1]!;
+  assistant.push(said => ({ name: "board-plan", input: { board: board(said), nodes: [{ id: "theirs", title: "Theirs" }] } }), () => ({ name: "board-open", input: { node: "theirs" } }), ...external("after.txt"),
+    said => ({ name: "board-read", input: { board: board(said) } }), said => boardReport(said, "theirs", "succeeded", "It is there."), () => "Yours came.");
+  assistant.push(...external("first.txt"), ...external("meanwhile.txt"), () => "Yours came.");
+  const w = await world(t, { own: [...park("gate"), () => "Done."], shop: park("gate"), assistant });
   const list = () => w.web.get(`/projects/${w.project.project_id}/api/assistant/works`), waiting = async (where: Place, request_id: string) => {
     const id = await w.start(where, { request_id }), { open } = await w.read(id), session = await w.session(where, open);
     await until(`${where} to wait`, async () => { await w.approveAll(); await list(); return (await w.rounds(session))[0]!.ended_at; });
@@ -1171,7 +1178,9 @@ test("S-agent-works S-memory-spaces a plugin's work is given of the person's mem
 test("S-agent-works S-memory-spaces in the Assistant, what the person says while the work is open is answered to its plugin and given no more than that; what they go on with afterwards is theirs, and the plugin reads nothing of it", { timeout: 180_000 }, async t => {
   const w = await world(t), close = await remembers(w), offered: string[][] = [];
   const round = async (open: PluginAgentWork["open"], nth: number) => { const session = await w.session("assistant", open); return until("the round to be done", async () => { const one = (await w.rounds(session))[nth]; return one?.phase === "completed" ? one : undefined; }); };
-  w.script.assistant = [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", ...looksUp(offered), ...looksUp(offered), ...looksUp(offered)];
+  // Told to go on without it, the round lets go of what it waited for before anything else: the work is over with this round.
+  const letsGo: Reply = said => ({ name: "change-reversible", input: { capability_id: "assistant.waits.withdraw", provider_id: "system.assistant.rules", input: { wait_id: /wait_id\\*":\\*"([^"\\]+)/u.exec(said)![1]! } } });
+  w.script.assistant = [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", letsGo, ...looksUp(offered), ...looksUp(offered), ...looksUp(offered)];
   const id = await w.start("assistant"), { open } = await w.read(id);
   await round(open, 0);
   await say(w, open!, "Go on without it.");

@@ -41,7 +41,15 @@ export function keepExcerpts(db: Db, messageId: string, excerpts: readonly ImExc
 }
 
 /** As everyone in the room reads them: only the sender's own assistant is named, never that an object is behind the words. */
-export function readExcerpts(db: Db, messageId: string): { excerpts?: ImExcerpt[] } {
-  const rows = db.prepare<unknown[], { text: string; source: ImExcerptSource["kind"] }>("SELECT text,source FROM im_message_excerpts WHERE message_id=? ORDER BY position").all(messageId);
-  return rows.length ? { excerpts: rows.map(({ text, source }) => ({ text, ...(source === "assistant" ? { source } : {}) })) } : {};
+export function readExcerpts(db: Db, ids: readonly string[]) {
+  const rows = db.prepare<[string], { message_id: string; text: string; source: ImExcerptSource["kind"] }>(
+    "SELECT message_id,text,source FROM im_message_excerpts WHERE message_id IN (SELECT value FROM json_each(?)) ORDER BY message_id,position",
+  ).all(JSON.stringify(ids));
+  const byMessage = new Map<string, ImExcerpt[]>();
+  for (const { message_id, text, source } of rows) {
+    const entries = byMessage.get(message_id) ?? [];
+    entries.push({ text, ...(source === "assistant" ? { source } : {}) });
+    byMessage.set(message_id, entries);
+  }
+  return (id: string): { excerpts?: ImExcerpt[] } => byMessage.has(id) ? { excerpts: byMessage.get(id)! } : {};
 }

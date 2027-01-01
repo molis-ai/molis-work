@@ -105,6 +105,7 @@ const BROWSER_BUNDLES = [
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/settings/" + entry + ".ts"],
     format: "esm",
+    legalComments: "none",
     outfile: "dist/settings-" + name + "-client.js",
   })),
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/loader.ts"], outfile: "dist/settings-loader.js" },

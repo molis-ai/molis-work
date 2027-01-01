@@ -97,10 +97,18 @@ function checkOf(provider: ModelProviderRecord, check: ConnectorCheckObservation
 }
 
 /** Health with each provider's last check, read in one pass over the connections and their checks. */
-export function withModelChecks(home: string | undefined, providers: readonly ModelProviderRecord[], health: readonly ModelProviderHealth[]): ModelProviderHealth[] {
+export function withModelChecks(
+  home: string | undefined,
+  providers: readonly ModelProviderRecord[],
+  health: readonly ModelProviderHealth[],
+  preloaded?: {
+    readonly connections: readonly { readonly connection_id: string; readonly credential_ref: string | null; readonly updated_at: string }[];
+    readonly checks: ReadonlyMap<string, ConnectorCheckObservation | undefined>;
+  },
+): ModelProviderHealth[] {
   if (!home || providers.length === 0) return [...health];
-  const connections = withConnectorConnections(home, store => store.list("model-api"), true) ?? [];
-  const checks = withConnectorObservations(home, store => new Map(connections.map(row => [row.connection_id, store.read(row.connection_id).check])), true) ?? new Map();
+  const connections = preloaded?.connections ?? (withConnectorConnections(home, store => store.list("model-api"), true) ?? []);
+  const checks = preloaded?.checks ?? (withConnectorObservations(home, store => new Map(connections.map(row => [row.connection_id, store.read(row.connection_id).check])), true) ?? new Map());
   return health.map(entry => {
     const provider = providers.find(one => one.provider_id === entry.provider_id);
     const connection = provider && connections.find(row => row.credential_ref === provider.credential_ref);

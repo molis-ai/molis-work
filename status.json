@@ -1,6 +1,6 @@
 {
-  "revision": "e1b7bf7047bc01b258400b92549fca73a4947e9a",
-  "generatedAt": "2027-01-01T01:06:37Z",
+  "revision": "879eeb4962cbcf620f3412661a52dcf4bed1cc8f",
+  "generatedAt": "2027-01-01T01:13:25Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9193,7 +9193,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e1b7bf7047bc01b258400b92549fca73a4947e9a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/879eeb4962cbcf620f3412661a52dcf4bed1cc8f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10182,10 +10182,6 @@
       "title": "插件的操作默认向助理开放，只给本人用才要写明（决定 153）"
     },
     {
-      "number": 4907,
-      "title": "清单里写修改理由时，按 Esc 取消输入法候选并保留原文"
-    },
-    {
       "number": 4911,
       "title": "补齐工作台、插件和桌面端 21 组操作的等待、失败提示与重试"
     },
@@ -10228,6 +10224,10 @@
     {
       "number": 4937,
       "title": "订阅按你写的条件收集消息，去掉额外的关注价值判断"
+    },
+    {
+      "number": 4938,
+      "title": "页面离开时结束不再需要的请求，复用现有取消处理"
     }
   ]
 }

@@ -127,7 +127,7 @@ test("P2-5 C-05: drawFlow renders presentation.link as <a href> only for interna
 
 class WorkflowsElement extends MiniElement {
   override set innerHTML(html: string) {
-    this.replaceChildren(...parseMiniHtml<MiniElement>(html, tag => new WorkflowsElement(tag)));
+    this.replaceChildren(...parseMiniHtml(html, tag => new WorkflowsElement(tag)).childNodes);
   }
   override append(...nodes: Array<MiniElement | string>) {
     super.append(...nodes.map(node => {

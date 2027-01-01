@@ -338,7 +338,7 @@ class InboxDomNode {
 }
 
 function parseInboxHtml(html: string, owner: InboxDomNode["ownerDocument"]) {
-  return parseMiniHtml(html, tag => new InboxDomNode(tag, owner));
+  return parseMiniHtml(html, tag => new InboxDomNode(tag, owner)).childNodes;
 }
 
 test("Inbox keeps a press on an unchanged history row through a full stage read", async t => {

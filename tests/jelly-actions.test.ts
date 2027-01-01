@@ -1460,7 +1460,8 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   await waitIdle();
   assert.equal(noteSaves.at(-1)?.body, "日程备注");
   assert.equal(noteSaves.at(-1)?.day, undefined, "a calendar body edit cannot override the date");
-  assert.equal(notes[0]!.day, today);
+  const daily = notes[0]!;
+  assert.equal(daily.day, today);
   await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
   await waitIdle();
   assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);
@@ -1471,7 +1472,6 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(dayArea.selectionCalls, 0);
 
   // The note moved while today's editor was still open. Save to it, then show today's empty page.
-  const daily = notes[0]!;
   daily.day = null;
   daily.revision++;
   dayArea.setUserValue("带上展板");

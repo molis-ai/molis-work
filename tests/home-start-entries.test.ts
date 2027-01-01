@@ -38,7 +38,7 @@ async function menu(t: TestContext, locale = "en") {
     Object.defineProperty(globalThis, key, { configurable: true, value });
     t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else Reflect.deleteProperty(globalThis, key); });
   }
-  const root = new Element(), calls: HomeControl[] = [], reads: (boolean | undefined)[] = [], messages: { text: string; action?: Action }[] = [], opened: unknown[] = [];
+  const root = new Element(), calls: HomeControl[] = [], reads: (boolean | undefined)[] = [], messages: { text: unknown; action?: Action }[] = [], opened: unknown[] = [];
   const host = {
     tab: 1, first: async (): Promise<unknown> => created, next: async (): Promise<unknown> => stage,
   };

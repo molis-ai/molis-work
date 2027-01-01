@@ -16,7 +16,7 @@ const pull: PullSummary = {
 const file = { path: "src/order.ts", change: "modified", additions: 3, deletions: 2 };
 const check = { id: "k1", name: "checkout", state: "failed" as const };
 const detail: PullDetail = {
-  ...pull, viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [file], rules: [],
+  ...pull, viewer: "linwan", body: "", hidden: [], labels: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [file], rules: [],
   reviewers: [], commits_total: 1, commits: [{ sha: pull.head_sha, title: "one", at: stamp, signature: "none" }], checks_total: 1,
   check_rows: [{ ...check, kind: "run", required: true, seconds: 72, url: null, note: null, job_id: 9001 }],
   deployments: [], merge_methods: ["squash"], read_at: stamp,
@@ -55,9 +55,11 @@ for (const part of ["sends", "detail", "discussion", "check", "file", "complete"
     if (part !== "complete") page.blocked.add(path);
     page.q("[data-pull-do=open]").click();
     await setImmediate();
-    if (part === "file" || part === "complete") {
-      page.q("[data-pull-do=item][data-value=files]").click();
-      page.q("[data-pull-do=file]").click();
+    const files = part === "file" || part === "complete";
+    const openChecks = () => page.q("[data-pull-do=item][data-value=checks]").click();
+    if (part === "check" || files) {
+      openChecks();
+      if (files) page.q("[data-pull-do=changes]").click();
       await setImmediate();
     }
     if (part !== "complete") assert.ok(page.pending.has(path));
@@ -74,9 +76,15 @@ for (const part of ["sends", "detail", "discussion", "check", "file", "complete"
       for (const one of ["sends", "detail", "discussion", "check", "file"]) assert.equal(page.count("GET /git/pulls/" + one), 1, one);
     }
     assert.equal(section.checkVisibility(), true);
+    if (files) {
+      assert.ok(section.textContent.includes(pageText("zh", "git")("git.pulls.no-patch")));
+      page.q("[data-pull-do=overview]").click();
+    } else if (part !== "check") {
+      openChecks();
+      await setImmediate();
+    }
     assert.ok(section.textContent.includes("Test opening hours"), section.textContent);
-    if (part === "file" || part === "complete") assert.ok(section.textContent.includes(pageText("zh", "git")("git.pulls.no-patch")));
-    page.q("[data-pull-do=item][data-value=talk]").click();
+    page.q("[data-pull-do=activity]").click();
     assert.ok(section.textContent.includes("Closed by then."), section.textContent);
     assert.ok(page.requests.every(key => key.startsWith("GET ")), page.requests.join(", "));
   });

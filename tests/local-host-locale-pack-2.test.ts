@@ -92,6 +92,7 @@ test("PR-21 sendMethodNotAllowed sets Allow header and returns localized common.
 });
 
 test("PR-21 platform sync collections localize all 17 titles across zh/en/ja", () => {
+  installHostUiText();
   assert.equal(PLATFORM_SYNC_COLLECTIONS.length, 17);
   for (const locale of LOCALES) {
     const messages = loadMessages(locale);

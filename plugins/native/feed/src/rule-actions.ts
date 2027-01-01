@@ -157,14 +157,15 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
       return { rule: await write(caller, () => feed.outRules.restore(before, args.revision)) };
     }),
     bindActionHandler(feedRuleActions.evaluate, (args, caller) => feed.evaluateItems(projectId, args.item_ids, retainActionAuthority(caller, feedRuleActions.evaluate, caller.beforeEffect))),
-    bindActionHandler(feedRuleActions.preview, async args => {
+    bindActionHandler(feedRuleActions.preview, args => {
       if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });
       const rule: FeedOutRuleRecord = { project_id: projectId, rule_id: "preview", name: "preview", enabled: true,
         match: { source_id: args.source_id, contains: args.contains?.trim() ?? "" }, judgment: null, revision: "preview", admission: "suggest", created_at: "", updated_at: "" };
-      return { samples: await Promise.all(feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(async item => {
-          const original = await hydrate(feed.getFeedItem(projectId, item.item_id));
-          return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original), input: feedCaptureContent(original) };
-        })) };
+      return { samples: feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(item => {
+        const original = feed.getFeedItem(projectId, item.item_id);
+        return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original),
+          input: [original.title, original.summary, original.body ?? ""].filter(Boolean).join("\n") };
+      }) };
     }),
   ];
 }

@@ -548,15 +548,17 @@ test("a one-character content search reports failure separately and can be retri
       if (!here.pathname.endsWith("/api/knowledge/search")) return request(url, init);
       window.__searches.push(here.searchParams.get("q"));
       if (window.__searches.length === 1) throw new Error("interrupted");
-      return { cards: [] };
+      return { status: window.__searches.length === 2 ? "indexing" : "complete", cards: [] };
     }, request);
     const filter = document.querySelector("[data-side-files-filter]");
     filter.value = "税"; filter.dispatchEvent(new Event("input"));
   })()`);
   await b.waitFor("Boolean(document.querySelector('[data-side-files-action=retry-search]'))");
   await b.click("[data-side-files-action=retry-search]");
-  await b.waitFor("window.__searches.length === 2 && !document.querySelector('[data-side-files-action=retry-search]')");
-  assert.deepEqual(await b.evaluate("window.__searches"), ["税", "税"]);
+  await b.waitFor("window.__searches.length === 2 && !!document.querySelector('[role=status] [data-side-files-action=retry-search]')");
+  await b.click("[data-side-files-action=retry-search]");
+  await b.waitFor("window.__searches.length === 3 && !document.querySelector('[data-side-files-action=retry-search]')");
+  assert.deepEqual(await b.evaluate("window.__searches"), ["税", "税", "税"]);
 });
 
 test("file drops mark the receiving area and a failed binary preview can be retried in place", { timeout: 120_000 }, async t => {

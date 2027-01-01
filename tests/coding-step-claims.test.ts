@@ -208,7 +208,8 @@ test("a person takes a step on, records its result, adds a step for themselves a
     await amend({ kind: "assign", node: "plan-1.step-3", to: "me" });
     await amend({ kind: "resolve", node: "plan-1.step-3", state: "succeeded" });
     await amend({ kind: "resolve", node: own, state: "succeeded" });
-    assert.equal(view.terminal, true);
+    const skipped = view.nodes.find(node => node.id === "step-2")!;
+    assert.deepEqual([skipped.state, skipped.skipped, view.terminal], ["failed", true, true]);
     const unfinished = () => b.prompts.uses("system:agent-host/plan.unfinished").length;
     assert.equal(unfinished(), 1);
     assert.equal((await b.settle((await b.startPlain("介绍一下目录")).ref)).phase, "completed");

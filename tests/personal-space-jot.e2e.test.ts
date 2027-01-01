@@ -91,7 +91,7 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await waitFor("document.querySelector('[data-first-run]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
   const zh = pageText("zh");
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-first-run] .mw-btn')].map(way => [way.textContent.trim(), way.getAttribute('href')])`),
-    [[zh("workbench.first-run.start"), "/onboarding"], [zh("workbench.first-run.own"), "/onboarding?mode=new-project"], [zh("workbench.first-run.later"), null]]);
+    [[zh("workbench.first-run.start"), "/onboarding"], [zh("workbench.chooser.new-project"), "/onboarding?mode=new-project"], [zh("workbench.first-run.later"), null]]);
   assert.equal(await evaluate("document.querySelector('[data-home-group=start]')"), null, "the card asks; the page does not ask again under it");
   await assertLayoutClean(evaluate, "the first card on a phone");
   await setViewport(1440, 900);

@@ -112,11 +112,15 @@ pnpm build
 
 The workbench needs a sign-in, so running from source needs an account environment: `dev` uses a local Auth (`http://127.0.0.1:8787`) and `test` the test Auth. Before the first start, fill in the configuration described in [Account environment startup](docs/cli-and-development.md#account-environment-startup). `pnpm install:local` installs only the commands and pages; it carries no account configuration, so a workbench installed that way stops at the sign-in page.
 
-Open `http://127.0.0.1:4207`, sign in, and create or open a project. In “Settings → External AI tools,” preview and confirm an integration, turn on the spaces that tool may use on the same page, then **open a new Runtime Session**:
+Open `http://127.0.0.1:4207` and sign in.
 
-> Use Molis Work to connect to this project and tell me what is in progress, what is already done, and what comes next.
+### Save your first to-do
 
-Runtimes read MCP and Skill manifests at Session startup, so a newly connected Runtime needs a new Session.
+Your first sign-in opens your personal workspace. In **Quick note**, type “Call Sam by Thursday.” Choose **Todo** under **Save to** and press Enter. Choosing Todo enables it if needed. Click **Undo** to put the text back in the input box. You can do this without creating a project or connecting an external tool.
+
+For a larger task, such as organizing a film screening, choose **New project**. Describe the project, pick a template, or create an empty project.
+
+To use an external AI tool, open **Settings → External AI tools**, review and confirm the connection, and choose the spaces it can use. Start a new session in the tool so it can load the MCP and Skill manifests.
 
 ### One-command start (development)
 

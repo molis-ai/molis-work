@@ -150,12 +150,13 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
     if (state.readOnly || row.trashed) title.readOnly=content.readOnly=true;
     main.replaceChildren(title,content);
     if (!state.readOnly && !row.revision && !pending) {
+      notice.textContent="";
       main.append(muted(t("workbench.desk.destination",{name:name||teamId})));
       const visibility=teamSaveNotice(state);
       if (visibility) main.append(muted(visibility));
     }
     main.append(controls);
-    notice.textContent=pending?t("workbench.desk.pending"):"";
+    if (pending) notice.textContent=t("workbench.desk.pending");
     title.focus();
   }
   function attachment(row: Item, own: boolean) {
@@ -211,6 +212,7 @@ function workbench(teamId: string, state: TeamSpaceStatus, signal: AbortSignal, 
     const show=async(row:Item)=>{
       const page=await get<{rows:Item[];offline?:boolean}>("read",{...params,item:row.item});
       if(!current(turn))return;
+      notice.textContent=page.offline?t("workbench.desk.offline"):"";
       const result=page.rows[0]!;
       if(result.kind==="attachment"){
         main.replaceChildren(button(t("common.control.back"),()=>desk?showList(desk,index):load()),node("strong",result.title||t("workbench.desk.untitled")));

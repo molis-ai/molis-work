@@ -3452,6 +3452,7 @@
     "workbench.plugin-studio.error.round-draft": "このターンで扱えるのは最初に選んだ下書きだけです。別の下書きで作業するには、そちらで新しく始めてください。",
     "workbench.plugin-studio.error.not-installed": "先に試用を開始してから、表をインポートしてください。",
     "workbench.plugin-studio.error.rehearsal-differs": "新しい版では表示が今と違うところがあります。確認してから切り替えてください。",
+    "workbench.plugin-studio.error.rehearsal-import-forgotten": "更新すると、添付した表がもう一度取り込まれ、数値が二重に計算されます。",
     "workbench.plugin-studio.error.rehearsal-no-room": "空き容量が足りず、コピーで試せません。あと {mb} MB 必要です。",
     "workbench.plugin-studio.error.rehearsal-not-tried": "コピーで試せなかったため、切り替えていません。",
     "workbench.plugin-studio.error.rehearsal-untold": "確認できなかったところがあります。見てから切り替えてください。",

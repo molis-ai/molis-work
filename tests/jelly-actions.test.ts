@@ -1438,7 +1438,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   };
   failSave = "after";
   await pickDate("");
-  assert.equal(moved.day, null);
+  assert.deepEqual([moved.day, date.value], [null, ""]);
   failSave = null;
   await pickDate(today);
   assert.deepEqual([moved.day, date.value], [today, today]);

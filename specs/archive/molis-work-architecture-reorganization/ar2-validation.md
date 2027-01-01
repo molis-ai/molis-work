@@ -36,7 +36,7 @@ Goal 内部父子/依赖归 Goals；Artifact 内部版本 lineage 归 Artifacts�
 | `ar2-legacy-exit` | 上表 caller；`tests/context-ledger.test.ts`、`session-ledger-migration`、`handoff-ledger-migration`、`runtime-binding-ledger`、`goal-input-bindings`、`goal-impact-owner` | 通过：真实升级、关闭/重开、旧列退出及故障回滚；对应 Impact / provenance 规则已从 Coordinator 删除，不保留规则副本 |
 | `ar2-result` | `tests/context-materialization.test.ts`、上述迁移测试、`execution-impact-policy`、`governance-provenance`、`context-owner-isolation` 及 v1/Web/MCP 回归 | 通过：精确版本、scope、权限、循环、缺失/过期/拒绝、失败后重建和内容独立性；未来 publication 未实现，不据此声称其已通过 |
 
-测试日志与分步结果见 [AR2 执行计划](./ar2-work-plan.md)。路径有效、类型通过或测试数量本身不作为功能完成证明；必须检查断言实际覆盖的行为。
+测试日志与分步结果见 [AR2 执行计划](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ar2-work-plan.md)。路径有效、类型通过或测试数量本身不作为功能完成证明；必须检查断言实际覆盖的行为。
 
 ## 最终检查结果
 

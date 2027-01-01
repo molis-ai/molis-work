@@ -13,6 +13,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { person } from "./fixtures/home-runtime.js";
 import { isMemoryExtract } from "./fixtures/memory-extract.js";
+import { pageText } from "./fixtures/page-text.js";
 import { directCallOf } from "./fixtures/prompt-body.js";
 
 /**
@@ -125,7 +126,8 @@ test("what was said once is kept, used, put right, let in and out of a space, su
   await until("document.querySelector('[data-side-memory] [data-memory-edit=\"text\"]')"); await shot("walk-05-rests-on");
   const told = await say("再核对一遍");
   await open(told.work_id);
-  await until(`document.querySelector('[data-round="${told.run_id}"] [data-reading-key="noted-night"] summary')?.innerText.includes("夜里整理时记录了")`);
+  const notedNight = pageText("zh")("workbench.memory-page.noted-night-one", { text: "" }).split("「")[0]!;
+  await until(`document.querySelector('[data-round="${told.run_id}"] [data-reading-key="noted-night"] summary')?.innerText.includes(${JSON.stringify(notedNight)})`);
   await page.click(`[data-round="${told.run_id}"] [data-reading-key="noted-night"] summary`);
   await shot("walk-06-night-told");
 

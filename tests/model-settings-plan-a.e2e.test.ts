@@ -2,15 +2,17 @@ import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-
-const chrome = sharedGoalChrome();
 import { useOfflineModelAccount } from "./fixtures/managed-model-account.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
+const openModels = (t: TestContext) => openGoalBrowser(t, "seeded", seedBoard, undefined, undefined, undefined, { chrome });
 
 /**
  * The model settings page's first key as plan A says it (specs/assistant-service-connections §13.1, batch 13 ④b), against a stand-in
@@ -24,7 +26,7 @@ const good = "stand-in-good-key-0123456789", wrong = "stand-in-wrong-key-0123456
 test("ASC-62 the first key: refused under its field, rate limited with when it checks again, then four plain rows; a saved key refused says which key", { timeout: 120_000 }, async (t) => {
   const standIn = await startModelStandIn(good, "MOLIS_OK", { throttledKey: throttled });
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
   const shot = async (name: string) => {
@@ -231,7 +233,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
 test("备用模型只在确认后保存接收地址，设置重读后能看到原选择并关闭", { timeout: 90_000 }, async t => {
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
   await web.post("/api/settings/models/stand-in", {
@@ -374,7 +376,7 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
 });
 
 test("Home 插件页打开模型设置，经过账号连接和关闭再打开都保留输入", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
   await navigate(() => command("Page.navigate", { url: origin + "/plugins/" + SHELF_PLUGIN_ID }, sessionId));
@@ -413,7 +415,7 @@ test("3C #3 UI submits expected_connection_updated_at on save, refuses key rotat
   const oldSite = await startModelStandIn(good, "MOLIS_OK");
   const newSite = await startModelStandIn(rotatedKey, "MOLIS_OK");
   t.after(() => Promise.all([oldSite.close(), newSite.close()]));
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { web, navigate, command, sessionId, origin, controlToken, homeDirectory, evaluate, waitFor, click } = browser;
   const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
@@ -478,7 +480,7 @@ test("3C #3 UI submits expected_connection_updated_at on save, refuses key rotat
 });
 
 test("P2-5 renaming a model ID drops its stale display_name while keeping display_name when unchanged", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
   const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
@@ -570,7 +572,7 @@ async function pendingList(browser: ModelBrowser) {
 }
 
 test("managed credits resume once after detachment, expire at 15s and keep the active picker", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { evaluate } = browser;
   await pendingList(browser);
@@ -626,7 +628,7 @@ test("managed credits resume once after detachment, expire at 15s and keep the a
 });
 
 test("manual model refresh reloads providers and supersedes a pending read without losing edits", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { evaluate, waitFor, click, web } = browser;
   await pendingList(browser);
@@ -696,7 +698,7 @@ test("manual model refresh reloads providers and supersedes a pending read witho
 });
 
 test("model rereads keep template, draft, saved provider and judgment paths embedded without navigating", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { evaluate, click, waitFor } = browser;
   await pendingList(browser);
@@ -732,7 +734,7 @@ test("model rereads keep template, draft, saved provider and judgment paths embe
 });
 
 test("provider commits while detached resume once with the saved revision, ready notice, deletion and undo", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
@@ -835,7 +837,7 @@ async function managedProvider(browser: ModelBrowser, baseUrl: string, extra = f
 }
 
 test("a judgment namesake and an earlier model undo preserve an active TypeSafe key, choice and focus", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
@@ -871,7 +873,7 @@ test("a judgment namesake and an earlier model undo preserve an active TypeSafe 
 });
 
 test("both track changes update default, fallback and ready while the judgment key stays live", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   useOfflineModelAccount(t, browser.homeDirectory);
   const service = await startModelStandIn(good, "MOLIS_OK");
@@ -901,7 +903,7 @@ test("both track changes update default, fallback and ready while the judgment k
 });
 
 test("managed refusals roll back and lost receipts reconcile without replay on remount or expiry", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   useOfflineModelAccount(t, browser.homeDirectory);
   const service = await startModelStandIn(good, "MOLIS_OK");
@@ -955,7 +957,7 @@ test("managed refusals roll back and lost receipts reconcile without replay on r
 });
 
 test("Home reuses the model panel, recovers a detached credit read and revalidates on reopening after TTL", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
   await navigate(() => command("Page.navigate", { url: origin + "/plugins/" + SHELF_PLUGIN_ID }, sessionId));
@@ -1022,7 +1024,7 @@ test("Home reuses the model panel, recovers a detached credit read and revalidat
 });
 
 test("default and undo reconcile fallback without replacing an unfinished judgment key", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
@@ -1063,7 +1065,7 @@ test("default and undo reconcile fallback without replacing an unfinished judgme
 });
 
 test("a detached judgment setup resumes its read once after saving provider and preference", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const { evaluate, waitFor, web } = browser;
   const service = await startModelStandIn(good, "MOLIS_OK");
@@ -1119,7 +1121,7 @@ test("a detached judgment setup resumes its read once after saving provider and 
 });
 
 test("a refused managed write rolls back to the last receipt even if the intervening read failed", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   useOfflineModelAccount(t, browser.homeDirectory);
   const { evaluate, waitFor, web } = browser;
@@ -1158,7 +1160,7 @@ test("a refused managed write rolls back to the last receipt even if the interve
 
 for (const scenario of ["failed read", "late preference", "interleaved default"] as const) {
   test("judgment write remains scoped to its original panel after " + scenario, async t => {
-    const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+    const browser = await openModels(t);
     if (!browser) return;
     const service = await startModelStandIn(good, "MOLIS_OK");
     t.after(() => service.close());
@@ -1220,7 +1222,7 @@ for (const scenario of ["failed read", "late preference", "interleaved default"]
 }
 
 test("a rejected default change restores the last successful write after a failed read", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
@@ -1248,7 +1250,7 @@ test("a rejected default change restores the last successful write after a faile
 });
 
 test("a delayed default write reconciles a list replaced by a manual refresh", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
@@ -1280,7 +1282,7 @@ test("a delayed default write reconciles a list replaced by a manual refresh", a
 });
 
 test("a judgment commit preserves a pending fallback write and a manual balance refresh", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
@@ -1328,7 +1330,7 @@ test("a judgment commit preserves a pending fallback write and a manual balance 
 
 for (const action of ["confirm", "disable"]) {
   test("a previous fallback receipt cannot override a newer " + action, async t => {
-    const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+    const browser = await openModels(t);
     if (!browser) return;
     const service = await startModelStandIn(good, "MOLIS_OK");
     t.after(() => service.close());
@@ -1384,7 +1386,7 @@ for (const action of ["confirm", "disable"]) {
 }
 
 test("a judgment commit reconciles another tab's track and model without losing a balance read", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openModels(t);
   if (!browser) return;
   useOfflineModelAccount(t, browser.homeDirectory);
   const service = await startModelStandIn(good, "MOLIS_OK");
@@ -1413,7 +1415,7 @@ for (const scenario of ["normal", "after connection recovery", "during managed r
   const concurrent = scenario === "during managed recovery";
   const refused = scenario === "with detached refusal";
   test("fallback writes with reversed persistence and receipts reconcile the stored choice" + " " + scenario, async t => {
-    const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+    const browser = await openModels(t);
     if (!browser) return;
     if (concurrent) useOfflineModelAccount(t, browser.homeDirectory);
     const service = await startModelStandIn(good, "MOLIS_OK");
@@ -1529,7 +1531,7 @@ for (const scenario of ["normal", "after connection recovery", "during managed r
 
 for (const failPage of [false, true]) {
   test("a recovered fallback waits for manual page refresh " + (failPage ? "failure" : "replacement"), async t => {
-    const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+    const browser = await openModels(t);
     if (!browser) return;
     const service = await startModelStandIn(good, "MOLIS_OK");
     t.after(() => service.close());

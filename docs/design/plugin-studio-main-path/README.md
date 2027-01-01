@@ -1,23 +1,13 @@
 # 创作台主路径定样
 
 > [!NOTE]
-> **已由[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / 第 `113-5` 批取代（历史原型）**：旧多阶段 JSON-DSL 创作台已退役，现行创作台重塑为特化 Coding Agent + 软性 `Advanced Settings` + `Isolated Test Sandbox`（见 [`114.md`](../../../specs/post-anticorruption-roadmap/reference/batches/114.md)）。本目录的静态原型文件（`index.html`、`app.js`、`studio.css`）已从工作树移除并保留在 Git 历史中，仅保留本说明供历史溯源。
+> **已由[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / 第 `113-5` 批取代（历史原型）**：旧多阶段 JSON-DSL 创作台已退役，现行创作台重塑为特化 Coding Agent + 软性 `Advanced Settings` + `Isolated Test Sandbox`（见 [`114.md`](../../../specs/post-anticorruption-roadmap/reference/batches/114.md)）。[原型源码与操作说明](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/plugin-studio-main-path)保存在 Git 历史中。下文记录定样时的选择与验证范围。
 
 状态：方案已定（2026-11-03，用户选 A：对话加阶段），记入 [`specs/plugin-builder-upgrade/spec.md`](../../../specs/plugin-builder-upgrade/spec.md) §5 第 5 步之后的定样决定。11-04 按组件板实件重做，用户确认：版面与选定的方案不变，零件换成组件板的 `mw-*`（共用的 `docs/design/kit/`）。产品没有实现；整页是按剧本演的模拟，不连 Home、不调模型、不真的构建或安装，插件「会议签到」和它的数据都是假的。
 
 需求出处：[`specs/plugin-builder-upgrade/spec.md`](../../../specs/plugin-builder-upgrade/spec.md) §3.1（工作台整体创作与交付的六个阶段）、§3.2（组合已有能力的路径）、§5 第 2 步（从想法到持续使用的高保真可交互切片，含准备、设计、构建等待、试用反馈、修正、安装与失败恢复；组合编辑和手动／助理接续在同一体验中设计）、PBU-01、PBU-02、PBU-06、PBU-10、PBU-13～15。这一页就是那个切片。
 
 真实创作台现在卡在哪，要等批次 03 交付项 2 在隔离 Home 里复现以后才知道（PBU §1「首要问题与证据」）。复现找出的新状态会补进这一页；它不改变这里要选的布局。场景组装的合同（决策 11 留给批次 03 细化的部分）不在这一页定。
-
-## 打开
-
-```bash
-python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
-```
-
-再打开 `http://localhost:4410/plugin-studio-main-path/`。顶部带斜纹边的一条是原型控制：方案、剧本（上一步／下一步）、情况、中英文、深浅、重置。
-
-剧本是一个真实大小的任务：「每周例会前导入参会名单，开会时一键签到；会后看谁没到，在 Goals 里给『团队例会』记一条」。它从准备走到再改，共八个阶段：准备 → 想法 → 方案 → 构建 → 试用 → 安装 → 使用（创作台关掉以后）→ 再改（从已装版本）。
 
 ## 三个方案
 
@@ -57,9 +47,3 @@ python3 -m http.server 4410 --bind 127.0.0.1 --directory docs/design
 - 对话框只演剧本里的话，输入别的不处理；「附上」「从已有能力拼一个」「看调用记录」「放弃草稿」「回到 v1」只弹一条提示。
 - 按钮、标签、分段、状态记号、状态环和提示条用的是组件板实件（共用的 `docs/design/kit/`）；对话与阶段的版面还是原型的写法。功能验收要在隔离 Home 里用真实模型、真实构建、真实安装再走同一路径（PBU-10、PBU-15）。
 - 状态存在浏览器 localStorage（键 `molis-proto.plugin-studio-main-path.v1`），「重置」清掉。
-
-<!-- 从设计索引保留的说明与决策；后续只在本目录维护。 -->
-
-插件创作台主路径：从准备、想法、方案、构建、试用、安装到关掉后使用和从已装版本再改的可点切片，含组合已有能力和手动／助理接续、六种失败与恢复（三个方案）
-
-方案已定（2026-11-03：对话加阶段），产品未实现；按剧本模拟

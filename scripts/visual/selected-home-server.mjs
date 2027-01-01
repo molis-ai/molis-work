@@ -3,7 +3,7 @@
 import { createDesktopWebCore } from '@molis-ai/molis-work-app-desktop';
 import { realpathSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RESERVED_PORTS = new Set([4173, 4207, 4208]);
@@ -19,9 +19,10 @@ const realPath = (target) => {
   }
 };
 
+// Case is folded: on a disk that ignores it, `.MOLIS-WORK` is the same directory.
 const isInside = (outer, target) => {
-  const step = relative(outer, target);
-  return step === '' || (!step.startsWith('..') && !isAbsolute(step));
+  const step = relative(outer.toLowerCase(), target.toLowerCase());
+  return step.split(sep)[0] !== '..' && !isAbsolute(step);
 };
 
 const realHomeRoots = () => {

@@ -234,7 +234,7 @@
 
 建立专项时核对了以下材料，用来确定边界；本次全平台静态核查的当前依据见上述记录：
 
-- 基线为 main `9efbf8d044`。[Onboarding 服务](../../apps/local-host/src/context-onboarding-service.ts)同时含中断恢复、来源修改的阶段限制和读取结果复用逻辑；[前端](../../apps/workbench/src/scripts/context-onboarding.ts)还维护视图、编辑和忙碌状态。这些事实说明需要联查前后端的转换与恢复，不能只改文案；本轮没有证明某条限制就是上述故障原因。
+- 基线为 main `9efbf8d044`。[Onboarding 服务](../../apps/local-host/src/context-onboarding-service.ts)同时含中断恢复、来源修改的阶段限制和读取结果复用逻辑；[前端](https://github.com/molis-ai/molis-work/blob/9efbf8d044b580c054b93229f9d99264383ea476/apps/workbench/src/scripts/context-onboarding.ts)还维护视图、编辑和忙碌状态。这些事实说明需要联查前后端的转换与恢复，不能只改文案；本轮没有证明某条限制就是上述故障原因。
 - [既有动线走查](../archive/repository-anti-corruption/frontend-flow-walk.md)标为部分完成，2026-10-09 的测试没有模型与连接，配置后回到任务也未验证。它是历史线索，不证明当前完整路径通过或仍有同样缺陷。
 - 10-27 核查时，[真人批准门](../archive/agent-approval/spec.md)原稿把各类 Agent 变更列入批准范围，并写有多票默认值；[AI 开发手册](../archive/ai-development-handbook/spec.md)强调 context over control，且明确不是新增审批系统。10-28 已按用户决定将需求对齐为有效授权复用、显式人审及可选 Coding 低风险 AI 代批；当前生产执行与完整实操仍待验证，不因文档更新标为治理完成。
 

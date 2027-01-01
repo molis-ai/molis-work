@@ -19,7 +19,7 @@ import { viewedSpaces, type Located } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
 import { newMemorySpaces, sameSpaces, spaceOf, switchesOf, usedIn } from "./spaces.js";
 import { signalSpacePrefix } from "./storage/memory-ledger.js";
-import { memoryErrors, optSignal, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
+import { memoryErrors, optSignal, withoutKeyedTitle, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { looksLikeInstruction } from "./text.js";
 
 export type { MemoryWritesPorts } from "./changes.js";
@@ -142,7 +142,7 @@ async function createApproved(
 ): Promise<MemoryWriteResult> {
   const { text, at, appliesText, commitMark } = prepared;
   const { automatic, requiresPromotion, by, personalWrite, policy, rule } = flags;
-  const origin = input.origin ?? formatOrigin(caller, input.spaces, input.source, ports.date(at), { said: input.said, why: input.why });
+  const origin = input.origin ?? formatOrigin(await withoutKeyedTitle(ports.backend, caller), input.spaces, input.source, ports.date(at), { said: input.said, why: input.why });
   const facts = { kind: input.kind, source: input.noted ? "auto" as const : input.source, basis: input.basis, evidence: input.evidence.slice(-6), applies: input.applies, expires_at: input.expires_at,
     approved_by: input.approved_by, spaces: input.spaces, character_id: input.character?.id ?? null, plugin_id: input.retainedMeta?.namespace ?? (caller.consumer === "plugin" ? caller.plugin_id ?? null : null) };
   const creation = ports.operations.begin(caller, "append", { kind: "append", asks: true, spaces: input.spaces });

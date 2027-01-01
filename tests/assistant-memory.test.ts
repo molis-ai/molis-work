@@ -350,7 +350,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
 
     // Declined: it goes, and the same one is refused if suggested again.
     script.push(() => reply({ name: "suggest-memory", input: { ...lesson, text: "项目甲的周报用表格" } }), () => reply(undefined, "好的。"));
-    await sendAsPerson(service, { work_id: first.work.work_id, text: "这次用表格", request_id: "req-candidate-3" }, {});
+    await sendAsPerson(service, { work_id: first.work.work_id, text: `这次用表格，接口的密钥是 ${["sk-", "a1b2".repeat(8)].join("")}`, request_id: "req-candidate-3" }, {});
     const third = await until(async () => { const v = await service.read(first.work.work_id); return v.rounds.length === 3 && v.work.state === "completed" ? v : undefined; }, "third");
     await actions.invoke(person, memoryActions.discard, { candidate_id: third.memory_candidates![0]!.candidate_id, expected_version: third.memory_candidates![0]!.version });
     script.push(() => reply({ name: "suggest-memory", input: { ...lesson, text: "项目甲的周报用表格" } }), () => reply(undefined, "好的。"));

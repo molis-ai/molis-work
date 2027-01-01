@@ -281,7 +281,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
     signal.throwIfAborted();
     if (selectSources) {
       available = await input.spoken();
-      sources = selectSources(available);
+      sources = await input.memory.withoutKeys(input.caller, selectSources(available));
       for (const source of sources) sourceIds.add(source.event_id);
       bound = true;
       if ([...withdrawals].some(eventId => sourceIds.has(eventId))) cancelSource();

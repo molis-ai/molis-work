@@ -21,7 +21,7 @@ import type { MemoryNightlyApi } from "./nightly.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, pluginReadsKind, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
-import { carriesVendorKey, memoryErrors, optSignal, refusedAsNothing, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryFormationInput } from "./support.js";
+import { memoryErrors, optSignal, refusedAsNothing, withoutKeys, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryFormationInput } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
 import { sameWords } from "./text.js";
 
@@ -247,11 +247,6 @@ export function createMemoryLearning(ports: LearningPorts) {
       && !(caller.session_id && ports.conversations.clearedAt(caller.actor_id, caller.session_id) >= source.occurred_at_ms);
   const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source => mayDrawOn(caller)(source) && !DO_NOT_REMEMBER.test(source.text));
 
-  /** A message with a provider's key in it is left out, and the rest are still drawn on: the runtime refuses a whole request over one such message (C-02). */
-  const withoutKeys = async <Source extends AgentMemorySourceSnapshot>(caller: MemoryCaller, sources: readonly Source[]): Promise<Source[]> => {
-    const keyed = await Promise.all(sources.map(one => carriesVendorKey(ports.backend, caller, [one.text])));
-    return sources.filter((_, index) => !keyed[index]);
-  };
   /** Nothing, where the person has the nightly tidying off. */
   const againFrom = (caller: MemoryCaller, rounds: readonly MatterRound[]) => ports.preferences.tidiesIn(caller.actor_id, [spaceOf(caller)]) ? matterMessages(caller, rounds, mayDrawOn(caller)) : [];
   const skipped = async (caller: MemoryCaller): Promise<MemoryLearningResult> => ({ learned: [], formation: await ports.backend.withCaller(caller).candidates.form({
@@ -364,11 +359,11 @@ export function createMemoryLearning(ports: LearningPorts) {
     learn: async (caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[]; earlier?: readonly AgentMemorySourceSnapshot[] }): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       if (!worthLearning(caller, input.said)) return skipped(caller);
-      const given = personOriginals(caller.actor_id, input.sources ?? []), originals = await withoutKeys(caller, given);
+      const given = personOriginals(caller.actor_id, input.sources ?? []), originals = await withoutKeys(ports.backend, caller, given);
       if (given.length && !originals.length) return skipped(caller);
       await ports.bindFormationSources?.(originals.map(({ event_id, version }) => ({ event_id, version })));
       // In turn: what one request kept is there for the next, which may correct it. One that fails does not cost the others.
-      const results: MemoryLearningResult[] = [], portions = learningPortions(originals, await withoutKeys(caller, earlierWords(caller, input.earlier ?? []))), keys = portions.map((_, nth) => nth ? `form-${nth}` : "form");
+      const results: MemoryLearningResult[] = [], portions = learningPortions(originals, await withoutKeys(ports.backend, caller, earlierWords(caller, input.earlier ?? []))), keys = portions.map((_, nth) => nth ? `form-${nth}` : "form");
       for (const [nth, portion] of portions.entries()) {
         caller.signal?.throwIfAborted();
         results.push(await learnPortion(caller, portion, keys[nth]!, { oneOf: portions.length > 1, overtaken: keys.slice(nth + 1).some(key => ports.operations.find(caller, key)?.phase === "committed") }));
@@ -380,7 +375,7 @@ export function createMemoryLearning(ports: LearningPorts) {
     /** One look at one conversation: at most one request to the model, and none while there is nothing new in it (`matters.ts`). */
     account: async (caller: MemoryCaller, rounds: readonly MatterRound[]): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
-      const messages = await withoutKeys(caller, againFrom(caller, rounds));
+      const messages = await withoutKeys(ports.backend, caller, againFrom(caller, rounds));
       const id = lookedId(spaceOf(caller), caller.session_id ?? ""), looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
       if (!last || !caller.session_id) return skipped(caller);
       caller = { ...caller, said_at: new Date(messages[0]!.occurred_at_ms).toISOString() };

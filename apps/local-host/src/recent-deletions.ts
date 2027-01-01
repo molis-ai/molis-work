@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PERSONAL_SPACE_PROJECT_ID, declaredUndo, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, declaredUndo, undoesHere, type ActionProvider, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { AgentCapabilityWords } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -37,7 +37,7 @@ export const oldest = (now: Date) => new Date(now.getTime() - KEPT_DAYS * 86_400
 const doer = (principal: CallPrincipal | undefined): Deletion["by"] => principal?.kind === "plugin" ? { kind: "plugin", id: principal.plugin_uuid }
   : principal?.kind === "mcp_client" ? { kind: "mcp_client", id: principal.client_id } : { kind: principal?.kind ?? "system" };
 
-const providedBy = (registered: readonly HostCapabilityDescriptor[], { capability_id, provider_id }: CallDescription, projectId: string | null): HostCapabilityDescriptor | undefined =>
+const providedBy = (registered: readonly HostCapabilityDescriptor[], { capability_id, provider_id }: Pick<CallDescription, "capability_id" | "provider_id">, projectId: string | null): HostCapabilityDescriptor | undefined =>
   registered.find(({ capability_id: id, action_provider }) => id === capability_id && action_provider?.provider_id === provider_id && (!action_provider?.project_id || action_provider.project_id === projectId));
 
 /** Told of every finished call. A deletion that can be got back is kept in the list; getting it back, from here or anywhere else, takes it out. */
@@ -45,10 +45,12 @@ export function noteDeletion(home: string, registered: () => readonly HostCapabi
   if (!outcome.ok || call.operation !== "command") return;
   const project_id = caller.project_id ?? PERSONAL_SPACE_PROJECT_ID;
   if (call.definition?.action.deletes) {
-    const provider: ActionProvider | undefined = providedBy(registered(), call, caller.project_id)?.action_provider, { action } = call.definition;
+    const all = registered();
+    const provider: ActionProvider | undefined = providedBy(all, call, caller.project_id)?.action_provider, { action } = call.definition;
     const undo = provider && declaredUndo({ capability_id: call.capability_id, operation: "command", action, provider, availability: { available: true } }, result);
+    const target = undo && providedBy(all, undo.reference, caller.project_id);
     const named = (result as { title?: unknown } | undefined)?.title;
-    if (!provider || !undo || typeof named !== "string") return;
+    if (!provider || !undo || target?.operation !== "command" || !target.action || !undoesHere({ action: target.action }) || typeof named !== "string") return;
     const { title, title_text } = action;
     const body: Deletion = { title: named, by: doer(caller.principal), capability_id: call.capability_id, ...undo,
       words: { title, title_text, provider: { provider_id: provider.provider_id, kind: provider.kind, title: provider.title, title_text: provider.title_text, title_args: provider.title_args, text_prefix: provider.text_prefix, plugin_id: provider.plugin_id } } };

@@ -79,10 +79,13 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     box.className = "pages-pop";
     box.role = "dialog";
     box.ariaLabel = chosen.title;
-    box.innerHTML = '<p></p><div class="pages-landing-preview" hidden></div><div class="pages-pop-actions"><button type="button" class="mw-btn mw-btn--ghost"></button><button type="button" class="mw-btn mw-btn--primary" hidden></button></div>';
+    box.innerHTML = '<p role="status"></p><div class="pages-landing-preview" hidden></div><div class="pages-pop-actions"><button type="button" class="mw-btn mw-btn--ghost"></button><button type="button" class="mw-btn mw-btn--primary" hidden></button></div>';
     const lead = box.querySelector("p")!, text = box.querySelector<HTMLElement>(".pages-landing-preview")!, [cancel, ok] = [...box.querySelectorAll("button")] as [HTMLButtonElement, HTMLButtonElement];
-    const fail = (error?: unknown) => { molisWorkRequest.show(lead, error, moved); lead.className = "pages-pop-error"; ok.disabled = false; };
-    const moved = uiText.text("pages.landing.moved");
+    const moved = () => {
+      lead.textContent = uiText.text("pages.landing.moved");
+      lead.className = "pages-pop-error";
+      ok.hidden = true;
+    };
     lead.textContent = uiText.text("pages.landing.preparing");
     cancel.textContent = uiText.text("pages.action.cancel");
     cancel.onclick = close;
@@ -91,7 +94,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     const input = (await chosen.prepare().catch(() => null))?.input as Prepared;
     if (pop !== box) return;
     const words = input?.object ? input.object.title : input?.text;
-    if (!input || typeof words !== "string" || Math.min(input.anchor!, input.head!) !== base.from || Math.max(input.anchor!, input.head!) !== base.to) return fail();
+    if (!input || typeof words !== "string" || Math.min(input.anchor!, input.head!) !== base.from || Math.max(input.anchor!, input.head!) !== base.to) return moved();
     lead.textContent = chosen.title;
     // Each paragraph as it will be written; a quote looks as Pages draws one, with where it came from under it.
     if (input.source) text.classList.add("pages-quote");
@@ -99,15 +102,41 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     text.replaceChildren(...lines.map(line => Object.assign(document.createElement("p"), { textContent: line, className: input.object ? "pages-landing-link" : "" })));
     ok.textContent = uiText.text("pages.landing.put-in");
     text.hidden = ok.hidden = false;
-    ok.onclick = () => {
+    const current = () => {
+      const open = port.open();
+      return open?.id === id && open.version === chosen.landing!.version && port.view() === view && base.doc && view.state.doc.eq(base.doc);
+    };
+    let attempted = false, written = false;
+    ok.onclick = async () => {
+      if (ok.disabled) return;
       ok.disabled = true;
-      // Only into the document the landing was reported for: the positions mean nothing in another one.
-      void (async () => {
-        if (!base.doc || !view.state.doc.eq(base.doc) || !port.open()) return fail();
-        await chosen.run!();
-        close();
+      lead.className = "";
+      lead.textContent = uiText.text("common.reading.working");
+      try {
+        if (!written) {
+          // The previous reply may have been lost after a successful write. Re-read the saved version before any retry.
+          if (attempted && port.open()?.id === id) await port.refresh(id);
+          if (pop !== box) return;
+          if (!current()) {
+            moved();
+            if (attempted) lead.textContent = uiText.text("pages.landing.changed");
+            return;
+          }
+          attempted = true;
+          await chosen.run!();
+          written = true;
+        }
         await port.refresh(id);
-      })().catch(fail);
+        if (pop === box) close();
+      } catch (error) {
+        if (pop !== box) return;
+        if (written) lead.textContent = uiText.text("pages.landing.refresh-failed");
+        else molisWorkRequest.show(lead, error, uiText.text("pages.landing.failed"));
+        lead.className = "pages-pop-error";
+        ok.textContent = written ? uiText.text("pages.landing.reload") : uiText.text("pages.action.retry");
+        ok.disabled = false;
+        ok.focus();
+      }
     };
     ok.focus();
   };

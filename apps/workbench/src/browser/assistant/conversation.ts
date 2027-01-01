@@ -554,10 +554,14 @@ export function createConversation(options: Options) {
   const reviewText = (work: AssistantWork, asks: string | undefined) => async (review_id: string, at: string) =>
     (await api<{ text: string }>("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review_id) + "/text?at=" + encodeURIComponent(at))).text;
   const mountedReviews = new WeakMap<HTMLElement, ReturnType<typeof reviews.mountWorkReview>>();
+  // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again. What another tool asks is decided here.
+  const reviewOwner = (review: Review) => {
+    const from = review.delegated_from?.work_id;
+    return session.view?.delegated?.some(one => one.work_id === from && inTool(one)) ? undefined : from;
+  };
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
-    // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again. What another tool asks is decided here.
-    const from = review.delegated_from?.work_id, asks = session.view?.delegated?.some(one => one.work_id === from && inTool(one)) ? undefined : from;
+    const asks = reviewOwner(review);
     if (!mounted) {
       mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: async (decision, version, more) => {
         const works = "/works/" + encodeURIComponent(asks ?? work.work_id), next = await api<View>(works + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more });
@@ -574,8 +578,9 @@ export function createConversation(options: Options) {
   const mountedGroups = new WeakMap<HTMLElement, ReturnType<typeof mountReviewGroup>>();
   const renderReviewGroup = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedGroups.get(card);
-    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: root => reviews.bindDrawn(root, () => review.review_id, reviewText(work, review.delegated_from?.work_id)),
-      answer: async (review, decision, more) => { await api<View>("/works/" + encodeURIComponent(review.delegated_from?.work_id ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version: review.version, ...more }); },
+    const asks = reviewOwner(review);
+    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: root => reviews.bindDrawn(root, () => review.review_id, reviewText(work, asks)),
+      answer: async (asked, decision, more) => { await api<View>("/works/" + encodeURIComponent(reviewOwner(asked) ?? work.work_id) + "/reviews/" + encodeURIComponent(asked.review_id), "POST", { decision, version: asked.version, ...more }); },
       settled: failure => { if (failure) showWorkError(work.work_id, failure); if (session.curId === work.work_id) void refresh().then(poll); } }));
     mounted.update(review);
   };

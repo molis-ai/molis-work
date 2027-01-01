@@ -32,6 +32,9 @@ test("a single-choice select opens the platform's menu, and choosing there chang
     <label>Pace <select id="pace" class="mw-select"><option value="slow">Slow</option><option value="fast">Fast</option></select></label>
     <select id="native" class="mw-select" data-mw-select-skip="true"><option>A</option></select>
     <select id="many" class="mw-select" multiple><option>A</option></select>
+    <select id="sized" class="mw-select" size="3"><option>A</option><option>B</option></select>
+    <select id="off" class="mw-select" hidden><option>A</option></select>
+    <select id="quiet" class="mw-select" aria-hidden="true"><option>A</option></select>
     <script>window.changes = []; document.getElementById("pace").addEventListener("change", event => changes.push(event.target.value));</script>`);
   await page.wait("document.querySelectorAll('[data-mw-select-picker]').length === 1");
   await page.click("[data-mw-select-picker] [role=combobox]");
@@ -39,7 +42,9 @@ test("a single-choice select opens the platform's menu, and choosing there chang
   await page.click("[role=option][data-value=fast]");
   await page.wait("!document.querySelector('[role=listbox]').matches(':popover-open')");
   assert.deepEqual(await page.evaluate("[document.getElementById('pace').value, changes, document.querySelector('[data-mw-select-label]').textContent]"), ["fast", ["fast"], "Fast"]);
-  assert.deepEqual(await page.evaluate("['native', 'many'].map(id => document.getElementById(id).closest('[data-mw-select-picker]') === null)"), [true, true]);
+  await page.evaluate("document.getElementById('pace').value = 'slow'");
+  assert.equal(await page.evaluate("document.querySelector('[data-mw-select-label]').textContent"), "Slow", "programmatic select.value updates the visible trigger label");
+  assert.deepEqual(await page.evaluate("['native', 'many', 'sized', 'off', 'quiet'].map(id => document.getElementById(id).closest('[data-mw-select-picker]') === null)"), [true, true, true, true, true]);
 });
 
 test("⌘ or Ctrl with Enter submits an open dialog's form once, through the button that has the focus, and nothing outside a dialog", { skip }, async () => {

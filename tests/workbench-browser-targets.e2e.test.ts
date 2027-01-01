@@ -83,6 +83,14 @@ function queueOf(browser: AuditBrowser) {
   return browser.localHost.ensureAgentService(browser.homeDirectory, () => { throw new Error("The real web composition must already own the Agent service"); }).agentHost.reviews;
 }
 
+async function browserSites(browser: AuditBrowser): Promise<{ sites: Array<{ scope: string; decision: string }> }> {
+  const response = await fetch(browser.origin + "/api/browser/sites", {
+    headers: { "x-molis-work-control-token": browser.controlToken },
+  });
+  assert.equal(response.status, 200, `GET /api/browser/sites failed: ${response.status}`);
+  return await response.json() as { sites: Array<{ scope: string; decision: string }> };
+}
+
 test("W2-18-BROWSER-UPLOAD-01 / W2-18-BROWSER-UPLOAD-02: a delayed FileReader for A cannot give its bytes to B's real file input; multiple files, cancel and reselect work", { timeout: 120_000 }, async t => {
   const browser = await openAuditBrowser(t, false, undefined, chrome); if (!browser) return;
   const a = await site(t, "File site A"), b = await site(t, "File site B");
@@ -155,16 +163,16 @@ test("W2-18-BROWSER-GRANT-01 / W2-18-BROWSER-GRANT-02: A's delayed site grant de
   assert.deepEqual(bodies.map(body => JSON.parse(body).review_id), ["review-A"]);
   await releaseResponse(browser, "decision");
   assert.equal(await browser.evaluate("document.querySelector('[data-browser-approval]').hidden"), false);
-  const decisions = await (await fetch(browser.origin + "/api/browser/sites")).json() as { sites: Array<{ scope: string; decision: string }> };
+  const decisions = await browserSites(browser);
   assert.deepEqual(decisions.sites.map(row => [row.scope, row.decision]), [[a.origin, "allow"]]);
   await queue.respond({ review_id: "review-B", version: "proposal-1", decision: "reject", actor_id: "web-user" });
   await browser.click("[data-browser-action=sites]");
   await browser.waitFor(`document.querySelector('[data-browser-action=site-block]')?.dataset.scope === ${JSON.stringify(b.origin)}`);
   await observedSideBrowser(t, browser, a.origin + "/", SESSION);
   await browser.click("[data-browser-action=site-block]");
-  await until(async () => (await (await fetch(browser.origin + "/api/browser/sites")).json()).sites as Array<{ scope: string; decision: string }>,
+  await until(async () => (await browserSites(browser)).sites,
     rows => rows.some(row => row.scope === b.origin && row.decision === "block"), "the displayed B scope is blocked");
-  const final = await (await fetch(browser.origin + "/api/browser/sites")).json() as typeof decisions;
+  const final = await browserSites(browser);
   assert.deepEqual(final.sites.map(row => [row.scope, row.decision]).sort(), [[a.origin, "allow"], [b.origin, "block"]].sort());
 });
 
@@ -201,7 +209,7 @@ test("W2-18-BROWSER-GRANT-01: a real Host rejection of the site save does not ap
     .catch(async error => { throw new Error(String(error) + " " + JSON.stringify(await browser.evaluate("window.__said"))); });
   assert.equal(queue.receipt("save-rejected")?.status, "pending");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).length"), 0);
-  assert.deepEqual((await (await fetch(browser.origin + "/api/browser/sites")).json()).sites, []);
+  assert.deepEqual((await browserSites(browser)).sites, []);
 });
 
 test("BL-360: the same browser review drops decisions when its original waiter becomes unavailable", { timeout: 90_000 }, async t => {
@@ -222,7 +230,7 @@ test("BL-360: the same browser review drops decisions when its original waiter b
   assert.equal(await browser.evaluate("document.activeElement.id"), "side-browser-approval-title", "desktop copy uses display:contents, so focus moves to the visible review heading");
   await assert.rejects(queue.respond({ review_id: id, version: "proposal-1", decision: "reject", actor_id: "web-user" }), { code: "agent.pending_not_open" });
   assert.equal(effects, 0); assert.equal(queue.receipt(id)?.status, "pending");
-  assert.deepEqual((await (await fetch(browser.origin + "/api/browser/sites")).json()).sites, []);
+  assert.deepEqual((await browserSites(browser)).sites, []);
 });
 
 test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices reachable and a rejection returns focus", { timeout: 90_000 }, async t => {

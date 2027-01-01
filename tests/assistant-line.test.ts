@@ -178,6 +178,16 @@ test("122-4 a conversation the person goes on with is told of however long ago i
     assert.deepEqual([await said(), (await read("user")).events.find(event => event.subject.id === "report")!.occurred_at], [[["report", "occurred", false, false]], "2026-12-15T08:00:00.000Z"], state);
     assert.equal((await names("user", { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" })).includes("report"), false, "it goes with its window then");
   }
+  const next = { from: "2026-12-16T00:00:00.000Z", to: "2026-12-17T00:00:00.000Z", now: "2026-12-16T09:00:00.000Z" };
+  const times = async (window: typeof later) => (await read("user", window)).events.filter(event => event.subject.id === "report").map(event => event.occurred_at);
+  report.work = { ...report.work, title: "改名后的报告", updated_at: next.now };
+  report.state = "completed";
+  for (const since of [undefined, at(40)]) {
+    report.since = since;
+    assert.deepEqual([await times(later), await times(next)], [["2026-12-15T08:00:00.000Z"], []], "renaming alone does not move a finish");
+  }
+  report.since = "2026-12-16T07:00:00.000Z";
+  assert.deepEqual([await times(later), await times(next)], [[], ["2026-12-16T07:00:00.000Z"]], "a new reply moves it to that reply, even after another rename");
   Object.assign(report, { state: "completed", work: { ...report.work, archived: true } });
   // A reply into a thread and a part that was handed out are no work of the person's own.
   for (const id of ["thread", "done-errand"]) { const one = works.find(({ work }) => work.work_id === id)!; Object.assign(one, { state: "completed", work: { ...one.work, goes_on: true } }); }
@@ -370,23 +380,25 @@ test("S-49 the names of the conversations the person goes on with are read by th
 });
 
 test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {
-  const { ASSISTANT_WORK_STATE_TRAITS, assistantAsksPerson, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantUnderWay, assistantWaitsOnPerson } = await import("@molis-ai/molis-work-contracts/services/assistant");
+  const { ASSISTANT_WORK_STATE_TRAITS, assistantAsksPerson, assistantCanStop, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantUnderWay, assistantWaitsOnPerson } = await import("@molis-ai/molis-work-contracts/services/assistant");
   const states = Object.keys(ASSISTANT_WORK_STATE_TRAITS);
-  assert.deepEqual(states.toSorted(), ["completed", "failed", "idle", "needs-check", "paused", "queued", "running", "stopped", "unreadable", "waiting-input", "waiting-review"]);
+  assert.deepEqual(states.toSorted(), ["completed", "failed", "idle", "needs-check", "paused", "queued", "running", "stopped", "unreadable", "waiting", "waiting-input", "waiting-review"]);
   const which = (predicate: (state: string) => boolean) => states.filter(predicate).toSorted();
   // Restart recovers the original queued assignment, which still needs a slot before it may run.
-  assert.deepEqual(which(assistantStateResumes), ["queued", "running", "waiting-input", "waiting-review"]);
-  // A scheduled follow-up is skipped as busy, a hand-over refused and a 「completed」 notice raised from, an open round.
+  assert.deepEqual(which(assistantStateResumes), ["queued", "running", "waiting", "waiting-input", "waiting-review"]);
+  // A scheduled follow-up is skipped as busy while a round is open. One that only waits for something has none: a follow-up runs beside the wait.
   assert.deepEqual(which(assistantRoundOpen), ["paused", "queued", "running", "waiting-input", "waiting-review"]);
-  // Archive refuses, the line shows active and the task table lists what is under way; the person still owes a check of needs-check,
+  // It can be stopped all the same, and its end is told: it would go on by itself.
+  assert.deepEqual(which(assistantCanStop), ["paused", "queued", "running", "waiting", "waiting-input", "waiting-review"]);
+  // A hand-over is refused, the line shows active and the task table lists what is under way; the person still owes a check of needs-check,
   // and a state that could not be read is not taken for settled.
-  assert.deepEqual(which(assistantUnderWay), ["needs-check", "paused", "queued", "running", "unreadable", "waiting-input", "waiting-review"]);
+  assert.deepEqual(which(assistantUnderWay), ["needs-check", "paused", "queued", "running", "unreadable", "waiting", "waiting-input", "waiting-review"]);
   // Only a failed read is unknown: it is no check the person owes, and a follow-up, a hand-over and archive wait for a real state.
   assert.deepEqual(which(assistantStateUnknown), ["unreadable"]);
   assert.deepEqual(which(assistantWaitsOnPerson), ["needs-check", "waiting-input", "waiting-review"]);
   // A decision notice stays up, and a delegated work reaches the person, only while the round asks them something.
   assert.deepEqual(which(assistantAsksPerson), ["waiting-input", "waiting-review"]);
   for (const unknown of ["", "archived", "__proto__", null, undefined]) {
-    assert.equal([assistantStateResumes, assistantRoundOpen, assistantUnderWay, assistantWaitsOnPerson, assistantAsksPerson, assistantStateUnknown].some(read => read(unknown)), false, `${String(unknown)} is no state`);
+    assert.equal([assistantStateResumes, assistantRoundOpen, assistantCanStop, assistantUnderWay, assistantWaitsOnPerson, assistantAsksPerson, assistantStateUnknown].some(read => read(unknown)), false, `${String(unknown)} is no state`);
   }
 });

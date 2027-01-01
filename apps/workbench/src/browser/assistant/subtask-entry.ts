@@ -49,7 +49,7 @@ export function createSubtaskEntry({ readText, side, reviews, island, host, show
     const ticket = ++subtaskTicket, base = address(), signal = subtaskLifetime.signal;
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const detail = { base, signal, focus, page, work_id, ...(child_id ? { parent_run_id, child_id } : {}), interaction: host.interaction,
-      reviews: { mount: reviews.mountWorkReview } satisfies AssistantWorkReviewMount };
+      reviews: { mount: reviews.mountWorkReview, bindDrawn: reviews.bindDrawn } satisfies AssistantWorkReviewMount };
     try {
       await loadSubtasks();
       if (signal.aborted || ticket !== subtaskTicket || account.preparing || !island.isConnected || base !== address()) return;

@@ -414,8 +414,8 @@ async function retireNetwork(home: string, pool: HomeHosts): Promise<void> {
 export const homeExtensionHost = (homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> => tierHost(homeDirectory, accessTierKey(localAccess), localAccess);
 
 /**
- * Where a version is tried on a copy of what the person keeps (S-studio-sandbox-contained). The plugins of one process share its descriptors, so one
- * that holds what the person wrote could hand it to another; none that is not on a copy too is ever in this one.
+ * Where a version is tried on a copy of what the person keeps (S-studio-sandbox-contained). Plugins of one process are not fully
+ * separated (S-extension-host-isolation, known gap ④), so this one is for copies alone: no plugin that is not on a copy is ever in it.
  */
 export const copiesExtensionHost = (homeDirectory: string): Promise<ExtensionHost> => tierHost(homeDirectory, COPIES);
 

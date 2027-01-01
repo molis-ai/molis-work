@@ -131,6 +131,7 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
           const req = input instanceof Request ? input : null;
           const u = new URL(req ? req.url : String(input), location.href);
           const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
+          if (u.origin === origin && u.pathname.endsWith('/api/sessions/suggest')) window.suggestionRequests = (window.suggestionRequests ?? 0) + 1;
           if (u.origin === origin && m === 'GET') {
             if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
             if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
@@ -705,6 +706,50 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await press("resume");
   await say("crash");
   await waitFor("document.querySelector('[data-control=resend]')");
+});
+
+test("showing and closing a handoff source already on screen keeps the earlier page on its way", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  // Use a position from the actual transcript. Only the suggested handoff note comes from the fixture.
+  await evaluate(`(() => {
+    const fetchPage = window.fetch.bind(window);
+    let end;
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init), path = new URL(request.url).pathname;
+      if (path.endsWith('/api/sessions/handoff/prepare'))
+        return Response.json({ task: 'Check contrast', items: [{ text: 'Latest change', position: end.position }] });
+      if (!path.endsWith('/api/sessions/history')) return fetchPage(request);
+      const earlier = (await request.clone().json()).from?.before;
+      const reply = await fetchPage(request);
+      if (earlier) await new Promise(resolve => { window.releaseEarlier = resolve; });
+      else end = (await reply.clone().json()).entries.at(-1);
+      return reply;
+    };
+    document.querySelector('[data-session-key]').click();
+  })()`);
+  await waitFor("document.querySelector('[data-detail-load-earlier]')?.checkVisibility() && document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  const source = `document.querySelector('[data-handoff="source:0"]')`;
+  await waitFor(`${source}?.checkVisibility()`);
+  assert.equal(await evaluate("document.querySelector('.mw-transcript').textContent.includes('预算复核')"), false);
+  await evaluate("document.querySelector('[data-detail-load-earlier]').click()");
+  await waitFor("typeof window.releaseEarlier === 'function'");
+  await evaluate(`${source}.click()`);
+  await waitFor("document.querySelector('.sessions-handoff-quote')?.textContent.includes('Updated contrast')");
+  await evaluate(`${source}.click()`);
+  assert.equal(await evaluate("!!document.querySelector('.sessions-handoff-quote')"), false);
+  await evaluate("window.releaseEarlier()");
+  await waitFor("document.querySelector('.mw-transcript')?.textContent.includes('预算复核')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-detail-load-earlier]').length"), 0);
+  assert.equal(await evaluate("document.querySelector('.mw-transcript').textContent.includes('Updated contrast')"), true);
 });
 
 for (const parallel of [false, true]) test(parallel ? "a stalled handoff returns to the original project and keeps only the chosen notes" :
@@ -1315,6 +1360,12 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
   const unfiledText = await evaluate<string>("document.querySelector('[data-sessions-body]').textContent || ''");
   assert.match(unfiledText, /请求归属建议时，你配置的模型可能收到工具标识、会话标题和文件夹路径、各项目的名称和关联文件夹，以及每组最近活跃会话中你最先发送的最多 3 条完整消息。系统会先遮盖识别出的敏感值，最终归属由你确认。/u);
+  const requests = await evaluate<number>("window.suggestionRequests");
+  assert.ok(requests > 0);
+  await evaluate("document.querySelector('[data-unfiled-keep]').click()");
+  const kept = `document.querySelector('.sessions-unfiled-suggest')?.textContent === ${JSON.stringify(pageText("zh")("workbench.sessions.unfiled-left-unfiled"))}`;
+  await waitFor(kept);
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-unfiled-keep]'))"), false);
   await evaluate(`(() => {
     const sel = document.querySelector('[data-unfiled-select]');
     sel.value = ${JSON.stringify(beta.project_id)};
@@ -1326,6 +1377,8 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("document.querySelector('[data-sessions-undo] button')?.checkVisibility()");
   await evaluate("document.querySelector('[data-sessions-undo] button').click()");
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
+  assert.ok(await evaluate(kept));
+  assert.equal(await evaluate("window.suggestionRequests"), requests, "neither keeping nor undoing manual filing asks again");
   assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike", "one line of the message it is named after");
 
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.

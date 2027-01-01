@@ -20,6 +20,7 @@ import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function fixture(t:TestContext){
@@ -194,15 +195,42 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const target=f.stores[1]!.get(p,'conversation');assert.equal(target.runtime_session_id,null);assert.equal(target.state,'idle');
  const saved=f.stores[1]!.savedHistory(p,'conversation');assert.equal(saved.length,1);const view=savedAgentHistoryView(saved[0]!);assert.equal(view.runs.length,2);assert.match(JSON.stringify(view),/完整中文结尾/);
  const received=f.replicas[1]!.next();assert.equal(received,null,'archive adoption does not echo or start a new SDK session');
+ // An idle branch is already a conversation. Going on in it later replaces that source's snapshot.
+ const branch=await adapter.conversation!.fork(runtime),now=()=>new Date().toISOString();
+ await f.stores[0]!.branch(noEffect,p,'conversation',{session_id:'fork',runtime_session_id:branch.session_id,at:now()});
+ assert.throws(()=>f.replicas[0]!.next(),{code:'sync_journal.sync_busy'},'an inherited round cannot silently disappear before upload');
+ const sync=createCodingPlugin().syncProjection!('sessions',{projectId:p,spaceId:f.space.spaceId,authorize,active:{
+  database:f.owners[0]!.client,savedHistory:{read:(_runtime,id)=>adapter.savedHistory.read(id,owner,authorize),validate:readSavedAgentHistory,view:savedAgentHistoryView}
+ }});
+ let latest=event;
+ const upload=async()=>{
+  assert.deepEqual(await sync.prepareUploads!(),[]);
+  latest=f.send(++revision);
+  assert.deepEqual(f.replicas[1]!.conflicts(),[]);
+  const copy=f.stores[1]!.get(p,'fork');
+  assert.equal(copy.runtime_session_id,null);
+  assert.equal(copy.state,'idle');
+  assert.deepEqual(f.stores[0]!.savedHistory(p,'fork'),[],'no second copy beside the local rounds');
+  return f.stores[1]!.savedHistory(p,'fork').flatMap(json=>savedAgentHistoryView(json).runs.map(run=>run.ref.run_id));
+ };
+ const earlier=view.runs.map(run=>run.ref.run_id);
+ assert.deepEqual(await upload(),earlier);
+ const next=await adapter.start({...identity,session:branch,role_id:'reader',role,task:'In the branch only'});
+ await f.stores[0]!.roundStarted(noEffect,p,'fork',now(),null);
+ await untilSetup(async()=> (await adapter.read(next.ref)).phase==='completed'||undefined,'branch finished');
+ await f.stores[0]!.setState(noEffect,p,'fork','done',now());
+ assert.deepEqual(await upload(),[...earlier,next.ref.run_id]);
+ assert.equal(calls,3,'only the new round called the model');
  // The SDK export carries no digest (#161/#181): its reader refuses a broken shape, so a run cut before its one terminal event is the damage.
  const cutTerminal=(json:string)=>{const value=JSON.parse(json) as {runs:Array<{events:unknown[]}>};value.runs.at(-1)!.events.pop();return JSON.stringify(value);};
  assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid',text_key:'workbench.prologue.error.history-damaged'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');
- const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0]!.archive_json=cutTerminal(String(facts[0]!.archive_json));
- f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history'),before);assert.ok(f.replicas[1]!.conflicts().length);
- assert.equal(calls,2,'validation and target reads remain passive');
+ // Damage the next revision of the latest copy. An older revision could be refused before validation.
+ const bad=structuredClone(latest),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0]!.archive_json=cutTerminal(String(facts[0]!.archive_json));
+ f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:latest.revision,revision:latest.revision+1});assert.deepEqual(f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history'),before);assert.ok(f.replicas[1]!.conflicts().length);
+ assert.equal(calls,3,'validation and target reads remain passive');
 });
 
 

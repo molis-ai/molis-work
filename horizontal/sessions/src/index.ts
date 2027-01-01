@@ -155,11 +155,11 @@ export class SessionsService {
     this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
     this.control = new SessionControl(this.store, ports, this.discovery);
-    this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
-    this.hands = new SessionHands(this.store, ports, this.control, (session_key, project_id, caller) => this.attributionSet({ session_key, decision: { kind: "project", project_id } }, caller), (input, caller) => this.historyRead(input, caller));
+    this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.readHistory(input, caller, true));
+    this.hands = new SessionHands(this.store, ports, this.control, (session_key, project_id, caller) => this.attributionSet({ session_key, decision: { kind: "project", project_id } }, caller), (input, caller) => this.readHistory(input, caller, true));
     this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
     this.pins = new SessionBoardPins(this.store, ports, this.control);
-    this.follows = new SessionFollows(this.store, ports, this.discovery, this.activeOps);
+    this.follows = new SessionFollows(this.store, ports, this.discovery, this.activeOps, (session, project_id) => { this.pins.tellFollowed(session, project_id); });
     this.follows.onNews(({ session }) => { this.pins.news(session).catch(() => { /* Told again with the next news. */ }); });
     this.discovery.onRead((entryId, locationKey) => {
       this.control.sourceRead(entryId, locationKey);
@@ -227,6 +227,7 @@ export class SessionsService {
 
   purgeProject(projectId: string): void {
     if (this.closed) return;
+    this.follows.purgeProject(projectId);
     this.handoffs.discardProject(projectId);
     this.store.purgeProject(projectId);
     this.ports.searchChanged();
@@ -244,9 +245,15 @@ export class SessionsService {
     return { sections: rows.length ? [{ rows }] : [], more: list.total - rows.length };
   }
 
-  async historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {
-    if (!isPersonalCaller(caller)) await this.follows.catchUp(input.session_key, caller.project_id, caller.signal);
-    return runHistoryRead(input, caller, this.store, this.ports, this.activeOps);
+  private readHistory(input: ExternalSessionHistoryInput, caller: SessionsCaller, forceOther = false): Promise<ExternalSessionHistoryOutput> {
+    return runHistoryRead(input, caller, this.store, this.ports, this.activeOps, {
+      forceOther,
+      ...(!isPersonalCaller(caller) ? { beforeRead: signal => this.follows.catchUp(input.session_key, caller.project_id, signal) } : {}),
+    });
+  }
+
+  historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {
+    return this.readHistory(input, caller);
   }
 
   historyAuthorize(input: ExternalSessionHistoryAuthorizeInput, caller: SessionsCaller): Promise<ExternalSessionHistoryAuthorization> {
@@ -274,6 +281,7 @@ export class SessionsService {
 
   async attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
     const row = await runAttributionSet(input, caller, this.store, this.ports);
+    this.follows.abortSession(input.session_key, "Session attribution changed");
     // What a board shows has to fit the new filing before the person is told it holds.
     await this.pins.recheck();
     return row;
@@ -296,12 +304,13 @@ export class SessionsService {
 
   /** Narrowing a scope or unlinking a folder withdraws no grant, so what it no longer covers is looked for here (C-09). */
   private async enforceScope(): Promise<void> {
-    if (this.control.running || this.control.hasPendingSends || this.texts.any || this.handoffs.anyFile) {
+    if (this.control.running || this.control.hasPendingSends || this.texts.any || this.handoffs.anyFile || this.follows.anyInFlight) {
       const covers = await coveredSessions(this.store, this.ports);
       if (this.closed) return;
       this.control.endUncovered(covers);
       this.texts.forgetUncovered(covers);
       this.handoffs.discardUncovered(covers);
+      await this.follows.abortInvalid(covers);
     }
     await this.pins.recheck();
   }

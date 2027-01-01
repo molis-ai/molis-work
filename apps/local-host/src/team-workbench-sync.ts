@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { PERSONAL_SPACE_PROJECT_ID as DESK } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
-import { createSyncConflictState } from "@molis-ai/molis-work-plugin-sdk";
+import { createSyncConflictState, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { withPluginSyncAuthority } from "./plugin-sync-database.js";
 import { runtimeSyncKey, type LocalSyncRegistration } from "./runtime-sync-discovery.js";
 import { catalogAuthorities } from "./team-project-scope.js";
@@ -13,7 +12,6 @@ import { deskTransport } from "./team-workbench-http.js";
 
 export type DiscoverWorkbench = (check: () => void) => Promise<readonly LocalSyncRegistration[]>;
 type Send = ReturnType<typeof deskTransport>;
-const digest = (...values: string[]) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
 
 // Team replication never submits a raw plugin journal. Each enabled owner exports
 // only the saved fields it can hand over independently of the author's identity.
@@ -43,7 +41,7 @@ export async function publishWorkProducts(home: string, spaceId: string, registr
     if (!next) return;
     const { key, value, operationId, base } = next;
     if (runtimeSyncKey(key).projectId !== DESK) throw teamPolicyDenied();
-    const item = "native_" + digest(namespace, key);
+    const item = "native_" + sha256Json([namespace, key]);
     const body = use(replica => {
       if (!replica.authorizeKey) throw teamPolicyDenied();
       replica.authorizeKey(key, value);
@@ -63,7 +61,7 @@ export async function publishWorkProducts(home: string, spaceId: string, registr
     const {kind, title, content} = saved;
     if (typeof title !== "string" || typeof content !== "string") throw teamPolicyDenied();
     const result = await send({}, { action: "save", item, kind, title, content, revision: base, trashed: !body,
-      operationId: digest(namespace,key,operationId) });
+      operationId: sha256Json([namespace, key, operationId]) });
     authorize();
     if (!result.accepted) throw new Error("DESK_NOT_SAVED");
     use(replica => replica.acknowledge(key,operationId,base+1));

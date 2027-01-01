@@ -311,7 +311,7 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const roundMaterials = async (
     materials: AssistantMaterial[],
   ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillSelection> }> =>
-    service["materials"].roundMaterials(work, materials, null, offered, [], false, true);
+    service["materials"].roundMaterials(work, materials, null, offered, [], { open: [], over: [] }, true);
   const first = await roundMaterials([]);
   // All 37 auto skills appear (no .slice(0, 20) truncation); manual skill never gets a handle.
   assert.equal(first.skillHandles?.size, 37, "every auto skill gets a compact handle");

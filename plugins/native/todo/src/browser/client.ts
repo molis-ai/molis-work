@@ -208,15 +208,6 @@ function installBatch(page: TodoPage): void {
     page.$('[data-todo-batch-action="archive"]').hidden = state.view !== "closed";
     el.bench.setAttribute("data-todo-picking", state.picked.size ? "true" : "false");
   };
-  page.runBatch = async (change, doneText) => {
-    const ids = [...state.picked];
-    const payload = await page.request<{ changed_count: number; batch_id: string | null }>("POST", "/batch", { ids, change });
-    state.picked.clear();
-    await page.load();
-    if (state.selected && ids.includes(state.selected.id)) await page.openDetail(state.selected.id, true);
-    if (payload.batch_id) page.showNote(doneText(payload.changed_count), { undo: { batch_id: payload.batch_id } });
-    else page.showNote(uiText.text("todo.note.batch-unchanged"));
-  };
 }
 
 /** The Todo page in the workbench: views, quick entry, inline completion, batch changes, the detail editor and undo. */

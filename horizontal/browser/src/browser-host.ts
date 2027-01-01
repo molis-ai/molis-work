@@ -142,6 +142,17 @@ export class BrowserHost {
     this.pagesChanged(projectId);
   }
 
+  /** Closes every page of a project (its conversations' and the person's own). */
+  async closeProject(projectId: string, beforeClose?: (page: BrowserPage) => Promise<void> | void): Promise<void> {
+    const pages = [...this.pages.entries()].filter(([, page]) => page.projectId === projectId);
+    for (const [key] of pages) this.pages.delete(key);
+    await Promise.all(pages.map(async ([, page]) => {
+      await beforeClose?.(page);
+      await page.close();
+    }));
+    if (pages.length) this.pagesChanged(projectId);
+  }
+
   /**
    * One more page is running. Past the number kept, the longest unused go until it holds again; one that may not go (`putAway`) is passed
    * over, and when none may, there are simply more. One at a time, so that two pages starting together do not each send one away.

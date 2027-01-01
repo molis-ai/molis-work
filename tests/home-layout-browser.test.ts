@@ -1403,3 +1403,396 @@ test("mountHome cleans up shell-event stream and timers if initialization throws
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(activeTimers.size, 0, "normal dispose() leaves zero pending timers");
 });
+
+test("P1-13 project-home.ts readSessions clears on 401/403, guards stale replies and drop(), and reacts to scope-changed and BroadcastChannel", async t => {
+  const resolveDir = fileURLToPath(new URL("../apps/workbench/src/browser", import.meta.url));
+  const homeBundle = buildSync({
+    stdin: { contents: `export * from "./project-home.js"; export { installLanguageText } from "./appearance-view.js";`, resolveDir, loader: "ts" },
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "molisWorkHomeView",
+  }).outputFiles[0]!.text;
+
+  class HomeEl extends EventTarget {
+    tagName: string; ownerDocument: unknown; parentElement: HomeEl | null = null; children: HomeEl[] = [];
+    attrs = new Map<string, string>(); className = ""; style: Record<string, string> = {};
+    hidden = false; open = false; textContent = ""; innerHtmlValue = "";
+    constructor(tag: string, ownerDocument: unknown) { super(); this.tagName = tag.toUpperCase(); this.ownerDocument = ownerDocument; }
+    get isConnected(): boolean { for (let c: HomeEl | null = this; c; c = c.parentElement) if (c === doc.body) return true; return false; }
+    get firstElementChild(): HomeEl | null { return this.children[0] ?? null; }
+    get nextElementSibling(): HomeEl | null { if (!this.parentElement) return null; const i = this.parentElement.children.indexOf(this); return i >= 0 ? this.parentElement.children[i + 1] ?? null : null; }
+    get attributes() { return [...this.attrs.entries()].map(([name, value]) => ({ name, value })); }
+    get dataset(): Record<string, string | undefined> {
+      return new Proxy({}, {
+        get: (_t, prop: string) => this.attrs.get("data-" + prop.replace(/[A-Z]/gu, c => "-" + c.toLowerCase())),
+        set: (_t, prop: string, val: string) => { this.attrs.set("data-" + prop.replace(/[A-Z]/gu, c => "-" + c.toLowerCase()), String(val)); return true; },
+      });
+    }
+    get innerHTML() { return this.innerHtmlValue; }
+    set innerHTML(next: string) { this.innerHtmlValue = next; }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); if (name === "class") this.className = String(value); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    classList = {
+      add: (...n: string[]) => { this.className = [...new Set([...this.className.split(/\s+/u).filter(Boolean), ...n])].join(" "); },
+      remove: (...n: string[]) => { this.className = this.className.split(/\s+/u).filter(c => c && !n.includes(c)).join(" "); },
+      toggle: (n: string, f?: boolean) => { if (f === false) this.classList.remove(n); else this.classList.add(n); return true; },
+      contains: (n: string) => this.className.split(/\s+/u).includes(n),
+    };
+    matches(sel: string) {
+      return sel.split(",").map(s => s.trim()).some(part => {
+        if (part === '[data-home-group="sessions"]') return this.attrs.get("data-home-group") === "sessions";
+        if (part === "[data-home-group]") return this.attrs.has("data-home-group");
+        return false;
+      });
+    }
+    isEqualNode(other: HomeEl | null) { return Boolean(other && this.tagName === other.tagName && this.innerHtmlValue === other.innerHtmlValue && this.attrs.get("data-home-group") === other.attrs.get("data-home-group")); }
+    closest(sel: string) { for (let c: HomeEl | null = this; c; c = c.parentElement) if (c.matches(sel)) return c; return null; }
+    contains(target: unknown) { for (let c = target as HomeEl | null; c; c = c.parentElement) if (c === this) return true; return false; }
+    insertBefore(node: HomeEl, before: HomeEl | null) { node.remove(); node.parentElement = this; const i = before ? this.children.indexOf(before) : -1; if (i >= 0) this.children.splice(i, 0, node); else this.children.push(node); return node; }
+    appendChild(node: HomeEl) { return this.insertBefore(node, null); }
+    replaceChildren(...nodes: HomeEl[]) { for (const c of [...this.children]) c.parentElement = null; this.children = []; for (const n of nodes) this.appendChild(n); }
+    remove() { if (!this.parentElement) return; const i = this.parentElement.children.indexOf(this); if (i >= 0) this.parentElement.children.splice(i, 1); this.parentElement = null; }
+    querySelectorAll(sel: string): HomeEl[] { const out: HomeEl[] = []; const walk = (el: HomeEl) => { for (const c of el.children) { if (c.matches(sel)) out.push(c); walk(c); } }; walk(this); return out; }
+    querySelector(sel: string): HomeEl | null { return this.querySelectorAll(sel)[0] ?? null; }
+    focus() {} close() { this.open = false; }
+  }
+
+  const channels = new Set<FakeBroadcastChannel>();
+  class FakeBroadcastChannel extends EventTarget {
+    closed = false;
+    constructor(readonly name: string) { super(); channels.add(this); }
+    postMessage(data: unknown) {
+      for (const peer of channels) if (peer !== this && !peer.closed && peer.name === this.name) peer.dispatchEvent(Object.assign(new Event("message"), { data }));
+    }
+    close() { this.closed = true; channels.delete(this); }
+  }
+
+  const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
+  const win = Object.assign(new EventTarget(), {
+    location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 1, clearInterval() {}, BroadcastChannel: FakeBroadcastChannel,
+  });
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: { lang: "en", dataset: { theme: "light", resolvedTheme: "light", uiSkin: "paper" } },
+    hidden: false, visibilityState: "visible", activeElement: null, location: loc, defaultView: win, body: null as HomeEl | null,
+    querySelector: () => null, querySelectorAll: () => [],
+    createElement(tag: string) {
+      if (tag === "template") {
+        let parsed: HomeEl[] = [];
+        return {
+          set innerHTML(next: string) {
+            parsed = [];
+            const re = /<section\b[^>]*data-home-group="([^"]+)"[^>]*>([\s\S]*?)<\/section>/gu;
+            let m: RegExpExecArray | null;
+            while ((m = re.exec(next)) !== null) {
+              const section = new HomeEl("section", doc);
+              section.setAttribute("data-home-group", m[1]!);
+              section.innerHTML = m[2]!;
+              parsed.push(section);
+            }
+          },
+          content: { querySelectorAll: () => [], get children() { return parsed; } },
+        };
+      }
+      return new HomeEl(tag, doc);
+    },
+  });
+  doc.body = new HomeEl("body", doc);
+  const root = new HomeEl("section", doc), groups = new HomeEl("div", doc), status = new HomeEl("div", doc);
+  const margin = new HomeEl("aside", doc), version = new HomeEl("div", doc), peek = new HomeEl("dialog", doc), peekContent = new HomeEl("div", doc);
+  doc.body.appendChild(root); root.appendChild(groups); root.appendChild(status); root.appendChild(margin); root.appendChild(version); root.appendChild(peek); peek.appendChild(peekContent);
+  peek.querySelector = (sel: string) => sel === "[data-home-peek-content]" ? peekContent : null;
+  root.querySelector = (sel: string) => ({ "[data-home-groups]": groups, "[data-home-status]": status, "[data-home-margin]": margin, "[data-home-version]": version, "[data-home-peek]": peek })[sel] ?? null;
+
+  const sessionPayload = (title: string) => ({
+    sessions: [{
+      session_key: "sk-1", title, activity: "idle", last_activity_at: "2026-12-30T01:00:00Z",
+      identity: { native_id: "n-1" },
+      tool: { entry_id: "claude-code", display_name: "Claude Code" },
+      news: { new_count: 2, new_from: "p1", skipped: false, lost_at: null, total: 2 },
+    }],
+    sources: [], total: 1,
+  });
+
+  let nextSessionsCall: (signal?: AbortSignal) => Promise<unknown> = async () => sessionPayload("Fix auth");
+  const signals: Array<AbortSignal | undefined> = [];
+  const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+  const ctx = vm.createContext({
+    window: win, document: doc, location: loc, history: win.history,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    HTMLElement: HomeEl, Element: HomeEl, Node: HomeEl, HTMLInputElement: class {}, HTMLSelectElement: class {}, HTMLTextAreaElement: class {},
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    BroadcastChannel: FakeBroadcastChannel, CustomEvent, Event, AbortController, AbortSignal, DOMException, URL, URLSearchParams, crypto,
+    CSS: { escape: (v: string) => v },
+    t: Object.assign((k: string) => k, { text: (k: string) => k }),
+    molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
+    molisWorkRequest: Object.assign(async (_url: string, opts?: { signal?: AbortSignal }) => {
+      signals.push(opts?.signal);
+      return nextSessionsCall(opts?.signal);
+    }, { show() {} }),
+    queueMicrotask, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(homeBundle, ctx);
+  const homeView = vm.runInContext("molisWorkHomeView", ctx) as {
+    installLanguageText(locale: string, packs: readonly unknown[]): void;
+    mountHome(host: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose(): void };
+  };
+  homeView.installLanguageText("en", [shippedPagePack("workbench", "en")]);
+  const display = {
+    slot: { kind: "home" }, groups: [], corrections_revision: 0,
+    layout: { can_undo: false, layout: { blocks: [{ id: "platform:sessions", kind: "platform", block: "sessions" }] } },
+    display: { owners: {}, rows: [] },
+  };
+  const handle = homeView.mountHome({
+    shown: () => !doc.hidden, root, read: async () => display, navigationFrom: () => () => false, market() {}, picker() {}, write() {},
+    settingsHref: () => "#", offers: () => ({ refresh() {}, clear() {} }), projectKey: "proj-1",
+    translate: (k: string) => k, receipt() {}, changed() {}, offerApi: async () => ({}), words: async () => {},
+  });
+  t.after(() => handle.dispose());
+
+  // 1. Initial sync renders sessions block.
+  await handle.sync();
+  await flush();
+  assert.ok(groups.querySelector('[data-home-group="sessions"]'), "sessions block renders when project has unread sessions");
+
+  // 2. 403 refusal clears sessions and removes the sessions block from DOM.
+  nextSessionsCall = async () => { throw Object.assign(new Error("forbidden"), { status: 403 }); };
+  await handle.sync();
+  await flush();
+  assert.equal(groups.querySelector('[data-home-group="sessions"]'), null, "403 must clear stale sessions from Home");
+
+  // 3. Re-populate, then start a slow readSessions and dispatch molis-work:sessions-scope-changed:
+  // the slow request must be aborted, DOM cleared immediately, and late resolution ignored.
+  nextSessionsCall = async () => sessionPayload("Before revoke");
+  await handle.sync();
+  await flush();
+  assert.ok(groups.querySelector('[data-home-group="sessions"]'));
+
+  const slow = Promise.withResolvers<unknown>();
+  let callCount = 0;
+  nextSessionsCall = async () => ++callCount === 1 ? slow.promise : { sessions: [], sources: [], total: 0 };
+  void handle.sync();
+  await flush();
+  const slowSignal = signals.at(-1)!;
+  assert.equal(slowSignal.aborted, false);
+  doc.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
+  assert.equal(slowSignal.aborted, true, "scope-changed aborts in-flight readSessions");
+  assert.equal(groups.querySelector('[data-home-group="sessions"]'), null, "scope-changed clears sessions immediately");
+  slow.resolve(sessionPayload("Stale slow reply"));
+  await flush();
+  assert.equal(groups.querySelector('[data-home-group="sessions"]'), null, "stale slow reply must not repaint after scope-changed");
+
+  // 4. BroadcastChannel("molis-work:sessions-changed") "scope" message from another tab clears & reloads.
+  nextSessionsCall = async () => sessionPayload("Other tab revoke");
+  await handle.sync();
+  await flush();
+  assert.ok(groups.querySelector('[data-home-group="sessions"]'));
+  nextSessionsCall = async () => { throw Object.assign(new Error("unauthorized"), { status: 401 }); };
+  const otherTab = new FakeBroadcastChannel("molis-work:sessions-changed");
+  otherTab.postMessage("scope");
+  otherTab.close();
+  await flush();
+  assert.equal(groups.querySelector('[data-home-group="sessions"]'), null, "BroadcastChannel scope invalidation clears sessions");
+
+  // 5. dispose() (cancel -> drop) aborts in-flight readSessions and closes BroadcastChannel.
+  const hanging = Promise.withResolvers<unknown>();
+  nextSessionsCall = async () => hanging.promise;
+  void handle.sync();
+  await flush();
+  const hangingSignal = signals.at(-1)!;
+  handle.dispose();
+  assert.equal(hangingSignal.aborted, true, "dispose aborts in-flight readSessions");
+  assert.equal(channels.size, 0, "dispose closes BroadcastChannel");
+});
+
+test("P2-7③ sessions/entry.ts handles offline background poll without toast spam, recovers on online, clears stale banner, and keeps buttons enabled", async t => {
+  const sessionsBundle = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/sessions/entry.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife",
+  }).outputFiles[0]!.text;
+
+  class SessEl extends EventTarget {
+    tagName: string; ownerDocument: unknown; parentElement: SessEl | null = null; children: SessEl[] = [];
+    attrs = new Map<string, string>(); className = ""; hidden = false; open = false; disabled = false; value = "";
+    textContent = ""; innerHtmlValue = ""; tabIndex = 0; scrollTop = 0; scrollHeight = 0; clientHeight = 0;
+    onclick: ((e: unknown) => void) | null = null;
+    constructor(tag: string, ownerDocument: unknown) { super(); this.tagName = tag.toUpperCase(); this.ownerDocument = ownerDocument; }
+    get isConnected(): boolean { for (let c: SessEl | null = this; c; c = c.parentElement) if (c === doc.body) return true; return false; }
+    get dataset(): Record<string, string | undefined> {
+      return new Proxy({}, {
+        get: (_t, prop: string) => this.attrs.get("data-" + prop.replace(/[A-Z]/gu, c => "-" + c.toLowerCase())),
+        set: (_t, prop: string, val: string) => { this.attrs.set("data-" + prop.replace(/[A-Z]/gu, c => "-" + c.toLowerCase()), String(val)); return true; },
+      });
+    }
+    get innerHTML() { return this.innerHtmlValue; }
+    set innerHTML(next: string) {
+      this.innerHtmlValue = next;
+      if (next.includes("data-sessions-retry")) {
+        this.replaceChildren();
+        this.appendChild(new SessEl("p", this.ownerDocument));
+        const retry = new SessEl("button", this.ownerDocument);
+        retry.setAttribute("data-sessions-retry", "");
+        this.appendChild(retry);
+      }
+    }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    toggleAttribute(name: string, force?: boolean) { const on = force ?? !this.attrs.has(name); if (on) this.attrs.set(name, ""); else this.attrs.delete(name); return on; }
+    classList = { add() {}, remove() {}, toggle() { return true; }, contains() { return false; } };
+    matches(sel: string) {
+      return sel.split(",").map(s => s.trim()).some(part => {
+        if (part.startsWith("[") && part.endsWith("]")) return this.attrs.has(part.slice(1, -1));
+        if (part === "button" || part === "p") return this.tagName === part.toUpperCase();
+        return false;
+      });
+    }
+    closest(sel: string) { for (let c: SessEl | null = this; c; c = c.parentElement) if (c.matches(sel)) return c; return null; }
+    contains(target: unknown) { for (let c = target as SessEl | null; c; c = c.parentElement) if (c === this) return true; return false; }
+    appendChild(node: SessEl) { node.parentElement = this; this.children.push(node); return node; }
+    append(...nodes: Array<SessEl | string>) { for (const n of nodes) if (typeof n !== "string") this.appendChild(n); }
+    replaceChildren(...nodes: SessEl[]) { for (const c of this.children) c.parentElement = null; this.children = []; for (const n of nodes) this.appendChild(n); }
+    querySelectorAll(sel: string): SessEl[] {
+      const out: SessEl[] = [];
+      const walk = (el: SessEl) => { for (const c of el.children) { if (c.matches(sel)) out.push(c); walk(c); } };
+      walk(this);
+      return out;
+    }
+    querySelector(sel: string): SessEl | null { return this.querySelectorAll(sel)[0] ?? null; }
+    showModal() { this.open = true; } close() { this.open = false; } focus() {}
+  }
+
+  const intervals: Array<{ id: number; ms: number; fn: () => void }> = [];
+  let nextTimer = 1;
+  const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
+  const win = Object.assign(new EventTarget(), {
+    location: loc,
+    setInterval(fn: () => void, ms: number) { const id = nextTimer++; intervals.push({ id, ms, fn }); return id; },
+    clearInterval(id: number) { const idx = intervals.findIndex(one => one.id === id); if (idx >= 0) intervals.splice(idx, 1); },
+  });
+  const doc = Object.assign(new EventTarget(), {
+    hidden: false, visibilityState: "visible", activeElement: null, location: loc, defaultView: win, body: null as SessEl | null,
+    querySelector: (sel: string) => doc.body?.querySelector(sel) ?? null,
+    querySelectorAll: (sel: string) => doc.body?.querySelectorAll(sel) ?? [],
+    createElement: (tag: string) => new SessEl(tag, doc),
+  });
+  doc.body = new SessEl("body", doc);
+  doc.body.dataset.projectId = "proj-1";
+  doc.body.dataset.routePrefix = "/projects/proj-1";
+  const attrDialog = new SessEl("dialog", doc);
+  attrDialog.setAttribute("data-sessions-attribution-dialog", "");
+  for (const attr of ["data-sessions-attr-form", "data-sessions-attr-session", "data-sessions-attr-select", "data-sessions-attr-error", "data-sessions-attr-cancel", "data-sessions-attr-submit"]) {
+    const child = new SessEl("div", doc); child.setAttribute(attr, ""); attrDialog.appendChild(child);
+  }
+  doc.body.appendChild(attrDialog);
+
+  const makeSurface = () => {
+    const root = new SessEl("section", doc);
+    doc.body!.appendChild(root);
+    const makeChild = (tag: string, attr: string) => { const el = new SessEl(tag, doc); el.setAttribute(attr, ""); root.appendChild(el); return el; };
+    const sourcesEl = makeChild("dialog", "data-sessions-sources");
+    const sourcesList = new SessEl("div", doc); sourcesList.setAttribute("data-sources-list", ""); sourcesEl.appendChild(sourcesList);
+    makeChild("button", "data-sources-toggle");
+    makeChild("div", "data-sessions-body");
+    makeChild("div", "data-sessions-detail");
+    makeChild("select", "data-sessions-tool-filter");
+    makeChild("input", "data-sessions-search");
+    makeChild("div", "data-sessions-droid-bar");
+    makeChild("p", "data-sessions-droid-hint");
+    makeChild("span", "data-sessions-unfiled-count");
+    makeChild("div", "data-sessions-handoff");
+    makeChild("div", "data-sessions-follow");
+    makeChild("div", "data-sessions-undo");
+    makeChild("div", "data-sessions-attention");
+    const staleEl = makeChild("div", "data-sessions-stale");
+    makeChild("div", "data-sessions-intro-help");
+    const refreshBtn = makeChild("button", "data-sessions-refresh");
+    return { root, staleEl, refreshBtn };
+  };
+
+  let offline = false, followCalls = 0, listCalls = 0;
+  const toasts: Array<{ message: string; isError?: boolean }> = [];
+  const scopeReply = {
+    scope_revision: 1,
+    sources: [{ entry_id: "claude-code", location_key: "loc", revision: 1, allowed: true, state: "complete", directories: { mode: "all" }, adapter: "available", connection_id: null, connections: [], session_count: 1 }],
+    project_ai_reads: [{ current: true, allowed: true, revision: 1, decided_at: "2026-12-30T00:00:00Z", directories: [], project: { project_id: "proj-1", display_name: "Alpha" } }],
+    tool_meta: [{ id: "claude-code", display_name: "Claude Code", vendor: "Anthropic", surface: "cli", region: "global", group: "connected", unsupported_kind: null, gap: null, can_tool_search: false, export_command: null }],
+  };
+  const listReply = {
+    scope_revision: 1, next_cursor: null, total: 1, unfiled_count: 0,
+    sources: scopeReply.sources,
+    sessions: [{
+      session_key: "sk-1", title: "Session One", activity: "idle", attribution_revision: 1, last_activity_at: "2026-12-30T01:00:00Z",
+      tool: { entry_id: "claude-code", display_name: "Claude Code" },
+      attribution: { state: "manual", project: { project_id: "proj-1", display_name: "Alpha" } },
+      news: { new_count: 0, new_from: null, skipped: false, lost_at: null, total: 1 },
+    }],
+  };
+
+  const ctx = vm.createContext({
+    window: win, document: doc, location: loc,
+    HTMLElement: SessEl, Element: SessEl, Node: SessEl, HTMLDialogElement: SessEl, HTMLButtonElement: SessEl, HTMLInputElement: SessEl,
+    CustomEvent, Event, AbortController, AbortSignal, DOMException, URL, URLSearchParams, crypto,
+    CSS: { escape: (v: string) => v },
+    t: Object.assign((k: string) => k, { text: (k: string) => k }),
+    format: { date: (s: string) => s, number: String },
+    molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
+    molisShowToast: (message: string, isError?: boolean) => { toasts.push({ message, isError }); },
+    molisWorkRequest: Object.assign(async (url: string) => {
+      if (offline) throw Object.assign(new Error("offline"), { status: 0 });
+      if (url.includes("/api/sessions/scope")) return scopeReply;
+      if (url.includes("/api/sessions/list")) { listCalls++; return listReply; }
+      if (url.includes("/api/sessions/follow")) { followCalls++; return { following: true, since: "2026-12-30T00:00:00Z", checked_at: "2026-12-30T01:00:00Z", sessions: 1, skipped: 0, unfiled: 0, project_ai_read: true }; }
+      if (url.includes("/api/sessions/organize")) return { suggestions: [], revision: 1 };
+      return {};
+    }, { show() {}, text: (e: unknown) => e instanceof Error ? e.message : String(e) }),
+    queueMicrotask, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(sessionsBundle, ctx);
+  const factory = vm.runInContext("molisWorkbenchPluginFactories.sessions", ctx) as (host: Record<string, unknown>) => void;
+  const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+  // 1. Mount online, verify follow timer is registered.
+  const s1 = makeSurface(), ac1 = new AbortController();
+  t.after(() => ac1.abort());
+  factory({ root: s1.root, showToast: (m: string, e?: boolean) => toasts.push({ message: m, isError: e }), mountPluginClient: () => ({ signal: ac1.signal }) });
+  await flush();
+  assert.equal(s1.root.hasAttribute("data-stale"), false);
+  const followTimer = intervals.find(one => one.ms === 30_000);
+  assert.ok(followTimer, "follow 30s background timer is registered");
+
+  // 2. Go offline and fire the 30s background poll twice: stale banner shows once, ZERO toast spam, follow skipped, buttons stay enabled.
+  offline = true;
+  const followBeforeOffline = followCalls;
+  followTimer.fn();
+  await flush();
+  followTimer.fn();
+  await flush();
+  assert.equal(s1.root.hasAttribute("data-stale"), true, "offline background poll marks surface stale");
+  assert.ok(s1.staleEl.innerHTML.length > 0, "stale banner is rendered");
+  assert.equal(toasts.length, 0, "offline 30s background polls must not spam error toasts");
+  assert.equal(followCalls, followBeforeOffline, "failed background list read skips follow.refresh()");
+  assert.equal(s1.refreshBtn.disabled, false, "data-stale must not disable surface buttons");
+
+  // 3. Come back online: `online` event triggers recovery recheck, refreshes list & follow, and clears stale banner.
+  offline = false;
+  const listBeforeOnline = listCalls;
+  win.dispatchEvent(new Event("online"));
+  await flush();
+  assert.equal(s1.root.hasAttribute("data-stale"), false, "online recovery clears data-stale");
+  assert.equal(s1.staleEl.innerHTML, "", "online recovery clears stale banner HTML");
+  assert.ok(listCalls > listBeforeOnline && followCalls > followBeforeOffline, "online recovery refreshes list and follow");
+
+  // 4. Initial mount while offline fails scopeRead, then `online` event recovers cleanly.
+  offline = true;
+  const s2 = makeSurface(), ac2 = new AbortController();
+  t.after(() => ac2.abort());
+  factory({ root: s2.root, showToast: (m: string, e?: boolean) => toasts.push({ message: m, isError: e }), mountPluginClient: () => ({ signal: ac2.signal }) });
+  await flush();
+  const listBeforeInitialRecovery = listCalls;
+  offline = false;
+  win.dispatchEvent(new Event("online"));
+  await flush();
+  assert.ok(listCalls > listBeforeInitialRecovery, "online event recovers even when initial scopeRead failed offline");
+});

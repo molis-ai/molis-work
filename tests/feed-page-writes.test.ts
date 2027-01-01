@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chinesePagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /**
  * The Feed page's writes, driven through the page's own entry (`browser/factory.ts`). A write is the person's and not the view's:
@@ -145,7 +145,7 @@ function loadClient(): Promise<FeedClient> {
 /** The page's words stay their keys, so an assertion names which sentence was said and not how it reads. */
 const words = { text: (key: string, args?: Record<string, unknown>) => args ? key + " " + JSON.stringify(args) : key };
 
-async function feedPage(t: TestContext, controls: Node[]) {
+async function feedPage(t: TestContext, controls: Node[], invokeAction: (ref: { capability_id: string }, input: unknown) => Promise<unknown> = async () => ({})) {
   const sent: Sent[] = [], toasts: string[] = [], named: string[][] = [];
   const reads = { count: 0 };
   const molisWorkRequest = Object.assign((url: string, options: { method?: string; body?: unknown; signal?: AbortSignal }) => new Promise((resolve, reject) => {
@@ -191,7 +191,7 @@ async function feedPage(t: TestContext, controls: Node[]) {
     route: (path: string) => path, pluginRoute: (path: string) => path, mount: { surface: "workbench" }, placeKey: "tab-1", search: "",
     showToast: (message: string) => void toasts.push(message), invalidate: () => {}, openView: () => {}, openItem: () => {}, openPlugin: () => {}, recordSelected: (...record: string[]) => void named.push(record),
     connectionSlot: async () => null, connectionNeed: () => need.promise, confirm: async () => true,
-    invokeAction: async () => ({}), actionAvailability: async () => ({ available: true }),
+    invokeAction, actionAvailability: async () => ({ available: true }),
   };
   (await loadClient())(host);
   await settle();
@@ -313,6 +313,29 @@ test("a settings part that fails after the person moved on says which part was n
   schedule.refuse(new Error("not allowed"));
   await settle();
   assert.deepEqual(page.toasts, ["feed.sources.details-saved-schedule-not-saved not allowed"]);
+});
+
+test("preview and enable use the person's condition alone and reuse one rule", async t => {
+  const natural = new Node("button", { "data-feed-rule-mode": "natural" }), preview = new Node("button", { "data-feed-rule-preview-run": "" });
+  const instructions = "收集所有退款申请\n  包括已经办完的", field = new Node("textarea", { "data-feed-rule-instructions": "" });
+  const save = new Node("button", { "data-feed-out-rule-create": "" }), calls: [string, unknown][] = [];
+  const editor = new Node("section", { "data-feed-rule-composer": "" }, [natural, field, preview, save]);
+  const page = await feedPage(t, [new Node("section", { "data-feed-out-rules": "source-1" }, [editor])], async ({ capability_id }, body) => {
+    calls.push([capability_id, body]);
+    return { function: { id: "r1", function_key: "refunds", last_preview: { outcome: "ok", holds: true } } };
+  });
+  await page.click(natural); field.value = instructions;
+  await page.click(preview);
+  page.underWay("POST", "/out-rules/preview").answer({ samples: [{ item_id: "a", title: "已退款", input: "退款申请已办完" }] });
+  await settle();
+  await page.click(save);
+  assert.equal(calls[0]?.[0], "functions.authoring.create");
+  assert.deepEqual(calls.slice(1), [
+    ["functions.authoring.update", { id: "r1", patch: { name: instructions, instructions, use_id: "feed.capture", use_owner: shippedPagePack("feed", "zh").owner,
+      subject_kinds: ["feed_item"], option_map: { true: "inbox.admit", false: "feed.open" } } }],
+    ["functions.authoring.preview", { id: "r1", input: "退款申请已办完" }],
+  ]);
+  assert.deepEqual((page.underWay("POST", "/out-rules").body as { judgment: unknown }).judgment, { capability_id: "functions.rule.refunds", provider_id: "system.functions" });
 });
 
 test("running the rules over a source's messages goes through every page after the person moved on", async t => {

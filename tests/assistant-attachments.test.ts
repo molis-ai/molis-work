@@ -1,4 +1,5 @@
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { reply } from "./fixtures/fixture-replies.js";
 import { roundMaterial, roundSourceTexts } from "./fixtures/round-parts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -221,18 +222,6 @@ function png(): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-function reply(text = "左边是蓝色方块，右边是黄色方块。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
-
 /** A one-page PDF with a real text layer, built byte by byte (offsets in the cross-reference table must be exact). */
 function pdf(lines: string[]): Buffer {
   const text = lines.map((line, index) => `BT /F1 12 Tf 72 ${720 - index * 18} Td (${line}) Tj ET`).join("\n");
@@ -295,9 +284,9 @@ test("a picture the person brings is kept by the platform's attachments and show
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-images-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    return reply();
+    return reply(undefined, "左边是蓝色方块，右边是黄色方块。");
   }));
   let vision: boolean | undefined, configured = true;
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
@@ -649,12 +638,12 @@ test("text the person attached earlier can be found and read in a later round; a
   const requests: string[] = [];
   let readTitles: string[] = [], guessed: string[] = [], beforeRead: (() => Promise<void>) | undefined;
   const earlier = (raw: string) => roundMaterial(raw, "earlier-attachments") as Earlier | undefined;
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(raw);
     const ids = [...(earlier(raw)?.attachments ?? []).filter(item => readTitles.includes(item.title)).map(item => item.id), ...guessed];
     readTitles = []; guessed = [];
-    if (!ids.length) return reply("Done.");
+    if (!ids.length) return reply(undefined, "Done.");
     await beforeRead?.();
     return cogniaScriptedResponse(ids.map(id => ({ name: "read-round-text", input: { id, offset: 0 } })));
   }));
@@ -756,7 +745,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
       { material_id: "file", kind: "file", title: "file", explicit: true, file_attachment: file },
     ] });
     let failure: Error | undefined;
-    const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, "UTC")!;
+    const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, store.rounds(work.work_id), "UTC")!;
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
@@ -769,7 +758,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     store.addRound(work.work_id, { run_id: "two", text: "More", context: null, started_at: "2026-12-02T00:00:00.000Z", materials: [
       text("file", { text: "new copy" }), text("page", { text: "another page" }),
     ] });
-    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, "UTC")!;
+    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, store.rounds(work.work_id), "UTC")!;
     assert.deepEqual(kept.material.listed_texts, [
       { id: "earlier-1", title: "pasted" }, { id: "earlier-2", title: "page", nth: 1 },
       { id: "earlier-4", title: "file", nth: 2 }, { id: "earlier-5", title: "page", nth: 2 },

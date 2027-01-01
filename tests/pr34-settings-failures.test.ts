@@ -987,15 +987,17 @@ test("cross-space keeps master locked and hides empty state on load failure, unl
 test("knowledge picker does not fake 'nothing found' on load failure and preserves last good rows on same-query refresh error", async () => {
   resetEnv();
   doc.body.dataset.routePrefix = "/projects/p-1";
-  let mode: "fail" | "empty" | "items" = "fail";
-  requestHandler = async () => {
-    if (mode === "fail") throw makeError("search failed", { callId: "call-kp-1" });
-    if (mode === "empty") return { cards: [] };
-    return { cards: [{ subject: { kind: "doc", id: "d1" }, title: "Spec", plugin_title: "Pages", revision: "r1", brief: "b", excluded: false, state: "ready" }] };
+  const card = { subject: { kind: "doc", id: "d1" }, title: "Spec", plugin_title: "Pages", revision: "r1", brief: "b", excluded: false, state: "ready" };
+  let reply: object | null = null;
+  let requested = "";
+  requestHandler = async url => {
+    requested = url;
+    if (!reply) throw makeError("search failed", { callId: "call-kp-1" });
+    return reply;
   };
 
   bindKnowledgePicker();
-  doc.dispatchEvent(new FakeEvent("molis-work:knowledge-pick", { detail: { request_id: "req-1" } }));
+  doc.dispatchEvent(new FakeEvent("molis-work:knowledge-pick", { detail: { request_id: "req-1", max: 1 } }));
   await flush();
 
   const status = doc.querySelector("[data-knowledge-picker-status]")!;
@@ -1008,24 +1010,42 @@ test("knowledge picker does not fake 'nothing found' on load failure and preserv
   source.dispatchEvent(new FakeEvent("change"));
   assert.equal(list.querySelector(".knowledge-picker-empty"), null);
 
-  // Retry succeeds with genuine items.
-  mode = "items";
-  status.querySelector("button")!.click();
-  await flush();
+  const refresh = async (data: object) => {
+    reply = data;
+    status.querySelector("button")!.click();
+    await flush();
+  };
+  await refresh({ listing: true, cards: [] });
+  assert.equal(list.querySelector(".knowledge-picker-empty"), null, "the new project's list is still being prepared");
+  assert.equal(status.getAttribute("role"), "status");
+  await refresh({ listing: false, cards: [card], total: 1 });
   assert.ok(list.textContent.includes("Spec"));
+  assert.equal(requested, "/projects/p-1/api/knowledge/overview?view=cards");
+  const pick = () => {
+    const box = list.querySelector("input")!;
+    box.checked = true; box.dispatchEvent(new FakeEvent("change"));
+    return box.checked;
+  };
+  assert.equal(pick(), true);
 
-  // Refresh failure for same query keeps last good rows.
-  mode = "fail";
+  // Refresh failure for the same query keeps the last good rows.
+  reply = null;
   doc.querySelector("[data-knowledge-picker-kind]")!.dispatchEvent(new FakeEvent("change"));
   await flush();
   assert.ok(list.textContent.includes("Spec"), "last good rows stay visible on refresh failure");
   assert.equal(status.getAttribute("role"), "alert");
 
-  // Genuine empty result DOES show 'nothing found'.
-  mode = "empty";
-  status.querySelector("button")!.click();
-  await flush();
+  doc.querySelector("[data-knowledge-picker-query]")!.value = "open day";
+  await refresh({ status: "indexing", cards: [] });
+  assert.equal(list.querySelector(".knowledge-picker-empty"), null);
+  await refresh({ status: "partial", cards: [{ ...card, subject: { kind: "doc", id: "d2" }, title: "Opening" }] });
+  assert.ok(list.textContent.includes("Opening"));
+  assert.equal(pick(), false, "the first item still occupies the one place, and refresh stays available");
+  await refresh({ status: "complete", cards: [] });
+  assert.equal(requested, "/projects/p-1/api/knowledge/search?q=open%20day");
+  assert.ok(doc.querySelector("[data-knowledge-picker-chosen]")!.textContent.includes("Spec"));
   assert.ok(list.querySelector(".knowledge-picker-empty"));
+  assert.equal(status.querySelector("button"), null);
 });
 
 test("mainline switcher surfaces refresh error without wiping hydrated items", async () => {

@@ -14,6 +14,8 @@ interface HeldActionReview {
   readonly mcp_tool?: AgentMcpToolFacts & { confirmationRequired(): boolean };
   readonly tool: string;
   readonly args: string;
+  /** What the action itself is asked to do, without what the tool takes beside it. */
+  readonly input: unknown;
   readonly view: ActionView;
   readonly control: AgentActionReviewControl;
   automatic(policy: PolicySnapshot): { source: AutomaticSource; assertCurrent(): void; activate(): void } | undefined;
@@ -83,7 +85,7 @@ export class PrologueActionReviews {
     };
     control.assertCurrent();
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("A proposal is already bound to this tool call", { key: "common.error.conflict" });
-    this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
+    this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), input: structuredClone(input), view: structuredClone(view), control: heldControl,
       ...(mcpTool ? { mcp_tool: mcpTool } : {}),
       ahead: async (step, other) => {
         this.#assertRun();

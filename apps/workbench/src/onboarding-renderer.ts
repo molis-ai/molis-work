@@ -29,7 +29,6 @@ export interface MolisWorkOnboardingRenderOptions {
   projectId?: string;
   currentVersion: string | null;
   controlToken?: string;
-  cliAvailability?: Record<string, boolean>;
   /** The scene page's installed setting owners in the project, with their words in the page's language (built-ins come from the catalog). */
   settingOwners?: readonly SceneSettingOwner[];
 }

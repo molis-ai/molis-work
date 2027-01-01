@@ -7,23 +7,29 @@ import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
 
-interface RuleDraft { mode?: string; fields?: Record<string, string>; function?: JudgmentRuleRecord; functionKey?: string; functionContent?: string }
+interface RuleDraft { mode?: string; fields?: Record<string, string>; function?: Pick<JudgmentRuleRecord, "id" | "function_key">; functionKey?: string; functionContent?: string }
 interface RuleInput { mode: string; instructions: string; contains: string; judgment: ActionReference | null; name: string; admission: string }
 interface Preview { samples: Array<{ item_id: string; title: string; input: string; matched: boolean }> }
 type Words = { text_key?: string; text_args?: TextArgs };
 interface Catalog { choices: Array<{ reference: ActionReference; title: string; available: boolean; reason?: string } & Words>; uses: Array<{ rule_id: string; enabled: boolean; available: boolean; code: string | null } & Words> }
 const fields = ["data-feed-out-rule-name", "data-feed-out-rule-contains", "data-feed-rule-instructions", "data-feed-out-rule-function-key", "data-feed-out-rule-admission"];
 
-/** Feed writes its judgment rule through five exact, provider-pinned authoring actions; a rule is live once saved (D-16), and a trial is optional. */
+/** Feed writes its judgment rule through provider-pinned authoring actions; a rule is live once saved (D-16), and a trial is optional. */
 export function feedRules(page: FeedPage) {
   const { host, q, all } = page, drafts = new Map<string, RuleDraft>();
   const key = (section: HTMLElement) => host.route("/") + ":feed-rule:" + section.dataset.feedOutRules;
   const state = (section: HTMLElement): RuleDraft => { const id = key(section); if (!drafts.has(id)) { const value = readStoredJson<RuleDraft | null>(id, null, "session"); drafts.set(id, value && typeof value === "object" ? value : {}); } return drafts.get(id)!; };
   const value = (section: HTMLElement, attr: string) => q<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("[" + attr + "]", section)?.value.trim() || "";
-  const remember = (section: HTMLElement) => { const draft = state(section); draft.mode = section.dataset.ruleMode || "keyword"; draft.fields = Object.fromEntries(fields.map(attr => [attr, value(section, attr)])); writeStoredJson(key(section), draft, "session"); };
+  const remember = (section: HTMLElement) => {
+    const draft = state(section), fn = draft.function;
+    if (fn) draft.function = { id: fn.id, function_key: fn.function_key };
+    draft.mode = section.dataset.ruleMode || "keyword";
+    draft.fields = Object.fromEntries(fields.map(attr => [attr, value(section, attr)]));
+    writeStoredJson(key(section), draft, "session");
+  };
   const status = (section: HTMLElement, message: unknown) => { const node = q("[data-feed-rule-status]", section); if (!node) return; node.hidden = !message; node.dataset.error = String(Boolean(message) && typeof message !== "string"); if (typeof message === "string") node.textContent = message; else molisWorkRequest.show(node, message); };
   const mode = (section: HTMLElement, next: string) => { section.dataset.ruleMode = next; all("[data-feed-rule-mode]", section).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.feedRuleMode === next))); all("[data-feed-rule-field]", section).forEach(field => field.hidden = field.dataset.feedRuleField !== next); };
-  const authoring = (name: "list" | "get" | "create" | "update" | "preview") => ({ capability_id: "functions.authoring." + name, provider_id: "system.functions" });
+  const authoring = (name: "list" | "create" | "update" | "preview") => ({ capability_id: "functions.authoring." + name, provider_id: "system.functions" });
   // Neither of these asks whether the person is still here: saving a rule is a write and runs to its end. A preview asks after each.
   const requireAuthoring = async (name: "preview" | "update") => {
     const available = await host.actionAvailability(authoring(name));
@@ -36,7 +42,7 @@ export function feedRules(page: FeedPage) {
       });
     }
   };
-  const action = <T>(name: Parameters<typeof authoring>[0], input: unknown): Promise<T> => host.invokeAction<T>(authoring(name), input, { readOnly: name === "list" || name === "get" });
+  const action = <T>(name: Parameters<typeof authoring>[0], input: unknown): Promise<T> => host.invokeAction<T>(authoring(name), input, { readOnly: name === "list" });
   const catalog = async (section: HTMLElement) => {
     const select = q<HTMLSelectElement>("[data-feed-out-rule-function-key]", section); if (!select) return;
     const check = page.guard(), sequence = String(Number(select.dataset.catalogRequest || 0) + 1);
@@ -93,7 +99,10 @@ export function feedRules(page: FeedPage) {
       catch (error) { if (error && typeof error === "object" && "status" in error && typeof error.status === "number" && error.status >= 400 && error.status < 500 && !("code" in error && error.code === "functions.key_conflict")) throw error; const listed = await action<{ functions: JudgmentRuleRecord[] }>("list", {}); saved.function = listed.functions.find(fn => fn.function_key === saved.functionKey); if (!saved.function) throw error; } remember(section);
     }
     if (saved.functionContent !== content) {
-      saved.function = (await action<{ function: JudgmentRuleRecord }>("update", { id: saved.function.id, patch: { name: rule.name, instructions: rule.instructions, criteria: { true_description: uiText.text("feed.rule-authoring.criteria-true"), false_description: uiText.text("feed.rule-authoring.criteria-false") }, use_id: FEED_CAPTURE_USE_ID, use_owner: FEED_PLUGIN_ID, subject_kinds: ["feed_item"], option_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID } } })).function;
+      saved.function = (await action<{ function: JudgmentRuleRecord }>("update", { id: saved.function.id, patch: {
+        name: rule.name, instructions: rule.instructions, use_id: FEED_CAPTURE_USE_ID, use_owner: FEED_PLUGIN_ID,
+        subject_kinds: ["feed_item"], option_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID },
+      } })).function;
       saved.functionContent = content; remember(section);
     }
     return saved.function;
@@ -171,8 +180,13 @@ export function feedRules(page: FeedPage) {
         for (const sample of result.samples) {
           check();
           let matched = sample.matched, review = false;
-          if (rule.mode === "natural") { const fn = saved.function!; saved.function = (await action<{ function: JudgmentRuleRecord }>("preview", { id: fn.id, input: sample.input })).function; const evaluated = saved.function.last_preview; review = evaluated?.outcome !== "ok"; matched = !review && evaluated?.holds === true; remember(section); }
-          else if (rule.mode === "existing") { const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id }); review = evaluated.status !== "ok"; matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID); }
+          if (rule.mode === "natural") {
+            const fn = saved.function!;
+            const { function: next } = await action<{ function: JudgmentRuleRecord }>("preview", { id: fn.id, input: sample.input });
+            review = next.last_preview?.outcome !== "ok";
+            matched = !review && next.last_preview?.holds === true;
+            if (next.function_key !== fn.function_key) { saved.function = next; remember(section); }
+          } else if (rule.mode === "existing") { const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id }); review = evaluated.status !== "ok"; matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID); }
           rows.push({ title: sample.title, matched, review });
         }
         check();

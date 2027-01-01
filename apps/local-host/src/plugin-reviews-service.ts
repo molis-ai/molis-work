@@ -1,6 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import path from "node:path";
-import { invalidActionInput as invalid, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asksNobody, invalidActionInput as invalid, type ActionCallContext, ActionError, wasSetOffByItself } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isDirectLocalPerson, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -14,7 +15,7 @@ import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platf
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
+  assertPluginReviewHeld, nobodyAsked, pluginOperationOf, reviewProposalVersion, sendPermission,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
@@ -23,7 +24,8 @@ import { pressedOnPluginPage, reviewAuthority } from "./plugin-callers.js";
 import { readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { derivedDirectory } from "./plugin-vcs-files.js";
-import { DERIVED_NAME, vcsErrors } from "./plugin-vcs-arguments.js";
+import { DERIVED_NAME, validRemoteName, vcsErrors } from "./plugin-vcs-arguments.js";
+import { repositoryKey } from "@molis-ai/molis-work-contracts/platform/repository-key";
 import { plainIdentity, validSshPublicKey } from "./plugin-vcs-process.js";
 import { holdFolders } from "./directory-access.js";
 import { refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
@@ -74,6 +76,8 @@ export interface PluginReviewVcsExecution {
     readonly commit_as?: PluginReviewCommitAs;
     /** Approved by the person's press on the plugin's own page, with no card read: the client only stages, commits and takes back a commit. */
     readonly local_press?: true;
+    /** The one repository this review pushes to, as the platform read it when it was asked: the client pushes nowhere else. */
+    readonly pushes_to?: { readonly remote: string; readonly repository: string };
   };
   /** The frozen place of the `source_run`, resolved and checked by the platform right before this execution. */
   readonly source_run?: PluginVcsSourceRun & { readonly directory: string };
@@ -125,6 +129,7 @@ interface ParsedPrepareRequest {
   readonly commitAs: PluginReviewCommitAs | undefined;
   readonly sourceRun: PluginVcsSourceRun | undefined;
   readonly localPress: boolean;
+  readonly pushesTo: string | undefined;
 }
 
 interface ResolvedReviewPlace {
@@ -152,6 +157,7 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
   const commitAs = request.commit_as === undefined ? undefined : commitAsOf(request.commit_as);
   if (commitAs && !declaration.writes_workspace) throw invalid("Only a review that writes can say who its commits are by");
   const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
+  if (request.pushes_to !== undefined && (typeof request.pushes_to !== "string" || !validRemoteName(request.pushes_to) || !declaration.writes_workspace || request.local_press)) throw invalid("Invalid push remote");
   if (request.local_press !== undefined && (request.local_press !== true || !declaration.writes_workspace || sourceRun || removal || quietDerived.length)) throw invalid("Only staging and committing in the folder itself can go by the person's press");
   return {
     operation_id: request.operation_id,
@@ -164,7 +170,21 @@ function parsePrepareRequest(request: PluginReviewRequest, declaration: PluginRe
     commitAs,
     sourceRun,
     localPress: request.local_press === true,
+    pushesTo: request.pushes_to,
   };
+}
+
+/** The one repository a push to `remote` goes to, as Git resolves it now; none where the remote has several addresses, or one that names no repository. */
+async function pushedRepository(vcs: PluginVcsClient | undefined, workspaceId: string, remote: string): Promise<string | undefined> {
+  const read = await vcs?.run({ program: "git", directory: { workspace_id: workspaceId }, args: ["remote", "get-url", "--push", "--all", "--", remote] });
+  const [address, ...others] = read?.exit_code === 0 ? read.stdout.split("\n").filter(Boolean) : [];
+  return address !== undefined && !others.length ? repositoryKey(address) : undefined;
+}
+
+/** The AI this call is made for, whose answer of the person's may stand for it: none for the person, another plugin's code, a workflow or an outside tool. */
+function askingAgent({ audience, principal }: ActionCallContext): string | undefined {
+  if (audience !== "agent") return undefined;
+  return principal.kind === "assistant" ? ASSISTANT_PLUGIN_ID : principal.kind === "plugin" ? principal.plugin_uuid : undefined;
 }
 
 function commitAsOf(value: unknown): PluginReviewCommitAs {
@@ -240,6 +260,7 @@ function openReviewExecution(
     readonly calling: { readonly plugin_id: string; readonly install_id: string } | null;
     readonly reviewId: string;
     readonly pressed: boolean;
+    readonly pushesTo: PluginReviewVcsExecution["review"]["pushes_to"];
     readonly assertCallCurrent: () => void;
     readonly now: ResolvedReviewPlace;
     readonly assertCurrent?: () => void;
@@ -274,6 +295,7 @@ function openReviewExecution(
       ...(params.removal ? { remove_derived: { ...params.removal } } : {}),
       ...(params.commitAs ? { commit_as: structuredClone(params.commitAs) } : {}),
       ...(params.pressed ? { local_press: true as const } : {}),
+      ...(params.pushesTo ? { pushes_to: params.pushesTo } : {}),
     },
     ...(params.sourceRun && params.now.source ? { source_run: { ...params.sourceRun, directory: params.now.source.directory } } : {}),
     calling: params.calling,
@@ -342,6 +364,9 @@ async function preparePluginReview<Result>(
     }
     if (parsed.commitAs) document = { ...document, fields: [...document.fields ?? [], ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
     assertCallCurrent();
+    const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), alone = !unattended && wasSetOffByItself(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
+    const pushesTo = repository === undefined ? undefined : { remote: parsed.pushesTo!, repository };
+    const lets = agent && repository !== undefined ? sendPermission(projectId, { plugin_id: agent, provider_id: manifest.plugin_uuid, capability_id: scope.definition.capability_id, object: repository, place: repository }) : undefined;
     const operation: AgentPluginOperation = {
       operation_id: parsed.operation_id, workspace_id: parsed.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
       directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),
@@ -377,11 +402,12 @@ async function preparePluginReview<Result>(
     const reviewDocument = pluginDocumentOf(document);
     const openFor = (now: ResolvedReviewPlace, assertCurrent?: () => void) => openReviewExecution(runtime, {
       authority, declaration, workspaceId: parsed.workspace_id, document, reviewDocument, removal: parsed.removal, commitAs: parsed.commitAs,
-      sourceRun: parsed.sourceRun, calling, reviewId, pressed, assertCallCurrent, now, ...(assertCurrent ? { assertCurrent } : {}),
+      sourceRun: parsed.sourceRun, calling, reviewId, pressed, pushesTo, assertCallCurrent, now, ...(assertCurrent ? { assertCurrent } : {}),
     });
     const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
       authority,
       isPluginRaised,
+      ...(lets ? { permission: lets } : {}), ...(lets || unattended ? { answered_first: true as const } : {}),
       async check() {
         const now = await platformCheck();
         // While the review is being asked the plugin's own command is running: its reads bind to that call, and nothing writes yet.
@@ -415,8 +441,20 @@ async function preparePluginReview<Result>(
     });
     preparing = false;
     reviewId = stored.review_id;
-    if (!pressed) return { review_id: stored.review_id };
     const queue = await runtime.ports().queue(), standing = () => queue.receipt(stored.review_id);
+    if (!pressed) {
+      if (!lets && !unattended) return { review_id: stored.review_id };
+      const waits = () => standing()?.status === "pending", refuse = (source: Parameters<AgentReviewQueue["respondAutomatically"]>[1]) => queue.respondAutomatically(stored, source, assertCallCurrent, undefined, "reject").catch(() => undefined);
+      // What the person let this AI do for good, or told it not to, answers for them. With neither, once it was taken back (C-09), or where nobody set the round off, the card is theirs;
+      // in work a time they set gave out nobody is asked, and it is left undone.
+      const refused = lets && waits() ? queue.refusal(lets) : undefined, kept = lets && waits() && !refused && !alone ? await queue.matchRule(lets, true) : undefined;
+      if (refused) await refuse(refused);
+      if (kept) await queue.respondAutomatically(stored, kept.source, () => { assertCallCurrent(); kept.assertCurrent(); }, () => scope.caller.beforeEffect()).catch(() => undefined);
+      if (waits() && unattended) await refuse(nobodyAsked());
+      if (!waits()) return { review_id: stored.review_id, outcome: outcomeOf(standing()) };
+      queue.awaitPerson(stored.review_id);
+      return { review_id: stored.review_id };
+    }
     // The same press sent again finds what came of it.
     if (standing()?.status === "pending") {
       try {

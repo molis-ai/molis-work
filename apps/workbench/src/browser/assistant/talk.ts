@@ -103,7 +103,7 @@ export function createTalk({ island, panel, workspace, session, signal, starters
       const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm"); button.type = "button";
       button.append(glyph("sparkles"), el("span", "", row.label));
       if (row.hint) button.title = row.hint;
-      button.onclick = () => { if (starters.useStarter(row)) input.focus(); };
+      button.onclick = () => starters.useStarter(row);
       return button;
     }));
   };

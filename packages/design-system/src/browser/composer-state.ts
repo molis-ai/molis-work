@@ -85,6 +85,7 @@ export interface Composer {
    * chosen row of the page's own is being taken (`ComposerMention.take`).
    */
   mention: { at: number; query: string; found?: readonly (SearchHit | ComposerMention | ComposerChoiceMention)[] | string; taking?: true } | null;
+  shownCommands?: ComposerOptions["commands"];
   typed: string; open: HTMLElement | null; painted: string; paintedStrip?: string;
   /** Draws the parts again (composer-view.ts). */
   paint(controls?: boolean): void;

@@ -324,36 +324,9 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       ...(unverified ? { unverified: true } : {}),
     });
   }
-  // Two candidates about the same existing todo (an update, and a “same” suggestion saying the same thing) are one
-  // thing for the person to decide: keep the one that says what changes, and fold the other's evidence into it.
-  const RANK: Record<NonNullable<TodoCandidateDraft["existing"]>["relation"], number> = { conflict: 5, update: 4, reopen: 3, maybe_done: 2, same: 1 };
-  const keptFor = new Map<string, TodoCandidateDraft>(), alias = new Map<string, string>();
-  const folded: TodoCandidateDraft[] = [];
-  for (const candidate of candidates) {
-    const itemId = candidate.existing?.item_id;
-    const kept = itemId ? keptFor.get(itemId) : undefined;
-    if (!itemId || !kept) { if (itemId) keptFor.set(itemId, candidate); folded.push(candidate); continue; }
-    const [stronger, weaker] = RANK[candidate.existing!.relation] > RANK[kept.existing!.relation] ? [candidate, kept] : [kept, candidate];
-    // Unverified only while neither side has a passage found in the material.
-    const { unverified: strongerUnverified, ...strongerRest } = stronger;
-    const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified && weaker.unverified ? { unverified: true } : {}),
-      depends_on: [...stronger.depends_on, ...weaker.depends_on],
-      evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
-      uncertain: [...new Set([...stronger.uncertain, ...weaker.uncertain])] };
-    folded[folded.indexOf(kept)] = combined;
-    keptFor.set(itemId, combined);
-    alias.set(weaker.ref, combined.ref);
-  }
-  const resolve = (ref: string) => {
-    while (alias.has(ref)) ref = alias.get(ref)!;
-    return ref;
-  };
-  const known = new Set(folded.map(candidate => candidate.ref));
-  const cleaned = folded.map(candidate => ({ ...candidate,
-    depends_on: [...new Set(candidate.depends_on.map(resolve))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
   const reference_only = reply.reference_only.flatMap(entry => {
     const summary = cleanText(entry.summary), index = entry.material;
     return summary && index <= materials.length ? [{ summary, material: index }] : [];
   });
-  return { candidates: cleaned, reference_only };
+  return { candidates, reference_only };
 }

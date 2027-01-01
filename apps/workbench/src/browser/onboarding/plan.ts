@@ -1,7 +1,7 @@
 import type { BlueprintAdoptionPreviewResult, BlueprintApplyStep, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { chip, editable, errorLine, esc, layer, layerHead, layerRow, miniWorkbench, opens, primary, say, secondary, sideCard, spoken, ticks, token, type Attributes, type Step, type Tick } from "./parts.js";
-import { folderName, type AskHost } from "./ask.js";
+import { folderName, stateCard, type AskHost } from "./ask.js";
 import { historyOf } from "./talk.js";
 import { codeRootFile } from "@molis-ai/molis-work-contracts/services/materials";
 import { failureText, type Choices } from "./state.js";
@@ -210,7 +210,9 @@ function tidyText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
 }
 
 function beforeAndAfter(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {
-  const { left } = host.choices, open = host.space()?.plugins ?? [], parts = partsOf(preview, "plugin").filter(part => possible(part) && !left.has(part.part_id));
+  const space = host.space();
+  if (!space) return host.adopting().state === "idle" ? stateCard(host) : "";
+  const { left } = host.choices, open = space.plugins, parts = partsOf(preview, "plugin").filter(part => possible(part) && !left.has(part.part_id));
   const gone = new Set(parts.filter(part => part.proposal.put_away).map(part => part.proposal.plugin_uuid)), have = new Set(open.map(plugin => plugin.plugin_uuid));
   const added = [...parts.filter(part => !part.proposal.put_away && !have.has(part.proposal.plugin_uuid)).map(part => named(host, part, part.proposal.name)), ...partsOf(preview, "role").filter(part => possible(part) && !left.has(part.part_id)).map(part => named(host, part, part.proposal.template.title))];
   const row = (heading: string, chips: string) => `<section><h3>${esc(heading)}</h3><div class="ob-brought">${chips}</div></section>`;

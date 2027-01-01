@@ -69,6 +69,12 @@ function declaration(id: ts.Identifier, readModule?: ReadModule): ts.Declaration
     if (readModule && ts.isSourceFile(scope)) {
       const imported = importedName(scope, id.text, readModule);
       if (imported) for (const statement of imported.source.statements) {
+        // A separate export list may give the local declaration another name. Only look inside its own file here.
+        if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+          const item = statement.exportClause.elements.find(entry => entry.name.text === imported.name);
+          const local = item?.propertyName ?? item?.name;
+          if (local && ts.isIdentifier(local)) return declaration(local);
+        }
         if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
         if (isNamedDecl(statement, imported.name)) return statement;
         if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations) if (nameOf(item.name) === imported.name) return item;
@@ -671,6 +677,23 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, rescan: (file: st
 }
 
 export const sourceOf = (file: string, text: string, js = false) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, js ? ts.ScriptKind.JS : undefined);
+/** What a source file says, each comment blanked in its place: what stands in one is said to whoever reads the code, and is no part of what it does. */
+export function withoutComments(file: string, text: string): string {
+  const source = sourceOf(file, text), spans: [from: number, to: number][] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJSDoc(node)) { spans.push([node.pos, node.end]); return; }
+    const parts = node.getChildren(source);
+    // Whatever stands before a token and is no part of it is space or a comment.
+    if (parts.length) parts.forEach(visit); else spans.push([node.getFullStart(), node.getStart(source)]);
+  };
+  visit(source);
+  let said = "", at = 0;
+  for (const [from, to] of spans.sort(([a], [b]) => a - b)) if (to > at) {
+    said += text.slice(at, Math.max(at, from)) + text.slice(Math.max(at, from), to).replace(/[^\n]/gu, " ");
+    at = to;
+  }
+  return said + text.slice(at);
+}
 const SDK = "@molis-ai/molis-work-plugin-sdk";
 const PLATFORM_SCOPE = "@molis-ai/molis-work-";
 const SDK_UI = SDK + "/ui";
@@ -759,8 +782,28 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   return names;
 }
 const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
+/** Follow the indexed type to the UI namespace. A property name alone says nothing about its owner. */
+function sdkUiType(type: ts.TypeNode, readModule: ReadModule, seen = new Set<ts.TypeNode>()): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  if (ts.isParenthesizedTypeNode(type)) return sdkUiType(type.type, readModule, seen);
+  if (ts.isImportTypeNode(type)) return type.isTypeOf && !type.qualifier && ts.isLiteralTypeNode(type.argument)
+    && ts.isStringLiteral(type.argument.literal) && type.argument.literal.text === SDK_UI;
+  if (ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName)) {
+    const name = type.exprName.text;
+    return type.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)
+      && node.moduleSpecifier.text === SDK_UI && node.importClause?.namedBindings && ts.isNamespaceImport(node.importClause.namedBindings)
+      && node.importClause.namedBindings.name.text === name);
+  }
+  if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+  const alias = declaration(type.typeName, readModule);
+  if (alias) return ts.isTypeAliasDeclaration(alias) && sdkUiType(alias.type, readModule, seen);
+  // These TypeScript utilities keep the origin of the properties that can still be indexed.
+  return ["Pick", "Omit", "Readonly", "Partial", "Required"].includes(type.typeName.text)
+    && !!type.typeArguments?.[0] && sdkUiType(type.typeArguments[0], readModule, seen);
+}
 /** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
-const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statements.some(node => {
+const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadModule) => source.statements.some(node => {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     if (!node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier) || node.moduleSpecifier.text !== SDK_UI) return false;
     const names = ts.isExportDeclaration(node) ? node.exportClause : node.importClause?.namedBindings;
@@ -768,17 +811,19 @@ const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statemen
       && [...names.elements].some(item => item.name.text === name && SDK_TRANSLATORS.has(item.propertyName?.text ?? item.name.text));
   }
   return ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name: own, type }) => nameOf(own) === name && !!type
-    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal) && SDK_TRANSLATORS.has(type.indexType.literal.text));
+    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal)
+    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, readModule));
 });
 /** The names under which a file has the SDK's translator from a neighbour instead of from the SDK. */
 function handedOnTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   const names: string[] = [];
-  for (const node of readModule ? source.statements : []) {
+  if (!readModule) return names;
+  for (const node of source.statements) {
     if (!ts.isImportDeclaration(node) || !ts.isStringLiteralLike(node.moduleSpecifier) || !node.moduleSpecifier.text.startsWith(".")) continue;
     const bindings = node.importClause?.namedBindings;
     for (const { name } of bindings && ts.isNamedImports(bindings) ? bindings.elements : []) {
-      const from = importedName(source, name.text, readModule!);
-      if (from && isSdkTranslator(from.source, from.name)) names.push(name.text);
+      const from = importedName(source, name.text, readModule);
+      if (from && isSdkTranslator(from.source, from.name, readModule)) names.push(name.text);
     }
   }
   return names;

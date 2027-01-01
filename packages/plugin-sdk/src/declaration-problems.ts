@@ -137,7 +137,7 @@ export { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-ide
 
 export { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 
-/** A new plugin UUID, minted once for a plugin and never changed after (an upgrade is a new plugin with a new UUID). */
+/** A new plugin UUID, minted once for a plugin and never changed after (another version of it keeps it, decision 150). */
 export function mintPluginUuid(): PluginUuid {
   return globalThis.crypto.randomUUID();
 }

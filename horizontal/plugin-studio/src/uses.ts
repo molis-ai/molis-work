@@ -63,6 +63,8 @@ export interface StudioUse {
   readonly state: "planned" | "written" | "added" | "on" | "off";
   /** The platform or another plugin offers it now. */
   readonly available: boolean;
+  /** The plugin does not start without it. */
+  readonly needed?: true;
   /** Where in the settings it is got back, while it is not offered. */
   readonly settings?: string;
   /** Its plugin is not in the personal space, and is put there with this one. */
@@ -78,7 +80,7 @@ export interface StudioUses {
   readonly offers?: readonly StudioOffer[];
 }
 
-type Declared = { readonly kind: StudioUse["kind"]; readonly id: string; readonly reason?: string };
+type Declared = { readonly kind: StudioUse["kind"]; readonly id: string; readonly reason?: string; readonly needed?: true };
 const keyOf = ({ kind, id }: Pick<Declared, "kind" | "id">) => `${kind}\0${id}`;
 const planned = (use: StudioPlanUse): Declared & { readonly without?: string } => ({
   kind: "permission" in use ? "permission" : "action", id: "permission" in use ? use.permission : use.capability_id,
@@ -90,7 +92,7 @@ function declaredBy(manifest: PluginManifest): Declared[] {
   return [
     ...manifest.permissions.map(({ permission, reason }) => ({ kind: "permission" as const, id: permission, reason })),
     ...(["files", "network"] as const).flatMap(one => local?.[one] ? [{ kind: "permission" as const, id: `local:${one}` }] : []),
-    ...(manifest.requires ?? []).map(({ capability_id }) => ({ kind: "action" as const, id: capability_id })),
+    ...(manifest.requires ?? []).map(({ capability_id, optional }) => ({ kind: "action" as const, id: capability_id, ...(optional ? {} : { needed: true as const }) })),
   ];
 }
 
@@ -105,7 +107,7 @@ export function studioUses(plan: StudioPlan | null, built: PluginManifest | null
     const joins = !installed && action?.elsewhere === true && brings.has(action.provider_id);
     return { kind: one.kind, id: one.id, ...(action ? { title: action.title, provider: action.provider } : {}), ...(reason === undefined ? {} : { reason }),
       ...(said?.without === undefined ? {} : { without: said.without }), asked: one.kind === "permission" && (one.id.startsWith("local:") || service?.asked === true), state,
-      available: one.kind === "action" ? joins || action?.available === true : service !== undefined || one.id.startsWith("local:"), ...(action?.settings === undefined ? {} : { settings: action.settings }), ...(joins ? { joins } : {}) };
+      available: one.kind === "action" ? joins || action?.available === true : service !== undefined || one.id.startsWith("local:"), ...(action?.settings === undefined ? {} : { settings: action.settings }), ...(joins ? { joins } : {}), ...(one.needed ? { needed: one.needed } : {}) };
   };
   const ofOthers = (manifest: PluginManifest) => declaredBy(manifest).filter(({ kind, id }) => kind === "action" || id.startsWith("local:") || catalog.permission(id) !== undefined);
   if (installed) return { from: "installed", uses: ofOthers(installed.manifest).map(one => about(one, installed.off.includes(one.id) ? "off" : "on")) };

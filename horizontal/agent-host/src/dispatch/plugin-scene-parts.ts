@@ -7,8 +7,8 @@ import type { AgentHost, AgentStartAuthority } from "../index.js";
 import type { Dispatches } from "./dispatch.js";
 import { openThere, standingThere, standsAt, takenState } from "./hand-over.js";
 import { callerTells, newsHere, newsOfPart } from "./news.js";
+import { handoutChanged, handoutOf, nextOf, openSteps, partSteps, standsAs, unstartedOf, workHanded, worksFor } from "./parts.js";
 import { givenUp } from "./returns.js";
-import { calledBy, handoutChanged, handoutOf, nextOf, openSteps, partSteps, standsAs, unstartedOf, workOfRound, worksFor } from "./parts.js";
 import type { OutsideParts } from "./outside.js";
 import type { DispatchConversation, DispatchScene, DispatchTakers, HandedBackNow } from "./port.js";
 
@@ -153,10 +153,7 @@ export async function handedInRound(state: PluginSceneState, part: DispatchConve
  * goes on from another, or takes up the answer to its question, has it from there (`AgentHost.start`). What the person asks of the part in their own words is theirs.
  */
 export async function forWorkOfPart(state: PluginSceneState, part: DispatchConversation, { person, request }: Pick<PartStart, "person" | "request">): Promise<Pick<AgentStartAuthority, "pieces_of_work">> {
-  const handout = handoutOf(state.boards, state.dispatches.scene.parentOf(part), part), from = person || request === undefined || !handout ? undefined : calledBy(handout);
-  if (!from) return {};
-  await state.boards.handouts.load(from.session_id);
-  const pieces_of_work = workOfRound(state.boards.handouts, from);
+  const pieces_of_work = person || request === undefined ? undefined : await workHanded(state.boards, state.dispatches.scene.parentOf(part), part);
   return pieces_of_work ? { pieces_of_work } : {};
 }
 

@@ -1,3 +1,5 @@
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { reply } from "./fixtures/fixture-replies.js";
 import { toldNow } from "./fixtures/told-now.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { roundCatalogResult, roundEvent, roundMaterial, roundPointers } from "./fixtures/round-parts.js";
@@ -31,18 +33,6 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
-}
-
-function reply(text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
 // The person's original 「严格的编辑」 and its member in this project (role-service-design §2): a round names the stable choice and the
@@ -89,7 +79,7 @@ async function fixture(t: import("node:test").TestContext, respond?: (body: { me
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const requests: any[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return respond ? respond(requests.at(-1)) : reply();
   }));
@@ -226,21 +216,8 @@ test("a plugin handing a result back links it to the work as a result; a reply w
 });
 
 function toolReply(name: string, input: unknown, opening?: string): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  if (opening) {
-    emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: opening } });
-    emit("content_block_stop", { index: 0 });
-  }
-  const index = opening ? 1 : 0;
-  emit("content_block_start", { index, content_block: { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name, input: {} } });
-  emit("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } });
-  emit("content_block_stop", { index });
-  emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+  const call = { name, input };
+  return cogniaScriptedResponse(opening ? [undefined, call] : call, opening);
 }
 
 test("a queued part whose role is disabled before a slot opens never runs: it ends, the person is told why, and the work that handed it out is told once", { timeout: 60_000 }, async t => {
@@ -248,8 +225,8 @@ test("a queued part whose role is disabled before a slot opens never runs: it en
   const told: unknown[] = [];
   const f = await fixture(t, async body => {
     const messages = body.messages as { role: string }[], raw = JSON.stringify(messages.slice(messages.findLastIndex(message => message.role === "assistant") + 1));
-    if (roundEvent(raw)?.source === "handback") { told.push(roundMaterial(raw, "handed-back").results); return reply("这一份没能开始，我自己来。"); }
-    return ++calls === 1 ? toolReply("delegate-work", { role: "project:m-editor", title: "润色", brief: "润色开头", acceptance: "一版" }) : reply("后台任务排队中。");
+    if (roundEvent(raw)?.source === "handback") { told.push(roundMaterial(raw, "handed-back").results); return reply(undefined, "这一份没能开始，我自己来。"); }
+    return ++calls === 1 ? toolReply("delegate-work", { role: "project:m-editor", title: "润色", brief: "润色开头", acceptance: "一版" }) : reply(undefined, "后台任务排队中。");
   });
   try {
     const budget = (activeDelegations: number) => f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
@@ -283,16 +260,16 @@ for (const state of ["disabled", "removed"] as const) test(`a ${state} role cann
     const messages = body.messages as { role: string }[];
     const raw = JSON.stringify(messages.slice(messages.findLastIndex(message => message.role === "assistant") + 1));
     const event = roundEvent(raw);
-    if (event?.source === "delegation") { await finish.promise; return reply("核验完成。"); }
+    if (event?.source === "delegation") { await finish.promise; return reply(undefined, "核验完成。"); }
     if (event?.source === "handback") {
       reports.push(roundMaterial(raw, "handed-back").results.map((item: { title: string }) => item.title));
-      return reply("已收到另一份结果。");
+      return reply(undefined, "已收到另一份结果。");
     }
     turn++;
     if (turn === 1) return toolReply("delegate-work", { role: "project:m-editor", title: "校对", brief: "查错字", acceptance: "一版" });
     if (turn === 2) return toolReply("delegate-work", { title: "核实报价", brief: "查报价", acceptance: "附出处" });
     if (turn === 4) { chat.resolve(); await proceed.promise; }
-    return reply("正在处理。");
+    return reply(undefined, "正在处理。");
   });
   try {
     const id = (await f.service.send({ text: "检查两项内容", request_id: "req-both-" + state }, { project_ref: f.project })).work.work_id;
@@ -327,18 +304,18 @@ for (const carrier of ["personal", "character"] as const) test(`survey hand-back
       const index = started.push(new Date().toISOString());
       await children.promise;
       if (index === 2) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "Source unavailable" } }, { status: 400 });
-      return reply("华东公开报价为 30 元。");
+      return reply(undefined, "华东公开报价为 30 元。");
     }
-    if (event?.source === "handback") { reports.push(JSON.stringify(body)); return reply(conclusion); }
+    if (event?.source === "handback") { reports.push(JSON.stringify(body)); return reply(undefined, conclusion); }
     if (++step < 3) {
       const place = step === 1 ? "华东" : "华北";
       return toolReply("delegate-work", { title: place + "调查记录", brief: "核实" + place + "公开报价", acceptance: "给出报价和依据" }, step === 1 ? initial : undefined);
     }
-    if (step === 3) return reply("两地的报价都已交给后台核查。");
+    if (step === 3) return reply(undefined, "两地的报价都已交给后台核查。");
     chatting.resolve();
     await answer.promise;
     if (carrier === "character" && step === 4) return toolReply("find-capabilities", { query: "计算" });
-    return reply("七乘八等于五十六。");
+    return reply(undefined, "七乘八等于五十六。");
   });
   try {
     const sent = await f.service.send({ text: "分别调研华东和华北报价", character: carrier === "character" ? editorRef : undefined, request_id: "req-survey-" + carrier }, { project_ref: f.project });
@@ -399,17 +376,17 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
     },
     body => {
       assertMissingRole(body.messages);
-      return reply("一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。");
+      return reply(undefined, "一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。");
     },
     body => {
       assert.equal(roundEvent(JSON.stringify(body.messages))?.source, "handback");
       assert.ok(JSON.stringify(body.messages).includes("本周完成三项交付"));
-      return reply("编辑给出的改写是「本周完成三项交付」。");
+      return reply(undefined, "编辑给出的改写是「本周完成三项交付」。");
     },
   ];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply(undefined, "改写：本周完成三项交付。"); }
     parentRequests.push(body);
     return (script[step++] ?? (() => reply()))(body);
   }));
@@ -446,11 +423,11 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
   let step = 0;
   const script: Array<() => Response> = [
     () => toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写" }),
-    () => reply("已经放到后台改，改好告诉你。"),
+    () => reply(undefined, "已经放到后台改，改好告诉你。"),
   ];
-  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { messages: unknown };
-    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
+    if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply(undefined, "改写：本周完成三项交付。"); }
     return (script[step++] ?? (() => reply()))();
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
@@ -491,7 +468,7 @@ for (const restricted of [true, false]) test("a Work-only Character keeps the de
   let calls = 0, started = 0;
   const f = await fixture(t, async body => {
     const event = roundEvent(JSON.stringify(body.messages));
-    if (event?.source === "delegation") { started++; return reply("核实完成。"); }
+    if (event?.source === "delegation") { started++; return reply(undefined, "核实完成。"); }
     if (calls++ === 0) return toolReply("delegate-work", { title: "核对附件", brief: "核实修订版", acceptance: "列出改动",
       ...(restricted ? { tools: ["read"], network: { web: false } } : {}) });
     return reply();

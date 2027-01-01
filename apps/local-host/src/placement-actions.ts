@@ -384,7 +384,8 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
 
 // ---- Placement HTTP routes ----
 
-const closedRequest = () => new ActionError("actions.cancelled", "Placement request closed", { text_key: "common.error.cancelled" });
+const placementClosed = "Placement request closed";
+const closedRequest = () => new ActionError("actions.cancelled", placementClosed, { text_key: "common.error.cancelled" });
 
 interface ConvertingState {
   readonly active: Map<string, AbortController>;
@@ -441,7 +442,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   const route = match[1]!;
   const read = route === "spaces" || route === "related";
   if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
-  const disconnected = requestAbortSignal(request, response, closedRequest());
+  const disconnected = requestAbortSignal(request, response, placementClosed);
   const stopped = new AbortController();
   let stoppable: { readonly state: ConvertingState; readonly key: string } | undefined;
   try {

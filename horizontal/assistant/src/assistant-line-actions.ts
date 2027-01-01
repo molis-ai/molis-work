@@ -116,12 +116,14 @@ const NOTHING_TOLD: ToldNames = { names: new Map(), unread: false };
 /** For the model, beside the sources that did not answer: without it, none left open and none that could be read would look the same. */
 const RESTING_UNREAD = "Some conversations they will go on with (line.resting)";
 
+type AssistantLineRead = Pick<WorkLineReadResult, "table" | "issues"> & { path: WorkPath };
+
 /** The reading copy of the table and the line: what they say, never what can be done to it. `restingUnread`: some of what was left open could not be read. */
-export function assistantTaskTable({ table, path }: { table: BackgroundTasksReadResult; path: WorkPath }, resting: readonly WorkPathStep[], restingUnread = false): AssistantTaskTable {
+export function assistantTaskTable({ table, path, issues }: AssistantLineRead, resting: readonly WorkPathStep[], restingUnread = false): AssistantTaskTable {
   return { tasks: table.tasks.map(task => ({ subject: { kind: task.subject.kind, id: task.subject.id }, title: task.title, state: task.state,
     ...(task.step ? { step: task.step.text } : {}), waiting: task.waiting, who: task.executor.label, from: task.origin.title,
     serves: task.serves.map(one => ({ kind: one.kind, id: one.id })), asks: task.decisions.map(decision => decision.ask), updated_at: task.updated_at })),
-    line: { ...lineOrder(path), resting: resting.map(({ subject, title }) => ({ subject: { kind: subject.kind, id: subject.id }, title })) }, unreadable: [...table.issues.map(issue => issue.title), ...(restingUnread ? [RESTING_UNREAD] : [])] };
+    line: { ...lineOrder(path), resting: resting.map(({ subject, title }) => ({ subject: { kind: subject.kind, id: subject.id }, title })) }, unreadable: [...issues.map(issue => issue.title), ...(restingUnread ? [RESTING_UNREAD] : [])] };
 }
 
 /** How the Assistant service reads that table: as the person, in that project, through the mainline service — the providers answer nobody else (S-49). */
@@ -139,7 +141,7 @@ export interface AssistantLineSource {
   settled(projectId: string, window: WorkEventWindow): Array<{ work: StoredWork; note: StoredPathNote }>;
   /** The project's task table and the person's line, read as the person (every provider the person can read there). `plugin`: one stands behind whoever asks. */
   /** Read as the person; `without`: what the call goes without (`reads_without`), and so does this. */
-  line(projectId: string, plugin: boolean, without?: readonly string[]): Promise<{ table: BackgroundTasksReadResult; path: WorkPath }>;
+  line(projectId: string, plugin: boolean, without?: readonly string[]): Promise<AssistantLineRead>;
   /** The person made that conversation incognito, now or before: its name may come from what was said then. So it is where that cannot be told. */
   incognito(workId: string): boolean;
   /** What the Assistant may be told these conversations are called, asked as `caller`, by work. */
@@ -192,20 +194,21 @@ export function assistantWorkEvents(works: ReadonlyArray<{ work: StoredWork; sta
     .flatMap(({ work }) => (work.serves ?? []).filter(one => one.kind === ASSISTANT_WORK_KIND).map(one => one.id)));
   // Its round ended and its board has steps left: the person says when it goes on.
   const stopped = ({ work, state, in_hand }: (typeof works)[number]) => in_hand === true && !assistantUnderWay(state) && !partsGoing.has(work.work_id);
-  /** Its round is over with nothing left under way. */
-  const over = (one: (typeof works)[number]) => !one.work.archived && !assistantUnderWay(one.state) && !stopped(one) && !partsGoing.has(one.work.work_id);
-  /** And the person means to go on with it, however it ended. */
-  const leftOpen = (one: (typeof works)[number]) => own && one.work.goes_on === true && over(one);
-  const within = (at: string | undefined) => at !== undefined && !!window && withinWorkEventWindow(at, window);
-  /** Said to be finished, it is among what was done when that was said. */
-  const finishedAt = ({ work, state }: (typeof works)[number]) => own && work.goes_on === false && work.finished_at !== undefined && (state !== "completed" || work.finished_at > work.updated_at) ? work.finished_at : undefined;
-  return works.filter(one => isEvent(one.work) && (assistantUnderWay(one.state) || stopped(one) || partsGoing.has(one.work.work_id) || leftOpen(one)
-    || over(one) && within(finishedAt(one)) || one.state === "completed" && within(one.work.updated_at))).map((one): WorkEvent => {
-    const { work, state } = one, paused = stopped(one), open = leftOpen(one), done = over(one) && (open || state === "completed" || finishedAt(one) !== undefined);
-    return { event_id: work.work_id, ...(state === "completed" && !paused ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: paused ? uiText.text("workbench.assistant-line.steps-left") : state === "completed" ? replied(one.since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
-    placement: done ? "occurred" : "active", ...(own && done && !work.delegated_by ? { left_open: open } : {}), occurred_at: done ? finishedAt(one) ?? work.updated_at : work.updated_at, state: paused ? "paused" : RING[state],
-    // What waits on the person is said by the task table's row for the same work, so the line counts it once.
-    needs_attention: false, open: openOf(work) }; });
+  return works.flatMap((one): WorkEvent[] => {
+    const { work, state } = one;
+    if (!isEvent(work)) return [];
+    const paused = stopped(one), active = assistantUnderWay(state) || paused || partsGoing.has(work.work_id);
+    const ended = !work.archived && !active, open = own && work.goes_on === true && ended;
+    // The same instant decides both which window gets a finish and where it is shown in that window.
+    const finished = own && ended && work.goes_on === false && work.finished_at !== undefined && (state !== "completed" || work.finished_at > work.updated_at) ? work.finished_at : undefined;
+    const at = finished ?? work.updated_at, completed = state === "completed" || finished !== undefined;
+    if (!active && !open && !(completed && window && withinWorkEventWindow(at, window))) return [];
+    const done = ended && (open || completed);
+    return [{ event_id: work.work_id, ...(state === "completed" && !paused ? { event_kind: "work-finished" } : {}), subject: subjectOf(work), title: nameOf(work), summary: paused ? uiText.text("workbench.assistant-line.steps-left") : state === "completed" ? replied(one.since ?? work.updated_at) : words(state), content: "", facts: [], category: "personal",
+      placement: done ? "occurred" : "active", ...(own && done && !work.delegated_by ? { left_open: open } : {}), occurred_at: at, state: paused ? "paused" : RING[state],
+      // What waits on the person is said by the task table's row for the same work, so the line counts it once.
+      needs_attention: false, open: openOf(work) }];
+  });
 }
 
 /** The held effects of a work as what its row asks (WLN-10): one decision an effect, by the review's own id, so an answer reaches that effect only. */

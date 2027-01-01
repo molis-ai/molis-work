@@ -262,3 +262,14 @@ test("P1-9 computer side panel entry refuses untrusted review clicks and accepts
   await setImmediate();
   assert.deepEqual(decided, [{ review_id: "r1", version: "v1", decision: "approve", lifespan: "once" }], "trusted click must dispatch the computer review decision");
 });
+
+test("while the person has the computer, the panel says that AI looks again only when one waits for them", () => {
+  const text = pageTextForPacks("en", [shippedPagePack("workbench", "en")]), { controlWords } = browserModule("side-tools/computer/entry", { t: { text } });
+  const says = (control: object): string => controlWords({ control: { mode: "taken-over", session_id: "s", paused_reason: "person", activity: null, ...control }, target: null }).sub;
+  const alone = text("workbench.side-panel-computer.left-alone-until");
+  assert.equal(says({ awaited: true }), text("workbench.side-panel-browser.looks-again-after"));
+  assert.equal(says({}), alone, "its round is at something else");
+  assert.equal(says({ session_id: null }), alone, "its round is over");
+  assert.equal(says({ mode: "paused", paused_reason: "person-input" }), text("workbench.side-panel-computer.stopped-for-you"));
+  assert.equal(says({ mode: "paused", paused_reason: "person-input", session_id: null }), alone);
+});

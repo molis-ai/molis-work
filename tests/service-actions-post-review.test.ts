@@ -144,7 +144,7 @@ test("a refused account query reaches the person through change-capability and s
       reviewed = approval === control;
       stop.abort();
       return {};
-    } }, view, input, { control, view, tool: "change-capability", args: JSON.stringify(input),
+    } }, view, input, { control, view, input, tool: "change-capability", args: JSON.stringify(input),
       automatic: () => undefined, ahead: async () => ({}) });
     return "";
   }, feedbackFor());

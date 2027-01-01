@@ -184,14 +184,18 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   const stage = (id: string) => evaluate<{ heading: string; actions: string[]; inset: number; column: number; contentLeft: number }>(`(() => {
     const shell = document.querySelector('[data-companion="${id}"]'), list = shell.querySelector(':scope > .plugin-stage-list'), head = list.querySelector(':scope > .mw-page-head');
     const style = getComputedStyle(list), inset = parseFloat(style.paddingLeft), box = list.getBoundingClientRect();
-    return { heading: head.querySelector('h1').textContent, actions: [...head.querySelectorAll('.mw-page-head__actions > button')].map(button => button.ariaLabel || button.textContent.trim()),
+    return { heading: head.querySelector('h1').textContent, actions: [...head.querySelectorAll('.mw-page-head__actions > button')].filter(button => button.checkVisibility()).map(button => button.ariaLabel || button.textContent.trim()),
       inset, column: list.clientWidth - inset - parseFloat(style.paddingRight), contentLeft: shell.querySelector('[data-companion-content]').getBoundingClientRect().left - box.left }; })()`);
   await open(DIFF_PLUGIN_ID);
   await waitFor(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-phase=ready]')`);
   const compared = await evaluate<string>(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-companion-content]').textContent`);
   assert.match(compared, /first/); assert.match(compared, /second/, "Diff reads both versions fixed from the reader");
   const diffStage = await stage(DIFF_PLUGIN_ID);
-  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["搜索标题", "打开项目资料", "刷新", "帮助"]);
+  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["搜索标题", "刷新", "复制补丁", "更多操作"]);
+  assert.ok(await evaluate("document.querySelector('.diff-versions [data-diff-materials]')?.checkVisibility()"));
+  await click("#diff-page-more-button");
+  await waitFor("document.querySelector('#diff-page-more [data-mw-help-trigger]')?.checkVisibility()");
+  await click("#diff-page-more-button");
   // A comparison takes the wide measure: two columns of code do not fit the one for reading.
   assert.ok(diffStage.inset >= 32 && diffStage.column <= 1152 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
   await capture("diff-desktop");

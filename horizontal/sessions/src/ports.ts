@@ -158,6 +158,8 @@ export interface CodexThreadListResponse {
   threads: Array<{
     id: string;
     title: string | null;
+    /** `title` is only the thread's first message: it has no name of its own. */
+    unnamed?: true;
     cwd: string | null;
     updated_at: string;
     activity: ExternalSessionActivity;
@@ -315,6 +317,8 @@ export interface DiscoveredSessionCandidate {
   native_id: string;
   seen_via?: ExternalToolId;
   title: string | null;
+  /** The tool gave the session no name, so `title` is only its first message: it takes no other title's place. */
+  unnamed?: true;
   directory: string | null;
   last_activity_at: string;
   activity: ExternalSessionActivity;

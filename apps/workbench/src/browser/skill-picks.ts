@@ -93,7 +93,7 @@ export function mountSkillPicks(ports: Ports): void {
       if (body.ariaBusy === "true") return;
       body.ariaBusy = "true";
       try {
-        const { restore } = await setSkillState(ports.project, entry, undo ?? state, key);
+        const restore = await setSkillState(ports.project, entry, undo ?? state, key);
         if (undo) return ports.card(uiText.text("workbench.skill-picks.restored", { name: entry.name }), "", [], "done");
         if (pop.isConnected) close();
         ports.card(uiText.text(NOW[state], { name: entry.name }), scope + " · " + uiText.text(NOW_DETAIL[state]),

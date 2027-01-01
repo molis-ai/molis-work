@@ -500,9 +500,9 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
     enabled: { scope: "home" },
   } as unknown as SkillCatalogEntry;
   const writes: unknown[] = [];
-  setGlobal("molisWorkRequest", async (path: string, { body }: { body: { state?: string } }) => {
-    if (path === "/projects/proj-1/api/skills/list") return { skills: [entry] };
-    writes.push([path, body]);
+  setGlobal("molisWorkRequest", async (path: string, { body, readOnly }: { body: { state?: string }; readOnly: boolean }) => {
+    if (readOnly && path === "/projects/proj-1/api/skills/list") return { skills: [entry] };
+    writes.push([path, body, readOnly]);
     return { ...entry, state: body.state, local_state: body.state };
   });
 
@@ -549,7 +549,7 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
   assert.ok(undo);
   undo();
   await new Promise(resolve => setImmediate(resolve));
-  const change = (state: string) => ["/projects/proj-1/api/skills/set", { scope: "project", ...entry.ref, state }];
+  const change = (state: string) => ["/projects/proj-1/api/skills/set", { scope: "project", ...entry.ref, state }, false];
   assert.deepEqual(writes, [change("off"), change("inherit")]);
   assert.equal(undo, undefined);
 });

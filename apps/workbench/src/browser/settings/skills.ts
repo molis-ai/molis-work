@@ -89,7 +89,7 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
-  changed: (next: SkillCatalogEntry, restore: SkillSetting, committed: boolean) => void,
+  changed: (restore: SkillSetting) => void,
   failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
@@ -129,8 +129,7 @@ const stateControls = (
       const choices = group.querySelectorAll("input");
       for (const choice of choices) choice.disabled = choice !== radio;
       try {
-        const { next, restore } = await setSkillState(project, skill, state, requestKey);
-        changed(next, restore, true);
+        changed(await setSkillState(project, skill, state, requestKey));
       } catch (cause) {
         radio.checked = false;
         group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
@@ -461,10 +460,10 @@ export const detail = (
     stateControls(
       skill,
       project,
-      (_, restore, committed) => {
+      restore => {
         failure.hidden = true;
         redraw();
-        if (committed) showSavedNotice(notice, skill, project, restore, redraw);
+        showSavedNotice(notice, skill, project, restore, redraw);
       },
       (cause, retry) => showError(failure, cause, retry),
       true,

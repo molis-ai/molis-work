@@ -1,4 +1,6 @@
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUILDER_PLUGIN_ID } from "./manifest.js";
 
 // Who works on a draft (114-1): the creation assistant, whom the person talks to, and the members it hands parts to. The platform's own
 // hand-outs carry them (agent-host `dispatch/`); this file says only who there is, what each may use and which development Skills each
@@ -65,13 +67,17 @@ export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"
 
 const PROMPTS = [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_BASE_PROMPT_ID];
 
+/** What `plugin_builder.qa.check` reads (`studioTeamCheck`), said to the lead that would stop before it holds. */
+const STUDIO_WANTS = "the requirement list saved with `plugin_builder.requirements.save`, and for each requirement what QA itself recorded on the latest build. "
+  + `What you tried yourself does not count. Once it builds, hand the check to QA with \`delegate-work\` and its \`role\` set to ${characterRefKey({ kind: "plugin", plugin_id: BUILDER_PLUGIN_ID, role_id: PLUGIN_STUDIO_QA_ROLE_ID })}: that QA has a sandbox of its own, a browser to open the pages in and the say on each requirement. A helper (\`subagent\`) has neither. Have what QA reports as failed mended and checked again. A requirement with \`stuck\` holds nothing up: it is the person's to settle`;
+
 /**
  * The Studio's Agent: one conversation for a draft, led by the creation assistant. It writes in the draft's folder with the same file tools
  * and Host permission checks as Coding; no role has shell access.
  */
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
   conversation: { role_id: PLUGIN_STUDIO_ROLE_ID, full: { prompt_id: "plugin-studio-compaction" },
-    done: { done_action: "plugin_builder.qa.check" }, materials_action: "plugin_builder.session.materials" },
+    done: { done_action: "plugin_builder.qa.check", wants: STUDIO_WANTS }, materials_action: "plugin_builder.session.materials" },
   roles: [{ role_id: PLUGIN_STUDIO_ROLE_ID, name: "Plugin Builder", execution: "operate", prompts: [...PROMPTS, PLUGIN_STUDIO_ROLE_ID], host_tools: [...STUDIO_LEAD.host_tools] },
     ...STUDIO_MEMBERS.map(({ role_id, name, execution, prompt_id, host_tools }) => ({ role_id, name, execution, prompts: [...PROMPTS, prompt_id], host_tools: [...host_tools] }))],
 };

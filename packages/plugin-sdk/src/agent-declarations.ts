@@ -82,6 +82,7 @@ function conversationProblems(conversation: unknown, roles: ReadonlySet<string>,
     } satisfies Record<keyof NonNullable<AgentConversationDeclaration["full"]>, FieldRule>),
     done: block({
       done_action: asked(GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE, "defineGoalCheckAction"),
+      wants: rule(isNonBlankText, "text for the AI: what done_action still wants"),
       changed_files: block({ paths: rule(filled(inFolder), "a list of files, each relative to the round's folder") }),
       checks_passed: rule(filled(check => isRecord(check) && isNonBlankText(check.command) && (check.args === undefined || Array.isArray(check.args) && check.args.every(arg => typeof arg === "string"))
         && Object.keys(check).every(key => key === "command" || key === "args")), "a list of commands, each { command, args? }"),

@@ -29,7 +29,7 @@ import { PluginPackageStore } from "../plugin-package-store.js";
 import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
 import { settledInvalidation } from "../plugin-route-operations.js";
-import { stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
+import { isMainStage, stageReadInput, stageRequest } from "../plugin-stage-data-http.js";
 import { onSpacesChanged } from "../team-project-scope.js";
 import { reachesComputer, rehearseOn, startOn, type StartOnCopy, wantedMore } from "./rehearsal.js";
 import { keptCopy, type CopiedSpace, copyPlugin, NoRoomForCopy, spacesCopied } from "./sandbox-copy.js";
@@ -59,6 +59,8 @@ const MAX_STAGED_FILE_BYTES = 64 * 1024 * 1024;
 const COPY_INSTANCE = "copy-";
 /** For the platform's own listeners but the person's: nothing of such a sandbox is served there. */
 export const isCopyInstance = (instanceId: string | null): boolean => instanceId?.startsWith(COPY_INSTANCE) === true;
+/** How long a page has to keep what a control did, once it shows it. */
+const KEEPS_WITHIN_MS = 5_000;
 /** How long a copy stands with no page of the person's on it. */
 const COPY_UNSEEN_MS = 30_000;
 /** How long the sheet that asks whether to keep a plugin waits to hear where it would not start. */
@@ -416,6 +418,14 @@ async function invokeRunningSandbox(running: Running, locale: string | null, cal
 /** The contribution that draws the draft's stage, or its first one: what opens in the preview. */
 export const previewContribution = (manifest: PluginManifest, contributions: readonly UiPageContribution[]): UiPageContribution | undefined =>
   contributions.find(item => item.descriptor.contribution_id === stageContributionId(manifest)) ?? contributions[0];
+
+/** The page that opens the plugin, where the Host would not find it: the draft starts all the same, and then opens neither here nor installed. */
+function lostPage(manifest: PluginManifest, views: readonly UiPageContribution[], locale: string | null): StudioSandboxProblem | undefined {
+  const id = stageContributionId(manifest), view = views.find(({ descriptor }) => descriptor.contribution_id === id);
+  const surface = view && (stageOpeningView(manifest)?.stage_surfaces ?? ["workbench"]).find(name => !isMainStage(view, name));
+  return surface === undefined ? undefined : { ...problemOf("page-surface", "workbench.plugin-studio.error.page-surface", locale),
+    detail: `${id} must declare exactly one surface ${JSON.stringify({ surface_id: surface, target_slot_id: "workbench.main", format: "declarative-html" })}. It declares ${JSON.stringify(view!.descriptor.surfaces ?? [])}.` };
+}
 
 /** One stage or object read, by the rules and in the shape of `handlePluginStageDataHttp`. A sandbox has no artifacts and no other plugins. */
 async function readRunningStage(running: Running, locale: string | null, address: URL, signal?: AbortSignal): Promise<StudioSandboxCall> {
@@ -880,10 +890,17 @@ class StudioSandbox implements StudioSandboxPort {
   async observePage(sandbox: StudioSandboxRef, capability: string, check: () => Promise<boolean>) {
     const current = this.#running.get(sandboxKey(sandbox));
     if (!current?.active || !current.plugin || current.observed) return { visible: false, completed: false };
-    let completed = false;
-    current.observed = id => { if (id === capability) completed = true; };
+    let completed = false, told = () => {};
+    const done = new Promise<void>(resolve => { told = resolve; });
+    current.observed = id => { if (id === capability) { completed = true; told(); } };
     try {
       const visible = await check();
+      // A page may show what comes of it first and keep it a moment later, as one does that waits for a scroll to end.
+      if (visible && !completed) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([done, new Promise<void>(resolve => { timer = setTimeout(resolve, KEEPS_WITHIN_MS); })]);
+        clearTimeout(timer);
+      }
       return { visible, completed };
     } finally { delete current.observed; }
   }
@@ -1025,6 +1042,11 @@ class StudioSandbox implements StudioSandboxPort {
       if (replaced()) {
         await this.#remove(current);
         return reset();
+      }
+      const lost = lostPage(manifest, current.plugin!.contribution.views ?? [], draft.locale);
+      if (lost) {
+        await this.#remove(current);
+        return failed(lost);
       }
       // The person's own tables are in it before anyone looks at it.
       const placed = await draft.tables?.place((capability_id, input) => invokeRunningSandbox(current, draft.locale, { capability_id, input }, "tester", signal), signal) ?? [];

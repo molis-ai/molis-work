@@ -53,7 +53,7 @@ import { calledBy } from "../dispatch/parts.js";
 import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
-import { goalVerifier } from "./prologue-board-view.js";
+import { goalVerifier, registerBlockedReports } from "./prologue-board-view.js";
 import { stoppedByThem } from "./prologue-goal.js";
 import { type ContinuationStarts, createContinuationStarts, lastStarted, roundsAlone, stoppedByPerson } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
@@ -645,6 +645,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   });
 
+  registerBlockedReports({ runtime, index, state, runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session) });
   const attemptOf = (saved: SessionIndex | undefined, run: AgentRunRef) => saved?.attempts.find(one => one.run_id === run.run_id);
   /** The conversations whose work is being looked over right now. */
   const lookedOver = new Set<string>();

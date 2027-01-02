@@ -35,6 +35,8 @@ export interface PluginDispatchPorts {
   readonly slots: DispatchScene["slots"];
   readonly failures: DispatchScene["failures"];
   readonly limits: DispatchScene["limits"];
+  readonly decides?: DispatchScene["decides"];
+  readonly members?: DispatchScene["members"];
   /** The other plugins of the space that take work (dispatch/hand-over.ts). */
   readonly takers?: DispatchTakers;
   readonly outside?: OutsideParts;

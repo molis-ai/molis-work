@@ -45,6 +45,7 @@ import {
   ROLE_SKILLS_PROMPT,
   SKILL_BINDINGS,
   STOPPED_ROUND,
+  ROUND_CUT_OFF,
   SUBTASK_STOPPED,
   WORK_POLICIES,
   assembledSkills,
@@ -225,6 +226,8 @@ async function bindStartSession(
   const stopped = await adapter.subagents?.stoppedByPerson?.(sessions);
   if (stopped) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.stopped, title: "Sub-tasks the person stopped",
     ...led(SUBTASK_STOPPED, { text: JSON.stringify({ source: "subtasks-stopped", subtasks: stopped.subtasks }) }, HOST_MATERIALS.stopped) }));
+  if (session.latest_run?.model_failure === "output_truncated") resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.cut_off, title: "The turn before was cut off",
+    ...led(ROUND_CUT_OFF, { text: JSON.stringify({ source: "round-cut-off", ended_at: session.latest_run.ended_at }) }, HOST_MATERIALS.cut_off) }));
   const done_when = handouts?.session(session_id)?.done_when;
   if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));
   // What whoever started it tells the person of what goes on from it stays theirs to tell: as a wait of it is over, also where the person did not let
@@ -412,7 +415,7 @@ export async function launchAgentRun(
     const { session_id } = session.session, { conversation: rules } = authority.manifest;
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(item => [item.child_run.run_id, item]));
     const questions: ChildInformation | undefined = back.size && subagents?.length && hostTools.includes("dispatch-subagent")
-      ? await childInformation(ctx.host, authority, session, [...back.values()]) : undefined;
+      ? await childInformation(ctx.host, authority, session, [...back.values()], handing?.delegate?.decides) : undefined;
     questionsRef.current = questions;
     // Each question wakes the conversation once, so a round it goes on with by itself has heard all of them. One the person starts has heard what it is told: in a mode that uses no helpers, the question is still to come.
     const heard = [...authority.delivered_questions ?? [], ...(handing ? askedNow(handing) : []).filter(id => authority.startedBy !== "person" || questions?.works.some(({ information }) => information.pending_id === id))];

@@ -166,6 +166,10 @@ export const REJECTED_EDIT = internalPrompt("system:agent-host", "review.revise"
 export const SUBTASK_STOPPED = internalPrompt("system:agent-host", "subtask.stopped",
   "Platform notice, not from the person. The person themselves stopped the subtasks listed below. That was their decision and no failure: what was left to do there is not done. Do not hand that work out again, to the same subtask or another, and do not do it in its place, unless they ask for it. Go on with what does not need it, and tell the person what is missing.");
 
+/** Told to the round after one that ended because a reply of it was longer than the model can give at once (`output_truncated`): said again in the same way, it would end the same. */
+export const ROUND_CUT_OFF = internalPrompt("system:agent-host", "round.cut-off",
+  "Platform notice, not from the person. The turn before this one ended because one reply was longer than the model can give at once. The call it was making when it was cut off was never made: nothing of it was written or sent. Look at what is there now, and do not send the same call again as it was. Put less in one call: write a long file as several shorter ones, or write its first part and add the rest with further edits.");
+
 /** For work a time the person set gave out (`asksNobody`). */
 export const NOBODY_TO_ASK = internalPrompt("system:agent-host", "review.nobody-to-ask",
   "This step needs the person's permission, and nobody is asked during scheduled work: it was not done. Do not try it again or get it done another way. Finish everything else. In your result, name this step as not done and say that the person can do it themselves or allow it for next time, on the approval card or in Settings, Permissions.");
@@ -236,7 +240,7 @@ export const CHECKS_KEPT_FILE = internalPrompt("system:agent-host", "checks.kept
   "Platform notice, not from the person. The file named below stays as it is: it holds the checks of its folder, or the person's checks listed with it run it, or run a script behind the same linked folder. With another_project, checks of another project of the person's do so. No tool or command of yours changes it, so do not look for another way. Go on with what does not need it. If the task asks for a change to it, tell the person that these checks are why, by name where one is given, and that they can change the file themselves; the file that holds the checks is always theirs to change, and any other is no longer kept once all of these checks are turned off.");
 
 export const COORDINATION_PROMPTS = [
-  NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, SUBTASK_STOPPED, CHECKPOINT,
+  NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, SUBTASK_STOPPED, ROUND_CUT_OFF, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE, ERRORS_STAND, UNSETTLED, SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_TASK, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_LANGUAGE, SECOND_LOOK_FOUND,
 ];
 

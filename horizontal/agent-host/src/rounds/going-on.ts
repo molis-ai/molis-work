@@ -416,7 +416,7 @@ export const OPENING = {
 } as const;
 
 /** Ids of the materials the Host itself adds to a round, each at most once in it; `plugin` starts the id of each one a plugin's action gives. */
-export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", stopped: "subtasks-stopped", memory: "memory-cards", plugin: "plugin-" } as const;
+export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", stopped: "subtasks-stopped", cut_off: "round-cut-off", memory: "memory-cards", plugin: "plugin-" } as const;
 
 const NAME = /^[\w.:-]{1,64}$/;
 

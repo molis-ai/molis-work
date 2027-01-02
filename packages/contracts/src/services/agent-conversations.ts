@@ -75,7 +75,7 @@ export interface AgentRoundMaterialsInput { session: AgentSessionRef; role_id: s
 export interface AgentRoundMaterialsResult { materials: Array<MaterialText & { id: string; title: string; quotes?: readonly MaterialRef[]; renews?: { version_uuid: string } }> }
 
 /** What a plugin's declaration holds its goals to (`agent.conversation.done`), kept with a goal as it is set. */
-export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
+export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number; wants?: string };
 
 /**
  * A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept.

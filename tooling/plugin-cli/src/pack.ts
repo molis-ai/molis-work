@@ -111,6 +111,7 @@ function bundleRefusal(source: string, problems: readonly BundleProblem[]): Acti
     case "import_private_package": return pluginErrors.package_invalid("Plugin imports a private platform package", { key: "workbench.plugin-cli.error.private-package", args: { name } }, details);
     case "platform_import_unresolved": return pluginErrors.package_invalid("Cannot resolve the platform package entry", { key: "workbench.plugin-cli.error.package-missing", args: { name } }, details);
     case "import_outside_platform": return pluginErrors.package_invalid("Platform import outside trusted package roots", { key: "workbench.plugin-cli.error.platform-import", args: { file: name } }, details);
+    case "import_outside_page": return pluginErrors.package_invalid("The page imports what a page cannot load", { key: "workbench.plugin-cli.error.page-import", args: { name } }, details);
     case "import_outside_draft": return pluginErrors.package_invalid("Import resolves outside the plugin project", { key: "workbench.plugin-cli.error.outside-project", args: { file: name } }, details);
     default: return pluginErrors.package_invalid("Failed to bundle plugin entry", { key: "workbench.plugin-cli.error.bundle-failed", args: { file: source } }, details);
   }

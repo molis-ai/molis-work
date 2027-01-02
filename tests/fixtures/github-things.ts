@@ -3,7 +3,7 @@ import type { OAuthNetworkAnswer } from "./oauth-network.js";
 /** What GitHub says of one repository to who waits for something there: a pull request with its checks, an issue, releases and the account's notifications. Tests change it as they go. */
 export function githubThings() {
   const world = {
-    pull: { state: "OPEN", updatedAt: "2026-12-30T01:00:00Z", title: "加上外带窗口", comments: [] as { body: string; createdAt: string; author: { login: string } }[], body: "客人可以到窗口取。" },
+    pull: { state: "OPEN", updatedAt: "2026-12-30T01:00:00Z", title: "加上外带窗口", comments: [] as { body: string; createdAt: string; author: { login: string } }[], body: "客人可以到窗口取。", /** The files that were commented on. */ threads: [] as string[] },
     /** The checks of the latest commit, by how many stand so. */
     checks: { oid: "a1", counts: [] as { state: string; count: number }[] } as { oid: string; counts: { state: string; count: number }[]; /** The account may not see them, which GitHub says beside the rest. */ kept_back?: true; /** How many more there are than it lists. */ more?: number },
     issue: { state: "OPEN", updatedAt: "2026-12-30T01:00:00Z" },
@@ -30,8 +30,8 @@ export function githubThings() {
       if (name.startsWith("Release")) return json({ data: { repository: { releases: page(world.releases.map(one => ({ ...one, url: `https://github.com/corner/shop/releases/${one.tagName}`, isPrerelease: false }))) } } });
       if (variables.pull === false) return json({ data: { repository: { object: variables.ref === "main" ? commit() : variables.ref === "shop@1.0.0" ? { target: commit() } : null } }, ...beside() });
       if (variables.number !== 12) return json({ data: { repository: { pullRequest: null, issue: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });
-      const { comments, body: words, ...pull } = world.pull, of = { number: 12, url: "https://github.com/corner/shop/pull/12", body: words, author: { login: "linwan" } };
-      return json({ data: { repository: { pullRequest: { ...of, ...pull, isDraft: false, reviewDecision: null, commits: { nodes: [{ commit: commit() }] }, comments: page(comments), reviews: page([]), reviewThreads: page([]) },
+      const { comments, body: words, threads: _threads, ...pull } = world.pull, of = { number: 12, url: "https://github.com/corner/shop/pull/12", body: words, author: { login: "linwan" } };
+      return json({ data: { repository: { pullRequest: { ...of, ...pull, isDraft: false, reviewDecision: null, commits: { nodes: [{ commit: commit() }] }, comments: page(comments), reviews: page([]), reviewThreads: page(world.pull.threads.map(path => ({ isResolved: false, path, comments: page(comments.slice(0, 1)) }))) },
         issue: { ...of, title: "窗口几点关", ...world.issue, assignees: page([{ login: "linwan" }]), comments: page([]) } } }, ...beside() });
     }
     world.asked.push(pathname);

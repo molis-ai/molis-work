@@ -147,7 +147,7 @@ const pullReader = reader("github_pull", "github.pull.context", {
     const pull = at(repository, "pullRequest"), now = standsNow("github_pull", name, repository);
     return now && { title: now.title, revision: now.revision, content: parts(`Pull request ${name}: ${now.title}`, `State: ${now.state}${yes(pull, "isDraft") ? ", a draft" : ""}. Review decision: ${said(pull, "reviewDecision")?.toLowerCase().replaceAll("_", " ") ?? "none"}. By ${said(pull, "author", "login") ?? "somebody"}.`, described(pull),
       listed("Reviews", pull, "reviews", row => line(row, ` (${lower(row, "state").replaceAll("_", " ")})`)), listed("Comments", pull, "comments"),
-      listed("Comments on the code", pull, "reviewThreads", thread => `${said(thread, "path") ?? "?"}${yes(thread, "isResolved") ? " (resolved)" : ""}${notHere(thread, "comments") > 0 ? ` (${notHere(thread, "comments")} earlier ones are not here)` : ""}\n${rows(thread, "comments").map(row => line(row)).join("\n")}`)) };
+      listed("Comments on the code", pull, "reviewThreads", thread => `${inLine(said(thread, "path") ?? "?")}${yes(thread, "isResolved") ? " (resolved)" : ""}${notHere(thread, "comments") > 0 ? ` (${notHere(thread, "comments")} earlier ones are not here)` : ""}\n${rows(thread, "comments").map(row => line(row)).join("\n")}`)) };
   });
 const issueReader = reader("github_issue", "github.issue.context", {
   title: "GitHub · Read an issue as text", description: "Read what one issue says now: its state, who it is assigned to and its comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.",

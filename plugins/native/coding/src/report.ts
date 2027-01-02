@@ -151,7 +151,7 @@ export function createCodingExecutionReport(input: {
         unknownCmdCount > 0 ? codingText("coding.report.doc.verified-unknown") : "",
         checks.none ? codingText("coding.report.doc.verified-none-after") : "",
       ].filter(Boolean).join(" ");
-  const verifiedAfter = checkLines.length ? `${codingText("coding.report.doc.verified-after")}\n${literal(checkLines.join("\n"))}` : "";
+  const verifiedAfter = checkLines.length ? `${codingText(changedFiles.length ? "coding.report.doc.verified-after" : "coding.report.doc.verified-summary")}\n${literal(checkLines.join("\n"))}` : "";
   const verifiedSummary = [verifiedBase, verifiedAfter].filter(Boolean).join("\n");
   const remainingSummary = [
     openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",

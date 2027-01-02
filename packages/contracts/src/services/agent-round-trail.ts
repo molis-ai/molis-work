@@ -111,8 +111,8 @@ export interface RoundChecks {
   readonly edited: readonly string[];
   /**
    * Each command that ran since the first change, by its newest run: every one that did not pass, then the last that did. Of a round the platform went on
-   * with by itself, those the rounds before it left not passing are among them: it is one piece of work. Where nothing was changed, one the work before had
-   * broken and that still does not pass is left all the same.
+   * with by itself, those the rounds before it left not passing are among them: it is one piece of work. Where nothing was changed, one that
+   * the work before had left not passing, and that still does not, is left all the same.
    */
   readonly failed: readonly CommandCheck[];
   readonly passed?: CommandCheck;
@@ -367,20 +367,22 @@ interface Result { readonly ran: Ran; readonly stale: boolean; readonly failed_b
  * that has passed since. Without it such a line always counts as the same again: two that only begin alike are told of too seldom, never one that has succeeded since.
  */
 function resultsOf(rounds: readonly WorkRound[], told: readonly Told[], apart = false): Result[] {
-  const changes = ofKind(told, "change"), first = changes[0]?.at ?? Infinity, last = changes.at(-1)?.at ?? -1, before = new Map<number, boolean>(), broken = new Set<number>();
+  const changes = ofKind(told, "change"), first = changes[0]?.at ?? Infinity, last = changes.at(-1)?.at ?? -1, before = new Map<number, boolean>(), broken = new Set<number>(), had = rounds[0]?.run.before?.commands ?? {};
   let standing = new WorkStanding();
   rounds.forEach(({ run: { before: known } }, round) => {
     // What the work had come to before a round is on its record, where that is known.
     if (known) standing = new WorkStanding(known);
     for (const one of told) if (one.round === round) {
       if (one.step.kind === "change") standing.change();
-      else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end, one.at); before.set(one.at, standing.stoodSo(one.step.command || one.step.key, first)); if (!changes.length && standing.of(one.step.command || one.step.key) === "own") broken.add(one.at); }
+      else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end, one.at); before.set(one.at, standing.stoodSo(one.step.command || one.step.key, first)); if (had[one.step.command] === "own" && standing.of(one.step.command) === "own") broken.add(one.at); }
     }
   });
   const since = new Map<string, { readonly records: Set<string>; readonly keys: Set<string | number> }>(), newest: Result[] = [];
-  for (const one of ofKind(told, "command").filter(one => (one.at > first || broken.has(one.at)) && cameToResult(one.step)).reverse()) {
+  // Where nothing was changed, only what had not passed already as this began says anything: a receipt does not tell a check from a look around.
+  const counts = ({ at }: Ran) => changes.length ? at > first : broken.has(at);
+  for (const one of ofKind(told, "command").filter(one => (!changes.length || one.at > first) && cameToResult(one.step)).reverse()) {
     const record = `${one.round}:${one.by ?? ""}`, later = since.get(lineOf(one)) ?? { records: new Set<string>(), keys: new Set<string | number>() };
-    if (!(apart ? later.keys.has(one.step.key) || later.records.size > (later.records.has(record) ? 1 : 0) : later.keys.size)) newest.push({ ran: one, stale: one.at < last, failed_before: before.get(one.at) === true });
+    if (counts(one) && !(apart ? later.keys.has(one.step.key) || later.records.size > (later.records.has(record) ? 1 : 0) : later.keys.size)) newest.push({ ran: one, stale: one.at < last, failed_before: before.get(one.at) === true });
     later.records.add(record); later.keys.add(one.step.key); since.set(lineOf(one), later);
   }
   return newest.reverse();

@@ -136,7 +136,7 @@ test("of two long commands that only begin alike, the one that failed before the
 async function bothWays(round: Awaited<ReturnType<typeof afterWriteRound>>, { adapter }: Pick<Awaited<ReturnType<typeof afterWriteRound>>, "adapter">, ref: AgentRunView["ref"]) {
   const view = await adapter.read(ref), before = await adapter.workBefore!(view), { project_id, plugin_id, actor_id } = OWNER;
   const copy = savedAgentHistoryView(await adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {})).runs.at(-1)!;
-  return [{ ...view, ...(before ? { before } : {}) }, copy].map(run => { const { failed, pending } = roundChecks(run); return { failed: failed.map(one => [one.command, one.end, one.failed_before]), pending }; });
+  return [{ ...view, ...(before ? { before } : {}) }, copy].map(run => { const { failed, pending } = roundChecks(run); return { failed: failed.map(one => [one.command, one.end, one.failed_before, one.told]), pending, notes: run.turns.flatMap(turn => turn.reminder ?? []) }; });
 }
 
 test("the copy another device reads says whose a failure is, and that a command was cut off, as this device does", LIMIT, async t => {
@@ -144,11 +144,11 @@ test("the copy another device reads says whose a failure is, and that a command 
   await done(round, (await round.start(TOOLS, 20)).ref);
   const second = (await round.start(TOOLS, 20, undefined, "carry")).ref;
   await done(round, second);
-  const own = { failed: [["bash -c false", 1, false]], pending: undefined };
+  const own = { failed: [["bash -c false", 1, false, true]], pending: undefined, notes: [{ kind: "unsettled", items: [{ what: "command", command: "bash -c false", end: 1 }] }] };
   assert.deepEqual(await bothWays(round, round, second), [own, own]);
   const left = await open(t, [write("a.txt", "one"), { tool: "start-command", input: { executable: "bash", argv: ["-c", "sleep 60"] } }, say("Running.")]), { ref } = await left.start([...TOOLS, "start-command"], 20);
   await done(left, ref);
-  const cut = { failed: [], pending: { command: "bash -c 'sleep 60'", cut_off: true } };
+  const cut = { failed: [], pending: { command: "bash -c 'sleep 60'", cut_off: true }, notes: [] };
   assert.deepEqual(await bothWays(left, await left.again(), ref), [cut, cut]);
 });
 

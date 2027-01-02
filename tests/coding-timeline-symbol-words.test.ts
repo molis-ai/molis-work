@@ -73,6 +73,7 @@ test("the execution report says of the person's checks what the conversation say
     const theirs = said([], [], {}, [{ session_id: "c", run: { activity: [{ call_id: "x", name: "write", activity_kind: "file-change", state: "completed", target: "b.ts" }, { call_id: "y", name: "run-command", activity_kind: "command", state: "completed", target: "pnpm test", command_end: 1 }] } }]);
     assert.match(theirs, /pnpm test · 未通过 · 退出码 1 · 子任务跑的/, "the report has what the page has");
     assert.match(theirs, /本轮记录了 2 个写入文件：a\.ts、b\.ts（子任务写的）/); assert.match(theirs, /本轮记录了 2 个改动文件/);
+    assert.match(theirs, /首次改动后的检查摘要/);
   });
 });
 

@@ -406,6 +406,14 @@ test("a round that set out to put it right and changed nothing leaves it as it w
   assert.deepEqual([left, act, readRound(tried("own")).originalReply], [["pnpm test 未通过 退出码 1"], ["让它接着修"], undefined]);
   assert.match(fix(tried("own"))!, /pnpm test/);
   for (const other of [tried("before"), tried("passed"), tried("own", 0), ended([command("t", "pnpm test", 1)])]) assert.deepEqual([ending(other).left, ending(other).act], [[], []], "nothing of it is the work's doing");
+  const had = { before: { changed: true, commands: { "pnpm test": "own" } } }, test = (id: string, end: number) => command(id, "pnpm test", end), nothing = (run: RunView, context: Parameters<typeof ending>[1] = {}) => assert.deepEqual([ending(run, context).left, ending(run, context).act], [[], []]);
+  nothing(ended([test("a", 1), command("i", "pnpm install", 0), test("b", 0)], had));
+  assert.deepEqual(ending(ended([test("a", 1), test("b", 1)], had)).left, ["pnpm test 未通过 退出码 1"]);
+  // The round before, which the platform went on from, failed; this one passes.
+  nothing(ended([test("b", 0)], { ...had, frozen: { goes_on: "wait" } }), { earlier: [{ run: { ...ended([test("a", 1)], had), ref: { run_id: "r0" } } }] });
+  // A look around that finds nothing is no failure, however often it is made: no receipt tells it from a check.
+  const looks = [command("g", "grep -rn legacy .", 1), command("h", "grep -rn legacy .", 1)];
+  nothing(ended(looks, { before: { changed: true } })); nothing(ended([looks[0]!], { before: { changed: true, commands: { "grep -rn legacy .": "own" } }, frozen: { goes_on: "wait" } }), { earlier: [{ run: { ...ended([looks[1]!], { before: { changed: true } }), ref: { run_id: "r0" } } }] });
 });
 
 test("the page and the saved report judge a round alike", () => {

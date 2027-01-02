@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -7,7 +6,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { promisify } from "node:util";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore, homeIntegrationRegistry, molisWorkHostProjectReference, pluginInstallRecords, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
@@ -459,14 +457,6 @@ test("P2-2②: actions.usages.plugin still reports open and closed project space
   assert.equal(openFound.off, true);
   assert.ok(closedFound, "closed project space must be listed in not_open for Home-disabled personal plugin");
   assert.equal(closedFound.off, true);
-});
-
-test("P2-2③: /bin/ps -axww -o pid=,command= works without 80-column truncation", async () => {
-  if (process.platform === "win32") return;
-  const marker = `molis-eval-temp-${"x".repeat(90)}-end`;
-  const { stdout } = await promisify(execFile)("/bin/ps", ["-axww", "-o", "pid=,command="], { maxBuffer: 8 * 1024 * 1024, env: { LC_ALL: "C" } });
-  assert.ok(stdout.trim().length > 0, "ps -axww must return process rows");
-  assert.ok(marker.length > 100);
 });
 
 test("P2-2④: lendHomeBrowser normalizes symlinks on home and found.path so Home paths never leak", async t => {

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {join} from 'node:path';
-import { FeedModule, SignalsModule, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
+import { FeedModule, SignalsModule } from '@molis-ai/molis-work-plugin-feed/store';
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { FEED_PLUGIN_ID, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed';
 import { partitionPluginScope } from '@molis-ai/molis-work-app-local-host/testing';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';

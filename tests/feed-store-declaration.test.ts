@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,7 +9,6 @@ import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-wor
 import { FeedModule, ListenerHost, SignalsModule, SourcesModule, type FeedSql } from "@molis-ai/molis-work-plugin-feed/store";
 import { applySqliteBaseline, describeSqliteSchema, ensureStorageSpace, openPartitionLibrary } from "@molis-ai/molis-work-storage";
 import { goalEventHistorySql } from "./goal-event-history-fixture.js";
-import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 /**
  * FI-5 (specs/archive/repository-anti-corruption/slices/feed-inbox-store-into-feed.md): the Feed, Sources, Signals and Listener Host tables are
@@ -64,13 +63,6 @@ test("RAC-498 Feed's store does not import a database driver or the storage pack
     for (const specifier of specifiersOf(readFileSync(file, "utf8"))) {
       assert.doesNotMatch(specifier, /^(better-sqlite3|node:sqlite|@molis-ai\/molis-work-storage)(\/|$)/, `${file.slice(ROOT.length)} reaches a database only through FeedSql`);
     }
-  }
-});
-
-test("RAC-498 the four packages that held the Feed, Sources, Signals and Listener Host tables are gone from the workspace", () => {
-  for (const path of ["modules/feed", "modules/sources", "modules/signals", "horizontal/listener-host"]) {
-    assert.equal(existsSync(join(ROOT, path, "package.json")), false, `${path} has no package`);
-    assert.equal(WORKSPACE_PACKAGES.some((item: { path: string }) => item.path === path), false, `${path} is not a registered workspace package`);
   }
 });
 

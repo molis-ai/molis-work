@@ -26,13 +26,23 @@ const tell = (store: AssistantStore, item: PartitionReminder) => tellReminder(st
 // the plugin registered) falls due in the due registry, only that plugin in that partition is woken, and its reminder reaches the Assistant.
 test("a reminder that fell due in a partition is told once, where to open it; one reached late says so", async () => {
   const clock = new Date("2026-09-29T09:04:00Z");
-  const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
+  const db = new DatabaseSync(":memory:");
+  const store = new AssistantStore(db, () => clock);
   assert.equal(tell(store, reminder({})), true);
   let notices = toldNow(store.notices);
   assert.deepEqual(notices.map(notice => [notice.channel_id, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "给王总回电话\n17:03 到期", { surface: builtinPluginUuid("todo"), id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
   // Told once, however often the same occurrence is handed over (a wake retried after a failure, say).
   assert.equal(tell(store, reminder({})), false);
   assert.equal(toldNow(store.notices).length, 1);
+
+  // W4-05-02: the same item at a new time, or in another partition, is told again with distinct dedupe keys.
+  assert.equal(tell(store, reminder({ due_at: "2026-09-30T09:03:00Z" })), true);
+  assert.equal(tell(store, reminder({ partition_id: "project-b" })), true);
+  assert.deepEqual(db.prepare("SELECT partition_id, key FROM notifications ORDER BY partition_id, key").all().map(row => [row.partition_id, row.key]),
+    [["project-a", 'reminder:overview:"task:t1"@2026-09-29T09:03:00Z'], ["project-a", 'reminder:overview:"task:t1"@2026-09-30T09:03:00Z'], ["project-b", 'reminder:overview:"task:t1"@2026-09-29T09:03:00Z']]);
+  for (const extra of toldNow(store.notices).filter(n => n.notification_id !== notices[0]!.notification_id)) {
+    assert.equal(store.notices.settle({ notice_id: extra.notification_id }, "seen"), 1);
+  }
 
   // Settling a reminder settles only it: it belongs to no work.
   assert.equal("work_id" in notices[0]!, false, "a reminder is about no conversation");

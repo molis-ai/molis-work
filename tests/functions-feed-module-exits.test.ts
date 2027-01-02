@@ -1,7 +1,7 @@
 import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,14 +13,12 @@ import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTI
 import type { JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectRuntimeDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
-import * as feedModule from "@molis-ai/molis-work-plugin-feed/store";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
 import { completeDeclaredRuleTargetsIn, createFunctionsService, isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { HOME_DOCK } from "./fixtures/home-dock-use.js";
 
 const REPOSITORY_NAME = /(?:Repository|Store)$/;
-const ROOT = new URL("../", import.meta.url);
 
 async function withHome<T>(run: (home: string) => Promise<T> | T): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "functions-feed-exits-"));
@@ -36,11 +34,6 @@ const offerSources = (entries: readonly ProjectRuntimeDeclaration[]): NonNullabl
   .filter(definition => definition.action.subject_offer_choices?.length)
   .map(definition => ({ provider_id: entry.manifest.plugin_uuid, capability_id: definition.capability_id, action: definition.action })));
 const shippedOffers = () => offerSources(PREINSTALLED_LIST);
-
-test("RAC-170 the Feed entry exports no Repository or Store, and no second evidence-content store", () => {
-  assert.deepEqual(Object.keys(feedModule).filter(name => REPOSITORY_NAME.test(name)), []);
-  assert.equal("createFeedEvidenceContentStore" in feedModule, false);
-});
 
 test("RAC-171 the Functions entry exports no Repository or Store; the service opens its library and closes it", async () => {
   assert.deepEqual(Object.keys(functionsModule).filter(name => REPOSITORY_NAME.test(name)), []);
@@ -68,13 +61,6 @@ test("RAC-172 the Home rule is seeded with the targets the Inbox declaration giv
       }
     }, { provider: NO_JUDGE });
   });
-});
-
-test("RAC-172 neither the Functions Module nor its Host file names a plugin id", async () => {
-  const files = (await readdir(new URL("modules/judgment-rules/src/", ROOT))).map(name => `modules/judgment-rules/src/${name}`);
-  for (const file of [...files, "apps/local-host/src/judgment-rules-host.ts"]) {
-    assert.doesNotMatch(await readFile(new URL(file, ROOT), "utf8"), /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/, `${file} names a plugin id`);
-  }
 });
 
 const declaredRules = () => shippedUses().map(use => ({ declarer: DECLARING_PROVIDER.provider_id, use_id: use.use_id, rule: use.default_rule! }));

@@ -10,7 +10,8 @@ import type { MaterialExtractor } from "@molis-ai/molis-work-contracts/services/
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { shelfActions, shelfManifest, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { SHELF_ACTION_PERMISSIONS } from "./shelf-direct-actions.js";
 import type { ShelfItemRecord, ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import en from "../modules/shelf/locales/en.json" with { type: "json" };

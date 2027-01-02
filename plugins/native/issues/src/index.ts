@@ -30,4 +30,4 @@ export {
   issuesSkills,
 } from "./manifest.js";
 export { createIssuesPlugin } from "./plugin.js";
-export { ISSUES_STYLES, issuesUiContribution } from "./ui.js";
+export { issuesUiContribution } from "./ui.js";

@@ -13,6 +13,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 
 class Node extends EventTarget {
   readonly attributes = new Map<string, string>();
@@ -188,4 +189,94 @@ test("W3-A3b PICK-04: a result that is gone, unreadable or moved cannot be picke
     key(one.node, "Enter");
     assert.deepEqual(one.reported, [], state);
   }
+});
+
+const CARD_TARGET_ASK_SCRIPT = browserExport("contextual/card-target", "cardTarget");
+const cardTargetPage = () => vm.createContext({ document: new EventTarget(), CustomEvent });
+const askCardTarget = (context: vm.Context, object: unknown) => vm.runInContext(`${CARD_TARGET_ASK_SCRIPT}(${JSON.stringify(object)})`, context) as string | null;
+const answerCardTargetWith = (context: vm.Context, replies: unknown[]) => vm.runInContext(`document.addEventListener("molis:assistant-card-target", (event) => {
+  for (const id of ${JSON.stringify(replies)}) event.detail.reply(id);
+})`, context);
+const cardTargetDoc = { kind: "pages_document", id: "doc-1" };
+
+test("W3-A3a: with nobody answering, the page's card goes into a new work", () => {
+  assert.equal(askCardTarget(cardTargetPage(), cardTargetDoc), null);
+});
+
+test("W3-A3a: one answer counts; a second one, or one that is not a work id or null, is ignored", () => {
+  const twice = cardTargetPage();
+  answerCardTargetWith(twice, ["work-a", "work-b"]);
+  assert.equal(askCardTarget(twice, cardTargetDoc), "work-a");
+  const nullFirst = cardTargetPage();
+  answerCardTargetWith(nullFirst, [null, "work-b"]);
+  assert.equal(askCardTarget(nullFirst, cardTargetDoc), null);
+  const malformed = cardTargetPage();
+  answerCardTargetWith(malformed, [42, { work_id: "x" }, "work-c"]);
+  assert.equal(askCardTarget(malformed, cardTargetDoc), "work-c");
+});
+
+test("W3-A3a: the Assistant answers with its current work only when the panel is open, the work is its own and holds the object", () => {
+  const context = cardTargetPage();
+  const state = { open: true, executor: "assistant", objects: [{ subject: cardTargetDoc }] as unknown[] };
+  vm.runInContext(`globalThis.joined = new Set(); globalThis.state = ${JSON.stringify(state)};`, context);
+  const parts = assistantModule("work-objects", context).createWorkObjects({ signal: new AbortController().signal, api: () => Promise.resolve({ works: [] }), joined: context.joined, open: () => context.state.open, repaint: () => {},
+    current: () => context.state.current === null ? null : { work: { work_id: "work-1", executor: { kind: context.state.executor } }, objects: context.state.objects } }) as { holds(object: unknown): boolean };
+  assert.equal(askCardTarget(context, cardTargetDoc), "work-1", "one of the work's own objects");
+  const other = { kind: "pages_document", id: "doc-2" };
+  assert.equal(askCardTarget(context, other), null, "an object the work does not hold");
+  vm.runInContext(`joined.add("pages_document:doc-2")`, context);
+  assert.equal(askCardTarget(context, other), "work-1", "added to the work's strip with +");
+  assert.equal(parts.holds(other), true, "the same rule the strip uses");
+  vm.runInContext(`state.open = false`, context);
+  assert.equal(askCardTarget(context, cardTargetDoc), null, "panel closed");
+  vm.runInContext(`state.open = true; state.executor = "plugin"`, context);
+  assert.equal(askCardTarget(context, cardTargetDoc), null, "a work carried by a plugin takes no cards");
+  vm.runInContext(`state.executor = "assistant"; state.current = null`, context);
+  assert.equal(askCardTarget(context, cardTargetDoc), null, "no work on show");
+  vm.runInContext(`delete state.current`, context);
+  assert.equal(askCardTarget(context, { kind: "pages_document" }), null, "an object without an id gets no answer");
+});
+
+test("a delayed related-work result cannot restore another project's titles or hide a failed read", async () => {
+  const controller = new AbortController();
+  const context = vm.createContext({ document: new EventTarget(), CustomEvent, AbortController, AbortSignal });
+  const requests: Array<ReturnType<typeof Promise.withResolvers<unknown>> & { signal: AbortSignal }> = [];
+  let updates = 0;
+  const parts = assistantModule("work-objects", context).createWorkObjects({
+    signal: controller.signal, joined: new Set(), open: () => true, current: () => null, repaint: () => { updates++; },
+    api(_path: string, _method: unknown, _body: unknown, _route: unknown, signal: AbortSignal) {
+      const pending = { ...Promise.withResolvers<unknown>(), signal };
+      requests.push(pending);
+      return pending.promise;
+    },
+  });
+  parts.relatedWorks(cardTargetDoc);
+  parts.forgetRelated(cardTargetDoc);
+  parts.relatedWorks(cardTargetDoc);
+  assert.equal(requests.length, 2);
+  requests[1]!.resolve({ works: [{ work_id: "second", title: "Second" }] });
+  await requests[1]!.promise;
+  const after = updates;
+  requests[0]!.resolve({ works: [{ work_id: "first", title: "First" }] });
+  await requests[0]!.promise;
+  assert.equal(updates, after, "a result for the same object id in the previous project is discarded");
+  assert.ok(requests[0]!.signal.aborted);
+  assert.equal(parts.relatedWorks(cardTargetDoc).works[0]?.work_id, "second");
+  assert.equal(requests.length, 2);
+  parts.forgetRelated(cardTargetDoc);
+  parts.relatedWorks(cardTargetDoc);
+  requests[2]!.reject(new Error("offline"));
+  await requests[2]!.promise.catch(() => {});
+  const failed = parts.relatedWorks(cardTargetDoc);
+  assert.equal(failed.works.length, 0);
+  assert.ok(failed.failed);
+  assert.equal(requests.length, 3, "a repaint cannot keep retrying");
+  parts.forgetRelated(cardTargetDoc);
+  parts.relatedWorks(cardTargetDoc);
+  requests[3]!.resolve({ works: [] });
+  await requests[3]!.promise;
+  assert.equal(parts.relatedWorks(cardTargetDoc).failed, false, "a known empty result is different from an error");
+  parts.relatedWorks({ ...cardTargetDoc, id: "doc-2" });
+  controller.abort();
+  assert.ok(requests[4]!.signal.aborted);
 });

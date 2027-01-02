@@ -94,7 +94,7 @@ export function admitReview(state: ReviewQueueState, request: AgentReviewRequest
   return structuredClone(stored);
 }
 
-export function projectStoredDecision(state: ReviewQueueState, record: ReviewDecisionRecord): void {
+function projectStoredDecision(state: ReviewQueueState, record: ReviewDecisionRecord): void {
   const row = state.rows.get(record.reference.id);
   if (!row || !isDeepStrictEqual(row.request.reference, record.reference)) throw agentErrors.review_version_changed("Stored decision belongs to another proposal", { key: "workbench.agent-review.error.decision-mismatch" });
   projectDecisionReceipt(row, record);

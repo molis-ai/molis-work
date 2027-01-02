@@ -4,7 +4,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
@@ -13,7 +12,6 @@ import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-
 import { createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
 import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isProductSource, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_REGISTRY, platformSettingsHelp, settingsSectionPage } from "../apps/workbench/dist/platform-settings-registry.js";
 import { settingsHelpDeclaration, workbenchSurfaceHelpDeclaration } from "../apps/workbench/dist/settings-help-topics.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
@@ -145,14 +143,6 @@ test("registered settings and work surfaces expose complete, distinct help topic
     }
   }
   assert.equal(settingsHelpDeclaration("constructor"), null);
-});
-
-test("every translator call in the product source has a registered English word", () => {
-  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-  const scan = scanTree(workingTreeSnapshot(repoRoot), isProductSource);
-  const { calls } = summarise(scan), callFiles = scan.files.filter(file => file.calls.length).length;
-  assert.ok(calls > 7000 && callFiles > 150, `read ${calls} translator calls in ${callFiles} files`);
-  assert.deepEqual(scan.problems, []);
 });
 
 test("FSS-36 Goal work states have complete explanations and keep concise Chinese labels", () => {

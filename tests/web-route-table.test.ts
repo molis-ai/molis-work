@@ -276,6 +276,12 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
     return;
   }
   assert.deepEqual(actual, JSON.parse(readFileSync(SNAPSHOT, "utf8")));
+  // RAC-2561 decision 77 retired panel, Goals terminal and object work-terminal routes are gone (live 404 verification).
+  const gone = ["GET <project>/api/panels", "GET <project>/api/panels/no-such-panel", "GET <project>/api/goals/no-such-goal/panels",
+    "POST <project>/api/goals/no-such-goal/panels", "POST <project>/api/panels/no-such-panel/reopen",
+    "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals",
+    "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
+  for (const key of gone) assert.deepEqual([key, actual[key]?.status, actual[key]?.code, actual[key]?.text_key], [key, 404, "actions.missing", "workbench.project-platform-routes.page-api-not-found"]);
   for (const retired of ["/settings/functions", "/settings/connectors"]) {
     const [, result] = await ask({ method: "GET", path: retired, html: true }, "");
     assert.equal(result.status, 404, retired);
@@ -285,13 +291,4 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
   // PEQ-13: the retired Goals-only Desktop capsule web route is gone (404).
   const capsule = await fetch(`${origin}/desktop/capsule`, { headers: { origin, accept: "text/html" }, redirect: "manual" });
   assert.equal(capsule.status, 404, "PEQ-13: /desktop/capsule route is removed");
-});
-
-test("RAC-2561 decision 77 retired panel, Goals terminal and object work-terminal routes are gone", () => {
-  const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; code?: string; text_key?: string }>;
-  const gone = ["GET <project>/api/panels", "GET <project>/api/panels/no-such-panel", "GET <project>/api/goals/no-such-goal/panels",
-    "POST <project>/api/goals/no-such-goal/panels", "POST <project>/api/panels/no-such-panel/reopen",
-    "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals",
-    "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
-  for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.code, routes[key]?.text_key], [key, 404, "actions.missing", "workbench.project-platform-routes.page-api-not-found"]);
 });

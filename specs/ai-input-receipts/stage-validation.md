@@ -68,7 +68,7 @@
 - **字节。** 抵消以后还多：`molis-work-workbench.js` +5043、`molis-work-plugins/coding.js` +684、`molis-work-workbench.css` +136、`molis-work-arrival.css` +136（已复用详情的底板与 `mw-textarea` 自带的尺寸）。按统筹要求列进 PR，由统筹问用户。
 - **验收编号与证据：**
   - RCPT-321：`coding.runs.control` v6 的 schema 收 `about` 与 `withdraw`，拒空的 `about`、不带 `input_id` 或多带字段的撤回；`runControl` 原样交出（`tests/coding-run-control-contract.test.ts`）；v1–v5 解析不到（`tests/coding-actions.test.ts`）。
-  - RCPT-322：真 Prologue 运行时经 Coding 的路由：撤回还没读的那条，后面的请求里都没有它；纠正的回执带 `about`；读过的撤回被拒（409 `agent.input_applied`）；一轮结束后的纠正排进会话，再从会话撤回（`tests/coding-input-correct-http.test.ts`）。
+  - RCPT-322：真 Prologue 运行时经 Coding 的路由：撤回还没读的那条，后面的请求里都没有它；纠正的回执带 `about`；读过的撤回被拒（409 `agent.input_applied`）；一轮结束后的纠正排进会话，再从会话撤回（`tests/coding-composer-materials.test.ts`）。
   - RCPT-323：真 Prologue 运行时经助理：同上的撤回与纠正；别的轮次够不着、空的 id 被拒；结束后的纠正 `queued`、不开新的一轮、排队里带 `about`，并能撤回（`tests/assistant-input-correct.test.ts`）。
   - RCPT-324：回执的撤回只在 `received` 出现，读过的写为什么不能撤；纠正表单的选项、原话、键、失败留字、重画不丢、Esc 与取消（`tests/input-receipts-client.test.ts`）。
   - RCPT-325：「你改为」与「纠正：针对」从 `about` 读出，原来那条当场重画，按钮跳到另一头（同上）。
@@ -252,7 +252,7 @@
   - RCPT-372：「还差什么」列出没读的补充、没回答的问题、没做完的子任务、没确认结果的改动和读不到的结果；没读队列和队列为空是两回事（同上）。
   - RCPT-373：结果槽先放交付说明，再放打开结果，最多两步；失败的一轮只留重试；回复带着说明，没有说明就是空的（同上）。
   - RCPT-374：用户的话和所有标题都是文字，不当标记；说明里每一句都有英文，新增的都是整句标签（同上）。
-  - RCPT-375：页面把说明放在托盘之后，同样的文字不重写，变了换成新元素，另一项工作是另一条记录，没有说明就移除；补充的按钮打开它的回执；槽里的步骤按下说明自己的结果按钮（`tests/assistant-delivery-page.test.ts`）。
+  - RCPT-375：页面把说明放在托盘之后，同样的文字不重写，变了换成新元素，另一项工作是另一条记录，没有说明就移除；补充的按钮打开它的回执；槽里的步骤按下说明自己的结果按钮（`tests/assistant-receipts-client.test.ts`）。
 
 ## 阶段 4：S2-2
 
@@ -266,7 +266,7 @@
 - **对已有读法的影响（2026-10-20 合同复核）。** `goals.events.list`、`latest`、`read` 的严格输出 schema 中，`systemPayload.anyOf` 新增 `input_acknowledged` 分支；三个动作统一升到 @2，删除 @1 登记，不留并行兼容。HTTP 与插件内调用从 `goalsActions` 取同一份当前定义；固定 MCP 工具名改为 `molis_work_v1_action_goals.events.{list,latest,read}__v2`，安装用例的固定授权同步升版，Skill 与 MCP 文档写明新名字。（2026-11-08 审计更正：2026-10-20 当时这三个动作是 @2；第 02 批版本归一把内置动作统一回 @1（`tooling/gates/actions/actions.tsv`），现行固定工具名是 `molis_work_v1_action_goals.events.{list,latest,read}__v1`。）既有外部授权与工作流程固定引用要重新选择 @2；本次不修改真实 Home。只改语义标签的动作不升版。验证覆盖 MCP 发现与旧工具拒绝、HTTP 读取、分页、原文回读、处理说明主路径与动作快照；复用此前已通过且不涉及固定版本消费者的回归证据。
 - **验收编号与证据：**
   - RCPT-376：有稳定会话的 MCP 调用方对本人写的笔记说明处理方式：一条 `input_acknowledged` 系统记录，作者是会话的审计身份，`by` 来自上下文，`reference` 指向那条笔记；`goals.events.read`、`list`、`latest` 读得回，时间线照常显示；同键重试回放，换了内容的同键报 `goals.request.idempotency_key_reused`（`tests/goals-event-acknowledge.test.ts`）。
-  - RCPT-377：只接受笔记、约定、配置和本人的决定；进展、请求决定、报告、处理说明本身都拒，报 `reference_kind`；不存在、别的 Goal、别的项目的 `gevt-` 报 `reference_missing`；取消的 Goal 照收且仍是取消，回收站、归档的沿用原码；每次被拒，事件数与游标都没变（同上；`tests/goal-event-write-rules.test.ts`）。
+  - RCPT-377：只接受笔记、约定、配置和本人的决定；进展、请求决定、报告、处理说明本身都拒，报 `reference_kind`；不存在、别的 Goal、别的项目的 `gevt-` 报 `reference_missing`；取消的 Goal 照收且仍是取消，回收站、归档的沿用原码；每次被拒，事件数与游标都没变（同上；`tests/goal-events-state.test.ts`）。
   - RCPT-378：游标非整数、为负、超过项目游标报 `cursor_invalid`，小于被引用记录报 `cursor_before_reference`；游标恰好等于那条记录、等于当前游标时收（同上）。
   - RCPT-379：输入里带 `actor_id`、`project_id`、`session_id`、`actor_kind`、`by` 报 `actions.input_invalid`；`runtime_session_missing` 的 MCP 调用被拒，什么都不写；`by` 对 MCP、助理、agent 三种来源各自正确（同上）。
   - RCPT-380：agent、mcp 看得到、调得动；`plugin`、`user`、`workflow` 即使带 `goals:write` 也报 `actions.forbidden`；另一个项目的上下文报 `actions.scope_mismatch`；都不写（同上）。

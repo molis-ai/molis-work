@@ -53,7 +53,6 @@ export { holdsInstalledEdition, installedRecord, UNINSTALL_PENDING, type Uninsta
 export {
   copyPluginRefusalOrigin,
   definitionOrigin,
-  freezeCatalogManifest,
   inPluginWords,
   isFrozenRegisteredManifest,
   isOwnedRefusal,
@@ -70,14 +69,14 @@ export { privateValuesIn, SqlitePluginPrivateStorage, PLUGIN_PRIVATE_STORAGE_SCH
 export type { PluginPrivateStorageDatabase } from "./private-storage.js";
 export { SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecord, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "./repository.js";
 export {
-  PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
+  PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant,
 } from "./consent-ledger.js";
 export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
 export { assertConsentsDeclared, consentStands, consentSubject, declarationsNeedingConsent, preinstallConsents } from "./consent-ledger.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
-export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./repository.js";
+export { PLUGIN_STATEMENT_SQLITE_VERSION, inspectPluginHomeSchema, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./repository.js";
 
-export { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, reservePluginInvocationPlace, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, ledBy, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
+export { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentTurn, advanceReadCheckGeneration, currentReadCheckGeneration, assertCapturedPluginActionCurrent, inPluginInstance, markPluginActionChecked, pluginActionBeforeEffect, currentPluginAction, currentPluginInvocation, insideOpenPluginCall, lastBegunPluginInvocation, pluginInvocationOpen, pluginInvocationReadOnly, ledBy, outsidePluginAction, runInPluginAction, withPluginPermissionChecks, assertPluginRoutePermissions, isActivePluginRouteControl } from "./action-scope.js";
 export { abortPluginActivationCalls, currentPluginTextCall, onPluginActivationRevoked, pluginActivationOpen, pluginCallSignal } from "./action-scope.js";
 export { workBehind } from "./action-scope.js";
 export { enclosingPluginsOf, forModelOf } from "./install-rules.js";
@@ -115,7 +114,7 @@ export { SqlitePluginEventsRepository, PLUGIN_EVENTS_SCHEMA_SQL } from "./event-
 export type { PluginEventsDatabase } from "./event-repository.js";
 export { PLUGIN_ROUTE_PREFIX, PluginRouteRouter, pluginRouteMatcher, routeRefusal } from "./routes.js";
 export type { PluginRouteDispatchInput, PluginRouteMatch } from "./routes.js";
-export { createPluginInputsClient, createPluginOutputsClient, portArtifactId } from "./services.js";
+export { createPluginInputsClient, createPluginOutputsClient } from "./services.js";
 export type { PluginWiringServicesInput } from "./services.js";
 export { PluginInputGraph } from "./wiring.js";
 export type { PluginArtifactReaderPort, PluginInputFailure, PluginWiringPeers } from "./wiring.js";
@@ -137,7 +136,7 @@ export type {
   PluginResolutionInput,
 } from "./resolution.js";
 export { assertPluginPackagePath, parsePluginPackage } from "./install-rules.js";
-export { PLUGIN_LIFECYCLE_MACHINE, assertLifecycleStep, lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle.js";
+export { PLUGIN_LIFECYCLE_MACHINE, lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle.js";
 export { projectStateMachines, stateMachineActionProvider, type StateMachinePluginSource, type StateMachineSourceFilter } from "./contribution.js";
 /** A plugin's installation id in a Home, derived from its Manifest: the per-partition assembly gives each instance this id's files. */
 export { installIdentity } from "./runtime-rules.js";

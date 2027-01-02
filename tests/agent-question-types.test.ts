@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { projectQuestion } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer, questionProblems } from "@molis-ai/molis-work-plugin-sdk";
@@ -202,4 +203,152 @@ test("a local clock gap and a decimal rounded to an integer stay invalid while a
     answers: [{ question: 0, value: "2026-03-08 02:30" }, { question: 1, value: "2026-03-08T03:30-07:00" },
       { question: 2, value: "0.99999999999999999" }, { question: 3, value: 1 }],
   });
+});
+
+test("AC-20 / AC-19 / AC-17 / AC-04: projectQuestion makes choice defaults explicit, omits absent optional keys, and deep-copies default arrays", () => {
+  type SdkQuestion = Parameters<typeof projectQuestion>[0];
+  const choice: SdkQuestion = { index: 0, prompt: "沟通方式", options: [{ index: 0, label: "一起复盘", description: "先对齐", recommended: true }, { index: 1, label: "异步审阅" }] };
+  const shownChoice = projectQuestion(choice);
+  assert.deepEqual(shownChoice, {
+    index: 0, prompt: "沟通方式", type: "choice", required: true, multiple: false, allow_other: false,
+    options: [{ index: 0, label: "一起复盘", description: "先对齐", recommended: true }, { index: 1, label: "异步审阅" }],
+  });
+  assert.ok(!("id" in shownChoice) && !("help" in shownChoice), "an absent field stays absent rather than becoming undefined");
+
+  const typed: SdkQuestion[] = [
+    { index: 0, id: "format", prompt: "沟通方式", options: [{ index: 0, label: "一起复盘" }, { index: 1, label: "异步审阅" }], default: [0], allowOther: true },
+    { index: 1, id: "notes", prompt: "补充要求", options: [], type: "text", multiline: true, required: false, help: "说清想解决什么。" },
+    { index: 2, id: "minutes", prompt: "时长", options: [], type: "number", min: 15, max: 120, integer: true, unit: "分钟" },
+    { index: 3, id: "deadline", prompt: "截止", options: [], type: "date", min: "2026-01-01" },
+    { index: 4, id: "goal", prompt: "关联 Goal", options: [], type: "reference", refKinds: ["goal"], maxCount: 1 },
+  ];
+  const shown = typed.map(projectQuestion);
+  assert.deepEqual(shown[0]?.default, [0]);
+  assert.notEqual(shown[0]?.default, (typed[0] as { default: unknown }).default);
+  assert.equal(shown[0]?.id, "format");
+  assert.equal(shown[0]?.allow_other, true);
+  assert.deepEqual([shown[1]?.type, shown[1]?.required, shown[1]?.multiline, shown[1]?.help], ["text", false, true, "说清想解决什么。"]);
+  assert.deepEqual([shown[2]?.min, shown[2]?.max, shown[2]?.integer, shown[2]?.unit], [15, 120, true, "分钟"]);
+  assert.deepEqual([shown[3]?.type, shown[3]?.min], ["date", "2026-01-01"]);
+  assert.deepEqual([shown[4]?.ref_kinds, shown[4]?.max_count], [["goal"], 1]);
+});
+
+const EXAMPLE_ASKED = {
+  why: "约下周的复盘会",
+  questions: [
+    { id: "at", type: "datetime", prompt: "开会时间" },
+    { id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
+    { id: "goal", type: "reference", prompt: "关联的 Goal", refKinds: ["goal"] },
+  ],
+};
+
+test("AC-04 AC-12 §15.8 example 1: one card asks for a moment, a length and a Goal; a wrong length is named on its own field, and the corrected answer lets the run go on", { timeout: 30_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "interaction-example-1-"));
+  const bodies: Array<{ messages?: unknown }> = [];
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
+    bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
+    return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: EXAMPLE_ASKED }) : cogniaModelResponse("复盘会已安排。");
+  });
+  const read: Array<readonly { kind: string; id: string }[]> = [];
+  const adapter = await createPrologueNodeAdapter({
+    permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "3808057d-47f9-4d6e-ba23-77093b968953", appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(),
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+    readReferences: async (_owner, picked) => { read.push(picked); return picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null); },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only",
+  });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const owner = { project_id: "example", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Example 1" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "帮我约一个下周的复盘会" });
+  const deadline = Date.now() + 20_000;
+  let pending: AgentPendingQuestion | undefined;
+  while (!(pending = (await adapter.read(handle.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"))) {
+    assert.ok(Date.now() < deadline, "the run did not stop on the questionnaire");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const questions = pending.questions!;
+  assert.deepEqual(questions.map(item => item.type), ["datetime", "number", "reference"]);
+
+  const html = withPagePacks("zh", packs, () => agentQuestionHtml(pending, say));
+  assert.match(html, /data-ix-part="time"/);
+  assert.match(html, /data-ix-value="n1"[\s\S]*?<span class="mw-ix-unit"[^>]*>分钟<\/span>/);
+  assert.match(html, /data-ix-field="r2"[\s\S]*?data-ix-ref-source="goal"/);
+
+  const send = (values: Record<string, unknown>) => {
+    const answer = questionAnswer(values);
+    assert.ok(answer && "answers" in answer);
+    return adapter.control(handle.ref, { kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: answer.answers });
+  };
+  const good = { w0: { date: "2026-10-23", time: "15:00" }, n1: "45", r2: [{ value: "goal g1", label: "页面写的标题" }] };
+  let problems: Parameters<typeof questionErrors>[0] = [];
+  await assert.rejects(send({ ...good, n1: "240" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError); assert.equal(error.code, "agent.answer_invalid");
+    problems = (error as ActionError & { problems?: typeof problems }).problems ?? [];
+    return true;
+  });
+  assert.deepEqual(questionErrors(problems, say, questions), { n1: "不能超过 120 分钟" }, "only the wrong field gets a line, naming its limit");
+  assert.equal((await adapter.read(handle.ref)).phase, "awaiting-input", "the question stays open for the correction");
+  assert.equal(bodies.length, 1, "the model heard nothing of the refused answer");
+
+  await send(good);
+  while (!["completed", "failed", "stopped", "cancelled"].includes((await adapter.read(handle.ref)).phase)) {
+    assert.ok(Date.now() < deadline, "the run did not go on after the answer");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal((await adapter.read(handle.ref)).phase, "completed", "the same run went on");
+  assert.deepEqual(read.at(-1), [{ kind: "goal", id: "g1" }], "the Goal was read back from its owner before the run heard it");
+  const told = JSON.stringify(bodies[1]!.messages);
+  for (const part of ["2026-10-23T15:00", "45", "g1", "Q4 发布"]) assert.ok(told.includes(part), `the run went on with ${part}`);
+  assert.ok(!told.includes("页面写的标题"), "under its owner's title, not the page's");
+});
+
+test("AC-07, AC-08, AC-11: two places answering the same question at once: one answer is taken, the other is refused, and the model hears once", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "interaction-race-"));
+  const bodies: Array<{ messages?: unknown }> = [];
+  const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
+    bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
+    return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: EXAMPLE_ASKED }) : cogniaModelResponse("复盘会已安排。");
+  });
+  const adapter = await createPrologueNodeAdapter({
+    permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "23a42a8f-e27f-4ce0-a21a-e785f48b36e4race-test", appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(),
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+    readReferences: async (_owner, picked) => picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only",
+  });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const owner = { project_id: "recovery", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Race" });
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "帮我约一个下周的复盘会" });
+  const deadline = Date.now() + 40_000;
+  let pending: AgentPendingQuestion | undefined;
+  while (!(pending = (await adapter.read(handle.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"))) {
+    assert.ok(Date.now() < deadline, "the run did not stop on the questionnaire");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  const read = questionAnswer({ w0: { date: "2026-10-23", time: "15:00" }, n1: "45", r2: [{ value: "goal g1", label: "页面写的标题" }] });
+  assert.ok(read && "answers" in read);
+  const answer = { kind: "answer" as const, pending_id: pending.pending_id, pending_revision: pending.pending_revision, answers: read.answers };
+
+  const results = await Promise.allSettled([adapter.control(handle.ref, answer), adapter.control(handle.ref, answer)]);
+  assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"], "exactly one answer is taken");
+  const refused = results.find((result): result is PromiseRejectedResult => result.status === "rejected")!.reason as { code?: string };
+  assert.equal(refused.code, "agent.pending_not_open", "the other is refused because the question was already answered");
+  while (!["completed", "failed", "stopped", "cancelled"].includes((await adapter.read(handle.ref)).phase)) {
+    assert.ok(Date.now() < deadline, "the run did not go on after the answer");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal((await adapter.read(handle.ref)).phase, "completed");
+  assert.equal(bodies.length, 2, "the model heard the answer once");
+
+  await assert.rejects(adapter.control(handle.ref, answer), (error: { code?: string }) => error.code === "agent.pending_not_open",
+    "the Host refuses it as not an open question of this round");
+  assert.equal(bodies.length, 2);
 });

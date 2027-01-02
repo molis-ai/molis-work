@@ -122,10 +122,6 @@ export function convertedNodes(id: string, sources: readonly Node[]): Node[] | n
   return result;
 }
 
-export function convertedBlocks(id: string, source: Node): Node[] | null {
-  return convertedNodes(id, [source]);
-}
-
 interface FindHit {
   from: number;
   to: number;

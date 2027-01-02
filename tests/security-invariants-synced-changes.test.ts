@@ -5,7 +5,8 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactSyncSelection, existingPartitionPluginHost, LocalProjectDatabase, molisWorkHostProjectReference, platformDueEntries, PREINSTALLED_LIST, projectApprovalSyncSelection, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { ARTIFACTS_PROVIDER_ID, ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
-import { GOALS_ACTION_PERMISSIONS, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_ACTION_PERMISSIONS } from "./fixtures/goals-permissions.js";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { person } from "./fixtures/home-runtime.js";

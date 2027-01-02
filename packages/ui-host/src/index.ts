@@ -51,12 +51,10 @@ export {
   type DirectoryRegistry,
   type PlacedDirectoryView,
   type UiPlacedView,
-  type UiViewRegistryInput,
-  type UiViewRegistryManifest,
 } from "./view-registry.js";
 export { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "./client-lifecycle.js";
 export { createUiFailureView, createUiRequest, readRefusedResponse, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";
-export type { UiFailureViewPorts, UiFetchInit, UiRequestPorts, UiReadText, UiViewDocument, UiViewElement } from "./request-client.js";
+export type { UiFailureViewPorts, UiFetchInit, UiRequestPorts, UiViewElement } from "./request-client.js";
 
 const uiHostErrors = /* @__PURE__ */ defineErrorCodes("ui_host", {
   contribution_conflict: "conflict",

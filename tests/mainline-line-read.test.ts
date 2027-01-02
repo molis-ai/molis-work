@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 // WLHR-04: load the mainline contract first, before any other import initializes the action schemas.
 import { MAINLINE_READ_PERMISSION, mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionCallContext, type ActionView, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
-import { gatherWorkEvents, isWorkEventSource, workLineContains } from "@molis-ai/molis-work-service-mainline";
+import { gatherWorkEvents, isWorkEventSource, readWaiting, workLineContains, type MainlineClient } from "@molis-ai/molis-work-service-mainline";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -134,11 +132,22 @@ test("WLN-08 N42 event membership asks only the matching registrants as the read
   assert.deepEqual(invoke.mock.calls.map(call => call.arguments[1].capability_id), ["homebg.events"]);
 });
 
-test("WLN-37 the mainline service and its Host wiring name no plugin: a registrant is found by its types, a built-in one like any other", () => {
-  const source = (path: string) => readFileSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), "utf8");
-  for (const file of ["horizontal/mainline/src/index.ts", "apps/local-host/src/mainline-actions.ts", "apps/local-host/src/mainline-http.ts", "packages/contracts/src/services/mainline.ts"]) {
-    assert.doesNotMatch(source(file), /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|coding|todo|feed|inbox|goals|system\.assistant/i, file);
-  }
+test("reading what waits on the person asks a Host's client only for what tells events or tasks, never for the whole directory", async () => {
+  const view = (capability_id: string, action: Partial<ActionView["action"]>) => ({ capability_id, operation: "query", provider: { provider_id: "p", title: "P", kind: "plugin" },
+    action: { title: capability_id, subject_kinds: ["note"], ...action }, availability: { available: true } }) as unknown as ActionView;
+  const events = view("p.events", { input_type: WORK_EVENTS_INPUT_TYPE, output_type: WORK_EVENTS_OUTPUT_TYPE }), other = view("p.other", { input_type: "p.in", output_type: "p.out" });
+  const now = "2026-12-30T10:00:00.000Z", asked: string[] = [];
+  const client: MainlineClient = {
+    discover: () => { throw new Error("the whole directory was read"); },
+    discoverOne: () => undefined,
+    discoverMatching: (_caller, select) => [events, other].filter(one => { const kept = select(one); if (kept) asked.push(one.capability_id); return kept; }),
+    invoke: async () => ({ source: { surface: "notes", title: "Notes", icon: "note" }, events: [{ event_id: "e1", subject: { kind: "note", id: "n1" }, title: "Read me", summary: "", content: "", facts: [],
+      category: "personal", placement: "active", occurred_at: now, state: "answer", needs_attention: true, open: null }] }),
+  };
+  const caller = { actor_id: "me", project_id: "project", audience: "user", permissions: [] } as unknown as ActionCallContext;
+  const read = await readWaiting(caller, client, { now, from: "2026-12-30T00:00:00.000Z", to: "2026-12-31T00:00:00.000Z" });
+  assert.deepEqual(asked, ["p.events"]);
+  assert.deepEqual(read.items.map(item => item.subject), [{ kind: "note", id: "n1" }]);
 });
 
 // PWA-138: the head, the marks and the panel count from one read of the same facts.

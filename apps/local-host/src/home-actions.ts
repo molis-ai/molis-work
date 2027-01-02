@@ -255,7 +255,7 @@ const resultSchema = { type: "object", properties: { judgments: { type: "array",
 
 /** The home page's next step. Its options are the offers plugins declare, so its default rule is assembled from the effective Manifests. */
 const HOME_DOCK_TITLE_KEY = "workbench.home.judgment-use.title";
-export const homeDockUse: JudgmentUse = {
+const homeDockUse: JudgmentUse = {
   use_id: HOME_DOCK_USE_ID, title: "Home next steps", title_text: { key: HOME_DOCK_TITLE_KEY },
   description: "Recommend next steps from the content of a Home item and keep the judgment. The person chooses what to run.", description_text: { key: "workbench.home.judgment-use.description" },
   trigger: "When a plugin item reaches Home or the person asks to evaluate it again; only for the object kinds the chosen rule declares", trigger_text: { key: "workbench.home.judgment-use.trigger" },

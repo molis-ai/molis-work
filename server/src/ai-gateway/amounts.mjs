@@ -6,8 +6,8 @@
  * exponents, signs on unsigned values, leading zeros and unsafe JS numbers are rejected.
  */
 
-export const SQLITE_INT64_MAX = 9223372036854775807n;
-export const SQLITE_INT64_MIN = -9223372036854775808n;
+const SQLITE_INT64_MAX = 9223372036854775807n;
+const SQLITE_INT64_MIN = -9223372036854775808n;
 
 export class DecimalAmountError extends Error {
   constructor(code, field, message = `${code}: ${field}`) {
@@ -29,7 +29,7 @@ export function canonicalOr(value, fallback) {
   return isCanonicalUnsignedString(value) ? value : fallback;
 }
 
-export function isCanonicalSignedString(value) {
+function isCanonicalSignedString(value) {
   return typeof value === 'string' && SIGNED_RE.test(value);
 }
 

@@ -2,9 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_ACTIONS, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { openTestHome } from "./test-home.js";
+
+/** Convenience permission set for test callers invoking Workflows actions (relocated out of production exports). */
+export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 /**
  * The Host's own provider (`HOST_PROVIDER_ID`), where the person holds what each action asks (PG-007 stage 4): a made-up host provider would give

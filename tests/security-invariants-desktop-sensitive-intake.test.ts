@@ -17,7 +17,6 @@ import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-modu
 import {
   createShelfActionHandlers,
   createShelfRouteHandlers,
-  SHELF_ACTION_PERMISSIONS,
   SHELF_OWNER_FILES,
   shelfActions as a,
   shelfProjectActions,
@@ -25,7 +24,7 @@ import {
   type ShelfAdmitActionInput,
 } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument } from "@molis-ai/molis-work-storage";
-import { openTestShelfFiles, openTestShelfStore, testShelfRoot } from "./shelf-direct-actions.js";
+import { openTestShelfFiles, openTestShelfStore, SHELF_ACTION_PERMISSIONS, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi } from "./shelf-test-ai.js";
 
 function isC03ShelfForbidden(error: unknown): boolean {

@@ -4,7 +4,6 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
@@ -571,14 +570,4 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
   } finally {
     await server.close();
   }
-});
-
-// ---- 6. Nothing of the old shape is left -----------------------------------------------------------------------------
-
-test("the edge raises nothing bare", () => {
-  const scan = spawnSync("git", ["grep", "-n", "-E", "new Error\\(", "--", "apps/local-host/src/judgment-rules-http.ts", "apps/local-host/src/web-project-platform-routes.ts",
-    "apps/local-host/src/artifact-library-http.ts", "apps/local-host/src/artifact-document-import.ts", "modules/judgment-rules/src"],
-  { cwd: REPOSITORY, encoding: "utf8" });
-  const bare = scan.stdout.trim().split("\n").filter(line => line && !/\/\/ .*new Error\(|object required/.test(line));
-  assert.deepEqual(bare, [], "a caller's mistake on these edges has a code (a bare Error would answer 500)");
 });

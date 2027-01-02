@@ -16,13 +16,13 @@ const BUILDER_SKILLS = [...ROLE_SKILLS, { source: { kind: "plugin" as const, plu
  * wording is one switch, 只看不改, and the commands for a plan and a review (`CODING_WAYS` in words.ts).
  */
 
-export const CODING_READER_ROLE = "reader";
-export const CODING_PLANNER_ROLE = "planner";
+const CODING_READER_ROLE = "reader";
+const CODING_PLANNER_ROLE = "planner";
 export const CODING_REVIEWER_ROLE = "reviewer";
-export const CODING_BUILDER_ROLE = "builder";
+const CODING_BUILDER_ROLE = "builder";
 
 /** Every role this Plugin offers. */
-export const CODING_ROLE_IDS = [
+const CODING_ROLE_IDS = [
   CODING_READER_ROLE,
   CODING_PLANNER_ROLE,
   CODING_REVIEWER_ROLE,

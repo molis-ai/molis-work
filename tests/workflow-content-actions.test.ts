@@ -9,10 +9,12 @@ import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime, MemoryPluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type ActionCallContext, type ActionDefinition, type BoundActionClient, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createWorkflowsActionHandlers, workflowsActions as w, workflowsManifest, WORKFLOWS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-workflows";
+import { ActionError, bindActionClient, isSubjectReader, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type ActionCallContext, type ActionDefinition, type BoundActionClient, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createWorkflowsActionHandlers, workflowsActions as w, workflowsManifest } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { workflowsTestPorts } from "./fixtures/workflows-actions.js";
+import { WORKFLOWS_ACTION_PERMISSIONS } from "./fixtures/workflows-home.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 
@@ -217,5 +219,18 @@ test("N34-VS-02 a newer workflow role retains the independently declared output 
     assert.ok(inspectActionDeclarations([{ ...read, action: { ...read.action, output_type: "molis.workflow.content.read.output.v2" } }], undefined)
       .some(problem => problem.includes("does not satisfy workflow content protocol")));
   } finally { Object.assign(WORKFLOW_CONTENT_VERSIONS, { read: previous }); }
+});
+
+// A workflow station's content is a kind of object, and that kind must be one a subject reader reads back: the Assistant
+// links a station's result to its object, and actions offered on an object are found by its kind. A station id ("pages",
+// "inbox") is not an object kind; before 2026-10-04 four stations declared theirs by default.
+test("every bundled workflow station declares the kind of object its content is, and that kind can be read back", () => {
+  const actions = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.actions ?? []) as readonly ActionDefinition[]);
+  const readable = new Set(actions.filter(definition => isSubjectReader(definition.action)).flatMap(definition => definition.action.subject_kinds));
+  const stations = actions.filter(definition => (definition.action as { workflow_content?: unknown }).workflow_content);
+  assert.ok(stations.length >= 9, "the bundled stations are found");
+  const wrong = stations.filter(definition => definition.action.subject_kinds.length !== 1 || !readable.has(definition.action.subject_kinds[0]!))
+    .map(definition => `${definition.capability_id}: ${JSON.stringify(definition.action.subject_kinds)}`);
+  assert.deepEqual(wrong, []);
 });
 

@@ -1,6 +1,5 @@
-import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
+import { readSdkRunEvents, refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
 import { commandEndOf, stopSdkRun } from "./prologue-common.js";
-import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { projectHostInput } from "./prologue-inputs.js";
@@ -193,7 +192,7 @@ function subagentConversation(
       // original Run ledger; a retained InputRef proves acceptance even when the command owner still says pending.
       const session = await runtime.sessions.open(child.session);
       if (session) for (const attempt of child.attempts ?? [child.run]) {
-        const receipt = projectInputReceipts(await originalRunEvents(session, attempt)).find(one => one.key === key);
+        const receipt = projectInputReceipts(await readSdkRunEvents(session, attempt)).find(one => one.key === key);
         if (receipt) return { state: "applied", run: { session_id: child.session.id, run_id: attempt.id }, input_id: receipt.steerId };
       }
       // An absent SDK claim cannot prove that the original transport is no longer preparing it.
@@ -360,7 +359,7 @@ async function readChildLedger(runtime: Runtime, child: SubagentHandle) {
   const session = await runtime.sessions.open(child.session);
   if (!session) throw agentErrors.session_unknown("Cannot read original subtask session", { key: "workbench.prologue.error.session-missing" });
   const attempts: PrologueSubagentProjection["attempts"] = [];
-  for (const ref of child.attempts?.length ? child.attempts : [child.run]) attempts.push({ ref, events: await originalRunEvents(session, ref) });
+  for (const ref of child.attempts?.length ? child.attempts : [child.run]) attempts.push({ ref, events: await readSdkRunEvents(session, ref) });
   return { session, attempts };
 }
 

@@ -1,13 +1,21 @@
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
+import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { UI_VIEW_HUES } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as designSystem from "@molis-ai/molis-work-design-system";
-import { HOST_FRAMED_SURFACES, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
-import { clientPluginDirectory, hostSurfaceDirectory, renderPluginDirectoryData } from "@molis-ai/molis-work-app-workbench/testing";
+import { renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { HOST_FRAMED_SURFACES, renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, hostSurfaceDirectory, pluginMarketCards, railEntries, renderPluginDirectoryData } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
+import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-navigation.js";
 import {
   renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet,
 } from "./workbench-renderer-fixture.js";
@@ -37,8 +45,10 @@ test("Decision 102 the directory projection omits plugin hue", () => {
 test("RAC-704 the design system keeps no table of plugins and defines no custom property per plugin", () => {
   assert.equal("MW_PLUGINS" in designSystem, false);
   assert.equal("PLUGIN_ICON" in designSystem, false);
-  const tokens = designSystem.renderPaletteTokens("light") + designSystem.renderPaletteTokens("dark");
+  const tokens = designSystem.renderSkinScope(designSystem.BASELINE_SKIN, true);
   assert.doesNotMatch(tokens, /--plugin-/);
+  assert.match(tokens, /--hue-purple:\s*#734C89;/i);
+  assert.match(tokens, /--hue-purple:\s*#C1A8CF;/i);
   for (const sheet of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     assert.doesNotMatch(sheet, /--plugin-(?!tint\b|color\b|rail-)[a-z]/, "no stylesheet defines or reads a per-plugin colour");
   }
@@ -83,4 +93,46 @@ test("RAC-707 the icon inventory on the board keeps the platform surfaces and th
     const tab = tabs.find(entry => entry.id === id);
     assert.ok(tab && board.includes(`<strong>${name}</strong><code>${tab.icon}</code>`), name);
   }
+});
+
+test("Characters navigation and work surface receive the one neutral tint every plugin surface gets", () => {
+  const bindings = renderPluginTintBindings();
+  assert.match(bindings, /\.plugin-rail \[data-plugin-id\][^{}]*\{ --plugin-tint: var\(--ink-soft\); \}/);
+  assert.match(bindings, /\[data-work-surface\][^{}]*\{ --plugin-tint: var\(--ink-soft\); \}/);
+  assert.doesNotMatch(bindings, /"characters"/);
+});
+
+test("Characters' page is the Host's Settings › 角色 with the user glyph, not in navigation or market", () => {
+  const inChinese = <T>(draw: () => T): T => runWithLocale("zh", draw);
+  const settingsSections = (shown?: readonly string[]) => inChinese(() => groupedGlobalSettingsSections(shown).flatMap((group) => group.sections));
+
+  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), []);
+  assert.deepEqual(runWithLocale("en", () => railEntries(["characters"], pagePluginDirectory())), []);
+  const sections = settingsSections(["characters"]);
+  const pages = sections.filter((item) => item.id === "characters");
+  assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);
+  const ids = sections.map((item) => item.id);
+  assert.deepEqual(ids.slice(ids.indexOf("characters") - 1, ids.indexOf("characters") + 3), ["proactive", "characters", "scenes", "kit"]);
+  assert.ok(settingsSections([]).some((item) => item.id === "characters"), "a page that shows no plugin still has the Host's page");
+  assert.equal(inChinese(() => pluginMarketCards(pagePluginDirectory()).find((item) => item.id === "characters")), undefined);
+
+  const primitives = {
+    readText: t.text,
+    escapeHtml: (value: unknown) => String(value),
+    icon: (name: string) => `<svg data-icon="${name}"></svg>`,
+  };
+  const html = inChinese(() => renderPluginRail(primitives, [GOALS_PLUGIN_ID, "characters", PAGES_PLUGIN_ID, BUILDER_PLUGIN_ID, INBOX_PLUGIN_ID], pagePluginDirectory()));
+  const items = html.slice(html.indexOf("plugin-rail-items"), html.indexOf("</nav>"));
+  const opened = [...items.matchAll(/data-work-surface-open="([^"]+)"/gu)].map(match => match[1]);
+  assert.deepEqual(opened.filter(id => [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID].includes(id!)), [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID]);
+  assert.match(items, new RegExp(String.raw`data-work-surface-open="${PAGES_PLUGIN_ID}"[^>]*>[\s\S]*?<span>文档<\/span><small class="plugin-rail-hint">[^<]+<\/small>`));
+  assert.doesNotMatch(items, new RegExp(`data-plugin-id="(market|${BUILDER_PLUGIN_ID}|characters)"|data-work-surface-open="characters"|__SYSTEM_CAPABILITIES__`));
+  assert.doesNotMatch(html, /assistant-island/, "the rail writes no island slot");
+  assert.doesNotMatch(html, /plugin-rail-rule|navigation-labels-toggle/);
+
+  const without = inChinese(() => renderPluginRail(primitives, [GOALS_PLUGIN_ID], pagePluginDirectory()));
+  assert.doesNotMatch(without, /data-plugin-id="characters"|data-plugin-tile="characters"|>创作</);
+  const diff = builtinPluginUuid("diff");
+  assert.ok(without.includes(`data-plugin-tile="${diff}"`));
+  assert.ok(!without.includes(`data-work-surface-open="${diff}"`), "an unadded plugin cannot open");
 });

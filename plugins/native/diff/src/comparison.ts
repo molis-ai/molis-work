@@ -118,14 +118,6 @@ function withDisplay(view: DiffView, words: DiffWords): DiffView {
   } };
 }
 
-export function waitingMessage(group: DiffInputGroup | null): string {
-  return waiting[group ?? "none"][0];
-}
-
-export function recoveryMessage(group: DiffInputGroup | null): string {
-  return recovery[group ?? "none"][0];
-}
-
 export function emptyDiff(
   group: DiffInputGroup | null,
   message?: string,

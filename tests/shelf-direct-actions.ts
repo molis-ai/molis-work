@@ -1,5 +1,5 @@
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
@@ -20,6 +20,9 @@ import { shelfTestAi } from "./shelf-test-ai.js";
  */
 /** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog and copies are. */
 export const testShelfRoot = (home: string): string => join(resolve(home), "plugin-files", SHELF_PLUGIN_ID);
+
+export const hashBytes = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+export const SHELF_ACTION_PERMISSIONS = [...new Set(SHELF_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   const root = testShelfRoot(home), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));

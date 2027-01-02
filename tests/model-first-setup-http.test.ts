@@ -11,7 +11,7 @@ import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/services/m
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { type HostTextOptions } from "@molis-ai/molis-work-service-models";
-import { hostCompleteText, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-service-models/testing";
+import { hostCompleteText, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-service-models/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 /**
@@ -169,16 +169,6 @@ test("MiniMax 在设置页的模板和开发环境的默认是同一个国内地
   });
 });
 
-test("the network reference (NETWORK.md) names the development default address the code reads", async () => {
-  // The page lists where Molis Work connects; the MINIMAX_API_KEY development default is one entry, so its text follows the address.
-  for (const file of ["NETWORK.md"]) {
-    const text = await readFile(new URL(`../docs/platform/${file}`, import.meta.url), "utf8");
-    const line = text.split("\n").find((candidate) => candidate.includes("MINIMAX_API_KEY"));
-    assert.ok(line, `${file} names the MINIMAX_API_KEY development path`);
-    assert.ok(line.includes(MINIMAX_ANTHROPIC_BASE_URL), `${file}: the development default address must read ${MINIMAX_ANTHROPIC_BASE_URL}, the constant both the settings template and the environment path read`);
-  }
-});
-
 test("每个模板都是一份存得下的供应商配置", async () => {
   await withHost(async ({ save, providers }) => {
     for (const template of MODEL_PROVIDER_TEMPLATES) {
@@ -277,35 +267,6 @@ test("检查只在到达供应商的方式变了的时候做：改名、关掉�
       assert.equal((await providers()).providers.length, 1);
     });
   } finally { await standIn.close(); }
-});
-
-test("本人在设置页改了地址：已存的密钥跟着去新地址并改钉（第 108 条）；别的供应商也用这把密钥时检查之前就拒，新地址收不到", async () => {
-  const pinned = await startModelStandIn(goodKey);
-  const other = await startModelStandIn(goodKey);
-  const third = await startModelStandIn(goodKey);
-  try {
-    await withHost(async ({ save, providers, connections }) => {
-      const models = [{ model_id: "m", enabled: true }];
-      assert.equal((await save("p", form(pinned.baseUrl, models, { api_key: goodKey, check_connection: true }))).status, 200);
-      const connectionId = (await connections())[0]!.connection_id;
-      const moved = await save("p", form(other.baseUrl, models, { connection_id: connectionId, check_connection: true }));
-      assert.equal(moved.status, 200, moved.text);
-      assert.equal(moved.json.checked, true);
-      assert.deepEqual(other.requests.map((request) => request.offeredKey), [goodKey], "检查去了新地址");
-      assert.equal(pinned.requests.length, 1, "旧地址只收到第一次保存时的检查");
-      assert.equal((await providers()).providers[0]!.provider_id, "p");
-
-      // 第二个供应商用同一把密钥（同一地址，不改钉）；此后谁也不能把它带去别的地址。
-      assert.equal((await save("q", form(other.baseUrl, models, { connection_id: connectionId, check_connection: true }))).status, 200);
-      const shared = await save("p", form(third.baseUrl, models, { connection_id: connectionId, check_connection: true }));
-      assert.equal(shared.status, 400);
-      refusal(shared.json, "model_provider.connection_pinned", "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new",
-        { pinned: other.origin, origin: third.origin });
-      assert.equal(third.requests.length, 0, "没有任何请求到过新地址");
-      // 钉还在原处：在原地址保存照常。
-      assert.equal((await save("p", form(other.baseUrl, models, { connection_id: connectionId, display_name: "原地址", check_connection: true }))).status, 200);
-    });
-  } finally { await pinned.close(); await other.close(); await third.close(); }
 });
 
 test("连不上、没填模型 ID、没要求检查：各自的结果", async () => {

@@ -14,7 +14,3 @@ export const INBOX_DISMISS_OPTION_ID = "inbox.dismiss";
 export const INBOX_COMPOSE_OPTION_ID = "inbox.compose";
 export const INBOX_VERIFY_OPTION_ID = "inbox.verify";
 export const SYSTEM_INBOX_NEXT_FUNCTION_KEY = "system_pick_inbox_next";
-
-export function defaultInboxNextOptionIds(active: boolean): string[] {
-  return active ? [INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID] : [];
-}

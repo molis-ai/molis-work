@@ -111,7 +111,7 @@ export interface FeedBodyClassification {
 }
 
 /** Classify a response body (+ optional Content-Type). Does not throw; pure and deterministic. */
-export function classifyFeedBody(
+function classifyFeedBody(
   body: string,
   contentType?: string | null,
 ): FeedBodyClassification {
@@ -249,7 +249,7 @@ export function readRssHttpState(cursor: unknown): RssHttpState {
 }
 
 /** `entries` is what a read document leaves: its marks, and whether entries the source owes are still unread. */
-export function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completedAt: string, entries?: { read: string; unread: boolean }): unknown {
+function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completedAt: string, entries?: { read: string; unread: boolean }): unknown {
   const root = plainRecord(cursor) ?? {};
   const previous = readRssHttpState(cursor);
   const read = entries?.read ?? previous.read;
@@ -270,14 +270,14 @@ export function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | n
   return { ...root, rss_http: next };
 }
 
-export function withRssHttpFailure(cursor: unknown): { cursor: unknown; failures: number } {
+function withRssHttpFailure(cursor: unknown): { cursor: unknown; failures: number } {
   const root = plainRecord(cursor) ?? {};
   const previous = readRssHttpState(cursor);
   const failures = Math.min(previous.consecutive_failures + 1, 999);
   return { cursor: { ...root, rss_http: { ...previous, consecutive_failures: failures } }, failures };
 }
 
-export function extractRssDocumentMetadata(body: string, feedUrl: string): Pick<RssFetchReceipt, "feed_title" | "home_url"> {
+function extractRssDocumentMetadata(body: string, feedUrl: string): Pick<RssFetchReceipt, "feed_title" | "home_url"> {
   if (/<!DOCTYPE|<!ENTITY/iu.test(body)) return {};
   const isAtom = /<feed[\s>]/iu.test(body);
   const title = safeText(decodeXmlText(firstTagText(body, "title")), MAX_TITLE_LENGTH);

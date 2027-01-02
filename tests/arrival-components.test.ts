@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { withPageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
@@ -15,9 +14,6 @@ import {
   renderSteps,
   renderWordmark,
 } from "@molis-ai/molis-work-design-system";
-import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
-// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
-import "@molis-ai/molis-work-app-workbench/board";
 
 // The arrival components (specs/archive/project-arrival-flow): what the opening, Welcome, the project chooser and the
 // new-project journey share. Their markup and rules are the board's, so a page cannot drift from them.
@@ -99,33 +95,30 @@ test("arrival styles stay on the shared scales: tokens for motion, opacity and t
   }
 });
 
-test("the motion script rests under reduced motion and automation, and types by the Club's rhythm", () => {
-  assert.match(ARRIVAL_MOTION_CLIENT_SCRIPT, /prefers-reduced-motion: reduce/);
-  assert.match(ARRIVAL_MOTION_CLIENT_SCRIPT, /navigator\.webdriver === true/);
-  assert.match(ARRIVAL_MOTION_CLIENT_SCRIPT, /pace === 'ritual' \? 170 : 90/);
-  assert.match(ARRIVAL_MOTION_CLIENT_SCRIPT, /typingStarts = 450/);
-  assert.match(ARRIVAL_MOTION_CLIENT_SCRIPT, /window\.molisArrival = \{/);
-  // Only opacity and transform are animated.
-  const keyframes = [...ARRIVAL_MOTION_CLIENT_SCRIPT.matchAll(/\.animate\(\[([^\]]*)\]/g)].map((match) => match[1]!);
-  for (const frames of keyframes) assert.doesNotMatch(frames, /\b(width|height|left|top|margin|padding)\s*:/, frames);
-});
-
-test("a replay owns the wordmark until it finishes, even after the old animations reject", async () => {
+test("a replay owns the wordmark until it finishes, even after the old animations reject, and rests under reduced motion or webdriver", async () => {
   const animate = () => {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     return { finished: promise, finish: () => resolve(), cancel: () => reject(new Error("cancelled")) };
   };
-  const el = { dataset: { state: "" }, querySelectorAll: () => [{ animate }], querySelector: () => ({ animate }), getAnimations: () => [] };
-  const window = {} as { molisArrival: {
-    typeWordmark(element: typeof el, options: { onDone(): void }): { finish: Promise<void>; skip(): void };
-    settleWordmark(element: typeof el): void;
-  } };
-  runInNewContext(ARRIVAL_MOTION_CLIENT_SCRIPT, {
-    window, navigator: {}, document: { documentElement: { hasAttribute: () => false } },
-    getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false }),
-  });
+  const makeEl = () => ({ dataset: { state: "" }, querySelectorAll: () => [{ animate }], querySelector: () => ({ animate }), getAnimations: () => [] });
+  type ArrivalWindow = {
+    molisArrival: {
+      typeWordmark(element: ReturnType<typeof makeEl>, options: { onDone(): void }): { finish: Promise<void>; skip(): void };
+      settleWordmark(element: ReturnType<typeof makeEl>): void;
+    };
+  };
+  const mount = (reduced: boolean, webdriver: boolean) => {
+    const win = {} as ArrivalWindow;
+    runInNewContext(ARRIVAL_MOTION_CLIENT_SCRIPT, {
+      window: win, navigator: { webdriver }, document: { documentElement: { hasAttribute: () => false } },
+      getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: reduced }),
+    });
+    return win.molisArrival;
+  };
+  const el = makeEl();
+  const arrival = mount(false, false);
   const done: string[] = [];
-  const play = (id: string) => window.molisArrival.typeWordmark(el, { onDone: () => done.push(id) });
+  const play = (id: string) => arrival.typeWordmark(el, { onDone: () => done.push(id) });
   const first = play("old"), next = play("new");
   await first.finish;
   assert.equal(el.dataset.state, "typing");
@@ -135,16 +128,20 @@ test("a replay owns the wordmark until it finishes, even after the old animation
   assert.equal(el.dataset.state, "done");
   assert.deepEqual(done, ["new"]);
   const stopped = play("stopped");
-  window.molisArrival.settleWordmark(el);
+  arrival.settleWordmark(el);
   await stopped.finish;
   assert.equal(el.dataset.state, "done");
   assert.deepEqual(done, ["new"]);
-});
 
-test("the component board lists the arrival components, each with a specimen", () => {
-  const html = withPageText("zh", [], renderPrimitiveCatalog);
-  assert.match(html, /<section class="mw-catalog__section" id="arrival" data-primitive="arrival"><h2>到达<\/h2>/);
-  for (const id of ["wordmark", "caption", "steps", "bar-status", "file-list"]) {
-    assert.match(html, new RegExp(`data-primitive="${id}"`), id);
+  // Reduced motion and WebDriver automation settle immediately without animating.
+  for (const [label, reduced, webdriver] of [["reduced-motion", true, false], ["webdriver", false, true]] as const) {
+    let animated = 0;
+    const stillEl = { dataset: { state: "" }, querySelectorAll: () => [{ animate: () => { animated += 1; return animate(); } }], querySelector: () => ({ animate: () => { animated += 1; return animate(); } }), getAnimations: () => [] };
+    let called = 0;
+    const handle = mount(reduced, webdriver).typeWordmark(stillEl as never, { onDone: () => { called += 1; } });
+    await handle.finish;
+    assert.equal(stillEl.dataset.state, "done", `${label} settles immediately`);
+    assert.equal(animated, 0, `${label} starts zero animations`);
+    assert.equal(called, 1, `${label} still invokes onDone`);
   }
 });

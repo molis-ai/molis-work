@@ -42,16 +42,6 @@ export interface CodingTextExcerpt {
   source: { kind: string; id: string; title?: string; plugin_id?: string };
 }
 
-export const CODING_ARTIFACT_TYPES = [
-  CODING_CHANGESET_TYPE,
-  CODING_REPORT_TYPE,
-  CODING_DIAGRAM_TYPE,
-  CODING_GOAL_CONTEXT_TYPE,
-  CODING_PLAN_TYPE,
-  CODING_TEXT_EXCERPT_TYPE,
-] as const;
-
-
 export interface CodingReport {
   title: string;
   /** Markdown body. Rendered with the shared reading rules, not raw HTML. */

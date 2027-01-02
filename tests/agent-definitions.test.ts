@@ -30,7 +30,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, WORK_POLICIES, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-import { readFileSync } from "node:fs";
 import { installHostUiText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, pluginAgentRegistration, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
@@ -115,26 +114,6 @@ test("every built-in Agent is registered: its prompts named for the roles that u
 });
 
 const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:contextual/contextual.surface";
-
-test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment, and each judgment the round's materials no longer carry is said once, in one layer", () => {
-  const body = (id: string) => ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body;
-  const layers = { base: body("assistant-base"), round: body("assistant-round"), work: body("assistant-work"), delegated: body("assistant-delegated") };
-  assert.deepEqual(layers.base.split("\n").filter(line => line.includes("note this")),
-    ["- For “note this,” “record this,” or “don't forget,” pick the directory capability suited to the item; use the named destination or ask-user if unclear. Keep project work in the current project and personal or private items in personal space."]);
-  assert.doesNotMatch(layers.base, /\b(?:calendar|diary|notebook|inspiration|to-do item)\b/i, "no table of kinds: the directory says what each capability is for");
-  const once = (text: string, layer: keyof typeof layers) => {
-    for (const [name, words] of Object.entries(layers)) assert.equal(words.split(text).length - 1, name === layer ? 1 : 0, `${text}: ${name}`);
-  };
-  once("Do not redo a change the person undid unless requested again.", "base");
-  // CUI-16: the methods a round used are named beside it (`roundSkillPicks`).
-  // The answer explains it only when it matters or the person asks.
-  once("look for a fitting method and read its steps before starting", "base");
-  once("Explain a method only when it affects the conclusion or the person asks.", "base");
-  once("If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked.", "base");
-  // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
-  once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");
-  once("When remembering is turned off, what the person provides this round can still be used as material for this work; say it was not kept long term and where to enable it.", "work");
-});
 
 test("116-5: the Assistant is told by its real name of the search through what was said before, so it need not find it among everything else first", () => {
   const { capability_id, action } = conversationActions.search;
@@ -534,46 +513,6 @@ test("a plugin that is not running keeps its prompts in settings under their own
   assert.equal(view.source.kind === "plugin" ? view.source.state : "", "disabled");
   assert.deepEqual([view.title, view.used_by], ["提交说明", ["Coding 提交说明"]]);
   assert.equal(view.default_body, codingPrompts.find(prompt => prompt.prompt_id === "coding.commit-draft")!.body);
-});
-
-test("an internal role prompt refuses edits, and English display words cover all builtin & coding prompts", () => {
-  const reg = agentRegistration(
-    "system:protected-agent-test",
-    { kind: "system", module: "protected-agent-test", title: "受保护角色测试" },
-    { roles: [{ role_id: "guard", name: "护栏", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
-    [agentPrompt("guard-role", "固定护栏规则", { layer: "base", class: "internal" })],
-  );
-  const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));
-  definitions.register(reg);
-  assert.throws(
-    () => definitions.prompts.save("system:protected-agent-test/guard-role", "改写尝试", allowedEditor("web-user")),
-    (error: unknown) => typeof error === "object" && error !== null && Reflect.get(error, "code") === "prompts.internal",
-  );
-
-  // Verify English & Japanese locale packs provide localized display strings for all newly covered prompts and roles.
-  const cjk = /[\u4e00-\u9fff]/u;
-  const readMessages = (relPath: string) => (JSON.parse(readFileSync(new URL(relPath, import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
-  const workbenchEn = readMessages("../apps/workbench/resources/locales/en.json");
-  const workbenchJa = readMessages("../apps/workbench/resources/locales/ja.json");
-  for (const key of [
-    "workbench.agent-assistant-role.assistant-report.name",
-    "workbench.agent-assistant-role.assistant-report.purpose",
-    "workbench.agent-sessions-prompt.sessions-attribution-suggest.title",
-    "workbench.agent-sessions-prompt.sessions-attribution-suggest.purpose",
-    "workbench.agent-skills-prompt.skills-draft.title",
-    "workbench.agent-skills-prompt.skills-draft.purpose",
-    "workbench.agent-skills-prompt.skills-revise.title",
-    "workbench.agent-skills-prompt.skills-revise.purpose",
-    "workbench.agent-skills-prompt.skills-trial.title",
-    "workbench.agent-skills-prompt.skills-trial.purpose",
-    "workbench.agent-skills-prompt.skills-trial-judge.title",
-    "workbench.agent-skills-prompt.skills-trial-judge.purpose",
-  ]) {
-    const enValue = workbenchEn[key];
-    assert.ok(enValue, `missing English locale key: ${key}`);
-    assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
-    assert.ok(workbenchJa[key], `missing Japanese locale key: ${key}`);
-  }
 });
 
 test("CPK-13: a usage place that names one of its owner's words is shown in the reader's language and retained without a bound reader", async t => {

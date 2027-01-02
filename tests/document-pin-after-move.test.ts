@@ -296,3 +296,59 @@ test("Form: publishing shares questions only, even when collecting, and saves an
   assert.deepEqual((await personal.invoke(formActions.results, { id })).items,
     [{ ...submission, title: "现场", answered: "参会方式：现场\n留言：private-answer" }]);
 });
+
+test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑稿", async t => {
+  const h = await openTestHome(t), project = await h.createProject("Creative pins", [FORM_PLUGIN_ID, DATASET_PLUGIN_ID, PPT_PLUGIN_ID, PAGES_PLUGIN_ID]);
+  const person = await h.host.localPersonContext(project.reference);
+  const actions = bindActionClient(h.host.actionClient(project.reference), () => person);
+  const read = (reference: { version_uuid: string }) => h.host.withProject(project.reference,
+    ({ artifacts }) => artifacts.query.getArtifactVersion(project.project_id, reference));
+
+  const { form } = await actions.invoke(formActions.create, { title: "报名" });
+  const firstForm = await actions.invoke(formActions.artifactPin, { subject_id: form.id });
+  assert.deepEqual([firstForm.ordinal, firstForm.recovered], [1, false]);
+  const fixedForm = await actions.invoke(formActions.artifactPin, { subject_id: form.id });
+  assert.deepEqual(fixedForm, { artifact: firstForm.artifact, ordinal: 1, recovered: true });
+  const questionnaire = await read(fixedForm.artifact);
+  assert.deepEqual([questionnaire?.version, questionnaire?.title, questionnaire?.content_ref], [1, "报名", firstForm.artifact.version_uuid]);
+  assert.ok((await actions.invoke(formActions.artifactPreview, { artifact: questionnaire! })).data.includes("报名"));
+  assert.equal((await actions.invoke(formActions.artifactCompare, { artifact: questionnaire! })).state, "same");
+
+  const { dataset: createdTable } = await actions.invoke(datasetActions.create, { title: "分数" });
+  await actions.invoke(datasetActions.update, { id: createdTable.id, columns: [{ id: "c1", name: "姓名", type: "text" }], rows: [] });
+  assert.equal((await actions.invoke(datasetActions.snapshot, { id: createdTable.id, note: "编辑历史" })).version.note, "编辑历史");
+  const pinnedTable = await actions.invoke(datasetActions.artifactPin, { subject_id: createdTable.id });
+  assert.equal(pinnedTable.ordinal, 1);
+  const fixedTable = await actions.invoke(datasetActions.artifactPin, { subject_id: createdTable.id });
+  assert.deepEqual(fixedTable, { artifact: pinnedTable.artifact, ordinal: 1, recovered: true });
+  const table = await read(fixedTable.artifact);
+  assert.deepEqual([table?.version, table?.content_kind, table?.content_ref, table?.payload], [1, "reference", fixedTable.artifact.version_uuid, null]);
+  assert.equal((await actions.invoke(datasetActions.artifactPreview, { artifact: table! })).data, "姓名");
+  assert.deepEqual(await actions.invoke(datasetActions.artifactCompare, { artifact: table! }), { state: "same" });
+
+  const { presentation } = await actions.invoke(pptActions.create, { title: "发布会" });
+  const firstDeck = await actions.invoke(pptActions.artifactPin, { subject_id: presentation.id });
+  assert.deepEqual([firstDeck.ordinal, firstDeck.recovered], [1, false]);
+  const fixedPpt = await actions.invoke(pptActions.artifactPin, { subject_id: presentation.id });
+  assert.deepEqual(fixedPpt, { artifact: firstDeck.artifact, ordinal: 1, recovered: true });
+  const deck = await read(fixedPpt.artifact);
+  assert.deepEqual([deck?.version, deck?.title, deck?.content_ref], [1, "发布会", firstDeck.artifact.version_uuid]);
+  const preview = await actions.invoke(pptActions.artifactPreview, { artifact: deck! });
+  assert.ok(preview.data.includes("发布会"));
+  assert.equal((await actions.invoke(pptActions.artifactCompare, { artifact: deck! })).state, "same");
+
+  const { document } = await actions.invoke(pagesActions.create, { title: "发布记录", markdown: "原始正文", goal_id: "goal-shipping" });
+  const fixedPage = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
+  assert.equal(fixedPage.ordinal, 1);
+  const samePage = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
+  assert.deepEqual(samePage, { artifact: fixedPage.artifact, ordinal: 1, recovered: true });
+  const edited = await actions.invoke(pagesActions.update, { id: document.id, title: "发布记录修订" });
+  const nextPage = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
+  assert.notDeepEqual(nextPage.artifact, fixedPage.artifact);
+  const indexed = await read(nextPage.artifact);
+  assert.deepEqual([indexed?.version, indexed?.title, indexed?.content_kind, indexed?.content_ref, indexed?.payload],
+    [2, "发布记录修订", "reference", nextPage.artifact.version_uuid, null]);
+  assert.equal(Object.hasOwn(indexed!.metadata, "goal_id"), false);
+  const draft = (await actions.invoke(pagesActions.get, { id: document.id })).document;
+  assert.deepEqual([draft.goal_id, draft.version], ["goal-shipping", edited.document.version]);
+});

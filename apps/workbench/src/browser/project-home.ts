@@ -7,7 +7,7 @@ import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks"
 import type { EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SURFACE, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
-import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey, toastFailure } from "./browser-utils.js";
 import { keepWhileReading, replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import { bindMyWorkbench } from "./team-workbench.js";
@@ -38,7 +38,7 @@ import { createPositionCorrections, createPositionPeek, reconcileSurfaceRows, wi
 import { platformChangeReader, subscribeShellEvents } from "./shell-event-stream.js";
 
 (globalThis as { molisWorkMainline?: { installRenderers: typeof installRenderers } }).molisWorkMainline?.installRenderers({
-  escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
+  escapeHtml, icon, renderButton, t,
 });
 
 const SESSIONS_SURFACE: typeof EXTERNAL_SESSION_SURFACE = "sessions", SESSIONS_READ: typeof EXTERNAL_SESSION_LIST_MAX = 100;

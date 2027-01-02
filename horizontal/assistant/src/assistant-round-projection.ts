@@ -22,7 +22,7 @@ import type { AssistantStore, StoredRound, StoredRoundResult, StoredWork } from 
 import type { AssistantRunSource, AssistantWorkReadsLinks } from "./assistant-work-reads.js";
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
-export const WORK_VIEW_PAGE = 30;
+const WORK_VIEW_PAGE = 30;
 
 export type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "actedIn" | "roundsSince" | "unsettled">;
 

@@ -71,7 +71,7 @@
 - 阅读时点引用可核对固定版本的文字，宽窗并排，窄窗从下方展开。查看原件、查看最新版本再回来，仍在原资料的原段落。失效、失败和历史版本保留原有提示及只读边界。整理结果须经确认才写入资料库。丢弃草稿放在更多菜单，继续保留二次确认。
 - 在「运费与单据」中改字，编辑、预览、核对已保存原文与引用之间切换，选区和未提交内容不串到其他条目。返回暂存，放弃修改先确认，保存失败可重试，保存为新版本后再读。
 - 保持原插件资源预算。浏览器文件选择器仅需后缀、大小上限和跳过的目录，构建时从同版资料目录和 Cognia 的校验函数提取。对照完整目录测试，服务端仍独立核查每个文件，界面不载入其他读取器或错误定义。
-- 以插件构建、`pnpm test:run tests/cognia-workbench.test.ts tests/cognia-directory-list.test.ts`、`pnpm t1` 和 CI 的 Cognia 目录、阅读浏览器用例验收。核对 320、390、600 及宽窗，覆盖三语和明暗主题。
+- 以插件构建、`pnpm test:run tests/cognia-workbench.test.ts tests/cognia-store.test.ts`、`pnpm t1` 和 CI 的 Cognia 目录、阅读浏览器用例验收。核对 320、390、600 及宽窗，覆盖三语和明暗主题。
 
 ## 2026-12-29 灵光想法与头脑风暴
 
@@ -127,7 +127,7 @@
 
 - 保留纵向连线、一句一步、句内选择和步骤引用。返回与序号同轴，标题、句子、处理要求和添加步骤左对齐。右上角保留紧凑的运行或停止按钮。操作菜单出现时不移动正文，窄窗和触屏留足点击空间。运行记录仍在原页展开，时间和状态分列对齐。
 - 保留当前步骤下的核对框，正文直接编辑，单层浅底、聚焦一条细线，确认与结束紧随其下。逐条核对仍可跳过当前项。原文、结果展开、时间配置、批量选择、发送审批和未保存提示各守原位。未保存的编辑不能绕过重试直接运行。
-- 用 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build`、`pnpm test:run tests/workflows-draw.test.ts tests/workflows-editor-words.test.ts` 和 `pnpm t1` 验证。检查宽窗、600、390、320 像素、深浅色与三语。沿用 CI 的工作流编排、核对后传递原文、逐条处理和保存失败用例，截图注明样例数据。
+- 用 `pnpm --filter @molis-ai/molis-work-plugin-workflows run build`、`pnpm test:run tests/workflows-draw.test.ts tests/workflows-plugin.test.ts` 和 `pnpm t1` 验证。检查宽窗、600、390、320 像素、深浅色与三语。沿用 CI 的工作流编排、核对后传递原文、逐条处理和保存失败用例，截图注明样例数据。
 
 ## 2026-12-31 Git 工作区和 PR 阅读
 

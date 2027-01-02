@@ -1,6 +1,7 @@
 use crate::loopback_http;
 use crate::native_language::{active_tag, text, text_with, texts, words, ShelfNoticeCode, Word};
 use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
+use base64::Engine as _;
 use serde::Deserialize;
 use std::fs;
 use std::io::Read;
@@ -380,7 +381,7 @@ where
     }
     let mut body = serde_json::json!({
         "filename": filename,
-        "bytes_base64": encode_base64(&bytes),
+        "bytes_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
         "mime": mime_for(filename),
     });
     if sensitive {
@@ -463,7 +464,7 @@ where
         .and_then(|path| path.to_str().map(str::to_owned));
     let mut body = serde_json::json!({
         "filename": filename,
-        "bytes_base64": encode_base64(bytes),
+        "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
         "mime": mime_for(filename),
     });
     if sensitive {
@@ -559,7 +560,7 @@ fn folder_entries(
                 if is_credential_path(&relative) {
                     *has_sensitive = true;
                 }
-                entries.push(serde_json::json!({"relative": relative, "bytes_base64": encode_base64(&bytes), "mime": mime_for(&relative)}));
+                entries.push(serde_json::json!({"relative": relative, "bytes_base64": base64::engine::general_purpose::STANDARD.encode(&bytes), "mime": mime_for(&relative)}));
             }
         }
         Ok(())
@@ -843,35 +844,11 @@ fn mime_for(filename: &str) -> &'static str {
     }
 }
 
-fn encode_base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let a = chunk[0] as u32;
-        let b = chunk.get(1).copied().unwrap_or(0) as u32;
-        let c = chunk.get(2).copied().unwrap_or(0) as u32;
-        let triple = (a << 16) | (b << 8) | c;
-        out.push(TABLE[((triple >> 18) & 63) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((triple >> 6) & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(triple & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        admit_by_name_with, encode_base64, finish_capture, folder_entries, http_payload,
-        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
+        admit_by_name_with, finish_capture, folder_entries, http_payload, notify_admissions,
+        parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
     };
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1260,13 +1237,6 @@ mod tests {
             percent_encode_path("/Users/me/中文 资料/a&b.pdf"),
             "/Users/me/%E4%B8%AD%E6%96%87%20%E8%B5%84%E6%96%99/a%26b.pdf"
         );
-    }
-
-    #[test]
-    fn base64_encodes_padding() {
-        assert_eq!(encode_base64(b"Man"), "TWFu");
-        assert_eq!(encode_base64(b"Ma"), "TWE=");
-        assert_eq!(encode_base64(b"M"), "TQ==");
     }
 
     #[test]

@@ -40,11 +40,6 @@ export function tripleClickSelection(doc: Node, pos: number): { from: number; to
   return null;
 }
 
-export function topBlockRange($pos: ResolvedPos): { from: number; to: number; index: number; node: Node } | null {
-  if ($pos.depth < 1) return null;
-  return { from: $pos.before(1), to: $pos.after(1), index: $pos.index(0), node: $pos.node(1) };
-}
-
 export function caretAt(tr: { doc: Node }, pos: number, bias: 1 | -1 = 1) {
   return TextSelection.near(tr.doc.resolve(Math.min(Math.max(pos, 0), tr.doc.content.size)), bias);
 }

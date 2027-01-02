@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { shelfActions, SHELF_ACTION_PERMISSIONS } from '@molis-ai/molis-work-module-shelf/surface';
+import { shelfActions } from '@molis-ai/molis-work-module-shelf/surface';
 import { readMaterialLocalPage } from '@molis-ai/molis-work-service-materials';
-import { shelfStoreProvider, openTestShelfStore, testShelfRoot } from './shelf-direct-actions.js';
+import { SHELF_ACTION_PERMISSIONS, shelfStoreProvider, openTestShelfStore, testShelfRoot } from './shelf-direct-actions.js';
 
 /** The Host's C-04-safe loopback page reader behind Shelf in local fixture tests. */
 const hostShelf = (home: string) => shelfStoreProvider(() => openTestShelfStore(home, { readWebsite: readMaterialLocalPage }));
@@ -67,7 +67,7 @@ test('Host web extraction shares HTML semantics, preserves plaintext, follows bo
   assert.doesNotMatch(result.text, /导航|隐藏|秘密脚本/); assert.equal(result.coverage.status, 'partial');
   assert.equal((await readMaterialLocalPage(f.origin + '/plain')).text, 'literal <tag> &amp;');
   const before = f.requests();
-  const pure = await f.store().admitUrl(f.origin + '/page');
+  const pure = (await f.store().captureUrl(f.origin + '/page')).item;
   assert.equal(f.requests(), before); assert.match(f.store().readFile(pure.item_id).bytes.toString(), /No body text was captured|没有抓到正文/);
   const imported = await f.service.invoke(f.caller, shelfActions.capture, { url: f.origin + '/page' }) as { item: { item_id: string } };
   const saved = f.store().readFile(imported.item.item_id).bytes.toString();

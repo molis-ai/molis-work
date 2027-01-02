@@ -4,7 +4,7 @@ import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/pl
 import { homeIntegrationRegistry, IntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { completeApiOAuth, connectorDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorProtocolSecrets, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
-import { catalogConnectorIds } from "@molis-ai/molis-work-integration-catalog";
+import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -13,7 +13,7 @@ import { withIntegrationHome } from "./fixtures/integration-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 
 const FIXTURE = "dummy-fixture-token";
-const BUILTIN_IDS = ["github", "gmail", ...catalogConnectorIds()];
+const BUILTIN_IDS = ["github", "gmail", ...CATALOG_CONNECTORS.map(row => row.id)];
 
 /** The source ids the Host serves. A service may register without offering a feed. */
 const served = (registry: IntegrationRegistry) => BUILTIN_IDS.filter(id => { const source = registry.integration(id); return source && !source.declaration.setup; });

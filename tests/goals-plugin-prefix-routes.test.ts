@@ -8,8 +8,9 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalTreeProposalItemInput } from "@molis-ai/molis-work-plugin-goals/contract";
-import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions, goalsManifest, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
+import { boardSnapshot, goalApplicationOf } from "./fixtures/goal-application.js";
 
 const GOALS_PREFIX = "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 
@@ -120,6 +121,37 @@ test("RAC-1511 the plugin prefix creates a Goal and a relation retry is only rep
   } else {
     assert.equal(four.status, 400, `a header-only retry is not a replay: ${JSON.stringify(four.body)}`);
   }
+
+  // Relation HTTP validation: invalid type/direction -> 400, cross-project -> 404 without mutation, missing token -> 403, deactivate idempotent replay + exact journal count.
+  const otherProject = await served.createProject("Goals prefix isolated project", [builtinPluginUuid("goals")]);
+  const relationCount = async () => (await served.host.withProject(project.reference, r => boardSnapshot(r.store, project.project_id))).relations.length;
+  const beforeInvalid = await relationCount();
+  const validPayload = { direction: "incoming", target_goal_id: goalId, type: "extends", reason: "独立关系HTTP验收", idempotency_key: "rel-http-valid" };
+  for (const invalid of [{ ...validPayload, type: "unknown" }, { ...validPayload, direction: "unknown" }]) {
+    assert.equal((await request(served, "POST", `${prefix}/goals/${childId}/relations`, { body: invalid })).status, 400);
+  }
+  const wrongProject = await request<{ code: string }>(served, "POST", `${page(served, otherProject.project_id)}${GOALS_PREFIX}/goals/${childId}/relations`, {
+    body: { ...validPayload, idempotency_key: "wrong-project" },
+  });
+  assert.deepEqual([wrongProject.status, wrongProject.body?.code], [404, "goals.not_found"]);
+  assert.equal(await relationCount(), beforeInvalid);
+  const unauthorized = await fetch(`${served.origin}${prefix}/goals/${childId}/relations`, { method: "POST", body: "{}" });
+  assert.equal(unauthorized.status, 403);
+  const added = await request<CreatedRelation>(served, "POST", `${prefix}/goals/${childId}/relations`, { body: validPayload });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const addedId = added.body!.relation_id;
+  const deactivatePath = `${prefix}/relations/${addedId}/deactivate`;
+  const deactivated = await request<{ replayed: boolean }>(served, "POST", deactivatePath, { body: { reason: "验收完毕解除", idempotency_key: "remove-relation" } });
+  assert.equal(deactivated.status, 200);
+  const deactivatedReplay = await request<{ replayed: boolean }>(served, "POST", deactivatePath, { body: { reason: "验收完毕解除", idempotency_key: "remove-relation" } });
+  assert.equal(deactivatedReplay.body?.replayed, true);
+  await served.host.withProject(project.reference, r => {
+    const app = goalApplicationOf(r);
+    assert.equal(boardSnapshot(r.store, project.project_id).relations.find(rel => rel.relation_id === addedId)?.state, "inactive");
+    const history = app.goalsStore.readEventsDescending(project.project_id).filter(e => e.object_id === addedId);
+    assert.equal(history.filter(e => e.type === `${GOALS_PLUGIN_ID}:relation.added`).length, 1);
+    assert.equal(history.filter(e => e.type === `${GOALS_PLUGIN_ID}:relation.deactivated`).length, 1);
+  });
 });
 
 /** RAC-1512: whole confirmation reaches the action policy through the Runtime route's own user_action. */

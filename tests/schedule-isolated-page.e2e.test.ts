@@ -5,12 +5,16 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import { DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { personOf } from "./fixtures/schedule-home.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -473,4 +477,48 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await child.waitFor("!document.querySelector('[data-schedule-form]')");
   await child.click(act("new"));
   await child.waitFor(`${field}?.value === "  看看报名  "`);
+});
+
+test("117-2 a Schedule page left open says by itself that a run goes on, is done and failed, and leaves what is being written alone", { timeout: 240_000 }, async t => {
+  // Each of the rounds' calls to the model is answered when the test says so: the page has to follow, nothing on it is pressed.
+  const answers = Array.from({ length: 2 }, () => Promise.withResolvers<Response>());
+  let asked = 0;
+  const home = await codingProductHost(t, request => request.tools?.length ? answers[asked++]!.promise : cogniaModelResponse("{}"), { plugins: [SCHEDULE_PLUGIN_ID], memoryExtractAside: true });
+  const project = home.project.project_id, say = pageText("zh", "schedule"), person = personOf(project);
+  const client = typedActionClient(home.host.actionClient(molisWorkHostProjectReference({ databasePath: home.project.database_path, projectId: project })));
+  const { item: task } = await client.invoke(person, scheduleActions.create, { title: "周一简报", instructions: "把这周的进展写成三句话的简报。", at: new Date(Date.now() + 3 * 86_400_000).toISOString() }) as { item: ScheduleItem };
+  const browser = await chrome.harness();
+  assert.ok(browser);
+  const context = await browser.context();
+  const field = (name: string) => `document.querySelector('[data-schedule-form]').elements.namedItem("${name}")`;
+  try {
+    const page = await context.page();
+    await page.viewport(1440, 900);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, SCHEDULE_PLUGIN_ID);
+    await page.command("Page.navigate", { url: `${home.origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`)}` });
+    await frame.waitFor(`document.querySelector('[data-schedule-row="${task.id}"]')?.checkVisibility()`, 90_000);
+    await frame.click(act("new"));
+    await frame.waitFor(`document.querySelector('${act("by-hand")}, [data-schedule-form]')`, 20_000);
+    if (await frame.evaluate(`!document.querySelector('[data-schedule-form]')`)) await frame.click(act("by-hand"));
+    await frame.waitFor("document.querySelector('[data-schedule-form]')", 20_000);
+    await frame.evaluate(`(() => { ${field("title")}.value = "月报"; const words = ${field("instructions")}; words.value = "整理当月进展"; words.focus(); words.setSelectionRange(2, 4); window.stayed = words; })()`);
+    const says = async (key: "running" | "succeeded" | "failed") => {
+      await frame.waitFor(`document.querySelector('[data-schedule-row="${task.id}"] .sch-last')?.textContent.includes(${JSON.stringify(say(`schedule.run.${key}`))})`, 30_000);
+      assert.deepEqual(await frame.evaluate(`(() => { const words = ${field("instructions")}; return [${field("title")}.value, words.value, words === window.stayed, document.activeElement === words, words.selectionStart, words.selectionEnd]; })()`),
+        ["月报", "整理当月进展", true, true, 2, 4], key);
+    };
+
+    await client.invoke(person, scheduleActions.run, { id: task.id });
+    await says("running");
+    answers[0]!.resolve(cogniaModelResponse("约好了。"));
+    await says("succeeded");
+
+    await client.invoke(person, scheduleActions.run, { id: task.id });
+    await says("running");
+    answers[1]!.resolve(Response.json({ type: "error", error: { type: "invalid_request_error", message: "refused" } }, { status: 400 }));
+    await says("failed");
+  } finally {
+    for (const left of answers) left.resolve(cogniaModelResponse("好了。"));
+    await context.close();
+  }
 });

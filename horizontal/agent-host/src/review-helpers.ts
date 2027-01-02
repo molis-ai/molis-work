@@ -142,7 +142,7 @@ export function assertPluginReviewHeld(authority: ReviewAuthority, kind: string)
 }
 
 /** A review belongs to a real round, or to one named Host operation whose document is of that operation's kind. */
-export function assertOwned(request: AgentReviewRequest): void {
+function assertOwned(request: AgentReviewRequest): void {
   const operation = request.operation;
   const manual = operation?.operation_id && (operation.kind === "checkpoint-rewind" && operation.session_id && request.kind === "rewind"
     || operation.kind === "hand-work" && request.kind === "tool-operation"
@@ -195,7 +195,7 @@ export const personPermissionCaller = (_actorId: string, projectId: string | nul
   call_id: callId,
 });
 
-export const personListCaller = (projectId: string | null): ActionCallContext => ({
+const personListCaller = (projectId: string | null): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: projectId,
   audience: "user",
@@ -282,7 +282,7 @@ export function projectDecisionReceipt(row: ReviewRow, record: ReviewDecisionRec
  * command that asks for more than its sandbox, or runs in a round that keeps no rules, is answered for this once. An ordinary app's lasting
  * yes is offered on the computer's own card (`round_allow`).
  */
-export function keptAnswers({ kind, document }: AgentReviewRequest, { permission, asksNoMore }: Pick<DecisionOwner, "permission" | "asksNoMore"> = {}): readonly AgentReviewRemember[] {
+function keptAnswers({ kind, document }: AgentReviewRequest, { permission, asksNoMore }: Pick<DecisionOwner, "permission" | "asksNoMore"> = {}): readonly AgentReviewRemember[] {
   if (document.kind === "step-continuation") return asksNoMore ? ["conversation"] : [];
   if (document.kind === "command" && (document.escalate !== false || document.grants !== undefined || document.session_rule_blocked)) return [];
   if (kind !== "command" && kind !== "tool-operation" && !permission?.mcp && !permission?.action) return [];
@@ -290,7 +290,7 @@ export function keptAnswers({ kind, document }: AgentReviewRequest, { permission
 }
 
 /** Validates standing-rule requests against proposal kind and owner permission bounds; returns the rule to persist if any. */
-export function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewDecisionSource, request: AgentReviewRequest, owner: Pick<DecisionOwner, "permission" | "asksNoMore">): ReviewPermission | undefined {
+function resolveKeptRule(input: AgentReviewDecisionInput, source: ReviewDecisionSource, request: AgentReviewRequest, owner: Pick<DecisionOwner, "permission" | "asksNoMore">): ReviewPermission | undefined {
   const { permission } = owner;
   if (input.lifespan === "once" && input.remember) {
     throw agentErrors.review_not_permitted("One-time approval cannot be remembered", { key: "workbench.agent-review.error.duration-conflict" });
@@ -324,7 +324,7 @@ export function assertAdmissibleReview(request: AgentReviewRequest, authority?: 
 const fileRulePermissions = ({ files, download: _download, ...exact }: ReviewPermission): readonly ReviewPermission[] =>
   (files ?? []).map(({ capability: key, label, coverage }) => ({ ...exact, capability: key, lasting: { label, coverage } }));
 
-export function policyCheckFor(permission: ReviewPermission, caller: PermissionCaller): PermissionCheckRequest {
+function policyCheckFor(permission: ReviewPermission, caller: PermissionCaller): PermissionCheckRequest {
   const trust = permission.mcp?.trust;
   return trust
     ? { scope: permission.scope, subject: { kind: "mcp", serverId: trust.serverId }, capability: capability.mcpTrustAnnotations, mcpIdentity: trust.identity, effect: "read", caller }
@@ -347,11 +347,11 @@ export function checkRequestForPolicy(permissions: UnifiedPermissionService, sou
 }
 
 
-export function isFolderWritable(permissions: UnifiedPermissionService, check: PermissionCheckRequest): boolean {
+function isFolderWritable(permissions: UnifiedPermissionService, check: PermissionCheckRequest): boolean {
   return check.capability.startsWith(capability.dirWrite("")) && permissions.check({ ...check, folder_default: "read_write" }).verdict === "allow";
 }
 
-export function assertGrantCurrent(permissions: UnifiedPermissionService, check: PermissionCheckRequest, grantId: string): void {
+function assertGrantCurrent(permissions: UnifiedPermissionService, check: PermissionCheckRequest, grantId: string): void {
   const decision = permissions.check(check);
   if (decision.verdict !== "allow" || decision.via !== "persistent_grant" || decision.grantId !== grantId) {
     throw agentErrors.review_not_permitted("Reused permission was revoked", { key: "workbench.agent-host.error.grant-revoked" });
@@ -408,7 +408,7 @@ export async function matchSurfaceGrant(permissions: UnifiedPermissionService, p
   return { source, assertCurrent: () => assertGrantCurrent(permissions, checkRequest, row.grantId) };
 }
 
-export async function matchFolderGrant(permissions: UnifiedPermissionService, projectId: string, permission: ReviewPermission, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
+async function matchFolderGrant(permissions: UnifiedPermissionService, projectId: string, permission: ReviewPermission, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const check: PermissionCheckRequest = { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect,
     caller: { principal: permission.subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: permission.subject.pluginUuid } : { kind: "assistant" }, project_id: projectId } };
   if (!isFolderWritable(permissions, check)) return undefined;

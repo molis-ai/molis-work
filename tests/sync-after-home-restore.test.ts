@@ -11,12 +11,12 @@ import { createHomeSnapshot, personalConfigRegistrations, personalDocumentRegist
 import type { SyncEvent, SyncMutation } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { SpaceSyncPolicy } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import { createFunctionsService, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
-import { hashBytes, openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { PersonalSync, syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
 import { createAtomicFileDocument, ensureStorageSpace, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { syncRoundResponse } from "./fixtures/sync-round.js";
-import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
+import { hashBytes, openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 
 /** The server's own rules (`server/migrations/0001_sync.sql`): a used operation id with other content, or an old base, is refused. */
 function syncServer(policy: SpaceSyncPolicy) {

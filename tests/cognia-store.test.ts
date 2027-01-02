@@ -1,18 +1,21 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionHttpStatus, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, linksFor, scanCogniaDirectory, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { excerptOf } from "../plugins/native/cognia/dist/content.js";
 import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
-import { directoryForHome } from "@molis-ai/molis-work-app-local-host/testing";
-import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
+import { readGrantedDirectory } from "../apps/local-host/dist/plugin-directory-service.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 const text = (path: string, body: string): ImportFile => ({ path, data: Buffer.from(body).toString("base64") });
@@ -216,12 +219,35 @@ test("a directory with more files than a batch holds is refused whole as too lar
 });
 
 async function scanDirectory(t: TestContext, vault: string) {
-  const f = await serveHomeRuntime(t), space = await f.personal([builtinPluginUuid("cognia")]);
-  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = typedActionClient(f.host.actionClient(space.reference, false));
-  assert.equal((await f.request(`/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`)).status, 200); // the partition instance is running before the person picks a folder for it
-  const grant = await directoryForHome(f.home).select({plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: space.project_id, actor_id: caller.actor_id}, async () => ({status: "picked", path: vault}));
-  assert.ok(grant);
-  return client.invoke(caller, cogniaActions.scan, {grant_id: grant.grant_id, path: "."});
+  const root = realpathSync(vault);
+  const id = cogniaManifest.plugin_uuid;
+  const action = cogniaManifest.actions!.find(item => item.capability_id === cogniaActions.scan.capability_id)!;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["cognia:read", "cognia:write", "directory:read"] };
+  const db = memoryPluginDatabase(COGNIA_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new CogniaStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) });
+  const { actions } = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id,
+      actions: [{ ...action, provider: { provider_id: id, kind: "plugin", title: cogniaManifest.name, project_id: caller.project_id }, availability: { available: true } }],
+      invoke: (ref, input, who, runtime) => {
+        const handlers = createCogniaActionHandlers({
+          ...ownPartitionStores(run => run(store)),
+          fixedVersions: emptyFixedVersions,
+          actions: runtime.actions,
+          model: () => ({}),
+          ai: () => ({}),
+          scan: (grantId, path, signal) => scanCogniaDirectory({
+            read: request => readGrantedDirectory(root, request, () => { signal?.throwIfAborted(); }, `scan:${grantId}`),
+          }, grantId, path, signal),
+        });
+        return handlers.find(handler => handler.capability_id === ref.capability_id)!
+          .handle({ ...who, beforeEffect: async () => {} }, input);
+      },
+    }],
+  });
+  return typedActionClient(actions).invoke(caller, cogniaActions.scan, { grant_id: "grant-cognia-scan", path: "." });
 }
 
 test("RAC-1665 decision 91: domain names, source names and material titles are taken whole, however long; only an empty one is refused", fixture(store => {
@@ -473,3 +499,55 @@ test("each change of the library is taken back whole, and refused once anything 
   for (const { undo_id } of [made, edited]) assert.throws(() => store.restore(undo_id!), { code: "cognia.conflict" });
   assert.deepEqual([store.read(material.id).body, store.read(material.id).domain_id], ["二", made.id], "the later edit stays");
 }));
+
+test("the directory groups materials by domain in list order and keeps unfiled materials last", async t => {
+  const db = memoryPluginDatabase(COGNIA_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new CogniaStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) });
+  const work = store.createDomain("Work"), arts = store.createDomain("Arts");
+  const empty = store.createDomain("Empty");
+  t.mock.timers.enable({ apis: ["Date"] });
+  const early = store.createMaterial({ title: "Draft", body: "Study", domain_id: arts.id });
+  const plan = store.createMaterial({ title: "Plan", body: "Milestones", domain_id: work.id });
+  t.mock.timers.tick(1);
+  const late = store.createMaterial({ title: "Sketch", body: "Graphite", domain_id: arts.id });
+  const loose = store.createMaterial({ title: "Notes", body: "Ideas" });
+
+  const id = cogniaManifest.plugin_uuid;
+  const action = cogniaManifest.actions!.find(item => item.capability_id === "cognia.directory.list")!;
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
+    plugins: [{
+    id, actions: [{ ...action, provider: { provider_id: id, kind: "plugin", title: cogniaManifest.name }, availability: { available: true } }],
+    invoke: (ref, input, caller, runtime) => {
+      const handlers = createCogniaActionHandlers({ ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions,
+        actions: runtime.actions, model: () => ({}), ai: () => ({}), scan: async () => assert.fail("listing does not scan files") });
+      return handlers.find(handler => handler.capability_id === ref.capability_id)!
+        .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input);
+    },
+  }],
+  });
+  const tools = { page: "directory", search: { key: "cognia.directory.search" }, filters: [
+    { id: "domain", label: { key: "cognia.field.domain" }, choices: [
+      { value: "all", label: { key: "cognia.filter.all-domains" } }, { value: arts.id, label: { literal: "Arts" } },
+      { value: empty.id, label: { literal: "Empty" } }, { value: work.id, label: { literal: "Work" } },
+      { value: "unclassified", label: { key: "cognia.domain.unfiled" } },
+    ] },
+    { id: "source", label: { key: "cognia.field.source" }, choices: [
+      { value: "all", label: { key: "cognia.filter.all-sources" } }, { value: "manual", label: { key: "cognia.source.manual" } },
+    ] },
+  ] };
+  const artsSection = { title: "Arts", rows: [{ id: late.id, title: "Sketch", kind: "cognia_material" }, { id: early.id, title: "Draft", kind: "cognia_material" }] };
+  assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 4 }), { tools,
+    sections: [
+    artsSection,
+    { title: "Work", rows: [{ id: plan.id, title: "Plan", kind: "cognia_material" }] },
+    { title_text: { key: "cognia.domain.unfiled" }, rows: [{ id: loose.id, title: "Notes", kind: "cognia_material" }] },
+  ], more: 0 });
+  assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 2 }), { tools,
+    sections: [artsSection], more: 2 });
+  const search = (domain: string) => boundActions.invoke(cogniaActions.directoryList, { limit: 1, search: "graphite",
+    filters: [{ id: "source", value: "manual" }, { id: "domain", value: domain }] });
+  assert.deepEqual((await search(arts.id)).sections.flatMap(section => section.rows.map(row => row.id)), [late.id]);
+  assert.deepEqual((await search(work.id)).sections, []);
+});

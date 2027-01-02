@@ -27,7 +27,7 @@ export interface ChecksDeskDeps {
 }
 
 /** What the person wrote, held to what can be kept. A refusal names the field, so the form can say it there. */
-export function checkedInput(input: AgentCheckInput): AgentCheckInput {
+function checkedInput(input: AgentCheckInput): AgentCheckInput {
   const refuse = (key: `workbench.checks.refusal.${string}`, args?: Record<string, string | number>) => agentErrors.check_invalid("The check cannot be kept as written", { key, ...(args ? { args } : {}) });
   if (!AGENT_CHECK_MOMENTS.includes(input.when)) throw refuse("workbench.checks.refusal.moment");
   if (typeof input.command !== "string" || !input.command.trim() || input.command.includes("\0")) throw refuse("workbench.checks.refusal.no-command");

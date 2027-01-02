@@ -11,7 +11,7 @@ export const RENEW_INTERVAL_MS = 60_000;
 export const HOLD_LIFETIME_MS = 900_000;
 export const MAX_RENEWALS = 15;
 export const CLOCK_TOLERANCE_MS = 5_000;
-export const RENEW_ALERT_EVENT = 'ai.gateway.hold.renewal_limit';
+const RENEW_ALERT_EVENT = 'ai.gateway.hold.renewal_limit';
 
 export function initialHoldExpiresAt(occurredAt) {
   return occurredAt + HOLD_TTL_MS;
@@ -68,7 +68,7 @@ export function renewalLimitReached({ createdAt, now, renewSeq = 0, tolerance = 
   return renewalLifetimeEnd(createdAt) <= now + tolerance || renewSeq >= MAX_RENEWALS;
 }
 
-export function renewalAlertEvent({ state, now }) {
+function renewalAlertEvent({ state, now }) {
   return {
     schema: 1,
     service: 'molis-work-ai',

@@ -1,5 +1,5 @@
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import type { AggregateCopyContext, AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { SyncAggregateDeclaration, SyncAggregateDefinition as AggregateDefinition, SyncAggregateRecords as AggregateRecords, SyncPortableRow as PortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
@@ -9,7 +9,7 @@ import { createSqliteReplica, hasReplicaHistory, hasReplicaStateRow, readReplica
 import { putProperty } from './replica-primitives.js';
 
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
-export type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+export type { AggregateCopyContext, AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 
 const identifier = (value: string): string => {
   if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new ActionError('sync.invalid_aggregate_identifier', 'Invalid aggregate tracking identifier', { kind: 'internal', text_key: 'common.error.internal' });
@@ -278,8 +278,6 @@ function createAggregatePortableOwner(db: ReplicaDatabase, definitions: readonly
     },
   };
 }
-
-export interface AggregateCopyContext extends AggregateReplicaContext { direction: 'source' | 'target' }
 
 /** Capture immutable scope while preserving class/private-field based authority and project readers. */
 function scopeAggregateCopyContext(context: AggregateCopyContext): AggregateCopyContext {

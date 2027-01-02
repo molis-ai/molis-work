@@ -29,5 +29,5 @@ The Host makes one installer, `createInstaller(host)`, and hands it everything i
   - A coding tool's connection credential stays in the Home's secret store; its configuration and our receipts hold no plaintext of it (S-mcp-client-credentials).
   - A child process is started without a shell and with the Host's reduced environment (`hostChildEnvironment`); `launchctl` is started by its fixed path.
   - A release keeps the account environment it was built for (S-account-environment-isolation).
-- Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/install.test.ts tests/runtime-integration.test.ts tests/runtime-integration-ownership.test.ts tests/service.test.ts tests/uninstall.test.ts`, and when packaging changes `tests/npm-package.test.ts tests/runtime-payload.test.ts tests/release-assets.test.ts tests/package-release-files.test.ts`.
+- Run after a change: `node scripts/run-tests.mjs --jobs 2 tests/install.test.ts tests/runtime-integration.test.ts tests/runtime-integration-ownership.test.ts tests/service.test.ts tests/uninstall.test.ts`, and when packaging changes `tests/npm-package.test.ts tests/runtime-payload.test.ts tests/release-assets.test.ts`.
 - Related handbooks: [Local Host](../../docs/platform/LOCAL-HOST.md), [Home data](../../docs/system/HOME-DATA.md), [Security invariants](../../docs/system/SECURITY-INVARIANTS.md).

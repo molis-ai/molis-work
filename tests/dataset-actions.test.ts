@@ -11,15 +11,19 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { createDatasetActionHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetActionHandlers, createDatasetContentHandlers, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, DATASET_DATABASE, DatasetStore, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent, type DatasetRow, type DatasetRowsPage, type DatasetTable } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -32,6 +36,8 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
+type DatasetActionOutput<K extends keyof typeof actions> = (typeof actions)[K] extends { readonly __types__?: { output: infer O } } ? O : never;
+
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: {
     completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
@@ -39,8 +45,61 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
   const { reference: ref } = await createProject("Dataset actions", [builtinPluginUuid("dataset")]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  const invoke = <K extends keyof typeof actions>(key: K, args: object = {}): Promise<DatasetActionOutput<K>> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
+}
+async function isolatedDataset(t: test.TestContext, completeText: HostCompleteText | null = null) {
+  installHostUiText();
+  const home = await mkdtemp(join(tmpdir(), "dataset-actions-isolated-"));
+  const projectId = "dataset-isolated";
+  const store = openDatasetStore(home, projectId);
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const stores = ownPartitionStores<DatasetStore>(run => run(store));
+  const modelAvailability = () => completeText
+    ? { available: true as const }
+    : { available: false as const, code: "actions.model_required", reason: "请先配置文字模型", text_key: "common.error.model-required" };
+  const complete: Parameters<typeof createDatasetActionHandlers>[0]["complete"] = completeText ? async (prompt, options) => {
+    await options.beforeDispatch?.();
+    const raw = await completeText(prompt.data, {
+      ...(options.signal ? { signal: options.signal } : {}),
+      structured: { name: options.output.name ?? "structured_output", schema: options.output.schema as never },
+    });
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object" && typeof (parsed as { name?: unknown }).name === "string") {
+        return { text: raw, value: parsed, validateResult() {} };
+      }
+      return { text: raw, json_invalid: true as const, validateResult() {} };
+    } catch {
+      return { text: raw, json_invalid: true as const, validateResult() {} };
+    }
+  } : undefined;
+  const handlers = new Map([
+    ...createDatasetActionHandlers({ ...stores, modelAvailability, ...(complete ? { complete } : {}) }),
+    ...createDatasetContentHandlers(stores),
+  ].map(handler => [handler.capability_id, handler]));
+  const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
+  const provider = { provider_id: DATASET_PLUGIN_ID, plugin_id: DATASET_PLUGIN_ID, title: datasetManifest.name, kind: "plugin" as const, project_id: projectId };
+  const text = pluginPackageText(datasetManifest)!;
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: DATASET_PLUGIN_ID,
+      actions: datasetManifest.actions!.map(definition => ({
+        ...definition,
+        provider,
+        availability: definition.capability_id === actions.generateAi.capability_id ? modelAvailability() : { available: true as const },
+      })),
+      invoke: (ref, input, who) => {
+        const handler = handlers.get(ref.capability_id);
+        if (!handler) throw new Error(`Missing Dataset handler: ${ref.capability_id}`);
+        return runWithRegisteredText(text, () => handler.handle({ ...who, beforeEffect: async () => { who.signal?.throwIfAborted(); } }, input));
+      },
+    }],
+  });
+  const client = typedActionClient(harness.actions), bound = bindActionClient(client, () => caller);
+  const invoke = <K extends keyof typeof actions>(key: K, args: object = {}): Promise<DatasetActionOutput<K>> => bound.invoke(actions[key] as never, args as never);
+  return { home, ref: { project_id: projectId }, caller, client, bound, invoke };
 }
 
 test("untitled tables keep their identity across pages and take their display name from the open UI", async t => {
@@ -64,9 +123,9 @@ test("untitled tables keep their identity across pages and take their display na
 });
 
 test("a project with no table yet has a home: the overview says there is none and still has a revision", async t => {
-  const { invoke } = await fixture(t);
+  const { invoke } = await isolatedDataset(t);
   const empty = await invoke("overview");
-  assert.deepEqual([empty.items, empty.summary.key], [[], "dataset.presentation.summary-none"]);
+  assert.deepEqual([empty.items, "key" in empty.summary ? empty.summary.key : undefined], [[], "dataset.presentation.summary-none"]);
   assert.notEqual(empty.revision, "");
   await invoke("create", { title: "报名" });
   const one = await invoke("overview");
@@ -130,7 +189,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   assert.equal(imported.rows.length, 2); assert.equal(imported.rows[0].cells[imported.columns[1].id], 'a,b\nline "quoted"');
   assert.equal(imported.columns[2].type, "date");
   const exported = await invoke("export", { id: dataset.id });
-  assert.deepEqual(parseCsv(exported.csv).rows.map(r => r.cells), imported.rows.map((r: any) => r.cells));
+  assert.deepEqual(parseCsv(exported.csv).rows.map(r => r.cells), imported.rows.map((r: DatasetRow) => r.cells));
   assert.equal(exported.csv, toCsv(imported));
   for (const [csv, text_key] of [
     ["", "dataset.error.csv-header-required"],
@@ -147,14 +206,14 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   const emptied = await invoke("update", { id: dataset.id, rows: [] });
   const rolledBack = await invoke("rollback", { id: dataset.id, version_id: snapshot.id }), restored = rolledBack.dataset;
   assert.equal(restored.rows.length, 2);
-  const keptRows = async (id: string) => (await invoke("versions", { id: dataset.id })).items.find((item: { id: string }) => item.id === id).snapshot.rows.length;
+  const keptRows = async (id: string | undefined) => (await invoke("versions", { id: dataset.id })).items.find((item: { id: string }) => item.id === id)?.snapshot.rows.length;
   assert.deepEqual([await keptRows(emptied.replaced_version_id), await keptRows(rolledBack.replaced_version_id)], [2, 0]);
   assert.equal((await invoke("update", { id: dataset.id, title: dataset.title })).replaced_version_id, undefined, "nothing was taken away, so nothing is kept");
   const again = (await invoke("get", { id: dataset.id })).dataset;
   const pinnedNow = await invoke("artifactPin", { subject_id: dataset.id });
   assert.equal(pinnedNow.ordinal, 1);
   assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, again, "pinning leaves the editable table unchanged");
-  assert.equal((await invoke("list")).items.find((item: { id: string }) => item.id === dataset.id).fixed_ordinal, 1);
+  assert.equal((await invoke("list")).items.find((item: { id: string }) => item.id === dataset.id)?.fixed_ordinal, 1);
   await f.host.withProject(f.ref, runtime => {
     const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinnedNow.artifact)!;
     // A pinned dataset belongs to the Home's person; the actor who pinned it is its producer.
@@ -214,7 +273,7 @@ test("决定 70: a save that read an earlier version merges cell by cell: anothe
   // The stamps are the store's: an export, a snapshot and a pinned version hold the content only.
   assert.ok(late.rows.every((row: { changed_at_version?: number }) => Number.isSafeInteger(row.changed_at_version)));
   assert.deepEqual((await invoke("export", { id: read.id })).dataset, datasetContent(late));
-  assert.deepEqual((await invoke("versions", { id: read.id })).items.find((item: { id: string }) => item.id === snapshot.id).snapshot.rows, datasetContent(written).rows);
+  assert.deepEqual((await invoke("versions", { id: read.id })).items.find((item: { id: string }) => item.id === snapshot.id)?.snapshot.rows, datasetContent(written).rows);
   const pinned = await invoke("artifactPin", { subject_id: read.id });
   const bytes = openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(bytes)), {
@@ -278,7 +337,8 @@ function modelRequestFailed(error: unknown) {
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Dataset explicit AI ${mode} preserves current data and permissions`, async t => {
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>(); let calls = 0;
-  const f = await fixture(t, mode === "missing" ? null : async (prompt, options) => {
+  const setup = mode === "failure" ? fixture : isolatedDataset;
+  const f = await setup(t, mode === "missing" ? null : async (prompt, options) => {
     calls++;
     assert.equal(options?.structured?.name, "column_name");
     assert.equal(prompt, "计划截止日期");
@@ -327,7 +387,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
 
 
 test("Dataset AI availability follows all required grants and the caller capability allowlist", async t => {
-  const f = await fixture(t, async () => "列名");
+  const f = await isolatedDataset(t, async () => "列名");
   const listed = (await f.client.discover(f.caller)).find((view: ActionView) => view.capability_id === actions.list.capability_id)!;
   for (const caller of [
     { ...f.caller, permissions: ["dataset:read", "model:invoke"] },
@@ -344,7 +404,7 @@ test("Dataset AI availability follows all required grants and the caller capabil
 });
 
 test("B-D2: Dataset keeps a title, column name, description and note whole, and tables past 40 columns and 2000 rows", async t => {
-  const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
+  const f = await isolatedDataset(t), wide = (count: number) => "🟢".repeat(count);
   const { dataset } = await f.bound.invoke(actions.create, { title: wide(81) });
   assert.equal(dataset.title, wide(81));
   const added = (await f.bound.invoke(actions.generate, { id: dataset.id, prompt: wide(81) })).dataset;
@@ -361,7 +421,7 @@ test("B-D2: Dataset keeps a title, column name, description and note whole, and 
 
 test("B-D2: an AI column name of any length is the model's answer and is added; an empty one adds nothing", async t => {
   let reply = JSON.stringify({ name: "🟢".repeat(81) });
-  const f = await fixture(t, async () => reply);
+  const f = await isolatedDataset(t, async () => reply);
   const { dataset } = await f.bound.invoke(actions.create, {});
   const addedResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" });
   assert.ok("dataset" in addedResult);
@@ -514,7 +574,7 @@ test("104-1b T3 Dataset refuses the column even when the model connection is res
 
 test("B5 (Q7): the AI column name comes only from the structured answer; prose is shown whole and adds no column", async t => {
   let reply = "", asked: unknown;
-  const f = await fixture(t, async (_prompt, options) => { asked = options?.structured; return reply; });
+  const f = await isolatedDataset(t, async (_prompt, options) => { asked = options?.structured; return reply; });
   const { dataset } = await f.bound.invoke(actions.create, {});
   reply = JSON.stringify({ name: "截止日期" });
   const namedResult = await f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "计划截止日期" });
@@ -1330,4 +1390,43 @@ test("P1-21①: Dataset discard-new 409 clears data-stage-new and delete closes 
 
   assert.equal(f.readStored(await create("edit")).title, "协作者已编辑");
   await create("snapshot");
+});
+
+test("the directory lists tables by last edit", async t => {
+  installHostUiText();
+  const db = memoryPluginDatabase(DATASET_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new DatasetStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "project");
+  t.mock.timers.enable({ apis: ["Date"] });
+  const first = store.create({ title: "Draft" });
+  t.mock.timers.tick(1);
+  const blank = store.create({});
+  t.mock.timers.tick(1);
+  store.update(first.id, { title: "Workshop attendance" });
+
+  const id = datasetManifest.plugin_uuid;
+  const action = datasetManifest.actions!.find(item => item.capability_id === "dataset.directory.list")!;
+  const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
+    plugins: [{
+      id, actions: [{ ...action, provider: { provider_id: id, kind: "plugin", title: datasetManifest.name }, availability: { available: true } }],
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!
+        .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
+    }],
+  });
+  await runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(datasetManifest)!, async () => {
+    assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 2 }), {
+      tools: { page: "directory", search: { key: "common.directory-list.search" } },
+      sections: [{ rows: [{ id: first.id, title: "Workshop attendance", kind: "dataset" }, { id: blank.id, title: "未命名数据表", kind: "dataset" }] }], more: 0,
+    });
+  }));
+
+  // 121-2: shown elsewhere it is its name and size; nothing of its rows goes along.
+  const shown = datasetManifest.actions!.find(item => item.capability_id === "dataset.presentation.values")!;
+  store.update(first.id, { columns: [{ id: "c1", name: "Name", type: "text" }], rows: [{ id: "r1", cells: { c1: "SECRET" } }] } as never);
+  const { items } = await handlers.find(handler => handler.capability_id === shown.capability_id)!.handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["dataset:read"], beforeEffect: async () => assert.fail("a read writes nothing") } as never,
+    { subjects: [{ kind: "dataset", id: first.id }, { kind: "dataset", id: "gone" }], fields: ["title", "rows", "columns"] } as never) as { items: Array<{ state: string; values?: Record<string, unknown> }> };
+  assert.deepEqual(items.map(one => [one.state, one.values?.title, one.values?.rows, one.values?.columns]), [["ok", "Workshop attendance", 1, 1], ["deleted", undefined, undefined, undefined]]);
+  assert.doesNotMatch(JSON.stringify(items), /SECRET/);
 });

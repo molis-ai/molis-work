@@ -346,6 +346,8 @@ test('cancelling while the content transaction is committing leaves no content a
 
 test('revoked content cannot be recovered by duplicate calls, expiry or immediate rejoining',async()=>{
   const f=fixture();
+  // Folded from server/tests/team-ai.test.mjs: multi-chunk UTF-8 payload, ledger forbidden status, and restart replay check.
+  f.state.text='文'.repeat(200000);
   const batch=f.db.batch.bind(f.db);
   f.db.batch=async statements=>{
     if(statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))){
@@ -359,6 +361,15 @@ test('revoked content cannot be recovered by duplicate calls, expiry or immediat
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
   assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
   assert.equal(f.requests[1].body.requestedUnits,REQUESTED);
+  const receiptRows=f.sql.prepare('SELECT reference_id,usage_source,attribution,requested_units FROM ai_billing_receipts').all();
+  assert.equal(receiptRows.length,1);
+  assert.equal(receiptRows[0].attribution,'USER');
+  assert.equal(BigInt(receiptRows[0].requested_units),BigInt(REQUESTED));
+  const ledgerRows=f.sql.prepare('SELECT status,attribution,settled_credits FROM ai_usage_ledger').all();
+  assert.equal(ledgerRows.length,1);
+  assert.equal(ledgerRows[0].status,'forbidden');
+  assert.equal(BigInt(ledgerRows[0].settled_credits),BigInt(REQUESTED));
+  f.restart();
   assert.equal((await f.send()).status,403);
   assert.equal(f.requests.length,2);
   assert.equal(f.state.runs,1);

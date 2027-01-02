@@ -11,14 +11,14 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { hostInstaller, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createLocalUninstallService, hostInstaller, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
   runningHost,
   runV1Cli,
   createHomeSnapshot,
   createMolisWorkLocalHost,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cliAccountUncertain, connectResidentAccount } from "../apps/local-host/dist/management-action-client.js";
@@ -102,7 +102,7 @@ function uninstallOptions(home: string, area: string, localHost?: MolisWorkLocal
 }
 
 function uninstaller(home: string, area: string, localHost?: MolisWorkLocalHost) {
-  return createDesktopUninstallService(uninstallOptions(home, area, localHost));
+  return createLocalUninstallService(uninstallOptions(home, area, localHost));
 }
 
 function snapshotPeer(home: string, destination: string) {
@@ -347,7 +347,7 @@ test("RAC-105-S-09: a borrowed Host refuses to stop its own managed service befo
     const detection = await web.prepare("remove");
     t.mock.method(web, "prepare", async () => ({ ...detection, status: "ready" as const, detection: { ...detection.detection, running: true } }));
     t.mock.method(web, "confirm", async () => assert.fail("the serving Host must never stop itself inside its retained uninstall"));
-    const service = createDesktopUninstallService(options), plan = await service.prepare();
+    const service = createLocalUninstallService(options), plan = await service.prepare();
     const before = await snapshotBusinessFingerprint(f.home);
     await assert.rejects(service.confirm({ plan_id: plan.plan_id, decision: "confirmed" }), { code: "installer.uninstall.conflict" });
     assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);

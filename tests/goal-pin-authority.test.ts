@@ -6,7 +6,8 @@ import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-
 import { publishingProject } from "./fixtures/published-object.js";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { goalsManifest, goalsActions, goalsArtifactInputActions, goalsDeliverableActions, GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
+import { goalsManifest, goalsActions, goalsArtifactInputActions, goalsDeliverableActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_ACTION_PERMISSIONS } from "./fixtures/goals-permissions.js";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { fixedVersionRows, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { goalApplicationOf } from "./fixtures/goal-application.js";

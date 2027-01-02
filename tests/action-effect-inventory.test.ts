@@ -16,9 +16,27 @@ interface Expected { exec: string[]; external_send: string[]; destructive: strin
 const expected = JSON.parse(readFileSync(new URL("./fixtures/action-effects.json", import.meta.url), "utf8")) as Expected;
 const AUDIENCES: readonly ActionAudience[] = ["user", "agent", "workflow", "plugin", "mcp"];
 
-test("113 W1-d every listed action declares one of the five effects, and the reviewed ask-first and program-running lists are exact", { timeout: 180_000 }, async t => {
+/**
+ * Serial project or Home operations wait for each other. An action that waits on a model inside its handler must run
+ * beside that queue (and commit only against what it read), or one slow reply stalls every other operation.
+ * Exceptions are listed with the reason they may stay serial.
+ */
+const SERIAL_BY_DESIGN: Record<string, string> = {};
+const configurationOnly = (id: string) => id.startsWith("scenes.enable:");
+const NATIVE_AI_METERED_IDS = [
+  "pages.ai",
+  "pages.generate",
+  "form.questions.draft",
+  "dataset.columns.ai",
+  "lingguang.conversation.message",
+  "cognia.knowledge.query",
+  "images.jobs.start",
+] as const;
+
+test("113 W1-d every listed action declares one of the five effects, the reviewed ask-first and program-running lists are exact, and every model-waiting action runs concurrently as metered", { timeout: 180_000 }, async t => {
   const home = await openTestHome(t, { host: { evaluation: true } }), project = await home.createProject("Action effects", BUILTIN_PLUGIN_IDS);
   const effects = new Map<string, unknown>();
+  const metered = new Map<string, string | undefined>();
   const note = (id: string, effect: unknown) => {
     const prior = effects.get(id);
     assert.ok(prior === undefined || prior === effect, `${id} is listed with two effects: ${String(prior)} and ${String(effect)}`);
@@ -26,7 +44,24 @@ test("113 W1-d every listed action declares one of the five effects, and the rev
   };
   for (const entry of PAGE_REGISTRATIONS) for (const definition of entry.manifest.actions ?? []) note(definition.capability_id, definition.action.effect);
   for (const audience of AUDIENCES) for (const [scope, projectId] of [[project.reference, project.project_id], [undefined, null]] as const) {
-    for (const view of await home.host.inspectActions({ actor_id: "owner", project_id: projectId, audience, principal: simulatedPrincipal(audience, "owner"), permissions: [] }, scope)) note(view.capability_id, view.action.effect);
+    const views = await home.host.inspectActions({ actor_id: "owner", project_id: projectId, audience, principal: simulatedPrincipal(audience, "owner"), permissions: [] }, scope);
+    for (const view of views) {
+      note(view.capability_id, view.action.effect);
+      if ((view.action.execution?.cost === "metered" || view.capability_id === "feed.sources.sync" || view.action.permissions.some(permission => permission === "model:invoke" || permission === "functions:invoke")) && !configurationOnly(view.capability_id)) {
+        assert.equal(view.action.execution?.cost, "metered", `${view.capability_id} must disclose its model use`);
+        metered.set(`${view.capability_id}`, view.action.scheduling);
+      }
+    }
+    if (scope !== undefined) {
+      for (const id of NATIVE_AI_METERED_IDS) {
+        const entries = views.filter(item => item.capability_id === id);
+        assert.ok(entries.length, `${id} for ${audience}`);
+        for (const entry of entries) assert.equal(entry.action.execution?.cost, "metered", `${id} for ${audience}`);
+      }
+      const history = views.filter(item => item.capability_id === "images.jobs.get");
+      assert.ok(history.length, `images.jobs.get for ${audience}`);
+      for (const entry of history) assert.notEqual(entry.action.execution?.cost, "metered");
+    }
   }
   assert.ok(effects.size > 1000, `a Host with every built-in plugin lists its actions (${effects.size})`);
   const unmarked = [...effects].filter(([, effect]) => !(EFFECT_CLASSES as readonly unknown[]).includes(effect)).map(([id]) => id);
@@ -34,4 +69,8 @@ test("113 W1-d every listed action declares one of the five effects, and the rev
   const listed = (effect: EffectClass) => [...effects].filter(([, value]) => value === effect).map(([id]) => id).sort();
   for (const effect of ["exec", "external_send", "destructive"] as const) assert.deepEqual(listed(effect), [...expected[effect]].sort(), effect);
   for (const id of expected.decided_local_write) assert.equal(effects.get(id), "local_write", id);
+  assert.ok(metered.size >= 10, "the directory must actually contain the model actions");
+  const serial = [...metered].filter(([, scheduling]) => scheduling !== "concurrent").map(([id]) => id).sort();
+  assert.deepEqual(serial, Object.keys(SERIAL_BY_DESIGN).sort());
+  assert.equal(metered.get("images.jobs.start"), "concurrent", "Runtime background acceptance uses a concurrent model-authorized action");
 });

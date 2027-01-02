@@ -15,7 +15,7 @@ import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, reviewFirst,
 import { changeToRevert, deleteTask, insertTask, keepChange, latestRuns, listTasks, mustTask, revertChange, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
-export function whenText(timing: ScheduleTiming): string {
+function whenText(timing: ScheduleTiming): string {
   if (!timing.repeat) return t.text("common.generated.formatted", { value: dateArg(timing.run_at!, "datetime") });
   return recurrenceTimingText(timing.repeat);
 }
@@ -24,7 +24,7 @@ const RECENT = 20;
 type Creation = { id: string; actor: string; set_by: string | null };
 const NOTHING_SAID: AssistantScheduledAnswer = { works: [], arranged: [] };
 
-export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; readonly ui: Pick<PluginUiClient, "invalidate">; modelReady(): boolean }): ActionHandlerBinding[] {
+function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; readonly ui: Pick<PluginUiClient, "invalidate">; modelReady(): boolean }): ActionHandlerBinding[] {
   const { projectId } = runtime;
   // What came of a run, as the platform's one table says it.
   const HOW: Partial<Record<ScheduleRunView["state"], NonNullable<SelfRunning["last"]>["state"]>> = { running: "running", waiting: "waiting", succeeded: "done", gone: "done", failed: "failed", missed: "failed" };

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, FONT_STACK, MONO_FONT_STACK, MW_CONTENT_MARKS, MW_HUES, renderControlMetrics, renderPaletteTokens, renderShapeTokens, renderShellTokens } from "@molis-ai/molis-work-design-system";
+import { BASELINE_FONT, BASELINE_SKIN, BASELINE_SPEC, MW_CONTENT_MARKS, MW_HUES } from "@molis-ai/molis-work-design-system";
 import { parseSkinFile, resolveSkin, skinTokenDeclarations } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // The baseline files (specs/font-and-skin-system/a-section-contract.md §7, §8.1). The names come from a list written down before these files existed,
@@ -57,11 +57,13 @@ test("FSS-54 every role has its value on every axis it has, and the two themes w
   }
   assert.deepEqual(Object.keys(BASELINE_SKIN.light), Object.keys(BASELINE_SKIN.dark));
   const names = (text: string) => [...text.matchAll(/--([a-z0-9-]+):/gu)].map((match) => match[1]);
-  assert.deepEqual(names(renderShellTokens("light")), names(renderShellTokens("dark")));
-  assert.deepEqual(names(renderShellTokens("light")), FROZEN.groups.shell);
-  assert.deepEqual(names(renderShapeTokens()), GROUPS.shape);
-  assert.deepEqual(names(renderControlMetrics()), FROZEN.groups.control);
-  assert.deepEqual(names(renderPaletteTokens("dark")), [...FROZEN.groups.hue!, ...FROZEN.groups.tone!, ...FROZEN.groups.content!, ...FROZEN.groups.mark!]);
+  const groupNames = (groups: readonly string[], theme?: "light" | "dark") =>
+    names(skinTokenDeclarations(BASELINE_SKIN, { groups, ...(theme === undefined ? {} : { theme }) }));
+  assert.deepEqual(groupNames(["shell"], "light"), groupNames(["shell"], "dark"));
+  assert.deepEqual(groupNames(["shell"], "light"), FROZEN.groups.shell);
+  assert.deepEqual(groupNames(["shape"]), GROUPS.shape);
+  assert.deepEqual(groupNames(["control"]), FROZEN.groups.control);
+  assert.deepEqual(groupNames(["hue", "tone", "content", "mark"], "dark"), [...FROZEN.groups.hue!, ...FROZEN.groups.tone!, ...FROZEN.groups.content!, ...FROZEN.groups.mark!]);
 });
 
 test("FSS-54 a skin that writes one surface carries the rest of that surface with it, and the later layer's aliases are the spec's", () => {
@@ -82,9 +84,9 @@ test("FSS-54 a skin that writes one surface carries the rest of that surface wit
 test("FSS-54 hex letter case, the stacks and the unset terminal are what the files say", () => {
   assert.equal(BASELINE_SKIN.light["content-tty"], "#F2EBDF");
   assert.equal(BASELINE_SKIN.dark["mark-slate-fill"], "#34405D");
-  assert.ok(FONT_STACK.startsWith('"Inter Variable", Inter, "Noto Sans SC"'));
-  assert.ok(FONT_STACK.includes('"PingFang SC", "Hiragino Sans GB"'));
-  assert.ok(MONO_FONT_STACK.startsWith('ui-monospace, "SF Mono", SFMono-Regular'));
+  assert.ok(BASELINE_FONT.tokens.font!.startsWith('"Inter Variable", Inter, "Noto Sans SC"'));
+  assert.ok(BASELINE_FONT.tokens.font!.includes('"PingFang SC", "Hiragino Sans GB"'));
+  assert.ok(BASELINE_FONT.tokens["font-mono"]!.startsWith('ui-monospace, "SF Mono", SFMono-Regular'));
   assert.equal(BASELINE_SKIN.terminal.unset.terminal, "#171719");
 });
 

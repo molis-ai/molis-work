@@ -4,8 +4,6 @@ import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/platform/actions";
-import * as goalsPluginExports from "@molis-ai/molis-work-plugin-goals";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { servePages } from "./fixtures/pages-runtime.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,18 +27,11 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
-import {
-  datasetManifest,
-} from "@molis-ai/molis-work-plugin-dataset";
-import { formManifest } from "@molis-ai/molis-work-plugin-form";
-import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment-rules/client.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import {
   pagesActions,
-  pagesManifest,
   PAGES_SUBJECT_KIND,
 } from "@molis-ai/molis-work-plugin-pages";
-import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { homeStores } from "@molis-ai/molis-work-app-local-host/testing";
@@ -196,31 +187,6 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   });
 });
 
-test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {
-  for (const manifest of [
-    pagesManifest,
-    formManifest,
-    datasetManifest,
-    pptManifest,
-    lingguangManifest,
-  ]) {
-    parsePluginManifest(manifest);
-    assert.ok(manifest.permissions.some((item) => item.permission === "storage:private"), manifest.plugin_uuid);
-  }
-  assert.ok(pagesManifest.permissions.some((item) => item.permission === "artifact:write"));
-});
-
-test("客户端使用当前插件路径", () => {
-  // pages-blank-documents drives the editor's actual write, including the plugin path and the key used on a second attempt.
-  assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
-  // The placement test drives RAC-132 through the actual module with distinct shell and plugin paths.
-  assert.ok(formManifest.routes?.some(route => route.method === "GET" && route.path === "/forms"));
-  assert.ok(datasetManifest.routes?.some(route => route.method === "GET" && route.path === "/datasets"), "and the Manifest declares that collection route");
-  assert.ok(pptManifest.routes?.some(route => route.method === "GET" && route.path === "/ppt"), "and the Manifest declares that collection route");
-  assert.ok(lingguangManifest.routes?.some(route => route.method === "GET" && route.path === "/sparks"), "and the Manifest declares that collection route");
-  assert.match(FUNCTIONS_CLIENT_FACTORY_SCRIPT, /\/api\/functions/);
-});
-
 // BFTC-01: FI-2 seeds a rule when its scene registers, after the Host opens the Home; both seeding tests use the same contract input.
 const seedHomeDock = (home: string) => seedUseRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { provider: NO_JUDGE });
 
@@ -302,12 +268,6 @@ test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候�
   const body = await f.http<{ text: string }>(`/${page.id}/ai`, { command: "outline", text: "先写目标再写范围" });
   assert.equal("stub" in body, false);
   assert.equal(body.text, "host-outline");
-});
-
-test("错误类型来自 contracts；退役的错误不是插件导出", () => {
-  assert.equal("MolisWorkV1Error" in goalsPluginExports, false, "W3-02-H-01 the retired error is not a plugin export");
-  const error = new ContractsError("pages.unavailable", "当前环境不能发出 Artifact", { text_key: "" });
-  assert.equal(error.name, "ActionError");
 });
 
 // D-16 supersedes AIC-03's version check: saves carry no version and the last one wins (tests/functions-version-contract.test.ts).

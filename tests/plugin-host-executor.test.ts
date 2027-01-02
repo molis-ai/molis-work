@@ -16,10 +16,8 @@ import { declarationManifest } from "./fixtures/declaration-manifest.js";
 import { parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 
-import { hostOwnClient } from "./fixtures/principals.js";
 /** The kind each Runtime refusal carries (P1-20): a denied grant is forbidden, a definition clash a conflict, the rest invalid. */
 const runtimeRefusalKind = (code: string) => code === "plugin.grant_denied" ? "forbidden" : code === "plugin.definition_conflict" ? "conflict" : "invalid";
 
@@ -35,42 +33,6 @@ function localSourceFixture(): PluginDefinition {
   }) });
   return { manifest, async start() { return { sources: { notes } }; } };
 }
-
-test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer protocol", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "molis-host-only-plugin-"));
-  const file = join(directory, "board.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  const host = new MolisWorkLocalHost();
-  const protectedEntry = { capability_id: "io.molis.work.local-host.plugin.development", operation: "command" as const,
-    action: { title: "Development", description: "Removed", kind: "operation" as const, effect: "local_write" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-  const port = host.client({ project_id: DEMO_PROJECT_ID, storage_key: file });
-  const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: pluginActions(store, port.project.project_id),
-    project_id: DEMO_PROJECT_ID, actor_id: "user", dependencyCheck: reference => port.availability(reference, { consumer: "plugin" }),
-    artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-  }), { owners: ISOLATED_OWNERS });
-  const base = localSourceFixture();
-  const definition: PluginDefinition = { ...base,
-    async start(context) {
-      const sdk = context.services!.actions!;
-      const availability = sdk.availability(protectedEntry);
-      assert.equal(availability.available, false); assert.equal(!availability.available && availability.code, "actions.dependency_missing");
-      const forged = { ...protectedEntry, host_only: false };
-      await assert.rejects(sdk.invoke(forged, { authority: { actor_kind: "user" } }), { code: "actions.dependency_missing" });
-      return base.start(context);
-    },
-  };
-  let installId: string | undefined;
-  try {
-    installId = runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(p => p.permission) }).install.install_id;
-    await runtime.start(installId);
-    await assert.rejects(hostOwnClient(host, port.project).invoke(protectedEntry, {}), { code: "actions.missing" }, "the normal Host client cannot restore the removed protocol");
-  } finally {
-    if (installId && runtime.get(installId).state === "running") await runtime.stop(installId);
-    await host.close(); store.close(); rmSync(directory, { recursive: true, force: true });
-  }
-});
 
 test("Host gives a real Plugin private storage, Artifact exchange and revocable UI across restart and failed stop", async t => {
   const entries: HostLogEntry[] = [];

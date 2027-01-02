@@ -227,7 +227,7 @@ const FACT = { received: "common.input-receipts.fact.received", applied: "common
  * model wrote goes in a fenced block, so it reads as quoted material on the page and to a later model, never as the report's
  * own words. "Took effect" needs an observed result and is not written here (D21).
  */
-export function codingReportInputsMarkdown(run: AgentRunView, literal: (value: string) => string): string {
+function codingReportInputsMarkdown(run: AgentRunView, literal: (value: string) => string): string {
   const steers = run.turns.filter(turn => personalSupplement(turn) !== undefined);
   if (!steers.length) return "";
   const number = new Map(steers.map((turn, index) => [turn.steer!.id, index + 1]));
@@ -278,7 +278,7 @@ const STEP_STATE: Record<AgentStepBoard["nodes"][number]["state"], string> = {
   blocked: "coding.report.doc.step-state.blocked", waiting: "coding.report.doc.step-state.waiting", "needs-reconciliation": "coding.report.doc.step-state.needs-reconciliation",
 };
 
-export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingReportSteps, literal: (value: string) => string): string {
+function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingReportSteps, literal: (value: string) => string): string {
   const plan = run.frozen.execution_plan;
   const board = evidence.board;
   const sections = [`## ${codingText("coding.report.doc.steps-heading")}`, codingText("coding.report.doc.steps-note")];
@@ -469,7 +469,4 @@ export function codingOutputs(context: PluginStartContext, types: readonly strin
     return record ? [{ reference, record }] : [];
   }));
 }
-
-/** The references of one kind of Coding's own fixed versions. */
-export const codingOutputReferences = (context: PluginStartContext, type: string): ArtifactReference[] => codingOutputs(context, [type]).map(output => output.reference);
 

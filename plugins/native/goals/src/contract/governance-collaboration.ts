@@ -338,8 +338,6 @@ export interface GovernanceDecisionApi {
   /** Keep successful item changes visible only until this whole preview ends, then roll everything back. */
   previewMaterialization<T>(operation: () => T): T;
   previewMaterializationItem<T>(operation: () => { keep: boolean; value: T }): T;
-  /** Owns the atomic boundary that combines an auditable decision with target-owner commands. */
-  materializeAtomically<T>(operation: () => T): T;
 }
 
 export interface GoalTreeProposalCheckResult {

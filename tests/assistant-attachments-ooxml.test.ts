@@ -13,6 +13,7 @@ import { AssistantStore, assistantAttachments } from "@molis-ai/molis-work-app-l
 import { extractOoxmlText, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "@molis-ai/molis-work-service-materials/testing";
 import { AssistantMaterialAccess, splitAttachmentChunks } from "../horizontal/assistant/dist/assistant-attachments.js";
 import { MATERIAL_PART_UNITS } from "../horizontal/assistant/dist/assistant-external-sessions.js";
+import { personalPartition } from "./fixtures/assistant-partition.js";
 import { biff, bytesOf, compoundFile, office97 } from "./fixtures/office-97.js";
 import { odp, ods, odt, pptx as fixturePptx, rtf, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
 
@@ -454,13 +455,17 @@ test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs c
 
     const inputs = await access.documentInputs([longMat]);
     assert.deepEqual(inputs.map(item => item.text), [longText]);
+    const work = store.create({ actor_id: "web-user", title: "Long doc", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    store.addRound(work.work_id, { run_id: "long-round", text: "Read", materials: inputs, context: null, started_at: new Date().toISOString() });
     const pages = await Promise.all(Array.from({ length: longMat.chunks! }, (_, i) =>
-      access.readAttachmentChunks(longMat.file_attachment!, { index: i + 1 })));
-    assert.equal(pages.map(page => page.chunk!.text).join(""), longText);
+      access.material(work.work_id, longMat.material_id, { runId: "long-round", chunk: i + 1 })));
+    assert.equal(pages.map(page => page.text ?? "").join(""), longText);
     const lastChunk = pages.at(-1)!;
     assert.equal(lastChunk.total_chars, longText.length);
+    assert.equal(lastChunk.chunk_index, longMat.chunks);
+    assert.equal(lastChunk.chunks, longMat.chunks);
     await assert.rejects(
-      access.readAttachmentChunks(longMat.file_attachment!, { index: longMat.chunks! + 1 }),
+      access.material(work.work_id, longMat.material_id, { runId: "long-round", chunk: longMat.chunks! + 1 }),
       (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.chunk-range" && error.text_args?.count === longMat.chunks,
     );
   } finally {

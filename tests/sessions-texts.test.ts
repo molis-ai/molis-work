@@ -126,3 +126,57 @@ test("a session is read from its file once, however long; one that takes longer 
   stuck = false;
   assert.deepEqual(await search(), [[beta, alpha], 0, 0, ["beta"]], "gone on with, and in its place among the others");
 });
+
+test("P2-3(2) pagination cursor never skips past deferred slow/held sessions", async t => {
+  const { service, ports, write, linked, alpha, beta } = await setup(t);
+  await write("gamma", linked, 30, "Padding third");
+  await service.discoveryRun({}, PERSON);
+  await service.waitForDiscoveryIdle();
+  const gamma = (await service.list({ view: "all" }, PERSON)).sessions.find(row => "identity" in row && row.identity.native_id === "gamma")!.session_key;
+  const files = ports.files as { open: typeof ports.files.open }, open = files.open.bind(files);
+  let stuck = true;
+  files.open = async (root, relative, signal) => {
+    if (stuck && relative.includes("gamma")) {
+      await new Promise((_, reject) => { signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true }); });
+    }
+    return open(root, relative, signal);
+  };
+
+  // First search: newest session gamma times out and gets recorded in `slow`, while beta and alpha are cached.
+  const timeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => timeout(250);
+  try {
+    const first = await service.texts.search({ query: "padding" }, PERSON);
+    assert.deepEqual(first.hits.map(hit => hit.session_key), [beta, alpha]);
+    assert.equal(first.unread, 1);
+  } finally { AbortSignal.timeout = timeout; }
+
+  // Second search with limit=1 after gamma becomes readable: gamma is deferred to `held`, then searched in `rest()`.
+  // Pagination must yield gamma -> beta -> alpha in order without skipping gamma or beta.
+  stuck = false;
+  const pages: string[][] = [];
+  for (let cursor: string | null = null; ;) {
+    const page = await service.texts.search({ query: "padding", limit: 1, ...(cursor ? { cursor } : {}) }, PERSON);
+    pages.push(page.hits.map(hit => hit.session_key));
+    if (!page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
+  assert.deepEqual(pages, [[gamma], [beta], [alpha]]);
+});
+
+test("P2-3(3) SessionTexts matches non-ASCII European letters case-insensitively and computes Unicode-safe excerpts", async t => {
+  const { service, write, linked } = await setup(t);
+  await write("unicode", linked, 40, "Über CAFÉ МОСКВА", "İ".repeat(150) + "Film");
+  await service.discoveryRun({}, PERSON);
+  await service.waitForDiscoveryIdle();
+
+  for (const query of ["über", "café", "москва"]) {
+    const found = await service.texts.search({ query }, PERSON);
+    assert.equal(found.hits.length, 1, `should match ${query}`);
+    assert.match(found.hits[0]!.excerpt, /Über CAFÉ МОСКВА/u);
+  }
+
+  const dotted = await service.texts.search({ query: "film" }, PERSON);
+  assert.equal(dotted.hits.length, 1);
+  assert.equal(dotted.hits[0]!.excerpt, "…" + "İ".repeat(80) + "Film");
+});

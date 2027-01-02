@@ -18,7 +18,7 @@ import { frameContext, type ContextUp } from "../apps/workbench/src/browser/plug
 import { childContext } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/framed-reviews.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/view.js";
-import { navigate } from "../apps/workbench/src/browser/plugin-frame/parent.js";
+import { navigate } from "../apps/workbench/src/browser/plugin-frame/parent-shell.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import type { FrameDown, FramePack, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 

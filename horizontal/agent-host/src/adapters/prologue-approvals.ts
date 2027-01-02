@@ -260,12 +260,7 @@ export class PrologueApprovalBridge {
    * authorized is read back from Prologue: if it disagrees, the receipt says
    * the effect did not settle rather than claiming success.
    */
-  decide(input: AgentReviewDecisionInput, commit?: ReviewDecisionCommit): Promise<AgentReviewReceipt> {
-    return this.#track(() => this.#decide(input, commit));
-  }
-
-  async #decide(input: AgentReviewDecisionInput, commit?: ReviewDecisionCommit, approval?: PrologueApprovalControl): Promise<AgentReviewReceipt> {
-    if (!commit) return this.#queue.respond(input);
+  async #decide(input: AgentReviewDecisionInput, commit: ReviewDecisionCommit, approval?: PrologueApprovalControl): Promise<AgentReviewReceipt> {
     const pendingRef = this.#pendingByReview.get(input.review_id);
     if (!pendingRef) {
       throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
@@ -364,21 +359,6 @@ export class PrologueApprovalBridge {
       // or retry it automatically; preserve the user's decision for recovery.
       return this.#queue.deliveryFailed(input.review_id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" });
     } finally { if (!activated) hold?.release(); }
-  }
-
-  /**
-   * Leaving the surface changes no SDK state. SDK `later` closes the original
-   * pending and creates a new exact reference, so it is not used as a UI defer.
-   */
-  async defer(reviewId: string): Promise<void> {
-    return this.#track(async () => {
-      const pendingRef = this.#pendingByReview.get(reviewId);
-      if (!pendingRef) {
-        throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
-      }
-      const pending = await this.#pendings.read(pendingRef);
-      if (!pending || pending.state !== "open") throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
-    });
   }
 }
 

@@ -24,8 +24,8 @@ Each chapter is grouped by purpose. Click an example name to choose a state, or 
 ```bash
 pnpm --filter @molis-ai/molis-work-design-board build
 pnpm --filter @molis-ai/molis-work-design-board typecheck
-node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts
-node scripts/run-tests.mjs tests/catalog-studio.e2e.test.ts tests/catalog-gallery.e2e.test.ts
+node scripts/run-tests.mjs tests/primitives.test.ts tests/design-language.test.ts
+node scripts/run-tests.mjs tests/catalog-gallery.e2e.test.ts
 ```
 
 ## Development requirements
@@ -39,5 +39,5 @@ node scripts/run-tests.mjs tests/catalog-studio.e2e.test.ts tests/catalog-galler
   - Specimens reuse the real production primitives, styles and browser helper functions of `packages/design-system` and `packages/plugin-sdk` (`@molis-ai/molis-work-design-system/browser`), and the board does not maintain a second set of production styles or color values (FSS-67).
   - The plugin-row view calls the drawing functions of fixed samples from the [browser script](src/browser/plugin-rows.ts). The Host provides only the identifier, name, styles and dictionary according to the [component board declaration](src/catalog-examples.ts). Opening other chapters does not load the sample modules in the Host.
   - The board's browser demo script is compiled from `src/browser/catalog.ts` into `dist/catalog-client.js` and read by `src/catalog-examples.ts`.
-- Run after a change: `node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts tests/appearance-parts.test.ts tests/work-records-board.test.ts tests/capability-pack-board.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/primitives.test.ts tests/design-language.test.ts tests/appearance-parts.test.ts tests/work-records-board.test.ts tests/capability-pack-board.test.ts`
 - Related handbooks: [general development requirements](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

@@ -2,7 +2,6 @@ import "./fixtures/host-provisions.js";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -486,24 +485,6 @@ test("RAC-1082 the OAuth sender rechecks the call after the name resolves: one t
   const answer = await publicOAuthFetch({ current: () => {} })("https://auth.example.com/token", { method: "POST", body: "grant_type=authorization_code" });
   assert.deepEqual(await answer.json(), { access_token: "fixture-late" });
   assert.deepEqual(sent, ["https://auth.example.com/token"], "a current call is sent");
-});
-
-// RAC-1080 / RAC-1082 (slice 4): the Host has no OAuth table of its own, only the interpreter reads the account origins, and the flow,
-// its sender and the interpreter take the declaration from the registry, never from a plugin's implementation.
-test("RAC-1080 RAC-1082 only the interpreter reads the account origins", () => {
-  const root = new URL("../apps/local-host/src/", import.meta.url);
-  const read = (name: string) => readFileSync(new URL(name, root), "utf8");
-  // Reading materials, the service connections and the models were split out of the Host, and the external tools' drivers moved out of it; they are held to the same rule.
-  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/", models = "../../../horizontal/models/src/", sessions = "../../../horizontal/sessions/src/", assistant = "../../../horizontal/assistant/src/";
-  const files = [...readdirSync(root, { recursive: true }) as string[],
-    ...[materials, connectors, models, sessions, assistant].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
-  assert.ok(files.includes(`${connectors}oauth.ts`) && files.includes(`${materials}material-source-reader.ts`));
-  for (const name of files) {
-    const text = read(name);
-    if (name !== `${connectors}oauth.ts` && name !== "integration-registry.ts") {
-      assert.doesNotMatch(text, /\bdeclaredAccountOrigins\b/u, name);
-    }
-  }
 });
 
 // W5-11 slice 8 (RAC-2547): a service may declare one `oauth` method per grant, and `auth_kind` no longer names a service.

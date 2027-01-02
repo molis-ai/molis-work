@@ -11,9 +11,9 @@ import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plu
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { ensureStorageSpace, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import { GOALS_PLUGIN_ID, goalsManifest, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { feedFixture, goalFixture, renderMolisWorkWeb } from "./workbench-renderer-fixture.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, hostEventDecisionAuthority } from "./fixtures/goal-application.js";
 import { recordInstallation } from "./fixtures/plugin-installations.js";
 import { inboxFixture } from "./fixtures/inbox-frame.js";
 import { pageText } from "./fixtures/page-text.js";

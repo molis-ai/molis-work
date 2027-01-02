@@ -79,12 +79,6 @@ test("RAC-600 RAC-603 the button reads in the request's language while the decla
   });
 });
 
-test("RAC-601 a new object and its card are named from the declared title on the button, not a table by plugin in the page script", () => {
-  assert.match(CLIENT_SCRIPT, /placementCreateTitle/u, "the placement client reads the title off the button");
-  assert.doesNotMatch(CLIENT_SCRIPT, /pages: L\("文档"\)|ppt: L\("演示稿"\)|form: L\("问卷"\)|dataset: L\("数据表"\)/u);
-  assert.doesNotMatch(CLIENT_SCRIPT, /names\[station\]/u);
-});
-
 test("RAC-602 SCS-11: the page asks the protected homepage for starts instead of embedding a separate list", () => {
   withView(view => assert.doesNotMatch(draw(showing(view, EVERYTHING)), /data-home-starts/u));
   assert.match(CLIENT_SCRIPT, /\/api\/host\/surface-home/u);

@@ -6,7 +6,7 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildTestIndex } from "../scripts/affected-tests/index.mjs";
 import { discoverPackages, listFiles } from "../scripts/affected-tests/repository.mjs";
-import { classifyFile, isMacOnlyTest } from "../scripts/ci-linux-probe/select.mjs";
+import { createTestReader, isMacOnlyTest } from "../scripts/ci-linux-probe/select.mjs";
 import { BROWSER_SMOKES, datingProblems, dayNumber, LIST_FILE, parseList, parseQuarantine, QUARANTINE_FILE, QUARANTINE_LIMITS, readPlan, REQUIRED_ENTRIES, resolvePlan } from "../scripts/ci-product-subset/plan.mjs";
 import { blockingJobs, jobBlock, testRunsInJob } from "./fixtures/ci-workflow.js";
 
@@ -276,9 +276,10 @@ test("on this repository: the list and the quarantine file are valid, the i18n t
   const smokes = counted.filter((item) => item.browser);
   assert.ok(smokes.length >= BROWSER_SMOKES.min && smokes.length <= BROWSER_SMOKES.max, smokes.map((item) => item.file).join(", "));
   assert.ok(plan.entries.length <= 80, `Decision 85 allows at most 80 files, got ${plan.entries.length}`);
+  const reader = createTestReader(repoRoot);
   for (const item of plan.entries) {
     assert.equal(isMacOnlyTest(repoRoot, item.file), false, item.file);
-    assert.equal(classifyFile(repoRoot, item.file).run, !item.browser, item.file);
+    assert.equal(reader.classify(item.file).run, !item.browser, item.file);
   }
   // Ask the same dependency reader used by affected-tests which counted non-browser contracts reach each core area.
   const packages = discoverPackages(repoRoot, listFiles(repoRoot));
@@ -295,7 +296,7 @@ test("on this repository: the list and the quarantine file are valid, the i18n t
   const named = blockingTestFiles(blocking, scripts);
   assert.ok(named.length > 20, "the blocking job's test files were found");
   // The reading itself is checked on the real job: files only a nested script names (`workspace:verify` runs `boundary:test`), a glob, a file a step names.
-  for (const found of ["tests/package-owners.test.mjs", "tests/workbench-registration-boundaries.test.mjs", "tests/action-*.test.ts", "tests/ci-product-subset.test.ts", "tests/storage-baseline.test.ts"]) {
+  for (const found of ["tests/package-owners.test.mjs", "tests/project-sqlite-driver-boundary.test.mjs", "tests/action-*.test.ts", "tests/ci-product-subset.test.ts", "tests/storage-baseline.test.ts"]) {
     assert.ok(named.includes(found), `the reading of the blocking job finds ${found}`);
   }
   const patterns = blockingTestPatterns(named);
@@ -338,7 +339,8 @@ test("blockingTestFiles: follows pnpm scripts to any depth, leaves package filte
 
 test("the two test files of the subset carry none of the Linux probe's marks, so the probe runs them as the plain files they are", () => {
   // The fixtures they write contain the marker words; the files spell those in pieces (see the note at the top of each).
+  const reader = createTestReader(repoRoot);
   for (const file of ["tests/ci-product-subset.test.ts", "tests/ci-product-subset-plan.test.ts"]) {
-    assert.deepEqual(classifyFile(repoRoot, file).marks, [], `${file} is marked by the probe: a literal marker word is in it, or in a fixture it imports`);
+    assert.deepEqual(reader.classify(file).marks, [], `${file} is marked by the probe: a literal marker word is in it, or in a fixture it imports`);
   }
 });

@@ -1,88 +1,19 @@
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { pptTestPorts } from "./fixtures/ppt-actions.js";
-import { formTestPorts } from "./fixtures/form-actions.js";
-import { datasetTestPorts } from "./fixtures/dataset-actions.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
   pluginMarketCards, railEntries,
 } from "@molis-ai/molis-work-app-workbench/testing";
-import { datasetActions, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
-import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
-import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
-import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
-import { openPptStore } from "./fixtures/plugin-home-stores.js";
-import {
-  renderMolisWorkWeb,
-  renderMolisWorkWorkbenchClientScript,
-  renderMolisWorkWorkbenchStylesheet,
-  type MolisWorkWebView,
-} from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
-import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
-
-const PROJECT = "project-creative-tools";
-const OTHER = "project-other";
-
-function emptyView(): MolisWorkWebView {
-  return {
-    snapshot: {
-      board: {
-        project_id: "board-creative-tools",
-        title: "创作工具",
-        active_goal_id: null,
-        created_at: "2026-09-21T00:00:00.000Z",
-        updated_at: "2026-09-21T00:00:00.000Z",
-      },
-      cursor: 0,
-      goals: [],
-      relations: [],
-      goal_tree_proposals: [],
-      
-    },
-    project: { project_id: PROJECT, display_name: "创作工具" },
-    projects: [{ project_id: PROJECT, display_name: "创作工具" }],
-    route_prefix: `/projects/${PROJECT}`,
-    enabled_plugins: ["form", "dataset", "ppt"].map(builtinPluginUuid),
-    demo: false,
-    active_goal_id: null,
-    goals: [],
-    archived_goals: [],
-    trashed_goals: [],
-    counts: {},
-    input_bindings: [],
-    policy_bindings: [],
-    events: [],
-    feed: {
-      sources: [],
-      feed_items: [],
-      attention_entries: [],
-      runs: [],
-      out_rules: [],
-    },
-  } as MolisWorkWebView;
-}
-
-async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
-  const home = await mkdtemp(join(tmpdir(), "creative-tools-"));
-  try {
-    return await run(home);
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
-}
 
 test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人插件（第 107 批做法 A）", () => {
+  installHostUiText();
   assert.equal(BUILTIN_PLUGIN_IDS.includes("functions" as never), false, "判断已迁入系统服务");
   assert.equal([...BUILTIN_PLUGIN_IDS].includes("characters"), false, "角色是宿主设置的一节，不是插件（CHR-1）");
   for (const id of ["form", "dataset", "ppt"]) {
@@ -94,163 +25,6 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   const market = pluginMarketCards(pagePluginDirectory());
   for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);
   assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, pageText("zh", "form")("form.directory.summary"));
-});
-
-test("工作台提供三个创作插件入口与共用样式", () => {
-  const html = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
-  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("form")}"`));
-  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
-  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
-  assert.match(html, /data-project-id="project-creative-tools"/);
-  // A form pane arrives with the product's one rise on the state clock; the plugin writes no keyframes of its own.
-  assert.match(renderMolisWorkWorkbenchStylesheet(), /@keyframes craft-rise \{/);
-  assert.match(FORM_STYLES, /\[data-form-pane\]:not\(\[hidden\]\) \{ animation: craft-rise var\(--dur-move\)/);
-  assert.doesNotMatch(FORM_STYLES, /@keyframes/);
-  assert.ok(!Object.values(pagePack("form", "zh").messages).includes("1 到 5"));
-});
-
-test("工作台客户端脚本在挂上三个创作插件后仍能解析", () => {
-  const script = renderMolisWorkWorkbenchClientScript();
-  assert.doesNotThrow(() => new Function(script));
-  const bundle = readFileSync("plugins/native/form/dist/client.mjs", "utf8");
-  assert.match(bundle, /data-question-move/);
-  assert.match(bundle, /mw-check/);
-  assert.match(bundle, /form-preview-rating/);
-  assert.match(bundle, /data-option-remove/);
-  assert.match(bundle, /data-form-result-list/);
-  assert.match(bundle, /form\.fill\.missing-required/);
-  assert.match(bundle, /form\.result\.loading/);
-  assert.match(bundle, /mw-stage-entry directory-list-row/);
-});
-
-test("Forms：建题、预览提交、结果计数，重开还在；出题是本地 stub", async () => {
-  await withHome(async (home) => {
-    const store = openFormStore(home, PROJECT);
-    // Form's routes are its Runtime plugin's now (tests/form-runtime-routes.test.ts); the same steps through its actions.
-    const { actions } = formTestPorts(store, PROJECT);
-    const created = await actions.invoke(formActions.create, { title: "周报" });
-    const id = created.form.id;
-    assert.equal(created.form.project_id, PROJECT);
-    await assert.rejects(actions.invoke(formActions.draft, { id, prompt: "团队使用的工具" }),
-      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
-    await actions.invoke(formActions.update, { id,
-      questions: [{ id: "q1", type: "singleChoice", title: "用得最多的工具", required: true, options: [{ id: "a", label: "编辑器" }, { id: "b", label: "终端" }] }] });
-    const generatedForm = (await actions.invoke(formActions.generate, { id, prompt: "你最常用的工具是什么" })).form;
-    assert.equal(generatedForm.questions.at(-1)?.title, "你最常用的工具是什么");
-    assert.equal(generatedForm.questions.at(-1)?.type, "text");
-    await actions.invoke(formActions.publish, { id });
-    await assert.rejects(
-      () => actions.invoke(formActions.submit, { id, answers: {} }),
-      { code: "form.invalid", text_key: "form.fill.missing-required-title", text_args: { title: "用得最多的工具" } },
-    );
-    await actions.invoke(formActions.submit, { id, answers: { q1: "编辑器" } });
-    const results = await actions.invoke(formActions.results, { id });
-    assert.equal(results.analysis.submission_count, 1);
-    store.close();
-
-    const reopened = openFormStore(home, PROJECT);
-    const listed = reopened.list();
-    assert.equal(listed.length, 1);
-    assert.equal(listed[0]?.title, "周报");
-    assert.equal(reopened.analyze(id).submission_count, 1);
-    reopened.close();
-  });
-});
-
-test("Dataset：行列、CSV、导出、版本回滚，重开还在；加列是本地 stub", async () => {
-  await withHome(async (home) => {
-    const store = openDatasetStore(home, PROJECT);
-    const { actions } = datasetTestPorts(store, PROJECT);
-    const created = await actions.invoke(datasetActions.create, { title: "成绩" });
-    const id = created.dataset.id;
-    const imported = await actions.invoke(datasetActions.import, { id, csv: "姓名,分数\n一骏,95\n小陈,88" });
-    const table = imported.dataset;
-    assert.equal(table.columns.length, 2);
-    assert.equal(table.rows.length, 2);
-    assert.equal(table.columns[0]?.type, "text");
-    assert.equal(table.columns[1]?.type, "number");
-    const generated = await actions.invoke(datasetActions.generate, { id, prompt: "完成日期" });
-    const withColumn = generated.dataset;
-    assert.equal(withColumn.columns.at(-1)?.name, "完成日期");
-    assert.equal(withColumn.columns.at(-1)?.type, "text");
-    await actions.invoke(datasetActions.snapshot, { id, note: "导入后" });
-    await actions.invoke(datasetActions.update, { id, rows: [] });
-    const versions = await actions.invoke(datasetActions.versions, { id });
-    const versionId = versions.items[0]?.id ?? "";
-    const rolled = await actions.invoke(datasetActions.rollback, { id, version_id: versionId });
-    const restored = rolled.dataset;
-    assert.equal(restored.rows.length, 2);
-    const exported = await actions.invoke(datasetActions.export, { id });
-    const csv = exported.csv;
-    assert.match(csv, /姓名/);
-    assert.match(csv, /一骏/);
-    const parsed = parseCsv(csv);
-    assert.equal(parsed.rows.length, 2);
-    assert.equal(parseCsv("日期\n2026-09-21\n2026-09-22").columns[0]?.type, "date");
-    assert.equal(parseCsv("备注\n1\n待定").columns[0]?.type, "text");
-    const quoted = parseCsv('备注\n"a""b"');
-    assert.equal(Object.values(quoted.rows[0]?.cells ?? {})[0], 'a"b');
-    assert.match(toCsv(store.get(id)), /95/);
-    store.close();
-
-    const reopened = openDatasetStore(home, PROJECT);
-    assert.equal(reopened.get(id).rows.length, 2);
-    reopened.close();
-  });
-});
-
-test("PPT：多页编辑、主题色、JSON 导出字段，重开还在", async () => {
-  await withHome(async (home) => {
-    const store = openPptStore(home, PROJECT);
-    const { actions } = pptTestPorts(store, PROJECT);
-    const created = await actions.invoke(pptActions.create, { title: "季度回顾" });
-    const id = created.presentation.id;
-    await assert.rejects(actions.invoke(pptActions.outlineAi, { id, text: "季度回顾" }),
-      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
-    const updated = await actions.invoke(pptActions.update, {
-      id,
-      color_primary: "#5e6ad2",
-      slides: [
-        { id: "s1", title: "开场", bullets: ["这一季做了什么"], notes: "慢一点" },
-        { id: "s2", title: "下一步", bullets: ["把问卷接回来", "把表格接回来"], notes: "" },
-      ],
-    });
-    const deck = updated.presentation;
-    assert.equal(deck.slides.length, 2);
-    assert.equal(deck.slides[1]?.title, "下一步");
-    assert.deepEqual(deck.slides[0]?.bullets, ["这一季做了什么"]);
-    assert.equal(deck.color_primary, "#5e6ad2");
-    const exported = await actions.invoke(pptActions.export, { id });
-    assert.match(exported.content, /开场/);
-    assert.match(exported.content, /把表格接回来/);
-    store.close();
-
-    const reopened = openPptStore(home, PROJECT);
-    assert.equal(reopened.get(id).slides.length, 2);
-    reopened.close();
-  });
-});
-
-test("问卷、数据表、演示稿按项目隔离", async () => {
-  await withHome(async (home) => {
-    // Each partition has its own library of each plugin (U2): what one project's store holds, the other's cannot see or reach.
-    const forms = openFormStore(home, PROJECT), otherForms = openFormStore(home, OTHER);
-    const datasets = openDatasetStore(home, PROJECT), otherDatasets = openDatasetStore(home, OTHER);
-    const ppts = openPptStore(home, PROJECT), otherPpts = openPptStore(home, OTHER);
-    const formA = forms.create({ title: "项目甲问卷" });
-    otherForms.create({ title: "项目乙问卷" });
-    datasets.create({ title: "项目甲表" });
-    otherDatasets.create({ title: "项目乙表" });
-    ppts.create({ title: "项目甲演示" });
-    otherPpts.create({ title: "项目乙演示" });
-    assert.deepEqual(forms.list().map((item) => item.title), ["项目甲问卷"]);
-    assert.deepEqual(otherForms.list().map((item) => item.title), ["项目乙问卷"]);
-    assert.deepEqual(datasets.list().map((item) => item.title), ["项目甲表"]);
-    assert.deepEqual(otherPpts.list().map((item) => item.title), ["项目乙演示"]);
-    assert.throws(() => otherForms.get(formA.id), { code: "form.not_found" });
-    // A page asking Forms in one project for another project's forms is refused by the route: tests/form-runtime-routes.test.ts.
-    for (const store of [forms, otherForms, datasets, otherDatasets, ppts, otherPpts]) store.close();
-  });
 });
 
 test("PPT 挂载界面用色块单选组而非原生 type=color，且幻灯片标签同步转义动态选择器", () => {

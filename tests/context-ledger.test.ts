@@ -8,7 +8,8 @@ import { createContextLedger, createContextLedgerSchema, relationEdgesReplicatio
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { FEED_ITEMS_SCHEMA_SQL, fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { FEED_ITEMS_SCHEMA_SQL, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { feedLedgerKey, feedLedgerPort } from "./fixtures/feed-ledger.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 

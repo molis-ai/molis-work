@@ -110,10 +110,6 @@ export function createTestReader(root) {
   return { closure, classify };
 }
 
-export function classifyFile(root, file) {
-  return createTestReader(root).classify(file);
-}
-
 // Every test file the full suite would run (the same set scripts/run-tests.mjs takes without arguments), classified.
 export function selectTests(root, only) {
   const directory = path.join(root, "tests");

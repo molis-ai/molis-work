@@ -1,23 +1,6 @@
 import { Fragment, Node, Slice } from "prosemirror-model";
 import { pagesSchema } from "./schema.js";
 
-/** Move a top-level block so it sits before `insertBefore` (use `doc.childCount` to append). */
-export function reorderTopLevel(doc: Node, fromIndex: number, insertBefore: number): Node {
-  const count = doc.childCount;
-  if (fromIndex < 0 || fromIndex >= count) return doc;
-  let dest = Math.max(0, Math.min(insertBefore, count));
-  if (fromIndex === dest || fromIndex + 1 === dest) return doc;
-  const nodes: Node[] = [];
-  doc.forEach((child) => {
-    nodes.push(child);
-  });
-  const [moved] = nodes.splice(fromIndex, 1);
-  if (!moved) return doc;
-  if (fromIndex < dest) dest -= 1;
-  nodes.splice(dest, 0, moved);
-  return doc.type.create(doc.attrs, Fragment.from(nodes));
-}
-
 /** One draggable row. Lists themselves are not rows — their items are. */
 export interface DragRow {
   pos: number;
@@ -425,17 +408,6 @@ function moveToSlot(doc: Node, fromPos: number, slot: DropSlot): Node | null {
   }
 }
 
-/** The block that would gain a column on its right, or null when this drop is an ordinary move. */
-export function columnDropAnchor(doc: Node, fromPos: number, gap: number, level: number): number | null {
-  const dragged = doc.nodeAt(fromPos);
-  const preview = previewDrop(doc, fromPos, gap, level);
-  if (!dragged || !preview) return null;
-  const slot = dropSlot(doc, dragRows(doc), gap, preview.level, dragged);
-  if (slot?.wrapColumns) return childPosition(doc, slot.parentPos, slot.index);
-  if (slot?.splitColumn) return slot.parentPos;
-  return null;
-}
-
 export function previewDrop(doc: Node, fromPos: number, gap: number, level: number): { level: number; doc: Node } | null {
   const dragged = doc.nodeAt(fromPos);
   if (!dragged) return null;
@@ -450,11 +422,6 @@ export function previewDrop(doc: Node, fromPos: number, gap: number, level: numb
     if (next) return { level: cursor, doc: next };
   }
   return null;
-}
-
-/** Apply the deepest legal drop at this gap. `null` when nothing would change. */
-export function placeDragged(doc: Node, fromPos: number, gap: number, level: number): Node | null {
-  return previewDrop(doc, fromPos, gap, level)?.doc ?? null;
 }
 
 export function deleteAtPos(doc: Node, pos: number): Node | null {

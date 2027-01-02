@@ -12,7 +12,7 @@ import { GoalProjectApplication } from "./fixtures/goal-application.js";
 // source: the write refuses one that does not hold up (`goals.event_progress.invalid_source`), and both reads (the state's progress
 // summary, the event's payload) drop one that does not. Its limit on the two texts (the title and the origin's item
 // id) is 1000 characters, and one character may take two UTF-16 units. This file drives it through the public application, the
-// way tests/goal-event-write-rules.test.ts does, so it adds no import of the Goals package.
+// way tests/goal-events-state.test.ts does, so it adds no import of the Goals package.
 
 const BOARD = "board-progress-source";
 const PAIR = "\u{1F600}"; // one character, two UTF-16 units (U+D83D U+DE00)

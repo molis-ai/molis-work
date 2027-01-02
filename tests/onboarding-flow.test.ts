@@ -3,7 +3,7 @@ import test from "node:test";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { folderTaker, planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
-import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
+import { createSelection, createSessions } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey, type Space, type Talk } from "../apps/workbench/src/browser/onboarding/state.js";
 
 // The course of a round between its steps, against a Host that answers as the real one does. What is drawn and pressed is in onboarding-journey.e2e.
@@ -500,4 +500,23 @@ test("118-3 unchecked roles leave the mini-workbench and the ob-what trigger sta
   // Plan with nothing toggleable omits ob-what.
   const onlyPutAway = { part_id: "p2", decision: "create", proposal: { kind: "plugin", plugin_uuid: "u2", name: words("收起"), put_away: true } };
   assert.equal(viewFor([onlyPutAway]).left.includes('popovertarget="ob-what"'), false, "no toggleable parts -> no ob-what trigger");
+});
+
+test("the onboarding permit button sends only the person's choice and rereads the project scope", async () => {
+  const requests: Array<{ path: string; body?: unknown }> = [];
+  const selection = new Selection();
+  selection.journey = { id: "round", phase: "selecting", project_id: "here", existing: true,
+    sources: [{ kind: "sessions", selected: false }], model: null, error: null, summary: null };
+  const sessions = createSessions(selection, async <T>(path: string, body?: unknown) => {
+    requests.push({ path, body });
+    return { project_ai_reads: [{ current: true, revision: 9, allowed: false }] } as T;
+  });
+  await sessions.refresh();
+  await sessions.allow();
+  assert.deepEqual(selection.sessions, { allowed: false, readable: 0 }, "the page believes the scope it reads, not its own press");
+  assert.equal(selection.source("sessions")?.selected, false);
+  const scope = "/projects/here/api/sessions/scope?counts=1";
+  assert.deepEqual(requests, [
+    { path: scope, body: undefined }, { path: "/projects/here/api/sessions/project-ai-read", body: { allowed: true } }, { path: scope, body: undefined },
+  ]);
 });

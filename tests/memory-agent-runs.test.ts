@@ -1,5 +1,6 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
-import { STORE } from "./fixtures/memory-service-home.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { memoryServiceHome, openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -8,10 +9,10 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryBackendPort, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentRunView, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { memoryStorePlace, type AgentRunView, type AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -357,4 +358,75 @@ test("a real Memory ledger close refusal retains the same stopped Host and Home 
   await local.close();
   assert.equal(attempts, 2); assert.equal(memoryHostFor(local), undefined);
   const next = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); await next.close();
+});
+
+test("MEM-14 Run recipes use live switches, name only the cards with something to read, and record no use", async t => {
+  const home = await mkdtemp(join(tmpdir(), "memory-run-recipe-"));
+  const ledger = openMemoryLedger({ homeDirectory: home });
+  t.after(async () => { ledger.close(); await rm(home, { recursive: true, force: true }); });
+  let accesses = 0;
+  const backend = new Proxy({}, { get() { accesses++; throw new Error("With nothing to come up by itself, a recipe must not access SDK memory"); } }) as MemoryBackendPort;
+  const service = new MemoryService({ access: openAccess, backend, ledger });
+  const who: MemoryCaller = { actor_id: "alice", project_id: "project-a", consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+  const personCaller = { ...who, consumer: "ui" as const, person: true };
+  savePrefs(service, personCaller, "personal", "off");
+  savePrefs(service, personCaller, "project", "manual");
+  const recipe = await service.forRun(who, { situation: { object_kind: "file" } });
+  assert.equal(recipe!.consumer, "agent"); assert.equal(recipe!.current_scene, "coding");
+  assert.deepEqual([recipe!.pinned, recipe!.directory], [[], undefined], "kept from coming up by itself, it is told of nothing");
+  assert.deepEqual([recipe!.scopes, recipe!.spaces], [[memoryStorePlace("alice")], ["project-a"]], "it stays bound for what the round asks for; the person's own memory is off");
+  assert.deepEqual(recipe!.facts, { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], object_kinds: ["file"] });
+  assert.deepEqual(memoryUses(home), []);
+  assert.equal((await service.forRun({ ...who, consumer: "assistant", current_scene: undefined, plugin_id: undefined }, {}))!.current_scene, "assistant");
+  assert.equal(accesses, 0);
+});
+
+const receiptCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", consumer: "ui", person: true } as const;
+const receiptAt = "2026-10-23T01:00:00.000Z";
+function makeUseReceipt(state: AgentMemoryUseReceipt["contexts"][number]["status"], ids: readonly string[], call = "call-1"): AgentMemoryUseReceipt {
+  return { run: { session_id: "session", run_id: "run" }, owner: { actor_id: receiptCaller.actor_id, project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "coding" },
+    started_at: receiptAt, consumer: "agent", usage: { title: "Release preparation", work_id: "work" }, contexts: [{ call_id: call, status: state,
+      tokens: 80, budget_tokens: 800, basis: "conservative-estimate", parts: [{ index: 0, tokens: 80, form: "entry" }],
+      references: ids.map(memory_id => ({ memory_id, version: 1, receipt_id: "retrieval" })) }] };
+}
+
+test("MEM-16 only an answer that came back is a use, once for each piece of work, and it survives reopening", async t => {
+  const env = await memoryServiceHome(t, { projects: ["project"] });
+  const service = await env.open(), ledger = env.ledger();
+  const saved = await service.write({ ...receiptCaller, operation_id: "seed" }, { kind: "convention", text: "Release notes go in CHANGELOG.md" });
+  assert.ok(saved.memory); const id = saved.memory.memory_id;
+  for (const state of ["prepared", "not-dispatched", "dispatched-or-unknown"] as const) service.settleUses(makeUseReceipt(state, [id]));
+  await service.recall(receiptCaller, { card_id: "unfiled" });
+  assert.deepEqual([ledger.lastUse(id), memoryUses(env.home)], [null, []], "prepared, refused, unanswered or only handed out: not used");
+  service.settleUses(makeUseReceipt("response-observed", [id]));
+  const observed = ledger.lastUse(id);
+  assert.deepEqual(observed, { memory_id: id, memory_version: 1, work: "work", work_id: "work", at: receiptAt, consumer: "agent", title: "Release preparation" });
+  service.settleUses(makeUseReceipt("response-observed", [id], "call-2")); service.settleUses(makeUseReceipt("not-dispatched", [id], "call-3"));
+  assert.deepEqual(memoryUses(env.home), [observed]);
+  const { usage: _usage, ...loose } = makeUseReceipt("response-observed", [id]);
+  service.settleUses({ ...loose, started_at: "2026-10-24T01:00:00.000Z" });
+  assert.deepEqual(memoryUses(env.home).map(use => [use.work, use.work_id]), [["session:session", null], ["work", "work"]], "a run that belongs to no work counts by its session");
+  service.settleUses({ ...makeUseReceipt("response-observed", [id]), started_at: "2026-10-20T01:00:00.000Z" });
+  assert.equal(memoryUses(env.home).length, 2); assert.equal(memoryUses(env.home)[1]!.at, receiptAt, "a receipt that arrives late does not turn the time back");
+  await env.close(); await env.open();
+  assert.equal(env.ledger().lastUse(id)!.work, "session:session");
+});
+
+test("each memory keeps the latest twenty pieces of work it was used in", async t => {
+  const env = await memoryServiceHome(t, { projects: ["project"] }), service = await env.open();
+  const ids = await Promise.all(["Release notes use markdown", "Keep review comments concise"].map(async text => (await service.write({ ...receiptCaller, operation_id: text }, { text })).memory!.memory_id));
+  for (let work = 1; work <= 23; work++) service.settleUses({ ...makeUseReceipt("response-observed", work === 1 ? ids : [ids[0]!]), started_at: `2026-10-${String(work).padStart(2, "0")}T01:00:00.000Z`, usage: { title: `Work ${work}`, work_id: `work-${work}` } });
+  assert.deepEqual(memoryUses(env.home, { memory_id: ids[0] }).map(use => use.work_id), Array.from({ length: 20 }, (_, index) => `work-${23 - index}`));
+  assert.deepEqual(memoryUses(env.home, { memory_id: ids[1] }).map(use => use.work_id), ["work-1"]);
+});
+
+test("late multi-reference receipt skips a forgotten identity and still records the surviving reference", async t => {
+  const env = await memoryServiceHome(t, { projects: ["project"] }); const service = await env.open();
+  const first = await service.write({ ...receiptCaller, operation_id: "first" }, { text: "Release notes use markdown" });
+  const second = await service.write({ ...receiptCaller, operation_id: "second" }, { text: "Keep review comments concise" });
+  assert.ok(first.memory && second.memory);
+  env.ledger().forget(first.memory.memory_id, "related");
+  service.settleUses(makeUseReceipt("response-observed", [first.memory.memory_id, second.memory.memory_id]));
+  assert.deepEqual(memoryUses(env.home).map(use => use.memory_id), [second.memory.memory_id]);
+  assert.equal(env.ledger().lastUse(first.memory.memory_id), null);
 });

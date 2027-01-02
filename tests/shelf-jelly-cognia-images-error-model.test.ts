@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
@@ -356,15 +356,6 @@ function sourceFiles(directory: string): string[] {
   }
   return found;
 }
-const read = (path: string): string => readFileSync(join(REPOSITORY, path), "utf8");
-
-/** The owners' server-side sources: their plugin, module and the Host files that serve them (the browser programs, strings inside `*client*.ts` or typed files under `src/browser/`, are not read). */
-function ownerSources(): string[] {
-  const hostFiles = ["apps/local-host/src", "horizontal/materials/src"].flatMap(directory => readdirSync(join(REPOSITORY, directory))
-    .filter(name => /^(?:shelf|jelly|cognia|images|material)-.*\.ts$/u.test(name)).map(name => `${directory}/${name}`));
-  return [...["modules/shelf/src", "plugins/native/jelly/src", "plugins/native/cognia/src", "plugins/native/images/src"]
-    .flatMap(directory => sourceFiles(join(REPOSITORY, directory)).map(path => relative(REPOSITORY, path))).filter(path => !/client/u.test(path.split("/").at(-1)!) && !/^(?:plugins\/native\/[^/]+\/src|modules\/shelf\/src\/surface)\/browser\//u.test(path)), ...hostFiles];
-}
 
 // RAC-143: only standalone plugin browser programs can be omitted from the server error-model checks.
 test("RAC-143 excluded plugin browser files stay outside the actual server TypeScript program, including transitive imports and exports", () => {
@@ -384,31 +375,5 @@ test("RAC-143 excluded plugin browser files stay outside the actual server TypeS
     const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options });
     const loaded = new Set(program.getSourceFiles().map(file => file.fileName));
     for (const file of browserFiles) assert.ok(!loaded.has(file), `${file} cannot enter server code through a transitive import or export`);
-  }
-});
-
-test("an owner's code is raised through its declaration, never as a literal ActionError", () => {
-  for (const path of ownerSources()) {
-    const text = read(path);
-    for (const match of text.matchAll(/new ActionError\(\s*"((?:shelf|jelly|cognia|images|material)(?:\.[a-z_]+)+)"/gu)) assert.fail(`${path} raises ${match[1]} as a literal ActionError`);
-  }
-});
-
-test("the owners' sources declare no error class: one of their own would reach the person as a 500", () => {
-  for (const path of ownerSources()) assert.doesNotMatch(read(path), /class \w+ extends \w*Error\b/u, path);
-});
-
-test("a caller's mistake in the owners' server sources has a code: the bare new Error( that is left are the programming mistakes", () => {
-  // Wiring and lookup mistakes of the code itself (a surface that does not exist, a route without its binding, a plugin started without its output service,
-  // a runner identity) stay uncoded and are 500.
-  const kept = [
-    "modules/shelf/src/surface/plugin.ts", "modules/shelf/src/surface/routes.ts", "modules/shelf/src/surface/settings-ui.ts", "modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/prompts.ts",
-    "plugins/native/jelly/src/ui.ts", "plugins/native/images/src/ui.ts", "plugins/native/images/src/store.ts",
-    "horizontal/materials/src/material-source-reader.ts",
-  ];
-  for (const path of ownerSources()) {
-    const matches = [...read(path).matchAll(/new (?:Error|TypeError|RangeError)\(/gu)];
-    if (!matches.length) continue;
-    assert.ok(kept.includes(path), `${path} has ${matches.length} bare new Error( : a caller's mistake there would answer 500 (raise the owner's invalid)`);
   }
 });

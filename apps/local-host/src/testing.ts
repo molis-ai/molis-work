@@ -33,7 +33,7 @@ export { pluginPredecessorFor } from "./plugin-predecessor.js";
 export { hostBoardPermission, commandTierActions, type CommandTierState } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
 export { BrowserSiteDecisions, handleBrowserHttp, attachMolisWorkBrowserSocket } from "./browser/browser-http.js";
-export { projectDatabases, LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
+export { LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 export { acquireHomeOwner, type HomeInitializationFailure } from "./home-storage-lifetime.js";
 export { bindStandaloneReviewActions, residentManagementActions, cliAccountUncertain, connectResidentAccount } from "./management-action-client.js";
 export {
@@ -48,7 +48,7 @@ export { runningHost } from "./host-installer.js";
 export {
   HOME_CREDENTIAL_PATHS, installationCredentialFolders, readUiLocale, rememberUiLocale, UI_LOCALE_RELATIVE_PATH, replyLanguage,
 } from "./product-home.js";
-export { defaultProjectPluginUuids } from "./release-profile.js";
+export { connectorApplicationReferences, defaultProjectPluginUuids } from "./release-profile.js";
 export { configureLocalAccount } from "./active-release-profile.js";
 export { createProjectEvidenceContent, createProjectChunkedContent } from "./project-replication-content.js";
 export { LocalPersonalSync, createPersonalSync, personalRuntimeSyncAuthority } from "./personal-sync.js";

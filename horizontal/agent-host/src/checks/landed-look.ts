@@ -43,7 +43,7 @@ export function leftStanding(rounds: readonly (ListedRound & { readonly looked_a
   return { all: new Map([...lastOf(looks(0))].map(([file, { tally }]) => [file, new Map(tally)])), piece: lastOf(mine), told: mine.flatMap(one => one.told) };
 }
 
-export const LANGUAGE_SERVER_CHECK = "language-server";
+const LANGUAGE_SERVER_CHECK = "language-server";
 /** How many of the files it looked at its record names, as for any check. */
 const FILES_NAMED = 50;
 /** How many different errors of one file are kept for the next round; what goes past them counts there as having been before. */

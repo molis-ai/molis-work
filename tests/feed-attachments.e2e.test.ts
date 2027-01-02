@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { FEED_PLUGIN_ID, FeedAttachments } from "@molis-ai/molis-work-plugin-feed";
-import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";

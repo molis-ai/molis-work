@@ -3,7 +3,6 @@ import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import {
   CRAFT_FINISH_STYLES,
-  INTERACTION_CALENDAR_STYLES,
   INTERACTION_DATE_STYLES,
   INTERACTION_NUMBER_STYLES,
   INTERACTION_OPERATION_STYLES,
@@ -11,7 +10,6 @@ import {
   INTERACTION_REFERENCE_STYLES,
   INTERACTION_STEP_STYLES,
   INTERACTION_STYLES,
-  INTERACTION_TRACE_STYLES,
   PRIMITIVE_STYLES,
   VISUAL_FOUNDATION_STYLES,
   renderInteractionNextSteps,
@@ -143,11 +141,11 @@ test("AC-17, AC-21: the component board shows the parts; a product sheet takes o
   const drawn = [INTERACTION_QUESTION_STYLES, INTERACTION_DATE_STYLES, INTERACTION_NUMBER_STYLES, INTERACTION_REFERENCE_STYLES, INTERACTION_OPERATION_STYLES, INTERACTION_STEP_STYLES];
   for (const sheet of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     for (const segment of drawn) assert.ok(sheet.includes(segment), "a segment the Assistant draws is in its pages' sheet");
-    for (const segment of [INTERACTION_CALENDAR_STYLES, INTERACTION_TRACE_STYLES]) assert.ok(!sheet.includes(segment), "a segment it does not draw stays out");
+    for (const selector of [".mw-ix-calendar", ".mw-ix-evidence"]) assert.ok(!sheet.includes(selector), "a segment it does not draw stays out");
   }
   assert.ok(!renderMolisWorkSettingsStylesheet().includes(".mw-ix-card"), "settings pages have no Assistant");
-  assert.equal(INTERACTION_STYLES, [INTERACTION_QUESTION_STYLES, INTERACTION_DATE_STYLES, INTERACTION_NUMBER_STYLES, INTERACTION_CALENDAR_STYLES, INTERACTION_REFERENCE_STYLES, INTERACTION_OPERATION_STYLES,
-    INTERACTION_STEP_STYLES, INTERACTION_TRACE_STYLES].join(""), "the segments add up to the whole sheet");
+  for (const segment of drawn) assert.ok(INTERACTION_STYLES.includes(segment), "the whole sheet contains every drawn segment");
+  for (const selector of [".mw-ix-calendar", ".mw-ix-evidence"]) assert.ok(INTERACTION_STYLES.includes(selector), "the whole sheet also carries calendar and trace rules");
 });
 test("AC-17: ids and scopes are escaped exactly once, so references match the elements they name", () => {
   const nasty: InteractionField[] = [

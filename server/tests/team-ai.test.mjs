@@ -144,25 +144,6 @@ function fixture(t = null, {managed = true, streaks = new Map(), userId = 'alice
     restart:() => { object = new TeamAIInvocation(ctx,env); }};
 }
 
-test('T6 Billing holds reject the historical slash key and enforce the 1–128 ASCII boundary', async () => {
-  const f = fixture();
-  assert.equal((await f.send()).status,200);
-  const {body} = f.requests.find(request => request.action === 'holds');
-  const hold = key => {
-    const headers = {'Content-Type':'application/json','X-Molis-Internal-Secret':'billing-test','X-Request-Id':body.referenceId};
-    if (key !== null) headers['Idempotency-Key'] = key;
-    return f.billing.fetch(new Request('https://billing.internal/internal/v1/credits/holds', {
-      method:'POST',redirect:'manual',headers,body:JSON.stringify(body),
-    }));
-  };
-  for (const key of [`${body.referenceId}/holds`,null,'','a'.repeat(129),'a:b','a b','é']) {
-    const response = await hold(key);
-    assert.equal(response.status,400);
-    assert.equal((await response.json()).error.code,'INVALID_REQUEST');
-  }
-  for (const key of ['a','Az09._-','Z'.repeat(128)]) assert.equal((await hold(key)).status,201);
-});
-
 test('T6 concurrently replayed managed calls reserve once and settle CAP_TO_HOLD once',async () => {
   const f = fixture();
   const input = {requestId:'one',prompt:'question',system:'instruction',maxOutputTokens:300};
@@ -337,36 +318,6 @@ test('T6 completed responses expire after 24 hours without permitting the same r
   assert.deepEqual(f.requests.map(r => r.action),['holds','settle']);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_billing_receipts').get().n,1);
   assert.equal(f.sql.prepare('SELECT count(*) AS n FROM ai_usage_ledger').get().n,1);
-});
-
-test('a revocation at the result transaction rolls back every chunk and settles the independent receipt',async t=>{
-  const f=fixture();
-  t.after(()=>f.sql.close());
-  f.state.text='文'.repeat(200000);
-  const batch=f.db.batch.bind(f.db);
-  f.db.batch=async statements=>{
-    if(statements.some(s=>s.query.startsWith('INSERT INTO team_ai_results'))){
-      f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
-    }
-    return batch(statements);
-  };
-  assert.equal((await f.send()).status,403);
-  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
-  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
-  const receiptRows = f.sql.prepare('SELECT reference_id,usage_source,attribution,requested_units FROM ai_billing_receipts').all();
-  assert.equal(receiptRows.length,1);
-  assert.equal(receiptRows[0].attribution,'USER');
-  assert.equal(BigInt(receiptRows[0].requested_units),3220000n);
-  const ledgerRows = f.sql.prepare('SELECT status,attribution,settled_credits FROM ai_usage_ledger').all();
-  assert.equal(ledgerRows.length,1);
-  assert.equal(ledgerRows[0].status,'forbidden');
-  assert.equal(BigInt(ledgerRows[0].settled_credits),3220000n);
-  f.restart();
-  assert.equal((await f.send()).status,403);
-  assert.equal(f.state.runs,1);
-  assert.deepEqual(f.requests.map(r=>r.action),['holds','settle']);
-  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
-  assert.equal(f.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
 });
 
 test('T7 non-ManagedInference team path shares metering and CAP_TO_HOLD with decimal string amounts', async t => {

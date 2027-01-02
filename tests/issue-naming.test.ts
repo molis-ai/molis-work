@@ -26,6 +26,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { MATERIALS_NOTICE, promptCallData, UNTRUSTED_MATERIALS_NOTICE, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelAvailability, PluginModelClient, PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { recordingTextModel, truncatedReply } from "./fixtures/recording-text-model.js";
 
 const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
 installHostUiText();
@@ -523,4 +524,36 @@ test("P1-91 P1-92 naming rejects truncated replies even when JSON closes and omi
     assert.equal(request?.max_output_tokens, undefined);
   }
   assert.equal(count(), 0, "a truncated reply must never save an issue");
+});
+
+test("104-1b both Issues naming routes keep cut-short replies without saving or asking again", async t => {
+  const home = await mkdtemp(join(tmpdir(), "issues-cut-"));
+  t.after(async () => { await rm(home, { recursive: true, force: true }); });
+  const text = '  {"status":"named",\r\n"title":"保存  🟢 后内容消失  ';
+  const model = await recordingTextModel(t, home, () => truncatedReply(text));
+  const f = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined });
+  const space = await f.personal([ISSUES_PLUGIN_ID]);
+  const base = `/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
+  const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
+  const issuesEnglish = pluginPackageText(issuesManifest)!.pack("en")!.messages;
+  const draft_id = crypto.randomUUID(), description = "  Saving loses  my changes.\r\n保存后消失。  ";
+  assert.equal((await post("prepare", { draft_id, description })).status, 200);
+  for (const [path, body] of [["name-draft", { draft_id }], ["suggest-name", { description }]] as const) {
+    await t.test(path, async () => {
+      const before = model.requests.length;
+      const response = await post(path, body);
+      assert.equal(response.status, 502);
+      assert.equal(model.requests.length, before + 1);
+      const failure = await response.json() as { code: string; error: string; details: unknown };
+      assert.equal(failure.code, "issues.model_reply_invalid");
+      assert.deepEqual(failure.details, { json_invalid: true, text, truncated: true });
+      assert.notEqual(failure.error, issuesEnglish["issues.naming.incomplete-answer"], "cut short, not an incomplete answer");
+    });
+  }
+  const list = async () => (await (await f.request(`${base}/list`)).json() as { items: IssueListResult["items"] }).items;
+  assert.deepEqual(await list(), []);
+  const title = "Changes disappear on save";
+  assert.equal((await post("capture", { draft_id, title, type: "bug" })).status, 200);
+  assert.deepEqual((await list()).map(item => [item.id, item.title, item.description]), [[draft_id, title, description]]);
+  assert.equal(model.requests.length, 2, "saving the held draft by hand never asks the model again");
 });

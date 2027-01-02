@@ -32,16 +32,19 @@ import {
   PRICING_VERSION,
   TARGET_MARGIN_BPS,
   capToHold,
+  clampMaxOutput,
   computeAbortRiskMicroCny,
   computeHoldOverrunMicroCny,
   computeUpstreamCostMicro,
+  estimateInputTokens,
   estimateTokensFromBytes,
+  grossProfitMicroCny,
   quoteHoldCredits,
   requestedUnitsForCostMicro,
+  revenueMicroCnyFromUnits,
 } from '../src/ai-gateway/pricing.mjs';
 import {
   ReceiptConflictError,
-  ReceiptValidationError,
   billingReceiptToProcurement,
   readBillingReceipt,
   writeBillingReceipt,
@@ -141,7 +144,11 @@ test('shared v2026.12 pricing vectors match Billing exactly and reject overflow'
       const usage = { cacheHitTokens: hit, cacheMissTokens: miss, completionTokens: output };
       const cost = computeUpstreamCostMicro(usage, config);
       assert.equal(cost, vector.costMicroCny);
-      assert.equal(requestedUnitsForCostMicro(cost, config), vector.requestedUnits);
+      const units = requestedUnitsForCostMicro(cost, config);
+      assert.equal(units, vector.requestedUnits);
+      const recognized = revenueMicroCnyFromUnits(units);
+      assert.equal(recognized, (BigInt(units) / 1000n).toString());
+      assert.equal(grossProfitMicroCny(recognized, cost), (BigInt(recognized) - BigInt(cost)).toString());
       const settled = meterUsage({
         pricing: config, ttftMs: 0,
         officialUsage: { prompt_cache_hit_tokens: Number(hit), prompt_cache_miss_tokens: Number(miss), completion_tokens: Number(output) },
@@ -150,6 +157,24 @@ test('shared v2026.12 pricing vectors match Billing exactly and reject overflow'
       assert.equal(settled.costMicroCny, vector.costMicroCny);
       assert.equal(settled.requestedUnits, vector.requestedUnits);
     }
+  }
+  // Folded from server/tests/ai-gateway.test.mjs Case 1: representative calls keep net margin >= 10%.
+  for (const item of [
+    { pricing: FLASH, usage: { cacheHitTokens: '0', cacheMissTokens: '0', completionTokens: '0' }, cost: '0', units: '0' },
+    { pricing: FLASH, usage: { cacheHitTokens: '15000', cacheMissTokens: '5000', completionTokens: '1500' }, cost: '22600', units: '25990000' },
+    { pricing: FLASH, usage: { cacheHitTokens: '10000', cacheMissTokens: '80000', completionTokens: '3000' }, cost: '184400', units: '212060000' },
+    { pricing: PRO, usage: { cacheHitTokens: '20000', cacheMissTokens: '8000', completionTokens: '4000' }, cost: '186000', units: '213900000' },
+    { pricing: FLASH, usage: { cacheHitTokens: '500', cacheMissTokens: '200', completionTokens: '50' }, cost: '820', units: '943000' },
+  ]) {
+    const cost = computeUpstreamCostMicro(item.usage, item.pricing);
+    assert.equal(cost, item.cost);
+    const units = requestedUnitsForCostMicro(cost, item.pricing);
+    assert.equal(units, item.units);
+    const recognized = revenueMicroCnyFromUnits(units);
+    assert.equal(recognized, (BigInt(item.units) / 1000n).toString());
+    assert.equal(grossProfitMicroCny(recognized, cost), (BigInt(recognized) - BigInt(item.cost)).toString());
+    const revenue = BigInt(recognized);
+    assert.ok((revenue - BigInt(cost)) * 10000n >= revenue * 1000n, 'net margin must stay >= 10%');
   }
   assert.equal(
     computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, FLASH),
@@ -181,12 +206,18 @@ test('shared v2026.12 pricing vectors match Billing exactly and reject overflow'
     cappedMaxOutput: 16384,
     estimatedInputTokens: '296',
   });
+  assert.equal(estimateInputTokens(0), '256');
+  assert.equal(estimateInputTokens(100), '296');
   assert.equal(estimateTokensFromBytes(0), '0');
   assert.equal(estimateTokensFromBytes(3), '0');
   assert.equal(estimateTokensFromBytes(4), '1');
   assert.equal(estimateTokensFromBytes(7), '1');
   assert.equal(estimateTokensFromBytes(8), '2');
   assert.equal(estimateTokensFromBytes(9), '2');
+  assert.equal(clampMaxOutput(undefined, FLASH), 16384);
+  assert.equal(clampMaxOutput(999999, FLASH), 32768);
+  assert.equal(clampMaxOutput(undefined, PRO), 32768);
+  assert.equal(clampMaxOutput(4096, PRO), 4096);
   assert.equal(computeAbortRiskMicroCny({ inputTokens: '13', pricing: FLASH }), '26');
   assert.equal(computeAbortRiskMicroCny({ inputTokens: '0', pricing: FLASH }), '0');
 });
@@ -506,7 +537,6 @@ test('body-free receipts persist losslessly, reject conflicts and emit the Billi
     })),
     { code: 'INVALID_RECEIPT' },
   );
-  assert.ok(new ReceiptValidationError('f', 'm') instanceof Error);
   // Zero-cost and platform-fault attributions derive the capped release values.
   const zero = await writeBillingReceipt(db, receiptInput({
     attemptId: 'attempt-zero',

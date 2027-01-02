@@ -1,19 +1,30 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { buildPptx, createPptActionHandlers, createPptContentHandlers, pptActions as actions, pptContentActions, pptManifest, PPT_ACTION_PERMISSIONS, PPT_DATABASE, pptxFilename, PptStore, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { PPT_SUBJECT_KIND, slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
-import { openPptStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { openPptStore, openPartitionLibraryDatabase, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { openPptStore as openPptSyncStore } from "./fixtures/plugin-sync-stores.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
@@ -24,11 +35,13 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { pluginPackageText, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 /** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
 const FAILURE_VIEW = { show(target: { textContent: string | null }, error: unknown, fallback?: string) { target.textContent = (error as Error)?.message || fallback || ""; } };
+type PptActionOutput<K extends keyof typeof actions> = (typeof actions)[K] extends { readonly __types__?: { output: infer O } } ? O : never;
+
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: {
     completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
@@ -36,14 +49,48 @@ async function fixture(t: test.TestContext, completeText: HostCompleteText | nul
   const { reference: ref } = await createProject("PPT actions", ["ppt", "pages"].map(builtinPluginUuid));
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  const invoke = <K extends keyof typeof actions>(key: K, args: object = {}): Promise<PptActionOutput<K>> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
+}
+async function isolatedPpt(t: test.TestContext) {
+  installHostUiText();
+  const home = await mkdtemp(join(tmpdir(), "ppt-actions-isolated-"));
+  const projectId = "ppt-isolated";
+  const store = openPptStore(home, projectId);
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const stores = ownPartitionStores<PptStore>(run => run(store));
+  const modelUnavailable: ActionAvailability = { available: false, code: "actions.model_required", reason: "请先配置文字模型", text_key: "common.error.model-required" };
+  const handlers = new Map([
+    ...createPptActionHandlers({ ...stores, modelAvailability: () => modelUnavailable }),
+    ...createPptContentHandlers(stores),
+  ].map(handler => [handler.capability_id, handler]));
+  const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
+  const provider = { provider_id: PPT_PLUGIN_ID, plugin_id: PPT_PLUGIN_ID, title: pptManifest.name, kind: "plugin" as const, project_id: projectId };
+  const text = pluginPackageText(pptManifest)!;
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: PPT_PLUGIN_ID,
+      actions: pptManifest.actions!.map(definition => ({
+        ...definition,
+        provider,
+        availability: definition.capability_id === actions.outlineAi.capability_id ? modelUnavailable : { available: true as const },
+      })),
+      invoke: (ref, input, who) => {
+        const handler = handlers.get(ref.capability_id);
+        if (!handler) throw new Error(`Missing PPT handler: ${ref.capability_id}`);
+        return runWithLocale("zh", () => runWithRegisteredText(text, () => handler.handle({ ...who, beforeEffect: async () => {} }, input)));
+      },
+    }],
+  });
+  const invoke = <K extends keyof typeof actions>(key: K, args: object = {}): Promise<PptActionOutput<K>> => harness.boundActions.invoke(actions[key] as never, args as never);
+  return { home, ref: { project_id: projectId }, caller, client: harness.actions, bound: harness.boundActions, invoke };
 }
 const slides = [{ id: "opening", title: "开场", bullets: ["一季度结果", "下一步"], notes: "讲者备注\n保留第二行", order: 1 },
   { id: "next", title: "后续计划", bullets: ["试用"], notes: "", order: 2 }];
 
 test("PowerPoint marks slide and speaker-note text with the selected UI language", async t => {
-  const f = await fixture(t);
+  const f = await isolatedPpt(t);
   const created = await f.bound.invoke(actions.create, { title: "発表" });
   const { presentation } = await f.bound.invoke(actions.update, { id: created.presentation.id, slides });
   const { unzipSync } = createRequire(new URL("../plugins/native/ppt/package.json", import.meta.url))("fflate");
@@ -93,7 +140,7 @@ test("PPT actions share records, typed slides, colors and export", async t => {
     slides: slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })) });
   assert.deepEqual((await invoke("get", { id })).presentation, presentation);
   assert.equal((await invoke("get", { id })).fixed_ordinal, 1);
-  assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id).fixed_ordinal, 1);
+  assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id)?.fixed_ordinal, 1);
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
   for (const action of [actions.get, actions.export, actions.delete] as const)
@@ -133,7 +180,7 @@ test("a slide list saved with the version it read keeps what another writer adde
 });
 
 test("PPT reads a stored presentation without rewriting slides or colors",async t=>{
-  const f=await fixture(t);
+  const f=await isolatedPpt(t);
   await f.bound.invoke(actions.list,{});
   const db=openPartitionLibraryDatabase(f.home,f.ref.project_id, PPT_PLUGIN_ID);
   try{
@@ -187,7 +234,7 @@ test("the project catalog offers the presentation method with the plugin's local
 });
 
 test("PPT outline: pasted Markdown becomes slides locally; the model path needs a text model", async t => {
-  const f = await fixture(t);
+  const f = await isolatedPpt(t);
   const { presentation: created } = await f.bound.invoke(actions.create, {});
   const outlined = await f.bound.invoke(actions.outline, { id: created.id, text: "# 季度回顾\n## 结果\n- 收入 +12%\n- 成本持平\n> 先讲结果\n## 计划\n- 试用两周" });
   assert.equal(outlined.slide_count, 2);
@@ -368,7 +415,7 @@ test("PPT discards a cancelled call, then keeps both a concurrent edit and the e
 });
 
 test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
-  const f = await fixture(t);
+  const f = await isolatedPpt(t);
   const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
   assert.equal(unnamed.title, "");
   // The page saves the whole draft, the title it read included: that keeps the deck unnamed.
@@ -427,7 +474,7 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
 });
 test("RAC-1617 / C14: PPT keeps full deck titles and descriptions past the former 80/2000 caps (decision 70)", async t => {
   // C14: create/update have no artificial length caps; one 🟢 is one Unicode character (two UTF-16 units) and stays whole.
-  const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
+  const f = await isolatedPpt(t), wide = (count: number) => "🟢".repeat(count);
   const longTitle = wide(120), longDesc = wide(2500);
   const { presentation } = await f.bound.invoke(actions.create, { title: longTitle });
   assert.equal(presentation.title, longTitle, "create keeps a deck title longer than 80 characters");
@@ -438,7 +485,7 @@ test("RAC-1617 / C14: PPT keeps full deck titles and descriptions past the forme
 });
 
 test("RAC-1618 / C14: a slide keeps full title, bullet count, bullet text and notes without truncation (decision 70)", async t => {
-  const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
+  const f = await isolatedPpt(t), wide = (count: number) => "🟢".repeat(count);
   const { presentation } = await f.bound.invoke(actions.create, {});
   const manyBullets = Array.from({ length: 15 }, (_, index) => `点${index + 1}` + wide(220));
   const [slide] = (await f.bound.invoke(actions.update, {
@@ -451,7 +498,7 @@ test("RAC-1618 / C14: a slide keeps full title, bullet count, bullet text and no
 });
 
 test("RAC-1619 / C14: an outline preserves full deck title, slide title, bullets and notes (decision 70)", async t => {
-  const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
+  const f = await isolatedPpt(t), wide = (count: number) => "🟢".repeat(count);
   const { presentation } = await f.bound.invoke(actions.create, {});
   const bullets = Array.from({ length: 15 }, (_, index) => `点${index + 1}` + wide(220));
   const text = ["# 题" + wide(100), "## 页" + wide(100), ...bullets.map(item => `- ${item}`), "> 注" + wide(2500)].join("\n");
@@ -464,7 +511,7 @@ test("RAC-1619 / C14: an outline preserves full deck title, slide title, bullets
 });
 
 test("decision 91: an outline far past 20,000 characters lands whole, and each line's text keeps its Markdown characters", async t => {
-  const f = await fixture(t);
+  const f = await isolatedPpt(t);
   const { presentation } = await f.bound.invoke(actions.create, {});
   const long = "长🟢".repeat(15_000);
   const text = ["# **Q4** 回顾", "## snake_case_name 与 a*b", "- 见 [链接](https://example.invalid) 和 `code`", "- ~~删除线~~ " + long, "> 备注 _重点_"].join("\n");
@@ -477,7 +524,7 @@ test("decision 91: an outline far past 20,000 characters lands whole, and each l
 
 test("RAC-1883: the .pptx file name keeps 80 whole characters of the deck title, never half of one", async t => {
   // pptxFilename in src/pptx.ts clips only the exported filename at 80 whole Unicode characters for POSIX filename safety.
-  const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);
+  const f = await isolatedPpt(t), wide = (count: number) => "🟢".repeat(count);
   for (const c of [
     { name: "79 letters and an emoji", title: "a".repeat(79) + wide(1), filename: "a".repeat(79) + wide(1) + ".pptx" },
     { name: "80 emoji", title: wide(80), filename: wide(80) + ".pptx" },
@@ -571,7 +618,7 @@ test("113-6 PPT notifies the committed deck once and stays quiet on replays and 
 });
 
 test("113-6 PPT pages include tied timestamps beyond the first page after its last deck is deleted", async t => {
-  const f = await fixture(t);
+  const f = await isolatedPpt(t);
   const store = openPptStore(f.home, f.ref.project_id);
   const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, PPT_PLUGIN_ID);
   t.after(() => { db.close(); store.close(); });
@@ -1529,4 +1576,129 @@ test("P1-21 PPT: createDeck checks fresh version before data-stage-new, 409 disc
   deleteMode = "clear-in-flight";
   await clickDiscard();
   assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, true, "editor closes on delete success without requiring data-stage-new");
+});
+
+test("the directory lists presentations by last edit", async t => {
+  installHostUiText();
+  const db = memoryPluginDatabase(PPT_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new PptStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "project");
+  t.mock.timers.enable({ apis: ["Date"] });
+  const first = store.create({ title: "Draft" });
+  t.mock.timers.tick(1);
+  const blank = store.create({});
+  t.mock.timers.tick(1);
+  store.update(first.id, { title: "Workshop outline" });
+
+  const id = pptManifest.plugin_uuid;
+  const action = pptManifest.actions!.find(item => item.capability_id === "ppt.directory.list")!;
+  const handlers = createPptActionHandlers(ownPartitionStores(run => run(store)));
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
+    plugins: [{
+      id, actions: [{ ...action, provider: { provider_id: id, kind: "plugin", title: pptManifest.name }, availability: { available: true } }],
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!
+        .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
+    }],
+  });
+  await runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(pptManifest)!, async () => {
+    assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 2 }), {
+      tools: { page: "directory", search: { key: "common.directory-list.search" } },
+      sections: [{ rows: [{ id: first.id, title: "Workshop outline", kind: "presentation" }, { id: blank.id, title: "未命名演示稿", kind: "presentation" }] }], more: 0,
+    });
+  }));
+});
+
+// W5-01-PPT-STORE-01: the unique declaration is the library in each partition (U2), and the narrow SQL port reads and writes through one store.
+test("W5-01-PPT-STORE-01: one PPT declaration and one SQL port under the partition's library", async t => {
+  assert.equal(pptManifest.databases?.partition, PPT_DATABASE);
+  const home = await mkdtemp(join(tmpdir(), "ppt-store-"));
+  const store = openPptStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const stores = ownPartitionStores<PptStore>(run => run(store));
+  const deck = await stores.write(current => current.create({ title: "Store port" }));
+  assert.equal(stores.read(current => current.get(deck.id)).title, "Store port");
+  assert.deepEqual(stores.read(current => current.list()).map(item => item.id), [deck.id]);
+});
+
+// W5-01-PPT-STORE-02: the production seam rolls back the deck and the receipt together when a copy or receive fails halfway.
+test("W5-01-PPT-STORE-02: a failed copy or receive leaves no half deck or receipt", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ppt-store-rollback-"));
+  const store = openPptStore(home, "a"), target = openPptStore(home, "b");
+  const db = new DatabaseSync(partitionLibraryFile(home, "a", PPT_PLUGIN_ID)), targetDb = new DatabaseSync(partitionLibraryFile(home, "b", PPT_PLUGIN_ID));
+  t.after(async () => { db.close(); targetDb.close(); store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
+  const source = store.create({ title: "Source" });
+  targetDb.exec("CREATE TRIGGER fail_copy BEFORE INSERT ON idempotency_records WHEN NEW.idempotency_key = 'copy-fail' BEGIN SELECT RAISE(ABORT, 'fixture copy failure'); END");
+  assert.throws(() => target.putRecord(store.exportRecord(source.id).record, "copy-fail"), /fixture copy failure/u);
+  assert.deepEqual(target.list(), []);
+  assert.equal(Number((targetDb.prepare("SELECT COUNT(*) AS n FROM idempotency_records").get() as { n: number }).n), 0);
+  db.exec("CREATE TRIGGER fail_receive BEFORE INSERT ON idempotency_records WHEN NEW.operation LIKE '%:receive' BEGIN SELECT RAISE(ABORT, 'fixture receive failure'); END");
+  assert.throws(() => store.receive("r1", "From workflow", [{ title: "Slide", bullets: ["point"], notes: "" }]), /fixture receive failure/u);
+  assert.deepEqual(store.list().map(item => item.id), [source.id]);
+  const receipts = db.prepare("SELECT COUNT(*) AS n FROM idempotency_records").get() as { n: number };
+  assert.equal(Number(receipts.n), 0);
+});
+
+// W5-01-PPT-STORE-03: the authority wait comes before the callback, so a refusal never enters the write.
+test("W5-01-PPT-STORE-03: a refused wait does not enter the write", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ppt-store-refused-"));
+  const store = openPptStore(home, "a");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const stores = ownPartitionStores<PptStore>(run => run(store));
+  let entered = false;
+  await assert.rejects(stores.write(() => { entered = true; return 0; }, { before: async () => { throw new Error("refused"); } }), /refused/u);
+  assert.equal(entered, false);
+  assert.deepEqual(store.list(), []);
+});
+
+// C14: PPT storage and personal-space sync keep full deck/slide titles, descriptions, notes, and >12 long bullets without cap rejection or truncation.
+test("C14: PPT store and sync replication preserve content past the former 80/2000/12/200 caps", async t => {
+  const root = await mkdtemp(join(tmpdir(), "ppt-c14-sync-"));
+  const homeA = join(root, "a"), homeB = join(root, "b");
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  ensureStorageSpace(homeA, space);
+  ensureStorageSpace(homeB, space);
+  const storeA = openPptSyncStore(homeA, "personal");
+  const storeB = openPptSyncStore(homeB, "personal");
+  t.after(async () => { storeA.close(); storeB.close(); await rm(root, { recursive: true, force: true }); });
+  const context: AggregateReplicaContext = {
+    spaceId: space.spaceId, authorize() {}, canUploadProject: () => true,
+    project: () => ({ title: "个人空间" }), hasArtifact: () => true,
+  };
+  const replicaA = storeA.replica(context), replicaB = storeB.replica(context);
+  const wide = (n: number) => "🟢".repeat(n);
+  const title = "标" + wide(120);
+  const description = "说" + wide(2500);
+  const slideTitle = "页" + wide(120);
+  const bullets = Array.from({ length: 16 }, (_, index) => `要${index + 1}` + wide(240));
+  const notes = "备" + wide(2500);
+  const created = storeA.create({ title });
+  const updated = storeA.update(created.id, { description, slides: [{ id: "s1", title: slideTitle, bullets, notes }] });
+  assert.equal(updated.title, title);
+  assert.equal(updated.description, description);
+  assert.equal(updated.slides[0]!.title, slideTitle);
+  assert.deepEqual(updated.slides[0]!.bullets, bullets);
+  assert.equal(updated.slides[0]!.notes, notes);
+  const mutation = replicaA.next();
+  assert.ok(mutation);
+  const event: SyncEvent = { ...mutation, revision: 1 };
+  replicaA.acknowledge(mutation.key, mutation.operationId, event.revision);
+  replicaB.receive(event);
+  assert.deepEqual(replicaB.conflicts(), []);
+  const synced = storeB.get(created.id);
+  assert.equal(synced.title, title);
+  assert.equal(synced.description, description);
+  assert.equal(synced.slides[0]!.title, slideTitle);
+  assert.deepEqual(synced.slides[0]!.bullets, bullets);
+  assert.equal(synced.slides[0]!.notes, notes);
+});
+
+// A 演示稿 has one kind name everywhere (repository-anti-corruption §9.5 #8).
+test("every PPT action names a 演示稿 by the one kind it is read, searched and placed by", () => {
+  const named = new Set((pptManifest.actions ?? []).flatMap(definition => [
+    ...(definition.action.subject_kinds ?? []),
+    ...((definition.action as { search_source?: { kinds: Array<{ kind: string }> } }).search_source?.kinds ?? []).map(entry => entry.kind),
+  ]));
+  named.delete(ARTIFACT_SUBJECT_KIND);
+  assert.deepEqual([...named], [PPT_SUBJECT_KIND]);
 });

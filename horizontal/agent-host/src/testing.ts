@@ -82,3 +82,4 @@ export { isProtectedWorkspacePath } from "./adapters/prologue-common.js";
 export { asChosen, materialOpening, nextRound, pickedSince } from "./rounds/going-on.js";
 export { fileChange, lookProblem, refuteProblem } from "./checks/second-look.js";
 export { lookerFor } from "./second-look-round.js";
+export { roundDirectory } from "./rounds/catalogue.js";

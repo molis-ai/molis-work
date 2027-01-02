@@ -11,7 +11,7 @@ import test, { mock, type TestContext } from "node:test";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { judgeWith } from "./fixtures/judgment-provider.js";
+import { judgeWith, NO_JUDGE } from "./fixtures/judgment-provider.js";
 
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
 const provider = judgeWith(() => ({ choice: "save" }));
@@ -247,4 +247,48 @@ test("untitled scores retain their default endpoints and distinguish person-auth
   store.update(score.id, { name: "未命名评分", criteria: ["low", { endpoint: "high" }] });
   assert.deepEqual(store.get(score.id).criteria, ["low", { endpoint: "high" }]);
   assert.equal(store.get(score.id).name, "未命名评分");
+});
+
+test("Choice returns only the selected precise recommendation and original history survives store reopening", async () => {
+  const reference = { capability_id: "unknown.notes.save", provider_id: "original-provider" };
+  const home = await mkdtemp(join(tmpdir(), "agent-references-"));
+  let choice: string | null = "save";
+  const choiceProvider = judgeWith(() => ({ choice }));
+  const open = () => createFunctionsService({ home, provider: choiceProvider });
+  let service = open();
+  try {
+    const draft = service.create({ primitive: "choice" });
+    service.update(draft.id, { use_id: "agent.mcp", instructions: "Choose", criteria, action_map: { save: reference } });
+    await service.preview(draft.id, "Example");
+    const published = service.get(draft.id);
+    assert.deepEqual((await service.invoke(published.function_key, "Save")).recommended_actions, [reference]);
+    choice = "skip";
+    assert.deepEqual((await service.invoke(published.function_key, "Skip")).recommended_actions, []);
+    choice = null;
+    const uncertain = await service.invoke(published.function_key, "Unclear");
+    assert.equal(uncertain.status, "needs_review"); assert.deepEqual(uncertain.recommended_actions, []);
+    const history = service.listJudgments();
+    assert.equal(history.length, 3); assert.deepEqual(history[2]?.recommended_actions, [reference]);
+    service.close(); service = open();
+    assert.deepEqual(service.get(draft.id), published); assert.deepEqual(service.listJudgments(), history);
+  } finally { service.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("Agent maps retain unavailable identities, reject incomplete references, and prune only removed output keys or an explicit purpose change", async () => {
+  const reference = { capability_id: "unknown.notes.save", provider_id: "original-provider" };
+  const home = await mkdtemp(join(tmpdir(), "agent-map-draft-"));
+  const service = createFunctionsService({ home, provider: NO_JUDGE });
+  try {
+    const draft = service.create({ primitive: "choice" });
+    service.update(draft.id, { use_id: "agent.mcp", criteria, action_map: { save: reference } });
+    assert.deepEqual(service.update(draft.id, { name: "Changed title" }).action_map, { save: reference });
+    for (const bad of [{ capability_id: reference.capability_id }, { ...reference, capability_id: "" }, { ...reference, provider_id: "bad provider" }]) {
+      assert.throws(() => service.update(draft.id, { action_map: { save: bad } as never }), { code: "functions.invalid" });
+    }
+    assert.deepEqual(service.get(draft.id).action_map, { save: reference });
+    const replaced = service.update(draft.id, { criteria: [{ key: "read", description: "Read" }, criteria[1]!] });
+    assert.deepEqual(replaced.action_map, {});
+    service.update(draft.id, { criteria, action_map: { save: reference } });
+    assert.deepEqual(service.update(draft.id, { use_id: null }).action_map, {});
+  } finally { service.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { listedIconNames, renderIconSprite, renderMenuItem } from "@molis-ai/molis-work-design-system";
+import { ICON_LIBRARY, renderIconSprite, renderMenuItem } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
 import "@molis-ai/molis-work-app-workbench/board";
@@ -83,7 +83,7 @@ test("UIC-04: a menu item's description line sits under its name; an unavailable
 
 test("UIC-04: the microphone is in the icon set, the sprite and the board at 16 and 20px", () => {
   assert.ok((PLUGIN_ICON_NAMES as readonly string[]).includes("mic"));
-  assert.ok(listedIconNames().includes("mic"));
+  assert.ok(ICON_LIBRARY.flatMap(group => group.icons).includes("mic"));
   assert.match(renderIconSprite(), /<symbol id="icon-mic" viewBox="0 0 24 24">/);
   const mic = sectionOf(board(), "mic");
   assert.match(mic, /--mic-size: 16px/);

@@ -21,8 +21,8 @@ export type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 export type { WebSettingsSection } from "@molis-ai/molis-work-app-workbench/testing";
 export { GOAL_TREE_STATUS_ORDER, sortGoalTreeItems } from "@molis-ai/molis-work-plugin-goals";
 export {
-  activeOutgoingDependsOn, goalWorkSatisfied, displayedPassedCriterionIds, isBlockedWorkStatus,
-  firstBlockedDescendant, unsatisfiedOutgoingDependencies, goalTreeReferenceLabel, goalTreeReferenceLabels,
+  activeOutgoingDependsOn, goalWorkSatisfied, isBlockedWorkStatus,
+  unsatisfiedOutgoingDependencies,
 } from "@molis-ai/molis-work-plugin-goals";
 export type { GoalDocumentCollection } from "@molis-ai/molis-work-plugin-goals";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";

@@ -130,8 +130,15 @@ test("APR-19 project rules share original history, live permissions and atomic p
     const next = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person" };
     const stable = await snapshot();
     const asPlugin = await projectPluginCaller(host, ref, configurer, caller.permissions, { user_action: caller.user_action });
-    // Invalid scope is refused with no write (empty reason is allowed per User 12-06 / Decision 70).
+    // Invalid scope and non-boolean requires_person are refused with no write (empty reason is allowed per User 12-06 / Decision 70).
     await assert.rejects(page.change({ ...next, scope: { kind: "unknown" } }), { code: "actions.input_invalid" });
+    await assert.rejects(page.change({ ...next, requires_person: "false" }), { code: "actions.input_invalid" });
+    const missingToken = await fetch(`${served.origin}/api/settings/authorizations/project-rules?project=${encodeURIComponent(project.project_id)}`, {
+      method: "POST", headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID() },
+      body: JSON.stringify(next),
+    });
+    assert.equal(missingToken.status, 403);
+    assert.deepEqual(await page.read(), first);
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const claimed = audience === "plugin" ? asPlugin : { ...caller, audience };
       for (const [definition, payload] of [[goalsActions.relationAdd, { from_goal_id: "child", to_goal_id: "parent", type: "extends", reason: "Denied", idempotency_key: "denied" }],
@@ -159,13 +166,20 @@ test("APR-19 project rules share original history, live permissions and atomic p
     const repeated = await page.change(next);
     assert.equal(repeated.project_default_requires_person, true);
     assert.deepEqual(await page.read(), repeated);
+    // User 2026-12-06: omitting reason saves with empty reason and stamps empty change_reason on the replaced rule.
+    const { reason: _omitted, ...unexplained } = { ...next, requires_person: true, expected_revision: repeated.revision };
+    const plain = await page.change(unexplained);
+    assert.equal(plain.rules[0]?.requires_person, true);
+    assert.equal(plain.rules[0]?.reason, "");
+    assert.equal(plain.rules.find(rule => rule.id === repeated.rules[0]?.id)?.state, "replaced");
+    assert.equal(plain.rules.find(rule => rule.id === repeated.rules[0]?.id)?.change_reason, "");
     assert.equal((await actions.invoke(goalsActions.policyResolve, { goal_id: "parent" })).policy.human_approval, true);
     denied.add(projectApprovalRuleActions.change.capability_id);
     await assert.rejects(page.change(next), { code: "actions.plugin_disabled" });
     await served.close(); await host.close();
     const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...f.fixtures });
     const restartedWeb = await serveTestHost(t, { home: f.home, host: restarted });
-    try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), repeated); }
+    try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), plain); }
     finally { await restartedWeb.close(); await restarted.close(); }
   } finally { await served.close(); await f.close(); }
 });

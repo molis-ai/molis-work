@@ -151,7 +151,6 @@ export const workflowPublication = definePublishedKind<PublishedDefinition>({
 });
 
 export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(workflowsActions), ...workflowPublication.actions];
-export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 /** What a nested call carries of the running one: its stop signal, its checks before an effect and its final authority check. */
 export function controlOf(caller: ActionExecutionContext): PluginExecutionControl {

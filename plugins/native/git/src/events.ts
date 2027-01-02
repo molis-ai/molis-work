@@ -2,7 +2,6 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginEventType } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { GitOperationResult, GitResultOutcome } from "./action-definitions.js";
-import { gitErrors } from "./errors.js";
 
 export type { GitOperationResult, GitResultOutcome };
 
@@ -84,27 +83,3 @@ function requireEventText(value: unknown, field: string): string {
  */
 export const GIT_RESULT_TYPE = "git.result.v1";
 export const GIT_RESULT_SCHEMA_VERSION = 1;
-
-const GIT_RESULT_OUTCOMES: readonly GitResultOutcome[] = ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"];
-
-function requiredResultText(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) throw gitErrors.invalid(`Invalid Git result field: ${field}`, { key: "common.error.invalid" });
-  return value.trim();
-}
-
-export function parseGitResult(content: unknown): GitOperationResult {
-  if (!isRecord(content)) throw gitErrors.invalid("Git result is not an object", { key: "common.error.invalid" });
-  const outcome = content.outcome;
-  if (typeof outcome !== "string" || !GIT_RESULT_OUTCOMES.includes(outcome as GitResultOutcome)) throw gitErrors.invalid("Invalid Git result outcome", { key: "common.error.invalid" });
-  return {
-    workspace_id: requiredResultText(content.workspace_id, "workspace_id", 512),
-    operation_id: requiredResultText(content.operation_id, "operation_id", 512),
-    outcome: outcome as GitResultOutcome,
-    summary: requiredResultText(content.summary, "summary", 512),
-  };
-}
-
-/** Whether this outcome leaves the working tree possibly changed; `reconcile` and `conflict` count: both mean something may have landed. */
-export function mayHaveChangedFiles(outcome: GitResultOutcome): boolean {
-  return outcome === "succeeded" || outcome === "reconcile" || outcome === "conflict";
-}

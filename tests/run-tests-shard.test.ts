@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { pickShard, planShards as rawPlanShards, readTable, readWeights } from "../scripts/run-tests/shard.mjs";
+import { planShards as rawPlanShards, readTable, readWeights } from "../scripts/run-tests/shard.mjs";
 
 const planShards = rawPlanShards as <T>(
   items: readonly T[],
@@ -22,7 +22,7 @@ const planShards = rawPlanShards as <T>(
 const root = path.resolve(import.meta.dirname, "..");
 const files = Array.from({ length: 40 }, (_, index) => `tests/f-${String(index).padStart(2, "0")}.test.ts`);
 const weights: Record<string, number> = Object.fromEntries(files.map((file, index) => [file, index < 4 ? 200 - index * 10 : 5 + (index % 7)]));
-const deal = (list: string[], count: number, table: Record<string, number>): string[][] => Array.from({ length: count }, (_, index) => pickShard(list, { index, count }, table));
+const deal = (list: string[], count: number, table: Record<string, number>): string[][] => planShards(list, { count }, table).shards;
 const load = (part: string[], table: Record<string, number>) => part.reduce((sum, file) => sum + (table[file] ?? 0), 0);
 
 test("every file belongs to exactly one shard, however many shards and whatever the order of the list", () => {
@@ -35,7 +35,7 @@ test("every file belongs to exactly one shard, however many shards and whatever 
 });
 
 test("a shard keeps the order the list gave its files in", () => {
-  const part = pickShard(files, { index: 1, count: 3 }, weights);
+  const part = planShards(files, { count: 3 }, weights).shards[1]!;
   assert.deepEqual(part, files.filter((file) => part.includes(file)));
 });
 
@@ -63,7 +63,7 @@ test("files the table does not know, and a table that is missing, still cover th
 
 test("items are picked by the file they name", () => {
   const entries = files.map((file) => ({ file, browser: false }));
-  const parts = [0, 1].map((index) => pickShard(entries, { index, count: 2 }, weights, (entry: { file: string }) => entry.file).map((entry: { file: string }) => entry.file));
+  const parts = planShards(entries, { count: 2 }, weights, (entry: { file: string }) => entry.file).shards.map((shard) => shard.map((entry: { file: string }) => entry.file));
   assert.deepEqual(parts, deal(files, 2, weights));
 });
 
@@ -99,7 +99,7 @@ test("CIP-07 browser capacity prevents equal-total shards with very unequal comp
   const browsers = new Set([0, 1, 3, 4, 5, 6, 7, 11, 15]);
   const entries = durations.map((_, i) => ({ file: String(i), browser: browsers.has(i) }));
   const weights = Object.fromEntries(entries.map((e, i) => [e.file, durations[i]!]));
-  const old = Array.from({ length: 4 }, (_, index) => pickShard(entries, { index, count: 4 }, weights, (e: { file: string }) => e.file));
+  const old = planShards(entries, { count: 4 }, weights, (e: { file: string }) => e.file).shards;
   const plan = planShards(entries, { count: 4, jobs: 2, browserJobs: 1 }, weights, (e: { file: string }) => e.file, (e: { browser: boolean }) => e.browser);
   // Independent lower bounds from the two-worker total and the serial browser queue.
   const bound = (part: typeof entries) => Math.max(part.reduce((s, e) => s + weights[e.file]!, 0) / 2, part.filter(e => e.browser).reduce((s, e) => s + weights[e.file]!, 0), ...part.map(e => weights[e.file]!));

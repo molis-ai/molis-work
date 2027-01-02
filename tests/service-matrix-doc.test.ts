@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
-import { openTestHome } from "./fixtures/test-home.js";
+import "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 
 /**
  * The service matrix (docs/platform/service-matrix.md, batch 61 item 1) is a projection of the service directory:
@@ -11,9 +13,8 @@ import { openTestHome } from "./fixtures/test-home.js";
  */
 const USE_COLUMNS = ["source_pull", "document_import", "assistant_read", "web_search"] as const;
 
-test("ASC-38 ASC-54 BL-917: the service matrix lists every directory service with its declared uses and categories", { timeout: 60_000 }, async t => {
-  const fixture = await openTestHome(t);
-  const directory = await homeConnectorDirectory(fixture.home);
+test("ASC-38 ASC-54 BL-917: the service matrix lists every directory service with its declared uses and categories", async () => {
+  const directory = runWithLocale("en", () => connectorDirectory(builtinIntegrationDeclarations()));
   const doc = await readFile(new URL("../docs/platform/service-matrix.md", import.meta.url), "utf8");
   const rows = new Map<string, string[]>();
   for (const line of doc.split("\n")) {

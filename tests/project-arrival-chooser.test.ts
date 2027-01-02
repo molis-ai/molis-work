@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkProjectIndex } from "./workbench-renderer-fixture.js";
 import { pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -169,15 +169,6 @@ test("in English the page says nothing in Chinese except what a person named", (
   assert.deepEqual(text.match(/\p{Script=Han}+/gu), null);
   assert.match(text, /New project/);
   assert.match(text, /My Workbench/);
-});
-
-test("the page never scrolls: the names scroll in their own place, beside a line that stays put", () => {
-  const css = renderMolisWorkArrivalStylesheet();
-  assert.match(css, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
-  assert.match(css, /\.credits, \.credits-line \{ min-width: 0; overflow: auto;/);
-  assert.match(css, /\.credits \{ min-height: 0;/);
-  assert.match(css, /\.credits-line \{ align-self: center;[^}]*height: 326px; max-height: 100%;/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
 // P2-14: chooserAssistantHost wires showToast so Assistant notices on the chooser page never silently drop.

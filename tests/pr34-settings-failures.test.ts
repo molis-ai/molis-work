@@ -111,11 +111,7 @@ const { installRenderers } = await import("../apps/workbench/src/browser/mainlin
 installRenderers({
   escapeHtml: sdkUi.escapeHtml,
   icon: sdkUi.icon,
-  renderAlert: sdkUi.renderAlert,
-  renderBadge: sdkUi.renderBadge,
   renderButton: sdkUi.renderButton,
-  renderPopover: sdkUi.renderPopover,
-  renderStatusMark: sdkUi.renderStatusMark,
   t: sdkUi.t,
 });
 const { createSurroundings } = await import("../apps/workbench/src/browser/assistant/surroundings.js");

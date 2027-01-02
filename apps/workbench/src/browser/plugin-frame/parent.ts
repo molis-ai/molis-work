@@ -31,7 +31,7 @@ import {
   bindFrameDocument, claimShellRefresh, codePageFiles, createPluginFrame, frameAssistantContext,
   frameUi, handleSurfaceBridgeMessage, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,
   pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayFrameEvents,
-  sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
+  saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
 } from "./parent-shell.js";
 import { intakeReceipts, type FrameStoragePeer } from "./intake-receipts.js";
 import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
@@ -43,8 +43,6 @@ import { frameTerminal } from "./terminal.js";
 import { pageTransfer } from "./transfer.js";
 import type { FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { collapsePage, pageOpenRecords, pageRefreshTransport, pageTaskFloat, readFrameData, replyPageData, type TaskFrame, type TaskFrameContext } from "./view.js";
-
-export { frameUi, navigate, sanitizeFrameToastOptions };
 
 const storagePeers = new Map<string, Set<FrameStoragePeer>>();
 

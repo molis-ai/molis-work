@@ -63,10 +63,10 @@ test("host-08 / 2c-5: a registration keeps only its Manifest and factory; everyt
   assert.match(problems(feed("  order: 5,", '  order: 5, manifest: feedManifest,')), /has workbench key "manifest"/);
 });
 
-test("W5-02-REG-02: the Host and shell cannot regain a second registry", () => {
+test("W5-02-REG-02 RAC-566: the Host and shell cannot regain a second registry", () => {
   for (const file of ["apps/workbench/src/builtin-plugins.ts", "apps/local-host/src/plugin-registry.generated.ts"]) {
     assert.equal(readReal(file), null);
-    for (const text of ["", "export const entries = [];"]) {
+    for (const text of ["", "export const entries = [];", "export { registration } from './foreign.js';"]) {
       assert.ok(problems({ [file]: text }).includes(file + " is a retired plugin registry"));
     }
   }
@@ -80,11 +80,12 @@ test("W5-02-REG-02: the package check names the package whose declaration and fi
   assert.match(problems({ "plugins/native/stray/src/registration.ts": "export const registration = {};\n" }), /plugins\/native\/stray\/src\/registration\.ts belongs to no package in scripts\/workspace-packages\.mjs/);
 });
 
-test("W5-02-REG-02: the package check refuses keys the contract does not have, in the registration and in the workbench entry", () => {
+test("W5-02-REG-02 W5-02-REG-03: the package check refuses keys the contract does not have, in the registration and in the workbench entry", () => {
   assert.match(problems(feed("  manifest: feedManifest,", "  extra: true,\n  manifest: feedManifest,")), /has key "extra", which PluginRegistration does not declare/);
   assert.match(problems(feed("  order: 5,", "  order: 5,\n  placement: \"stage\",")), /has workbench key "placement", which PluginWorkbenchRegistration does not declare/);
   assert.match(problems(feed("  manifest: feedManifest,", "  ...{},\n  manifest: feedManifest,")), /has a member that is not a plain property \(\.\.\.\{\}\)/);
   assert.match(problems(feed("  manifest: feedManifest,", "  manifest: feedManifest,\n  manifest: feedManifest,")), /repeats key "manifest"/);
+  assert.match(problems(feed("export const workbench", "const workbench")), /must export one `workbench`/);
   assert.match(problems(feed("export const workbench: PluginWorkbenchRegistration = {", "export const workbench: PluginWorkbenchRegistration = WORKBENCH;\nconst WORKBENCH: PluginWorkbenchRegistration = {")), /must give `workbench` an object literal/);
   assert.match(problems(feed("export const registration: PluginRegistration =", "export let registration: PluginRegistration =")), /must declare `registration` with const/);
   assert.match(problems(feed("export const registration: PluginRegistration = {", "export const registration: PluginRegistration = REGISTRATION;\nconst REGISTRATION: PluginRegistration = {")), /must give `registration` an object literal/);

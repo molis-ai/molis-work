@@ -111,7 +111,7 @@ export interface RoundCheckDeps {
 
 const MARK = "check_run";
 /** The Host's own name for a run of a check, from the input it gave the command: the model has no way to give a command an input. */
-export function checkRunOf(stdin: unknown): string | undefined {
+function checkRunOf(stdin: unknown): string | undefined {
   if (typeof stdin !== "string") return undefined;
   const facts = parseJson<unknown>(stdin.slice(stdin.indexOf("\0") + 1), undefined), mine = isRecord(facts) ? facts.molis : undefined;
   return isRecord(mine) && typeof mine[MARK] === "string" ? mine[MARK] : undefined;

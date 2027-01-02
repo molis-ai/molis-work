@@ -9,7 +9,7 @@ import {
   requestedUnitsForCostMicro,
 } from './pricing.mjs';
 
-export const RECEIPT_TERMINAL_STATUSES = Object.freeze([
+const RECEIPT_TERMINAL_STATUSES = Object.freeze([
   'succeeded',
   'cancelled',
   'insufficient_credits',
@@ -18,7 +18,7 @@ export const RECEIPT_TERMINAL_STATUSES = Object.freeze([
   'settle_failed',
 ]);
 
-export class ReceiptValidationError extends Error {
+class ReceiptValidationError extends Error {
   constructor(field, message) {
     super(message);
     this.name = 'ReceiptValidationError';

@@ -9,7 +9,8 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { PluginDefinition, PluginDueContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalActionGatewayClient, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, molisWorkHostProjectReference, runningPartitionPlatformServices, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
-import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS } from "./fixtures/feed-permissions.js";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost } from "./fixtures/test-home.js";

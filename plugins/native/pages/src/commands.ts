@@ -3,7 +3,7 @@ import { spanRoots } from "./reorder.js";
 import { pagesSchema } from "./schema.js";
 import { Node, ResolvedPos } from "prosemirror-model";
 import { safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesTone } from "./schema-attrs.js";
-import { blockPos, spanIsGroup } from "./commands-selection.js";
+import { spanIsGroup } from "./commands-selection.js";
 
 // Inline marks, comments, links, and block appearance.
 
@@ -233,23 +233,6 @@ export function setRowsTone(
   return tr;
 }
 
-/** Paint a whole top-level block, the way the block menu's colour entry does. */
-export function setBlockTone(index: number, kind: "font_color" | "highlight", tone: string): Command {
-  return (state, dispatch) => {
-    const doc = state.doc;
-    if (index < 0 || index >= doc.childCount) return false;
-    if (!dispatch) return true;
-    const from = blockPos(doc, index);
-    const to = from + doc.child(index).nodeSize;
-    const mark = pagesSchema.marks[kind];
-    const safe = safePagesTone(tone);
-    const tr = state.tr.removeMark(from, to, mark);
-    if (safe) tr.addMark(from, to, mark.create({ tone: safe }));
-    dispatch(tr);
-    return true;
-  };
-}
-
 /** Restyle one callout. Leaving `icon` unset keeps it automatic, so it follows the tone. */
 export function setCalloutStyle(pos: number, patch: { tone?: string; icon?: string }): Command {
   return (state, dispatch) => {
@@ -295,7 +278,7 @@ export function setLink(from: number, to: number, href: string): Command {
 
 // The Pages command entry point. Keep callers independent of the internal command families.
 
-export { blockMenuKey, blockMenuShortcut, blockMenuTarget, blockPos, blockSpanFromRange, blockSpanFromSelection, blockSpanStep, blockSpanToRow, continueBeforeStart, continuePastEnd, dismissedMenuRange, docStart, focusBelowContent, handleAnchor, hoverMenuIndex, hoverPosAfter, insertCodeIndent, leaveCodeDown, leaveCodeUp, leaveEmptyCodeLine, markdownBlock, markdownLink, markdownTask, markdownWrapMark, menuKey, popEscape, removeCodeIndent, selectBlockThenAll, selectEnclosingBlock, selectNeighborAtom, slashSession, spanIsGroup, topBlockRange, tripleClickSelection } from "./commands-selection.js";
+export { blockMenuKey, blockMenuShortcut, blockMenuTarget, blockPos, blockSpanFromRange, blockSpanFromSelection, blockSpanStep, blockSpanToRow, continueBeforeStart, continuePastEnd, dismissedMenuRange, docStart, focusBelowContent, handleAnchor, hoverMenuIndex, hoverPosAfter, insertCodeIndent, leaveCodeDown, leaveCodeUp, leaveEmptyCodeLine, markdownBlock, markdownLink, markdownTask, markdownWrapMark, menuKey, popEscape, removeCodeIndent, selectBlockThenAll, selectEnclosingBlock, selectNeighborAtom, slashSession, spanIsGroup, tripleClickSelection } from "./commands-selection.js";
 export type { SlashSession } from "./commands-selection.js";
-export { applyHeading, applySlash, applyTurn, collapseSelectedBlock, commitGap, copyDragSpan, deleteBlock, deleteRow, deleteSelectedBlock, deleteSpan, duplicateBlock, duplicateEnclosingRow, duplicateRow, duplicateSpan, hardBreakAtSpanEnd, headingLevelAt, insertAfterSelectedBlock, insertAfterSpan, insertHardBreak, insertImage, insertSlashBelow, moveBlock, moveRow, moveSelectedBlock, moveSpan, replaceEnclosingRow, replaceSelectedBlock, replaceSpan, replaceSpanWithNodes, setBookmarkTitle, setImageCaption, setImageWidth, turnBlockInto, turnGroup, turnRowInto, turnSpanInto } from "./commands-blocks.js";
+export { applyHeading, applySlash, collapseSelectedBlock, commitGap, copyDragSpan, deleteBlock, deleteRow, deleteSelectedBlock, deleteSpan, duplicateBlock, duplicateEnclosingRow, duplicateRow, duplicateSpan, hardBreakAtSpanEnd, headingLevelAt, insertAfterSelectedBlock, insertAfterSpan, insertHardBreak, insertImage, insertSlashBelow, moveSelectedBlock, moveSpan, replaceEnclosingRow, replaceSelectedBlock, replaceSpan, replaceSpanWithNodes, setBookmarkTitle, setImageCaption, setImageWidth, turnGroup, turnRowInto, turnSpanInto } from "./commands-blocks.js";
 export { activeList, addColumn, applyList, applyListSelection, collapseEmptyColumn, columnEdgeTarget, enterHeading, enterInToggle, exitWrappedBlock, flipTaskAt, headingIndexAt, indentItemGroup, indentListItem, indentUnderPrevious, listKindAt, moveColumnEdge, nudgeColumnShare, outdentFromContainer, outdentItemGroup, outdentListItem, revealHeading, setToggleOpen, splitTaskItem, toggleTaskChecked, toggleTaskGroup, unwrapAtStart, unwrapColumns } from "./commands-containers.js";

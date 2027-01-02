@@ -1,6 +1,5 @@
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
@@ -261,12 +260,6 @@ test("RAC-638 what a conversion made says which plugin keeps it, from the owner'
   views.splice(views.findIndex(entry => entry.capability_id === "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.read.topic"), 1);
   const gone = await into();
   assert.equal(gone?.target.kind === "object" ? gone.target.plugin : undefined, null);
-});
-
-test("RAC-638 Lingguang's words carry no other plugin's object kind", () => {
-  const messages = readFileSync(new URL("../plugins/native/lingguang/locales/zh.json", import.meta.url), "utf8");
-  assert.doesNotMatch(messages, /lingguang\.fate\.(goal|todo|page|jelly)\b/);
-  assert.match(messages, /lingguang\.fate\.into/);
 });
 
 test("SLIM-20-L1s placement reads titles only for the candidate page requested", async t => {

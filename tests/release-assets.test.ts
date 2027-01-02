@@ -3,16 +3,33 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { releaseAssetPaths, copyReleaseEntries, declaredReleaseFileEntries, runtimeDependencyReleaseEntries, computeSourceContentDigest } from "@molis-ai/molis-work-service-installer/testing";
 
-test("release file errors retain the code from their source even when a package name imitates an error", async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), "molis-release-codes-"));
-  try {
-    await writeFile(path.join(directory, "package.json"), JSON.stringify({ name: "Missing release asset", files: ["../outside"] }));
-    await assert.rejects(runtimeDependencyReleaseEntries(directory), { code: "installer.source.invalid" });
-    await writeFile(path.join(directory, "package.json"), JSON.stringify({ name: "Unsupported release files", files: ["missing.js"] }));
-    await assert.rejects(runtimeDependencyReleaseEntries(directory), { code: "installer.source.asset_missing" });
-  } finally { await rm(directory, { recursive: true, force: true }); }
+test("release file errors retain the code from their source even when a package name imitates an error", async t => {
+  const dependency = async (metadata: Record<string, unknown>): Promise<string> => {
+    const directory = await mkdtemp(path.join(tmpdir(), "molis-release-codes-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    await mkdir(path.join(directory, "dist"));
+    await writeFile(path.join(directory, "dist", "index.js"), "export {};\n");
+    await writeFile(path.join(directory, "package.json"), JSON.stringify(metadata));
+    return directory;
+  };
+  const refusedWith = (code: string, message: RegExp) => (error: unknown) =>
+    error instanceof ActionError && error.code === code && message.test(error.message);
+
+  // Merged from tests/package-release-files.test.ts: valid declared entries, missing asset, glob entry, missing files field, and misleading names.
+  assert.deepEqual(await runtimeDependencyReleaseEntries(await dependency({ name: "fixture-dep", files: ["dist"] })), ["dist", "package.json"]);
+  await assert.rejects(runtimeDependencyReleaseEntries(await dependency({ name: "fixture-dep", files: ["dist", "methods"] })),
+    refusedWith("installer.source.asset_missing", /methods/));
+  await assert.rejects(runtimeDependencyReleaseEntries(await dependency({ name: "fixture-dep", files: ["dist/**"] })),
+    refusedWith("installer.source.invalid", /dist\/\*\*/));
+  await assert.rejects(runtimeDependencyReleaseEntries(await dependency({ name: "Missing release asset", files: ["../outside"] })),
+    refusedWith("installer.source.invalid", /Missing release asset/));
+  await assert.rejects(runtimeDependencyReleaseEntries(await dependency({ name: "Missing release asset in a name" })),
+    refusedWith("installer.source.invalid", /Missing release asset in a name/));
+  await assert.rejects(runtimeDependencyReleaseEntries(await dependency({ name: "Unsupported release files", files: ["missing.js"] })),
+    refusedWith("installer.source.asset_missing", /missing\.js/));
 });
 
 test("Home and npm keep SDK runtime and provenance, excluding source archives from copies and fingerprints", async () => {

@@ -90,7 +90,7 @@ export function notifyWaitingListeners(state: ReviewQueueState, request: AgentRe
   }
 }
 
-export function stopWaitingReview(state: ReviewQueueState, reviewId: string): void {
+function stopWaitingReview(state: ReviewQueueState, reviewId: string): void {
   const request = state.rows.get(reviewId)?.request, place = request && waitingPlace(request), waiting = place && state.waiting.get(place);
   if (!waiting || !waiting.delete(reviewId) || waiting.size) return;
   state.waiting.delete(place);

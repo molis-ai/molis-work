@@ -4,11 +4,11 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { defineErrorCodes, errorCode } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { StorageSpace, SpaceAssetRef } from '@molis-ai/molis-work-contracts/platform/storage';
+import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 import { openSqliteConnection, type SqliteDatabase } from './sqlite-connection.js';
 import { sqliteTableExists } from '@molis-ai/molis-work-plugin-sdk';
 
-export type { StorageSpace, SpaceAssetRef };
+export type { StorageSpace };
 const FILE = 'storage-space.json';
 // Apply the same descriptor read budget before publishing the file.
 const SPACE_METADATA_BYTES = 4096;
@@ -101,12 +101,6 @@ export function bindDatabaseSpace(db:SpaceDatabase,space:StorageSpace):void {
   db.prepare('INSERT INTO molis_storage_space VALUES (1,?,?) ON CONFLICT(singleton) DO NOTHING').run(space.spaceId,descriptor);
   const row=db.prepare('SELECT descriptor FROM molis_storage_space WHERE singleton=1').get() as {descriptor:string};
   if(row.descriptor!==descriptor)throw new Error('SPACE_OWNERSHIP_MISMATCH');
-}
-
-export function spaceAssetRef(space:StorageSpace,owner:string,assetId:string,projectId?:string):SpaceAssetRef {
-  validate(space);
-  if(!owner || !assetId)throw new Error('ASSET_ID_REQUIRED');
-  return {spaceId:space.spaceId,owner,assetId,...(projectId?{projectId}:{})};
 }
 
 interface CatalogReader {prepare(sql:string):{get():unknown}}

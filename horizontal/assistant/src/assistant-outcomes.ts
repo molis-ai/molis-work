@@ -371,7 +371,7 @@ export class AssistantOutcomes {
 }
 
 /** A directly executed command's declared entry stays usable even when the model omits it from its answer. */
-export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard">, work: StoredWork, view: ActionView, output: unknown, now: Date, run_id?: string): void {
+function recordAssistantResultCard(store: Pick<AssistantStore, "addCard">, work: StoredWork, view: ActionView, output: unknown, now: Date, run_id?: string): void {
   const presentation = presentActionResult(view.action.result_view, output, workPartition(work));
   if (view.operation !== "command" || !presentation?.link) return;
   const at = now.toISOString();

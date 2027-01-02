@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { syncDocumentFiles } from "@molis-ai/molis-work-app-local-host/testing";
-import { createShelfSyncContent, hashBytes, openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { createShelfSyncContent, openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument } from "@molis-ai/molis-work-storage";
-import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
+import { hashBytes, openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 import { shelfTestAi } from "./shelf-test-ai.js";
 
 const spaceId = "personal:alice", authorize = () => {};

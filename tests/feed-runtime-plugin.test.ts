@@ -1,7 +1,8 @@
 import { sourceRegistry } from "./fixtures/source-pull.js";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { scriptAnysearchNetwork, scriptRssNetwork } from "./fixtures/source-network.js";
 import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";

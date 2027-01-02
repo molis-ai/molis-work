@@ -1,6 +1,5 @@
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalEventAcknowledgementReference, GoalEventConfigurationPayload, GoalEventHeading, GoalEventSystemPayload, GoalEventUnmetReason, GoalWorkEventRecord, GoalEventTimelineItem, GoalEventTimelinePage, GoalHistoryLane, BoardSnapshot } from "./contract/goals.js";
-import type { GoalDocumentHistoryQuery } from "./action-schema.js";
 import { goalRelationLabel, type GoalsDecisionEvent } from "./view-models.js";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
@@ -268,27 +267,6 @@ export function mergeGoalHistoryItems(input: {
     items.push(item);
   }
   return items.sort(compareHistoryItems);
-}
-
-export function pageHistoryItems(
-  items: readonly GoalHistoryIndexItem[],
-  query: GoalDocumentHistoryQuery,
-  observedEventCursor: number,
-  defaultLimit = 40,
-): GoalHistoryTimelinePage {
-  const limit = query.limit ?? defaultLimit;
-  const bounded = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : defaultLimit;
-  let start = 0;
-  if (query.before_cursor) {
-    const index = items.findIndex((item) => item.item_id === query.before_cursor);
-    start = index >= 0 ? index + 1 : items.length;
-  }
-  const page = items.slice(start, start + bounded);
-  return {
-    items: page,
-    next_cursor: start + page.length < items.length ? page[page.length - 1]?.item_id ?? null : null,
-    observed_event_cursor: observedEventCursor,
-  };
 }
 
 export function compareHistoryItems(left: GoalHistoryIndexItem, right: GoalHistoryIndexItem): number {

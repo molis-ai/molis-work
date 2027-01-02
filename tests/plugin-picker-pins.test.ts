@@ -105,7 +105,10 @@ test("Ruling A5: an installed external plugin opens beside and carries the exact
   assert.match(own.entry, new RegExp(`data-work-surface-open="${testPluginUuid("app-notes")}"`));
   assert.match(own.beside, new RegExp(`data-rail-beside="${testPluginUuid("app-notes")}"`));
   assert.match(own.toggle, new RegExp(`data-plugin-toggle="${testPluginUuid("app-notes")}"[^>]*data-state="added"`));
+  assert.doesNotMatch(html, new RegExp(`data-directory-open="${testPluginUuid("app-notes")}"`), "a stage-only external plugin has no directory panel to open");
   assert.deepEqual([...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]), [testPluginUuid("app-notes")]);
+  assert.doesNotMatch(renderPluginRail(primitives, [], [installed("app-notes", "笔记")]), new RegExp(`data-work-surface-open="${testPluginUuid("app-notes")}"`), "an installation outside the project is not listed as openable");
+  assert.doesNotMatch(renderPluginRail(primitives, [], []), new RegExp(`data-work-surface-open="${testPluginUuid("app-notes")}"`), "nothing installed, nothing listed");
 });
 
 test("names and glyphs come out escaped", () => {

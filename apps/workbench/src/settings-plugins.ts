@@ -3,7 +3,6 @@ import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkS
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scriptJson } from "./plugin-directory.js";
 import { renderPriceFields } from "./settings-models.js";
-import { retainedWords } from "./browser/settings/plugins/retained.js";
 import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 
 interface PluginSlotsPrimitives {
@@ -199,8 +198,6 @@ export function renderUsageSettings(view: Pick<MolisWorkSettingsView, "projects"
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
 export const PLUGIN_RETAINED_ICONS = { owner_files: "folder", network_credential: "key", declared_rule: "tune" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
-
-export const { kinds: PLUGIN_RETAINED_WORDS, reasons: PLUGIN_RETAINED_REASON_WORDS } = retainedWords(key => key);
 
 export function renderPluginTrustSettings({ projectId, chevron, kinds }: { readText(text: string): string; projectId: string; chevron: string; kinds: Readonly<Record<string, string>> }): string {
   // One part of the page: its title outside, one card under it. The install card's one step sits at its title's end.

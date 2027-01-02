@@ -38,7 +38,7 @@ Run from the repository root with Node.js 24+ and pnpm:
 ```bash
 pnpm --filter @molis-ai/molis-work-app-workbench typecheck
 pnpm --filter @molis-ai/molis-work-app-workbench build
-node scripts/run-tests.mjs tests/plugin-directory.test.ts tests/plugin-hue-declaration.test.ts tests/scrollbars-hidden.test.ts
+node scripts/run-tests.mjs tests/plugin-directory.test.ts tests/plugin-hue-declaration.test.ts tests/visual-foundation.test.ts
 ```
 
 Browser scripts under `src/browser/` are bundled by [tooling/build-client.mjs](tooling/build-client.mjs) into `dist/` during package build; do not hand-edit generated bundles.
@@ -55,5 +55,5 @@ Browser scripts under `src/browser/` are bundled by [tooling/build-client.mjs](t
   - Floating `--lift-3` overlays rely on shadow and scrim without `1px` solid perimeter borders; coarse-pointer controls keep `>= 44px` hit targets.
   - Project monograms use the unified `--accent` tone (`garden-pottery@1`, [Garden & Pottery](../../specs/garden-pottery/spec.md)), and plugin tab groups use neutral gray (`3C #32`).
   - Live refresh flows through the Home session's shared event stream (`host.onRefresh`), never per-plugin polling loops.
-- Run after a change: `node scripts/run-tests.mjs tests/plugin-directory.test.ts tests/plugin-hue-declaration.test.ts tests/scrollbars-hidden.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/plugin-directory.test.ts tests/plugin-hue-declaration.test.ts tests/visual-foundation.test.ts`
 - Related handbooks: [docs/design/DESIGN.md](../../docs/design/DESIGN.md), [docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md), [docs/system/PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md), [docs/SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md).

@@ -312,12 +312,6 @@ export function createGoalWorkEventRecords(db: GoalsSqliteDatabase) {
       SELECT 1 FROM goal_work_events WHERE goal_id = ? AND journal_seq = ? LIMIT 1
     `).get(goalId, cursor));
   },
-    getWorkEventByCursor(goalId: string, cursor: number): StoredWorkEvent | null {
-    const row = db.prepare(`
-      SELECT *, rowid AS stored_row FROM goal_work_events WHERE goal_id = ? AND journal_seq = ?
-    `).get(goalId, cursor) as Row | undefined;
-    return row ? mapWorkEvent(row, libraryPartition(db)) : null;
-  },
   };
 }
 

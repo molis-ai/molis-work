@@ -8,8 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { workEnvironment, workSettings } from "../scripts/account-environments.mjs";
-import { carrierIssues, connectorApplicationReferences, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
+import { carrierIssues, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
 import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { connectorApplicationReferences } from "@molis-ai/molis-work-app-local-host/testing";
 import { packBundledReleasePackages } from "../tooling/release/pack-bundled.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -34,6 +35,7 @@ test("26-9 C-1: development keeps its Tauri, Node, ad-hoc and local Auth setting
   assert.deepEqual(connectorApplicationReferences("dev", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
   assert.deepEqual(connectorApplicationReferences("test", "google-calendar"), { primary: "OAUTH_APP_GOOGLE_CALENDAR", fallback: "OAUTH_APPS" });
   assert.deepEqual(connectorApplicationReferences("release", "github"), { primary: "OAUTH_APP_GITHUB", fallback: "OAUTH_APPS" });
+  assert.throws(() => connectorApplicationReferences("unknown", "github"), /Choose a release profile/u);
 });
 
 test("V2-03: source and installed Work use distinct loopback clients and validate sync targets", async t => {

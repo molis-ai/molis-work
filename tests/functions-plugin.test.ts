@@ -3,7 +3,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
-import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
@@ -18,7 +18,6 @@ import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
 import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type JudgmentRuleRecord, type JudgmentEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_USE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import {
@@ -31,17 +30,7 @@ import {
   type JudgmentProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { dispatchFunctionsHttpRoute } from "../apps/local-host/dist/judgment-rules-http.js";
-import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
-import { renderFunctionsWorkbench } from "../apps/workbench/dist/judgment-rules/ui.js";
-
-const primitives = {
-  escape: (value: unknown) => String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;"),
-  text: (value: string) => value,
-};
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 const fixtureProvider = (result: { choice?: string | null; probability?: number; score?: number } = { choice: "yes" }, calls: { count: number } = { count: 0 }): JudgmentProvider => judgeWith((record): Partial<JudgmentEvaluateResult> => {
   calls.count += 1;
@@ -246,8 +235,6 @@ test("an answer that no option fits needs a person, it is not an error", () => {
   assert.deepEqual([result.choice, result.model], [null, "a-model"]);
 });
 
-const rulesClient = browserBundle("browser/settings/judgment/entry");
-
 test("the rules page suggests options by the real page rule: whose use it is, and the subject kind", () => {
   const { createCatalog }: typeof import("../apps/workbench/src/browser/settings/judgment/context.js") = browserModule("settings/judgment/context");
   const A = "884fd18d-8ea6-41e0-a481-49b57b410149", B = "79358437-bd71-4e35-985d-61ec223aee98";
@@ -281,85 +268,6 @@ test("the rules page suggests options by the real page rule: whose use it is, an
   assert.equal(unpinned.suggestedOptions("agent.mcp", []).length, 3);
   assert.deepEqual(unpinned.suggestedOptions("", ["note"]), []);
   assert.deepEqual(unpinned.suggestedOptions("unregistered.use", []), []);
-});
-
-test("Functions client clears leftover preview text when switching records and hides Noul section chrome", () => {
-  assert.match(rulesClient, /const switching = editor\.sel\?\.id !== rec\.id/);
-  assert.match(rulesClient, /\/api\/functions\/catalog/);
-  assert.match(rulesClient, /data-functions-destination/);
-  assert.match(rulesClient, /data-functions-source/);
-  assert.match(rulesClient, /agent\.mcp/);
-  // The preview box ([data-functions-preview-input]) is sampleText in the client.
-  assert.match(rulesClient, /if \(switching\) sampleText\.value = rec\.last_preview\?\.input \|\| ""/);
-  assert.match(rulesClient, /criteriaHead\.hidden = kind === "noul"/);
-  assert.match(rulesClient, /const addChoice = \(key, description\) =>/); // the choice rows (shortened from addChoiceRow, fa63ade24)
-  assert.match(rulesClient, /option_map/);
-  assert.match(rulesClient, /data-functions-map/);
-  assert.match(rulesClient, /select\.className = "mw-select"/);
-  assert.doesNotMatch(rulesClient, /select\.className = "mw-input"/);
-  assert.match(rulesClient, /const hints =/);
-  assert.match(rulesClient, /const followContext =/);
-  assert.match(rulesClient, /const syncPanel = \(\) =>/); // the criteria panel sync (shortened from syncCriteriaPanel, fa63ade24)
-  assert.match(rulesClient, /matchesSubjects/);
-  assert.match(rulesClient, /if \(event\.target\.matches\("\[data-functions-source\]"\)\)/);
-  assert.match(rulesClient, /syncPanel\(\);/);
-  assert.doesNotMatch(rulesClient, /criteriaForDestination/);
-  assert.doesNotMatch(rulesClient, /subject_kinds: dest\?\.subject_kinds/);
-  assert.doesNotMatch(rulesClient, /editor\.sel = rec;\s*editor\.records = editor\.records\.some/);
-  assert.doesNotMatch(rulesClient, /\/api\/inbox\/judgment|\/api\/home\/dock-judgment/);
-  assert.doesNotMatch(rulesClient, /row\.project_id \? " · " \+ row\.project_id/);
-});
-
-test("the system judgment editor renders without plugin contributions", () => {
-  installHostUiText();
-  const stage = renderFunctionsWorkbench({ functions: [], primitives });
-  assert.match(stage, /capabilities-system-editor/);
-  assert.doesNotMatch(stage, /desktop-work-surface|data-plugin-surface/);
-  assert.match(stage, /data-functions="workbench"/);
-  assert.match(stage, /data-functions-new/);
-  assert.match(stage, /plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory"/);
-  assert.match(stage, /class="mw-page-head"[\s\S]*mw-btn--primary[^>]*data-functions-new/);
-  assert.doesNotMatch(stage, /mw-btn--secondary"[^>]*data-functions-new/);
-  assert.match(rulesClient, /mw-stage-entry directory-list-row/);
-  assert.match(rulesClient, /plugin-stage-kind/);
-  assert.match(rulesClient, /kindChip\(rec\.primitive \|\| "choice"/);
-  assert.doesNotMatch(rulesClient, /kind \+ " · " \+ rec\.function_key/);
-  assert.doesNotMatch(rulesClient, /mw-status--plain mw-entry-status/);
-  assert.doesNotMatch(rulesClient, /className = "capabilities-row/);
-  assert.match(stage, /data-functions-destinations/);
-  assert.match(stage, /data-functions-subject-list/);
-  assert.doesNotMatch(stage, /要不要出现「加入收件箱」/);
-  assert.match(stage, /data-functions-sources/);
-  assert.match(stage, /data-functions-columns/);
-  assert.match(stage, /data-functions-col="look"/);
-  assert.match(stage, /data-functions-col="fn"/);
-  assert.match(stage, /data-functions-col="use"/);
-  assert.match(stage, /data-functions-map/);
-  assert.match(stage, /data-functions-criteria-head/);
-  assert.match(stage, /独立使用/);
-  assert.match(stage, /结果对应的页面动作/);
-  assert.match(stage, /data-functions-step="look" aria-current="step"/);
-  assert.match(stage, /data-functions-save-status/);
-  assert.match(stage, /data-functions-palette-search/);
-  assert.match(stage, /data-functions-create-dialog/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /还没有判断规则/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /mw-empty__mark[\s\S]*#icon-zap/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /选择「新建判断规则」/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /这道题/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /何时 ·/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /哪里配/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /Inbox 列表的「下一步判断」/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /开关仍在现场/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /molis_work_v1_functions_invoke/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /capabilities-define/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /发布给 Agent 调用/);
-  const directory = renderSettingsDirectorySection({
-    readText: (text) => text,
-    escapeHtml: (value) => String(value ?? ""),
-    icon: () => "",
-    htmlLang: () => "zh-CN",
-  });
-  assert.doesNotMatch(directory, /data-settings-section="functions"/);
 });
 
 test("a TypeSafe key saved from the judgment sentence is never echoed, makes it a model to judge with, and leaves the rules as they are", async (t) => {

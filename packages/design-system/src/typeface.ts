@@ -1,15 +1,6 @@
 import { BASELINE_FONT, BASELINE_FONT_FACES, BASELINE_REGISTRY } from "./baseline.js";
 import { renderFontScope, renderMonoScope, renderRootFontFaces, renderRootTypeTokens } from "./appearance-tokens.js";
 
-/**
- * Default Sans + CJK stack (F1): bundled variable Latin + real 400/500/600 Chinese outlines,
- * falling back cleanly to platform CJK & sans faces for rare glyphs. Written in `resources/fonts/system-sans.json`.
- */
-export const FONT_STACK = BASELINE_FONT.tokens.font!;
-
-/** Code, terminal and diff keep a monospace face. */
-export const MONO_FONT_STACK = BASELINE_FONT.tokens["font-mono"]!;
-
 /** The type rules both kinds of page share; `reading` selects their long-form text. */
 const typeRules = (reading: string): string => `  html, body {
     font-family: var(--font);

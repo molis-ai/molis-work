@@ -27,7 +27,7 @@ const MCP_METHOD_PREFIX = "/api/settings/connectors/methods/mcp";
 const MCP_CONNECTION_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)\/mcp$/u;
 
 /** Values go straight from the authenticated local page to the secret owner, never through an action ledger. */
-export async function handleConnectorLocalHttp(
+async function handleConnectorLocalHttp(
   request: IncomingMessage, response: ServerResponse, url: URL, home: string,
   remember: ConnectorMcpDirectory["remember"], beforeEffect: () => void,
 ) {

@@ -128,7 +128,7 @@ export type HeardAnswers = Record<string, { run: string; words: Record<string, n
 const heardKey = (question: number, text: string) => `${question}:${createHash("sha256").update(text.trim()).digest("hex")}`;
 
 /** With these words heard too. Heard before, they keep the moment they were first said. */
-export function withHeard(heard: HeardAnswers | undefined, run: string, card: string, written: readonly { question: number; text: string }[], picked: readonly { question: number; label: string }[], at_ms: number): HeardAnswers {
+function withHeard(heard: HeardAnswers | undefined, run: string, card: string, written: readonly { question: number; text: string }[], picked: readonly { question: number; label: string }[], at_ms: number): HeardAnswers {
   const words = Object.fromEntries(written.map(one => [heardKey(one.question, one.text), at_ms])), picks = Object.fromEntries(picked.map(one => [heardKey(one.question, one.label), at_ms])), before = heard?.[card];
   return { ...heard, [card]: { run, words: { ...words, ...before?.words }, ...(picked.length || before?.picks ? { picks: { ...picks, ...before?.picks } } : {}) } };
 }

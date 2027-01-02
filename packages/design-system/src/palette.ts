@@ -1,5 +1,3 @@
-import { baselineGroups } from "./baseline.js";
-
 /** Skin roles for text, compact marks and category surfaces. Original picker values live in the SDK. */
 export type MwHueId =
   | "gray"
@@ -99,32 +97,6 @@ export const MW_CONTENT_MARKS: readonly MwContentMark[] = [
   { id: "plum", label: "灰紫", role: "图片 / 对话" },
   { id: "clay", label: "陶土", role: "PDF / 错误" },
 ] as const;
-
-/**
- * Hue ramps, status tones and the reading surface. The reading surface is the same family, not a second skin: Shelf and other reading
- * islands alias the shell tokens through `--content-*` (and Shelf through `--da-*`). Only the terminal canvas keeps values of its own.
- */
-export function renderPaletteTokens(theme: "light" | "dark"): string {
-  return baselineGroups(["hue", "tone", "content", "mark"], theme);
-}
-
-/** The default skin owns surfaces, text, actions, depth and focus across every shell layer. */
-export function renderShellTokens(theme: "light" | "dark"): string {
-  return baselineGroups(["shell"], theme);
-}
-
-/**
- * Control metrics. Declared only by the early layers (foundation, the Coss overlay, the workbench base) so
- * density and touch rules later in the cascade — 28px compact, 44px on phones and coarse pointers — win.
- */
-export function renderControlMetrics(): string {
-  return baselineGroups(["control"]);
-}
-
-/** Theme-independent shape, motion and focus. Safe to restate in late layers: it carries no metrics. */
-export function renderShapeTokens(): string {
-  return baselineGroups(["shape"]);
-}
 
 /**
  * Plugins carry no identity colour on screen: the workbench keeps colour for status and selection, and a plugin is recognised by

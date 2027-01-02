@@ -54,6 +54,7 @@ async function seededHome(t: test.TestContext) {
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "page-gate-test-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
+    server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await rm(directory, { recursive: true, force: true });
   });
@@ -123,6 +124,28 @@ test("every local address a seeded workbench links to is the workbench, leads in
   assert.ok(![...seen].some(address => address.startsWith("/projects/settings/")), "settings remain global from a deep link");
   assert.ok(seen.size >= 39, `the crawl reached only ${seen.size} addresses`);
   assert.deepEqual(violations, []);
+
+  // Every same-origin href on the project page (including static assets and plugin links to global settings) must open with status < 400
+  // and keep global settings outside the project URL prefix.
+  const projectId = prefix.split("/").at(-1)!;
+  const owner = await (await fetch(origin + prefix + "/")).text();
+  const frames = await projectFrameContent(origin, prefix, owner);
+  const page = owner + platformDocuments(owner).join("\n") + frames;
+  const links = [...new Set([...page.matchAll(/href="(\/(?!\/)[^"#]*)/g)].map(match => match[1]!.replaceAll("&amp;", "&")))];
+  assert.ok(links.length > 10, "the page carries its links");
+  assert.ok(links.some(link => link.startsWith("/settings/connections")), "a Plugin links to /settings/connections");
+  for (const global of ["/settings/models", "/settings/connections"])
+    assert.ok(!links.some(link => link.startsWith(prefix + global)), `${global} is not rewritten under the project`);
+  const connector = links.find(link => link.startsWith("/settings/connections?"));
+  assert.ok(connector);
+  assert.equal(new URL(connector, origin).searchParams.get("project"), projectId);
+  const broken: string[] = [];
+  for (const link of links) {
+    const response = await fetch(origin + link, { redirect: "manual" });
+    await response.arrayBuffer();
+    if (response.status >= 400) broken.push(`${response.status} ${link}`);
+  }
+  assert.deepEqual(broken, []);
 });
 
 test("the workbench is one page: plugin content brings no page shell of its own", async t => {

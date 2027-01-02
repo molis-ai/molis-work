@@ -19,14 +19,12 @@ import {
   clipFingerprint,
   clipLabel,
   createExtractablePdf,
-  hashBytes,
   isConcealedClipboard,
   isEditableShelfItem,
   initializeShelfFiles,
 } from "@molis-ai/molis-work-module-shelf";
 import {
   SHELF_UI_CONTRIBUTION_ID,
-  SHELF_ACTION_PERMISSIONS,
   createShelfActionHandlers,
   renderShelfWorkbench as drawShelfWorkbench,
   shelfActions,
@@ -43,7 +41,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
+import { hashBytes, openTestShelfFiles, openTestShelfStore, SHELF_ACTION_PERMISSIONS } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { releaseHomeTables, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";

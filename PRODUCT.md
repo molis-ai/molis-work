@@ -166,7 +166,7 @@ Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询
 - `apps/workbench/` 与 `plugins/native/goals/`：Goal Tree 与事件正文工作区。Workbench 只做通用呈现装配；完成判断不另算在 UI。
 - `plugins/native/feed/`、相关 Modules 与官方 Integrations：Feed Workbench 的 Item、来源、资料、处理状态、公开来源与账号连接器运行时，以及加密本地存储。
 - `apps/desktop/`：可选 macOS App 壳，复用同一套带 TUI 的 Web 工作台。
-- `tests/v1.test.ts`、`tests/mcp.test.ts`、`tests/feed.test.ts`、`tests/web.test.ts`：状态门禁、权限和 UI 数据流证据。
+- `tests/goals-command-module.test.ts`、`tests/mcp.test.ts`、`tests/feed.test.ts`、`tests/web.test.ts`：状态门禁、权限和 UI 数据流证据。
 - 平台层（「Platform and Plugins」一节）：`docs/SSOT-MATRIX.md`（包清单与负责方）、`specs/action-architecture/spec.md`（动作注册、发现与调用合同）、`docs/platform/PROLOGUE-AI.md`（AI 经 Prologue 的接入）、`apps/workbench/src/plugin-catalog.ts`（内置插件目录）。
 
 ## Product Principles

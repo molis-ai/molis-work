@@ -4,9 +4,8 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as contractsActions from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, bindOwnerPluginAction, bindPluginActionRoute, defineErrorCodes, projectRouteFields, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, bindPluginActionRoute, defineErrorCodes, projectRouteFields, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { platformErrorRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -103,13 +102,6 @@ function failingContext(failure: unknown, services: { actions?: boolean } = { ac
     services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as unknown as PluginStartContext;
 }
 const exampleErrors = defineErrorCodes("example", { gone: "not_found", stale: "conflict", too_big: "too_large" });
-
-test("the route binder and the owner binder are the plugin SDK's: the contracts no longer define them", () => {
-  assert.equal("bindPluginActionRoute" in contractsActions, false);
-  assert.equal("bindOwnerPluginAction" in contractsActions, false);
-  assert.equal(typeof bindPluginActionRoute, "function");
-  assert.equal(typeof bindOwnerPluginAction, "function");
-});
 
 test("a route answers a failed action with the status of its kind and one body", async () => {
   const answer = async (failure: unknown) => bindPluginActionRoute(failingContext(failure), routeAction, request => request.body as { value: number }).handle(routeRequest({ value: 1 }));

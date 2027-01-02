@@ -3,9 +3,9 @@ import test, { type TestContext } from "node:test";
 import { join } from "node:path";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
-  activateConnectorConnection, ApiOAuthError, completeApiOAuth, createPluginConnectionsPort, rememberCandidateCheck, startApiOAuth, withConnectorConnections,
+  activateConnectorConnection, ApiOAuthError, completeApiOAuth, createPluginConnectionsPort, listConnectorConnectionViews, rememberCandidateCheck, startApiOAuth, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
-import { pluginBindingScope, readConnectorConnectionView, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
+import { pluginBindingScope, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -279,7 +279,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
     return Response.json({ ok: true, channel: input.channel, ts: "11.22" }, { status });
   });
   const id = await authorize(home, origin);
-  const connection = () => readConnectorConnectionView(home, id);
+  const connection = () => listConnectorConnectionViews(home).find(row => row.connection_id === id);
   const initial = connection();
   const account = send.action.account!;
   const service = (await homeIntegrationRegistry(home)).connectionService(account.service_id)!.declaration;

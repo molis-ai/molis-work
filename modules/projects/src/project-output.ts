@@ -118,13 +118,6 @@ export async function removeProjectOutputDirectory(outputsDirectory: string, pro
 
 // Read-only catalog inspection without opening or migrating the full catalog.
 
-/** Inspect where the catalog's projects keep their databases without initializing the full catalog. */
-export function listProjectDatabasePaths(db: Pick<ProjectsSqliteDatabase, "prepare">, projectsDirectory: string): string[] {
-  if (!sqliteTableExists(db, "projects")) return [];
-  const rows = db.prepare("SELECT project_id FROM projects").all() as Array<{ project_id: string }>;
-  return rows.map(row => projectDatabasePath(projectsDirectory, row.project_id));
-}
-
 /** Every partition the catalog lists, its name and whether it is in the recycle bin, read without initializing anything. */
 export function listCatalogPartitions(db: Pick<ProjectsSqliteDatabase, "prepare">): Array<{ project_id: string; display_name: string; recycled: boolean }> {
   const rows = db.prepare(`

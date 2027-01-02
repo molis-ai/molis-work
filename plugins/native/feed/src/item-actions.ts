@@ -59,7 +59,6 @@ export const feedItemActions = {
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
     ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: GOAL_KEEPER_ROLES }),
 } as const;
-export const FEED_ITEM_ACTIONS: readonly ActionDefinition[] = Object.values(feedItemActions);
 
 /** Whether a directory listing offers Feed's promotion as runnable now (Feed's own promote action, and an available plugin that makes goals from an object). */
 export function promoteOffered(views: readonly ActionView[]): boolean {

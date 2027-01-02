@@ -7,7 +7,8 @@ import type { GatewayFeedback } from "../gateway-prompts.js";
 import { toolFeedback } from "./prologue-action-invocation.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { CALLING_TOOLS } from "./prologue-run-observation.js";
-import { originalRunEvents, READ_ROLE_PROMPT } from "./prologue-model-switch.js";
+import { READ_ROLE_PROMPT } from "./prologue-model-switch.js";
+import { readSdkRunEvents } from "./prologue-refusals.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
@@ -140,7 +141,7 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
         runs: rounds,
         events: async id => {
           if (!readable.has(id)) throw OUT_OF_BOUNDARY;
-          openedEvents = await originalRunEvents(session, { kind: "run", id, revision: 1 });
+          openedEvents = await readSdkRunEvents(session, { kind: "run", id, revision: 1 });
           return openedEvents;
         },
       });
@@ -176,7 +177,7 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
     for (const id of searchOrder) {
       signal?.throwIfAborted();
       const run = { kind: "run", id, revision: 1 } as const;
-      const events = await originalRunEvents(session, run);
+      const events = await readSdkRunEvents(session, run);
       const said = projectInputReceipts(events).find(item => item.key === callId && (item.state === "read" || run.id === runId && item.state === "applied"))?.original?.text;
       if (said !== undefined) return { kind: "supplement", text: said };
       const result = [...events].reverse().find(event => event.type === "tool-result" && event.callId === callId);

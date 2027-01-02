@@ -1,5 +1,6 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createFormPlugin, formManifest, FORM_STYLES, formUiContribution } from "./index.js";
+import { createFormPlugin, formManifest } from "./index.js";
+import { FORM_STYLES, formUiContribution } from "./ui.js";
 
 /** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {

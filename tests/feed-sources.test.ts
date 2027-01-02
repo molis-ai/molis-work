@@ -1,11 +1,12 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import { pageSource, servicePlugin, startFixture } from "./fixtures/integration-plugins.js";
 
@@ -15,7 +16,7 @@ import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_ID) => createLocalFeedApplication(db).sources.upsert(accountSourceRecord("gmail", { project_id }));
 
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, IntegrationRegistry, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
@@ -27,6 +28,7 @@ import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueS
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
+import { nextPullAt } from "../plugins/native/feed/dist/source-plan.js";
 import { createFeedInboxHandlers, feedInboxActions, feedManifest, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -539,6 +541,57 @@ test("a timed pull spends its slot, goes on from the next interval however late 
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+const MISSED_PULL_MINUTE = 60_000;
+
+function missedPullHarness(t: TestContext, outcome?: "failed" | "reconciliation_required" | "completed") {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-missed-"));
+  const databasePath = join(directory, "molis-work.sqlite");
+  seedDemoBoard(databasePath);
+  const clock = { now: new Date("2026-11-10T09:00:00.000Z") }, pulls: string[] = [];
+  let store = new LocalProjectDatabase(databasePath);
+  const open = () => ({
+    service: createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => clock.now),
+  });
+  let current = open();
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  return {
+    clock, pulls,
+    async source(catalogIndex = 0) {
+      const source = (await current.service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[catalogIndex]!.id, values: {} })).source;
+      current.service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
+      return source.source_id;
+    },
+    next(sourceId: string) { const schedule = current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId).schedule; return schedule.mode === "interval" ? schedule.next_pull_at : null; },
+    pull: (sourceId: string) => pullLocalDueSource(store.db, DEMO_PROJECT_ID, sourceId, async (source, key) => {
+      pulls.push(`${source.source_id}:${key}`);
+      if (outcome) return { source, run: { phase: "terminal", outcome, error_code: null } } as never;
+    }, () => clock.now),
+    coming: (sourceId: string) => nextPullAt(current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId), clock.now.getTime()),
+    restart() { store.close(); store = new LocalProjectDatabase(databasePath); current = open(); },
+  };
+}
+
+test("User 12-06 §5.3 after a sleep Feed says its next interval is next, and pulls once when that comes", async t => {
+  const h = missedPullHarness(t), sourceId = await h.source();
+  // 09:15 was due; at 10:00 nothing had run for 45 minutes.
+  h.clock.now = new Date("2026-11-10T10:00:00.000Z");
+  assert.equal(h.coming(sourceId), "2026-11-10T10:15:00.000Z");
+  h.restart();
+  h.clock.now = new Date(Date.parse("2026-11-10T10:15:00.000Z") + RUN_MISSED_GRACE_MS - MISSED_PULL_MINUTE);
+  assert.equal(await h.pull(sourceId), "completed");
+  assert.deepEqual([h.pulls.length, h.next(sourceId)], [1, "2026-11-10T10:30:00.000Z"]);
+  assert.equal(await h.pull(sourceId), "skipped", "its plan is ahead now: nothing is due");
+});
+
+test("a resolved pull still counts as a failure if its receipt reports failure or pending reconciliation", async t => {
+  for (const outcome of ["failed", "reconciliation_required", "completed"] as const) {
+    const h = missedPullHarness(t, outcome), id = await h.source();
+    h.clock.now = new Date("2026-11-10T09:15:00Z");
+    assert.equal(await h.pull(id), outcome === "completed" ? "completed" : "failed");
+    assert.equal(h.next(id), "2026-11-10T09:30:00.000Z");
   }
 });
 

@@ -9,10 +9,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { completeApiOAuth, startApiOAuth, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
+import { completeApiOAuth, listConnectorConnectionViews, startApiOAuth, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import {
   apiOAuthContext, connectorProtocolSecrets, oauthAuthorizationUrl, oauthClientAuth, oauthEndpoint, oauthMethodOption, oauthScope, oauthSecretRequired,
-  readConnectorConnectionView, resolveApiOAuthToken, resolveOAuthSettings,
+  resolveApiOAuthToken, resolveOAuthSettings,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { CATALOG_OAUTH_METHODS } from "@molis-ai/molis-work-integration-catalog";
@@ -279,7 +279,7 @@ test("the permissions a sign-in granted are read where each service says them, a
       const { id, asked } = await authorize();
       const stored = () => withConnectorProtocols(home, store => store.get(id))?.grantedScopes;
       assert.deepEqual(stored()?.toSorted(), asked.toSorted(), `${serviceId}: the sign-in's own permissions`);
-      const extra = readConnectorConnectionView(home, id)!.missing_scopes![0]!;
+      const extra = listConnectorConnectionViews(home).find(row => row.connection_id === id)!.missing_scopes![0]!;
       withheld = true;
       await assert.rejects(authorize({ connectionId: id, additionalScopes: [extra] }), { text_key: "workbench.connectors.error.scope-missing" }, `${serviceId}: an answer that names less is not taken for a yes`);
       withheld = false;

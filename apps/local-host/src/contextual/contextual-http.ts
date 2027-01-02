@@ -179,7 +179,7 @@ export function dropDestinations(views: readonly ActionView[], focus: SurfaceFoc
 }
 
 /** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */
-export async function draftChosen(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, ask: DraftAsk, requestId: string, context: DraftRequestContext): Promise<ContextualDraft & { items?: ContextualDraft[] }> {
+async function draftChosen(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, ask: DraftAsk, requestId: string, context: DraftRequestContext): Promise<ContextualDraft & { items?: ContextualDraft[] }> {
   const candidate = chosenCandidate(views, focus, landing, key);
   if (candidate.origin !== "intake") throw contextualErrors.not_drafted("Destination does not support drafting", { key: "workbench.contextual.error.draft-unavailable" });
   return draftForCandidate(candidate, focus, ask, requestId, views, context);
@@ -323,7 +323,7 @@ export async function putInto(owner: UndoOwner, body: Record<string, unknown>, v
     context.actions, context.signal, lifetime);
 }
 
-export function dismissCreatedUndo(owner: UndoOwner, token: string): void {
+function dismissCreatedUndo(owner: UndoOwner, token: string): void {
   takeUndo(owner, token);
 }
 

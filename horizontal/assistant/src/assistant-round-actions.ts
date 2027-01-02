@@ -105,7 +105,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
 });
 
 /** The assistant's granted directory uses installed action metadata as its initial scope. Dispatch rechecks availability. */
-export function assistantActionScope(caller: ActionCallContext, rows: readonly Omit<ActionView, "availability">[]): ActionCallContext {
+function assistantActionScope(caller: ActionCallContext, rows: readonly Omit<ActionView, "availability">[]): ActionCallContext {
   return { ...caller, permissions: [...new Set(rows.flatMap(view => view.action.permissions))], allowed_actions: rows.map(row => ({
     capability_id: row.capability_id, provider_id: row.provider.provider_id,
   })) };

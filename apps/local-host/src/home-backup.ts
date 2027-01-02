@@ -294,7 +294,7 @@ export async function createHomeSnapshot(options: HomeSnapshotOptions): Promise<
 }
 
 /** Online: runs inside the resident Host holding the storage owner; Host close waits until copy settles (`S-07`). */
-export async function createOnlineHomeSnapshot(localHost: object, options: HomeSnapshotOptions): Promise<HomeSnapshotResult> {
+async function createOnlineHomeSnapshot(localHost: object, options: HomeSnapshotOptions): Promise<HomeSnapshotResult> {
   const home = existingHome(options.homeDirectory);
   assertCurrentHomeStorageOwner(localHost, home);
   let settle!: () => void;

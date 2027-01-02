@@ -98,9 +98,7 @@ export const codingUiContribution: UiPageContribution = definePrimaryPageContrib
   ],
 });
 
-export const codingUiDescriptor: UiContributionDeclaration = codingUiContribution.descriptor;
-
-export const codingSettingsDescriptor: UiContributionDeclaration = {
+const codingSettingsDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
   kind: "settings-page",
   label: "Coding",

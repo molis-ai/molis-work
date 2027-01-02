@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { FeedAttachments } from "@molis-ai/molis-work-plugin-feed";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";

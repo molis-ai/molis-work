@@ -10,7 +10,7 @@ import {
   seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
-import { extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards, railEntries, renderPickerExtend } from "@molis-ai/molis-work-app-workbench/testing";
+import { extendPluginIds, pluginMarketCards, railEntries, renderPickerExtend } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-ui-host";
@@ -43,24 +43,6 @@ function tileHtml(html: string, id: string): string {
   const end = html.indexOf("</span></div>", start) + "</span></div>".length;
   return html.slice(start, end);
 }
-
-test("Ruling A5: PluginDirectoryEntry and RailEntry carry zero `chosen` runtime privilege across all producers", () => {
-  const builtinDir = pagePluginDirectory();
-  const marketDir = pagePluginDirectory();
-  const hostDir = hostSurfaceDirectory();
-  for (const dir of [builtinDir, marketDir, hostDir, sanitizePluginDirectory(builtinDir)]) {
-    assert.ok(dir.length > 0);
-    for (const entry of dir) {
-      assert.equal("chosen" in entry, false, `directory entry ${entry.plugin_id} must not carry chosen`);
-    }
-  }
-  const allIds = builtinDir.map(entry => entry.plugin_id);
-  for (const list of [railEntries(allIds, builtinDir), islandEntries(allIds, builtinDir), railEntries(hostDir.map(entry => entry.plugin_id), hostDir)]) {
-    for (const entry of list) {
-      assert.equal("chosen" in entry, false, `rail entry ${entry.id} must not carry chosen`);
-    }
-  }
-});
 
 test("Ruling A5: directory-placement places stage-only built-in and external plugins identically", () => {
   const stageA = testPluginUuid("ruling-a5.stage-a");

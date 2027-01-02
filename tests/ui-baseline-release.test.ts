@@ -35,8 +35,8 @@ const PROBE = `
     answers[route] = { status: answer.status, type: answer.headers.get("content-type"), sha256: createHash("sha256").update(Buffer.from(await answer.arrayBuffer())).digest("hex") };
   }
   server.close();
-  const { BASELINE_SKIN, BASELINE_FONT, FONT_STACK } = await import(process.env.DESIGN_SYSTEM);
-  console.log(JSON.stringify({ answers, page: BASELINE_SKIN.light.page, stackFromFile: BASELINE_FONT.tokens.font === FONT_STACK }));
+  const { BASELINE_SKIN, BASELINE_FONT, TYPEFACE_STYLES } = await import(process.env.DESIGN_SYSTEM);
+  console.log(JSON.stringify({ answers, page: BASELINE_SKIN.light.page, stackFromFile: typeof BASELINE_FONT.tokens.font === "string" && TYPEFACE_STYLES.includes(BASELINE_FONT.tokens.font) }));
 `;
 
 /** The release's own text context, as a Host in it installs it: the workbench's words come from the language files the release carries. */

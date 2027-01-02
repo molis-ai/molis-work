@@ -1,9 +1,9 @@
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentBoardCell, type AgentHandout, WORK_STEP } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentChosenTaker, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { keptStart } from "../adapters/whole-keys.js";
 import { agentErrors } from "../errors.js";
 import { boardsOf, calledBack, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
@@ -183,7 +183,7 @@ export class Dispatches {
   async #callBack(from: DispatchConversation, id: string, text: string, assertCurrent: () => void): Promise<AgentDelegatedWork> {
     const found = await this.#helperOf(from, id);
     if (!found) throw refusal.missing();
-    const { run, child } = found, { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
+    const { run, child } = found, { child_run, budget } = child, title = keptStart(child.task.split("\n")[0] ?? "", 60);
     if (!child_run || child.state === "running") throw refusal.running();
     if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
     // A work goes on from what its helpers bring only by the step they were sent off from. A round that stands elsewhere, or on none beside an earlier wait, would call one back for nobody.

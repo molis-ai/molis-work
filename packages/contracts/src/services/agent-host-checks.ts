@@ -189,8 +189,13 @@ export interface AgentChecksView {
 /** `outputs`: how many of a round's runs keep what they wrote, newest first, so one command over many files does not make a record nobody can open (L5). */
 export const AGENT_CHECK_LIMITS = { name: 120, command: 8000, files: 32, checks: 60, output: 4000, outputs: 40, script: 32_000, error: 300 } as const;
 export const MOLIS_HOOKS_FILE = ".molis/hooks.json";
+/**
+ * The beginning of a text that is longer than `limit`, up to a space: where it is cut, half a word may be half a key, which nothing would know for one
+ * any more when keys are taken out of it (C-02). One unbroken run that long leaves only the mark.
+ */
+export const cutAtSpace = (text: string, limit: number): string => text.length <= limit ? text : `${text.slice(0, limit).replace(/\S*$/u, "").trimEnd()}…`;
 /** A name as it is kept, on one line; and what a check goes by while it was given none, which is its command the same way. */
-export const checkName = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, AGENT_CHECK_LIMITS.name);
+export const checkName = (text: string): string => cutAtSpace(text.replace(/\s+/gu, " ").trim(), AGENT_CHECK_LIMITS.name);
 
 /** One folder of a project, as its owner resolved it for this call. */
 export interface AgentChecksAt { readonly project_id: string; readonly workspace_id: string; readonly folder: string; readonly read_only: boolean }

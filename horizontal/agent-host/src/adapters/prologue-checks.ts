@@ -19,6 +19,7 @@ import type { PrologueCheckPorts } from "./prologue-checkers.js";
 import { readResource, type NodeHost, type RoundState } from "./prologue-node-kit.js";
 import { onStopping } from "./prologue-common.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
+import { keptEnd } from "./whole-keys.js";
 
 /**
  * The person's checks at work (115-3, decision 135): one path for every moment. A check's command goes through the runtime's own command review
@@ -123,7 +124,8 @@ const TIMED_OUT = 124;
 const LONGEST_TIMER = 2 ** 31 - 1;
 const CANNOT_RUN = 126, NOT_FOUND = 127, STOPS = 2;
 
-const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? `…${text.slice(-AGENT_CHECK_LIMITS.output)}` : text;
+/** The end of what a check wrote, which says what did not pass. */
+export const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? keptEnd(text, AGENT_CHECK_LIMITS.output) : text;
 const outputOf = ({ stdout, stderr }: Pick<CommandReceipt, "stdout" | "stderr">) => tail([stderr.trim(), stdout.trim()].filter(Boolean).join("\n"));
 const shellWord = (value: string) => /^[A-Za-z0-9_./:=@%+,-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 

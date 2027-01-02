@@ -6,6 +6,7 @@ import type { WorkPorts } from "../checks/work-rounds.js";
 import type { RanThere, WorkStandings } from "../checks/work-standing.js";
 import { agentErrors } from "../errors.js";
 import { commandEndOf, commandLine } from "./prologue-common.js";
+import { tail } from "./prologue-checks.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource } from "./prologue-node-kit.js";
 import { sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
@@ -17,7 +18,6 @@ interface CommandRecord { readonly kind?: unknown; readonly executable?: unknown
   readonly receipt?: { readonly commandId?: unknown; readonly stdout?: unknown; readonly stderr?: unknown; readonly exitCode?: number; readonly timedOut?: boolean; readonly cancelled?: boolean; readonly stopReason?: "cancelled" | "timed-out" } }
 
 const ENDED: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled"]);
-const tail = (text: string) => text.length > AGENT_CHECK_LIMITS.output ? `…${text.slice(-AGENT_CHECK_LIMITS.output)}` : text;
 
 /**
  * What was done at one step of a conversation's board, from the runtime's own receipts on it; what the model reported stands beside that, as its words (115-2A, 115-7).

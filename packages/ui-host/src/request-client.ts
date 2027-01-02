@@ -320,7 +320,8 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * addresses are written here because the body cannot import: tests/ui-request-client.test.ts holds them to `ACTION_RECOVERY_SETTINGS`. A toast with a
  * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. Pressing a step the
  * page carries out takes the toast away first: it said what is now being done again, and would lie over the page while pointed at;
- * a step that fails shows its own. (No comments inside: the body ships as page script.)
+ * a step that fails shows its own. `molisToast` says its words on the same node and tells it so (`molis:toast-taken`): from then on the
+ * node is the later one's, and nothing of the earlier one (its time, a hold, its controls) touches it. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -399,6 +400,10 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     track("mouseleave", () => { state.pointed = false; });
     track("focusin", () => { state.focused = true; });
     track("focusout", () => { state.focused = false; });
+    target.addEventListener("molis:toast-taken", () => {
+      if (state.timer !== null) ports.clearTimeout(state.timer);
+      state.timer = null; state.live = state.pointed = state.focused = false; state.controls = [];
+    });
     toasts.set(target, state);
     return state;
   };

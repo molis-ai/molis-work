@@ -238,6 +238,8 @@ function molisToast(message: string, options: boolean | MolisToastOptions = {}):
       }
     : undefined);
   const node = ensureHostToast();
+  // A failure said here before (`molisWorkRequest.toast`) keeps a time of its own, which ends with it.
+  node.dispatchEvent(new Event("molis:toast-taken"));
   // replaceChildren() tears down any previously focused action button without firing focusout;
   // passive toasts (pointer-events: none) also never receive pointerleave after replacing an interactive toast.
   hostToastFocusInside = false;

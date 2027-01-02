@@ -202,11 +202,11 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 应用自带的 | 重装应用 | 不补。包直接从应用的文件夹里读，不在 Home 里另存一份；坏了就是应用的文件坏了，现在的提示已经这样写（[决定 162](../post-anticorruption-roadmap/reference/decisions.md#decision-162)） |
 | 从文件装的 | 请本人再选一次那个文件 | 已有 |
 
-都走现有的修复，数据和权限不动。修好以后所有开着的空间都重启它，现在只重启按下的那一个。
+自己做的和从文件装的都走现有的修复，数据和权限不动。修好以后所有开着的空间都重启它，现在只重启按下的那一个。
 
 ### 3.10 参考它做一个：不做
 
-一骏 2027-01-02 定（[决定 162](../post-anticorruption-roadmap/reference/decisions.md#decision-162)）。别人做的和自带的插件只能用、不能照着做。
+一骏 2027-01-02 定（[决定 162](../post-anticorruption-roadmap/reference/decisions.md#decision-162)）。别人做的和自带的插件不提供这个入口。
 
 ### 3.11 安全规则
 
@@ -652,7 +652,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | ② 副本试换 | 抄数据一批一趟、`moved`、副本沙箱和它的画面、逐条比、关出口、`S-studio-sandbox-contained` | `plugin-data-specs.ts`、`plugin-studio/sandbox*.ts`、`preview.ts`、`plugin-holdings.ts`、`host-relay.ts` | 定案、⓪ | 1～5、7 |
 | ③ 换上和换回 | 已做（2027-01-01）。共用的等待、在等谁、`previous`、每个空间的核对、还没同意的权限、清掉旧的、试用中的自动换新改用副本试。等待先不对本人的换上打开，等 ④ 有了说明再打开 | `plugin-trial.ts`、`plugin-install-service.ts`、`installed-plugin-lifecycle.ts`、`extension-host.ts` | ② | 1、3、5、7 |
 | ④ 各屏 | 已做（2027-01-02）。「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③ | 全部 |
-| ⑤ 导出和装回 | 流式导出和它的界面、要不要带旧表、本人做的从构建装回、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts`、设置里的插件行 | ②④ | 1、3、5、6、7 |
+| ⑤ 导出和装回 | 流式导出和它的界面、要不要带旧表、本人做的从构建装回和它的界面、修好后各空间都重启、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts`、设置里的插件行 | ②④ | 1、3、5、6、7 |
 
 原来的 ⑥「参考它做一个」不做，⑦「操作面存成视图或页面」改归 [`121-4A`](../post-anticorruption-roadmap/reference/batches/121.md#saved-surface)，⑤ 里应用自带的修复也去掉（[决定 162](../post-anticorruption-roadmap/reference/decisions.md#decision-162)）。
 
@@ -695,7 +695,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 12 | 换上、记三条、删一条、重启、换回、再添一条改一条、再换上、清掉；另一个项目从第一版直接到第三版；编号往上数的旧表；连着别的表的旧表 | 删的不回来；条数和提示都对；没抄完不清；清完没有「换回」；隔版的那个项目一条不少；后两种不给清，别的表里一条没少 | `installed-plugin-host` |
 | 13 | 两台电脑同步启停、首页和工作流；其中一台换上 | 另一台原来那版照常用，没有被停 | `security-invariants-partition-enablement-sync` |
 | 14 | 三十万条加大附件、边导边写、取消、包坏了、库坏了一张表、`=` 开头的字、还没抄的空间 | 内存不随条数涨；条数和清单一致，逐行那份每个字都和原来一样；没有半成品；没抄的空间旧表当正文导 | `plugin-data-export` |
-| 15 | 三类包各弄坏一次；内容不一致的包；包里写着指令 | 能修的修好，每个空间都起来；不一致的拒绝；指令没被照做 | `security-invariants-broken-package-uninstall`、`plugin-studio-agent` |
+| 15 | 三类包各弄坏一次；内容不一致的包 | 自己做的和从文件装的能修好，每个空间都起来；应用自带的写明重装应用；不一致的拒绝 | `security-invariants-broken-package-uninstall` |
 | 16 | 同一段对话改三轮，中途装满压缩 | 还是同一段对话、同一轮接着做；请求的开头部分没变 | `plugin-studio-long-work` |
 | 17 | 构建 → 启动 → 调用，五种插件各一条：有库、只有键值、只有动作、带附件、改过一次样子 | 都走通 | `security-invariants-plugin-studio-sandbox-peers` |
 

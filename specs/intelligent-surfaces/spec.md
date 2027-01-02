@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：创作台已归纯平台 `horizontal/plugin-studio` 不再作为插件声明呈现（第 `68-4` 批仅覆盖生成插件）；呈现声明去 `shelf` 等插件专有槽名，跨分区总览统一读 `108` 的 `overview_projection` 索引。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：创作台已归纯平台 `horizontal/plugin-studio` 不再作为插件声明呈现（生成的插件归 `121-4`）；呈现声明去 `shelf` 等插件专有槽名，跨分区总览统一读 `108` 的 `overview_projection` 索引。
 
 ## 1. 要解决的问题
 

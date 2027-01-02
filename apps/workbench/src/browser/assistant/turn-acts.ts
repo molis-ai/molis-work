@@ -101,7 +101,8 @@ export function createTurnActs(options: Options) {
     if (from === button) { menu.hidePopover(); return; }
     const turn = ++menuTurn;
     button.setAttribute("aria-busy", "true");
-    const offers = await listed?.offers(subject).catch(() => []) ?? [];
+    let unread: unknown;
+    const offers = await listed?.offers(subject).catch(error => { unread = error; return []; }) ?? [];
     button.removeAttribute("aria-busy");
     if (turn !== menuTurn || !button.isConnected) return;
     const rows: [label: string, glyph: PluginIconName, run: () => unknown][] = [];
@@ -110,7 +111,9 @@ export function createTurnActs(options: Options) {
     // The latest is taken back first: the words are of that one, not of how the round came to the object.
     const undo = undoOf(run, subject);
     if (undo) rows.push([readText(undo.made?.change === "created" ? "workbench.assistant-reading.undo-created" : "workbench.assistant-reading.undo-updated"), "undo", () => takeBack(undo.undo_id)]);
-    if (!rows.length) { host.showToast?.(readText("workbench.assistant-reading.no-more")); return; }
+    // What could not be read is said, and is not nothing to do; taking it back is offered all the same.
+    if (unread) host.showToast?.(unread, true);
+    if (!rows.length) { if (!unread) host.showToast?.(readText("workbench.assistant-reading.no-more")); return; }
     menu.innerHTML = rows.map(([label, glyph], index) => renderMenuItem({ label, iconName: glyph, attrs: { "data-act": String(index) } })).join("");
     menu.onclick = event => { const at = (event.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act; if (at === undefined) return; menu.hidePopover(); void rows[Number(at)]![2](); };
     from = button; button.setAttribute("aria-expanded", "true"); menu.showPopover();

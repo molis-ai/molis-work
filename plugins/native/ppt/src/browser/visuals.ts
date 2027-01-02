@@ -89,20 +89,20 @@ const chartOrigin = ({ source, taken_at }: PptChart): string =>
 
 function imagePart(page: PptPage, slide: Slide): HTMLElement {
   const part = createElement("div", "ppt-visual");
-  if (!slide.image) { part.append(button(uiText.text("ppt.image.insert"), "pptImagePick", "image")); return part; }
+  if (!slide.image) return part;
   const row = createElement("div", "ppt-visual-row"), picture = pictureNode(page, page.open(), slide.image);
   row.append(picture, field(uiText.text("ppt.image.alt"), "pptImageAlt", slide.image.alt),
-    iconButton(uiText.text("ppt.image.replace"), "pptImagePick", "image"), iconButton(uiText.text("ppt.image.remove"), "pptImageRemove", "x"));
+    iconButton(uiText.text("ppt.image.remove"), "pptImageRemove", "trash"), iconButton(uiText.text("ppt.dialog.done"), "pptImageDone", "check"));
   part.append(row);
   return part;
 }
 
 function chartPart(page: PptPage, slide: Slide): HTMLElement {
   const part = createElement("div", "ppt-visual"), { chart } = slide;
-  if (!chart) { part.append(button(uiText.text("ppt.chart.insert"), "pptChartPick", "database")); return part; }
+  if (!chart) return part;
   const row = createElement("div", "ppt-visual-row");
   row.append(field(uiText.text("ppt.chart.title"), "pptChartTitle", chart.title),
-    iconButton(uiText.text("ppt.chart.replace"), "pptChartPick", "database"), iconButton(uiText.text("ppt.chart.remove"), "pptChartRemove", "x"));
+    iconButton(uiText.text("ppt.chart.remove"), "pptChartRemove", "trash"));
   part.append(row, createElement("p", "ppt-chart-origin", chartOrigin(chart)), chartLine(chart, page.s.chartStates.get(slide.id)));
   return part;
 }
@@ -143,14 +143,26 @@ export function installVisuals(page: PptPage): void {
     return run;
   };
 
+  /** A picture for the open deck. One that cannot be read says so, and reading again asks for all that could not be. */
+  const fetchPicture = (record: Ppt, image: PptImage): void => {
+    read(record, image).catch((error: unknown) => {
+      if (isAbort(error) || s.selected?.id !== record.id) return;
+      failed.set(image.id, s.editorSeq);
+      page.showFailure(error, uiText.text("ppt.image.unreadable"), { retry: () => {
+        const open = s.selected;
+        if (open?.id !== record.id) return;
+        const images = open.slides.flatMap(slide => slide.image && failed.has(slide.image.id) ? [slide.image] : []);
+        failed.clear();
+        page.showNote("");
+        for (const one of images) fetchPicture(open, one);
+      } });
+    });
+  };
+
   page.pictureUrl = (record, image) => {
     const url = deck === record.id ? urls.get(image.id) : undefined;
     const asked = deck === record.id && (reading.has(image.id) || failed.get(image.id) === s.editorSeq);
-    if (!url && !asked) read(record, image).catch((error: unknown) => {
-      if (isAbort(error) || s.selected?.id !== record.id) return;
-      failed.set(image.id, s.editorSeq);
-      page.showFailure(error, uiText.text("ppt.image.unreadable"));
-    });
+    if (!url && !asked) fetchPicture(record, image);
     return url ?? "";
   };
 
@@ -160,7 +172,11 @@ export function installVisuals(page: PptPage): void {
     if (!slide) { el.visualsEl.replaceChildren(); return; }
     // Drawn again, the control in use keeps the focus.
     const held = document.activeElement?.closest<HTMLElement>("[data-ppt-visuals] :is(button, input)"), key = held && Object.keys(held.dataset).find(name => name.startsWith("ppt"));
-    el.visualsEl.replaceChildren(imagePart(page, slide), chartPart(page, slide));
+    const image = imagePart(page, slide);
+    image.hidden = !held?.closest("[data-ppt-image-alt]");
+    el.visualsEl.replaceChildren(image, chartPart(page, slide));
+    el.workspace.querySelector<HTMLElement>("[data-ppt-image-pick]")!.title = slide.image ? uiText.text("ppt.image.replace") : uiText.text("ppt.image.insert");
+    el.workspace.querySelector<HTMLElement>("[data-ppt-chart-pick]")!.title = slide.chart ? uiText.text("ppt.chart.replace") : uiText.text("ppt.chart.insert");
     if (key) [...el.visualsEl.querySelectorAll<HTMLElement>("button, input")].find(node => key in node.dataset)?.focus({ preventScroll: true });
   };
 

@@ -36,7 +36,7 @@ import {
   type AgentStartInput,
   agentRoundOver,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine, memoryUsedIn } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { sameActionReference, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
@@ -82,6 +82,7 @@ export interface AgentConversationRules extends Pick<Declared, "materials_action
   done: NonNullable<Declared["done"]> & { stuck_after: number };
   rounds_alone: number;
   /** Absent where the platform answers for no work handed to it. */
+  second_look: Declared["second_look"];
   takes_work: Required<NonNullable<Declared["takes_work"]>> | undefined;
 }
 
@@ -109,6 +110,7 @@ export function withDefaults(manifest: AgentManifest): AgentDeclaration {
       full: { ...said.full, window_ratio: said.full?.window_ratio ?? CONVERSATION_FULL_AT },
       done: { ...said.done, stuck_after: said.done?.stuck_after ?? STUCK_AFTER },
       rounds_alone: said.rounds_alone ?? AGENT_ROUNDS_ALONE,
+      second_look: said.second_look,
       takes_work: said.takes_work && { ...said.takes_work, role_ids: said.takes_work.role_ids ?? manifest.roles.map(role => role.role_id) },
       // Nothing of the platform's stands in for these: none is given, and the person's settings or the model's own hold.
       materials_action: said.materials_action, effort: said.effort, max_output_tokens: said.max_output_tokens, max_total_tokens: said.max_total_tokens,
@@ -317,11 +319,11 @@ export async function roundMemory(client: Pick<AgentActionClient, "discoverOne" 
     },
     ...(asks ? { async remember(asked: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: MemoryControl) {
       const { outcome, candidate, memory, incognito } = await use(memoryActions.write, asked, call);
-      if (candidate) return { memory_id: "", candidate_id: candidate.candidate_id, note: "memoryWaits" as const };
+      if (candidate) return { memory_id: "", candidate_id: candidate.candidate_id, note: "memoryWaits" as const, used_in: candidate.everywhere ? "everywhere" as const : memoryUsedIn(candidate.spaces, here) };
       if (incognito) return { memory_id: "", note: "memoryIncognito" as const };
       if (outcome === "refused" || !memory) throw new ActionError("memory.forbidden", "Memory service refused the write", { text_key: "common.error.forbidden" });
-      if (memory.state === "active") return { memory_id: memory.memory_id, note: "memoryDuplicate" as const };
-      return { memory_id: memory.memory_id, note: "memoryDisabled" as const };
+      if (memory.state === "active") return { memory_id: memory.memory_id, note: "memoryDuplicate" as const, used_in: memoryUsedIn(memory.spaces, here) };
+      return { memory_id: memory.memory_id, note: "memoryDisabled" as const, used_in: memoryUsedIn(memory.spaces, here) };
     } } : {}),
   };
 }

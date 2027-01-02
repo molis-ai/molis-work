@@ -1,4 +1,4 @@
-import { type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { childWork, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** A conversation's round as its record lists it. `by_itself`: the platform started it, going on with the one before; `telling`: to pass something on. */
 export interface ListedRound { readonly run_id?: string | undefined; readonly by_itself?: true | undefined; readonly telling?: true | undefined; readonly refused?: unknown; readonly frozen?: { readonly goes_on?: "wait" | "answer" | undefined } }
@@ -29,16 +29,17 @@ export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: Agent
     if (child.state === "cancelled" && await ports.stopped(of)) { stopped = true; return []; }
     const ends = await ports.ends(of, new Set(steps.flatMap(step => step.activity_kind === "command" && step.command_end === undefined ? [step.call_id] : [])));
     const activity = steps.map(step => { const end = ends[step.call_id]; return end === undefined || end === "unknown" || step.command_end !== undefined ? step : { ...step, command_end: end }; });
-    return [{ session_id: of.session_id, run: { activity, ...(folder ? { frozen: { directory: folder } } : {}), ...(child.checks ? { checks: child.checks } : {}) }, ...(child.state === "running" ? { going: true as const } : {}) }];
+    return [{ session_id: of.session_id, run: { ...childWork({ ...child, activity }), ...(folder ? { frozen: { directory: folder } } : {}) }, ...(child.state === "running" ? { going: true as const } : {}) }];
   }))).flat();
   return { run, children, ...(stopped ? { stopped: true as const } : {}) };
 }
 
+/** Whether the round goes on with the work before it, as the page tells it (`goes_on`), also where the person had it go on sooner: they said nothing new to it. */
+export const goesOn = (round: ListedRound) => Boolean(round.by_itself || round.telling || round.frozen?.goes_on === "wait");
 /** Where the piece of work that the round at `at` belongs to begins: nothing of the person's stands between its rounds. */
 export function pieceFrom(rounds: readonly ListedRound[], at: number): number {
   let from = at;
-  // As the page tells it (`goes_on`), also where the person had it go on sooner: they said nothing new to it.
-  while (from > 0 && (rounds[from]!.by_itself || rounds[from]!.telling || rounds[from]!.frozen?.goes_on === "wait")) from--;
+  while (from > 0 && goesOn(rounds[from]!)) from--;
   return from;
 }
 export const readPiece = (ports: WorkPorts, session_id: string, rounds: readonly ListedRound[]): Promise<ReadRound[]> =>

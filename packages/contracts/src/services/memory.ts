@@ -57,8 +57,8 @@ export function memoryUsedIn(spaces: readonly string[], here: string | null): Me
   return here !== null && spaces.includes(here) ? "this_project" : "another_project";
 }
 /** One memory as an AI's tool hands it over: where it is used and the day it was noted, never whose project else. */
-export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work, pattern, told_in }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "created_at" | "check_first" | "pattern" | "told_in" | "conflicts_with" | "other_work">, here: string | null) =>
-  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(pattern ? { summed_up: true as const } : {}), ...(told_in ? { told_in } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
+export const memoryLine = ({ memory_id, version, spaces, text, created_at, check_first, conflicts_with, other_work, pattern, told_in, applies }: Pick<MemoryItem, "memory_id" | "version" | "spaces" | "text" | "applies" | "created_at" | "check_first" | "pattern" | "told_in" | "conflicts_with" | "other_work">, here: string | null) =>
+  ({ memory_id, version, used_in: memoryUsedIn(spaces, here), text, ...(applies.task ? { when: applies.task } : {}), ...(created_at ? { noted_at: created_at.slice(0, 10) } : {}), ...(check_first ? { check_first } : {}), ...(pattern ? { summed_up: true as const } : {}), ...(told_in ? { told_in } : {}), ...(conflicts_with ? { conflicts_with } : {}), ...(other_work ? { other_work } : {}) });
 
 /** Which of the person's two sets of switches: their own (everywhere and the personal space), or a project's. */
 export type MemoryScope = "personal" | "project";
@@ -75,9 +75,9 @@ export type MemoryBasis = "explicit" | "repeated" | "inferred";
 export type MemoryState = "active" | "disabled";
 /**
  * Why a memory is switched off, stored as the runtime's `disabled.reason`: the person; the Assistant at their request; its expiry;
- * or what it rests on is gone, or a later lesson says otherwise. Only `basis-gone` comes back on by itself when its basis is readable again, or in use again for a pattern, of which it is never stored: it is asked at every read.
+ * or what it rests on is gone, or a later lesson says otherwise, or each thing it says was made a memory of its own. Only `basis-gone` comes back on by itself when its basis is readable again, or in use again for a pattern, of which it is never stored: it is asked at every read.
  */
-export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned"] as const;
+export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned", "sorted"] as const;
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
 export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
@@ -218,7 +218,10 @@ export interface MemoryRevisionView extends MemoryRevision {
 export interface MemoryCandidate {
   candidate_id: string;
   version: number;
+  /** Where it came up. */
   spaces: MemorySpaces;
+  /** Once accepted it is used everywhere: the person has its card set so. */
+  everywhere?: true;
   character_id: string | null;
   kind: MemoryKind;
   text: string;
@@ -500,6 +503,8 @@ export interface MemoryUpkeepReport {
   patterns: number; filed: number; new_cards: number;
   /** Lessons a later one says otherwise than. */
   overturned: number;
+  /** Introductions made into a note for each thing said. */
+  sorted: number;
 }
 
 /* ---- export / import / clear ---- */
@@ -599,7 +604,7 @@ const itemSchema = { type: "object", properties: {
   };
 const workRef = { anyOf: [{ type: "null" }, { type: "object", properties: { work_id: text }, required: ["work_id"] }] };
 const candidateSchema = { type: "object", properties: {
-  candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
+  candidate_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, everywhere: { const: true }, character_id: nullableText, kind: kindSchema, text, applies: appliesSchema, basis: { enum: ["explicit", "repeated", "inferred"] },
   why: text, from: { enum: ["work", "extraction", "signal", "gate"] }, work: workRef, hold_reason: nullableText, supersedes: nullableText, fixed_target_version: { type: "integer", minimum: 1 }, card_id: nullableText,
   new_card: { anyOf: [{ type: "null" }, { type: "object", properties: { category_id: text, name: text, keeps: text, open_when: text }, required: ["category_id", "name", "keeps", "open_when"] }] },
   state: { enum: ["pending", "accepted", "discarded", "expired", "cancelled"] }, created_at: text, memory_id: nullableText },
@@ -689,9 +694,9 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id"] }),
     output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number }, MemoryChangeResult>,
   forget: { capability_id: "memory.forget", operation: "command", action: { ...writes, effect: "destructive", audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
-    title: "Forget memories", description: "Forget these memories. Nobody reads them from now on. They can be taken back until the returned time, then they are erased for good, also when the app is closed in between.",
-    input_schema: inputSchemaFor<{ memory_ids: string[] }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId } }, required: ["memory_ids"] }),
-    output_schema: { type: "object", properties: { forget_id: text, memory_ids: { type: "array", items: text }, until: text }, required: ["forget_id", "memory_ids", "until"] } } } as ActionDefinition<{ memory_ids: string[] }, MemoryForgetting>,
+    title: "Forget memories", description: "Forget these memories. Nobody reads them from now on. They can be taken back until the returned time, then they are erased for good, also when the app is closed in between. taken_back: the person takes back that they were kept, so what was put away for them comes back.",
+    input_schema: inputSchemaFor<{ memory_ids: string[]; taken_back?: true }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId }, taken_back: { const: true } }, required: ["memory_ids"] }),
+    output_schema: { type: "object", properties: { forget_id: text, memory_ids: { type: "array", items: text }, until: text }, required: ["forget_id", "memory_ids", "until"] } } } as ActionDefinition<{ memory_ids: string[]; taken_back?: true }, MemoryForgetting>,
   look: { capability_id: "memory.look", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Move memories back to the list", description: "Count these memories as looked at now, so the page no longer folds them away as unused. The memories themselves are unchanged.",
     input_schema: inputSchemaFor<{ memory_ids: string[] }>()({ type: "object", properties: { memory_ids: { type: "array", minItems: 1, maxItems: 500, items: memoryId } }, required: ["memory_ids"] }),
@@ -789,7 +794,7 @@ export const memoryActions = {
     title: "Choose which memories to keep", description: "Keep one and disable the other, which can be restored from history. Keeping both suppresses future suggestions about this pair.",
     input_schema: inputSchemaFor<{ pair_id: string; keep: "a" | "b" | "both" }>()({ type: "object", properties: { pair_id: memoryId, keep: { enum: ["a", "b", "both"] } }, required: ["pair_id", "keep"] }),
     output_schema: { type: "object", properties: { resolved: { type: "boolean" } }, required: ["resolved"] } } } as ActionDefinition<{ pair_id: string; keep: "a" | "b" | "both" }, { resolved: boolean }>,
-  upkeep: { capability_id: "memory.upkeep.run", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
+  upkeep: { capability_id: "memory.upkeep.run", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION], scheduling: "concurrent" as const,
     title: "Organize memories now", description: "Disable expired or unsupported memories. Restore those whose evidence returns. Merge duplicate automatic entries, put unfiled ones on cards, sum up what several have in common, ask about possible conflicts and record the changes for undo.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
     output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, merged: { type: "integer" }, basis_gone: { type: "integer" },

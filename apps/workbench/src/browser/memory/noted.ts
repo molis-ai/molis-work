@@ -84,10 +84,10 @@ interface NotedPorts {
   opened?(): void;
   signal?: AbortSignal;
 }
-/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, or in this same line elsewhere on the page. */
+/** Whether memories changed by other ways than this line's own (`mine`): on the memory page, in the block beside, in the settings, or in this same line elsewhere on the page. */
 export const changedElsewhere = (event: Event, mine: object): boolean => {
   const { from, noted } = (event as CustomEvent<{ from?: string; noted?: object }>).detail ?? {};
-  return from === "memory" || noted !== undefined && noted !== mine;
+  return from !== undefined || noted !== undefined && noted !== mine;
 };
 export function notedAnswers({ post, find, reload: reread, opened, signal: portSignal }: NotedPorts) {
   const mine = {}, timers = new Map<string, number>();
@@ -117,7 +117,7 @@ export function notedAnswers({ post, find, reload: reread, opened, signal: portS
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: MemoryKept) => {
     if (!KEPT.has(change.kind)) { await ask(`/changes/${encodeURIComponent(change.change_id)}/undo`); await reload(); return; }
-    const { forget_id, until } = await ask("/forget", { memory_ids: [change.memory_id] }) as MemoryForgetting, over = Date.parse(until);
+    const { forget_id, until } = await ask("/forget", { memory_ids: [change.memory_id], taken_back: true }) as MemoryForgetting, over = Date.parse(until);
     forgotten.set(change.change_id, { forget_id, until: over, text: change.text });
     clearTimer(change.change_id);
     if (!disposed) {

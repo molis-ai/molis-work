@@ -5,7 +5,7 @@ import type { ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/ac
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
-import { isDifference, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
+import { isDifference, type StudioRehearsedEntries, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { type Answer, answered, type Answers, compareAnswers, declaredFields, type Entry, openReads, places, readAll, type RehearsedFinding, spot, type Told, type Unsteady, unsteadyIn } from "../plugin-answers.js";
@@ -27,6 +27,8 @@ const TOLD_BY_THE_SECOND_MS = 1_100;
 export type { RehearsedFinding };
 export interface RehearsedSpace {
   readonly findings: readonly RehearsedFinding[];
+  /** How many there are of what it shows most of, by the installed version and, of those, by the new one. */
+  readonly entries?: StudioRehearsedEntries;
   readonly started_ms?: number;
   /** What the installed version says otherwise when it is asked twice, or after it was started again (`spot`). The Host's own: a name in it may be content. */
   readonly otherwise?: Unsteady;
@@ -317,6 +319,17 @@ async function copyMayBeWhy(copy: PluginCopy, lacked: readonly string[], { next,
   } finally { discard(bare); }
 }
 
+/** What a plugin is about is the longest list it shows whose entries are all rows of its own; how many of them the next version shows is known where it answers that read. */
+function entriesIn({ answers, ids }: Told, next: Answers, findings: readonly RehearsedFinding[]): StudioRehearsedEntries | undefined {
+  let longest: { readonly id: string; readonly count: number } | undefined;
+  for (const [id, answer] of answers) if (answered(answer)) for (const entries of answer.lists.values()) {
+    if (entries.length > (longest?.count ?? 0) && entries.every(entry => Object.values(entry).some(value => ids.has(value)))) longest = { id, count: entries.length };
+  }
+  if (!longest) return undefined;
+  const { id, count: before } = longest;
+  return { before, ...(answered(next.get(id)) ? { after: before - (findings.find(({ code, capability_id }) => code === "entries-gone" && capability_id === id)?.count ?? 0) } : {}) };
+}
+
 /** Tries the next version in the installed one's place on copies of one space's, and that one back in its own. `copy` is left as it is. */
 export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): Promise<RehearsedSpace> {
   const { installed, next, signal } = options, findings: RehearsedFinding[] = copy.files_left_out ? [{ code: "files-left-out" }] : [];
@@ -325,7 +338,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
   const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   const kept: Library = { file: copy.library, partition_id: copy.space.partition_id, plugin_uuid: next.manifest.plugin_uuid }, library: Library = { ...kept, file: own.library };
   const hops = stepsOf(installed.manifest, next.manifest), kepts = existsSync(kept.file);
-  const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(started_ms === undefined ? {} : { started_ms }), ...(before ? { otherwise: new Set([...before.unsteady, ...before.restless]) } : {}) });
+  let answers: Answers = new Map();
+  const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(before ? { entries: entriesIn(before, answers, findings) } : {}), ...(started_ms === undefined ? {} : { started_ms }), ...(before ? { otherwise: new Set([...before.unsteady, ...before.restless]) } : {}) });
   const again = async (meanwhile?: () => void): Promise<boolean> => { try { await here.start(next, meanwhile); return true; } catch { signal?.throwIfAborted(); return false; } };
   try {
     const began = performance.now();
@@ -336,7 +350,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       // Where the installed one does not start either, that this one does not is no fault of its own that could be told. Held back there, neither was ever to start on it until now.
       return ended((before || copy.space.held_back) && !await copyMayBeWhy(copy, here.lacked, options) ? [{ code: "start-failed", kind }, ...(kepts ? rowsBehind(library, kept, hops) : [])] : [{ code: "start-untold", kind }]);
     }
-    const started_ms = Math.round(performance.now() - began), now = await here.answers();
+    const started_ms = Math.round(performance.now() - began), now = answers = await here.answers();
     if (before) {
       const told = [...before.answers].filter((one): one is [string, Answer] => answered(one[1])), offered = new Set(next.manifest.actions?.map(({ capability_id }) => capability_id));
       if (!told.length) findings.push({ code: "nothing-to-compare" });

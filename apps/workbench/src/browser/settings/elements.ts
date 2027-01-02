@@ -74,6 +74,7 @@ interface Clients {
   diagnostics: typeof import("./diagnostics.js");
   plugins: typeof import("./plugins/entry.js");
   packageInstall: typeof import("../plugin-frame/install-entry.js");
+  version: typeof import("../plugin-frame/version-entry.js");
   guidance: typeof import("./project/guidance.js");
   project: typeof import("./project/entry.js");
   crossSpace: typeof import("./cross-space.js");

@@ -374,7 +374,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 
   const landedLook = ({ session, run, folder }: Place) => createLandedLook({ lookOf: id => state.landedLooks.get(id), record: one => writeDown({ session, run }, one),
-    left: async () => { const all = (await index.read(session))?.attempts ?? []; return leftStanding(all.slice(0, all.findIndex(one => one.run_id === run)).flatMap(one => one.looked_at && one.frozen.directory?.canonical_path === folder ? [one.looked_at] : [])); },
+    left: async () => leftStanding((await index.read(session))?.attempts ?? [], run, folder),
     keep: now => index.update(session, saved => { const attempt = saved.attempts.find(one => one.run_id === run); if (attempt) attempt.looked_at = now; }),
     tell: facts => tell(run, ERRORS_STAND, facts, { this_round: true }) }, session);
 
@@ -596,7 +596,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   /** Runs what the person has at a moment the AI is not held to; nothing waits for it and nothing comes of it for the model. */
   const onlyRun = async (place: Place, when: "step-failed" | "conversation" | "stopped", facts: Readonly<Record<string, unknown>>, fits: (check: AgentCheck) => boolean = () => true) => {
     const checks = (await checksOf(place)).on(when).filter(fits);
-    if (!checks.length) return;
+    // Another AI that looks over the work of a conversation is none the person has: what becomes of it is no moment of theirs.
+    if (!checks.length || (await index.read(place.session))?.looks_over) return;
     // At a root of its own, for a round whose role only reads was given one nothing may be started at.
     await atOwnRoot(place, async root => {
       for (const check of checks) {

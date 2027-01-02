@@ -60,6 +60,7 @@ test("what the person writes on a question card is learned like what they type; 
   assert.equal((await f.ended(run)).phase, "completed");
   await learned(run);
   assert.deepEqual(shown, [[ASKED, WISH, OWN]], "each as one message of theirs, word for word");
+  assert.equal((await adapter().read(run)).activity.flatMap(step => step.picked ?? []).length, 1, "what they picked is known as their pick, beside what they said");
   assert.deepEqual((await kept()).map(item => [item.text, item.evidence[0]!.text]), [["写通知先写时间和地点", WISH]]);
 
   // Read again from storage it is the same message, said at the same moment.
@@ -111,7 +112,7 @@ test("told on a card to remember something, the Assistant keeps the person's own
 test("a plugin's card: what its page sends as the person's own words is learned, and what only the plugin's code says they answered is not", { timeout: 180_000 }, async t => {
   const coding = `/api/plugins/${builtinPluginUuid("coding")}/sessions`;
   for (const stamped of [true, false]) await t.test(stamped ? "stamped by the Host" : "said by the plugin alone", async t => {
-    const { f, shown, project, question, learned } = await asking(t);
+    const { f, shown, adapter, project, question, learned } = await asking(t);
     const { body: { session } } = await f.call<{ session: { session_id: string } }>(project, coding, {});
     const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/${session.session_id}/runs`, { task: ASKED, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: ASKED } });
     assert.equal(started.status, 200, JSON.stringify(started.body));
@@ -122,5 +123,6 @@ test("a plugin's card: what its page sends as the person's own words is learned,
     assert.equal((await f.ended(run)).phase, "completed");
     await learned(run);
     assert.deepEqual(shown, [stamped ? [ASKED, WISH, OWN] : [ASKED]]);
+    assert.deepEqual((await adapter().read(run)).activity.flatMap(step => step.picked ?? []), [], "a pick is only the plugin's word for it, stamped or not");
   });
 });

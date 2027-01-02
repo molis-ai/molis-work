@@ -40,6 +40,8 @@ export interface MemoryConversationsApi {
   clearedAt(actorId: string, sessionId: string): number;
   /** 清空记忆: what was said in these spaces until then makes no memory any more. */
   noteSpacesCleared(actorId: string, spaces: readonly string[]): void;
+  /** When that was last done for a space, in milliseconds; 0: never. */
+  spaceClearedAt(actorId: string, space: string): number;
   /** Whether the person cleared what was learned here, or everything in the space this is said in, since this was said. */
   clearedSince(speaker: Speaker & { readonly space: string }): boolean;
   /** One memory took another's place under an id of its own (part of it was erased): what conversations opened and keep out goes by the new one. */
@@ -60,6 +62,7 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
   const latest = (times: readonly (string | undefined)[]) => times.reduce((last, one) => one && !(last && last > one) ? one : last, undefined);
   const of = (speaker: Speaker) => speaker.person || !speaker.session_id ? [] : stored(speaker.actor_id, speaker.session_id);
   const clearedAt = (actorId: string, profile: string, ids: readonly string[]) => Math.max(0, ...ids.map(id => (ledger.prefsNote(actorId, profile, id) as { at: number } | null)?.at ?? 0));
+  const spaceClearedAt = (actorId: string, space: string) => clearedAt(actorId, SPACE_CLEARED, [space, MEMORY_EVERYWHERE]);
   const openedIn = (actorId: string, id: string) => (ledger.prefsNote(actorId, OPENED, id) as { memory_ids: string[] } | null)?.memory_ids ?? [];
   const skipsOf = (actorId: string, id: string): Skips => ledger.prefsNote(actorId, SKIPPED, id) as Skips | null ?? { memory_ids: [], again: [] };
   /** The nearest word on each holds: this conversation's own, then that of the one it branched off. */
@@ -105,8 +108,9 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
     noteCleared: (actorId, sessionId) => { const [id = sessionId] = places(sessionId)[0] ?? []; ledger.savePrefsNote(actorId, CLEARED, id, { at: now().getTime() }); },
     clearedAt: (actorId, sessionId) => clearedAt(actorId, CLEARED, places(sessionId).flat()),
     noteSpacesCleared: (actorId, spaces) => { for (const space of spaces) ledger.savePrefsNote(actorId, SPACE_CLEARED, space, { at: now().getTime() }); },
+    spaceClearedAt,
     clearedSince: ({ actor_id, session_id, said_at, space, person }) => !person && !!said_at
-      && Date.parse(said_at) <= Math.max(clearedAt(actor_id, SPACE_CLEARED, [space, MEMORY_EVERYWHERE]), session_id ? clearedAt(actor_id, CLEARED, places(session_id).flat()) : 0),
+      && Date.parse(said_at) <= Math.max(spaceClearedAt(actor_id, space), session_id ? clearedAt(actor_id, CLEARED, places(session_id).flat()) : 0),
     replaced: (actorId, was, now) => {
       for (const profile of [OPENED, SKIPPED]) for (const { name, body } of ledger.prefsNotes(actorId, profile)) {
         const next = Object.fromEntries(Object.entries(body as Record<string, string[]>).map(([key, ids]) => [key, ids.map(id => id === was ? now : id)]));

@@ -1,5 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { compareTupleKeys, createDirectoryState, isAbort, pluginRequest, requiredQuery, textCell, type DirectoryState } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -109,7 +109,7 @@ export interface PptPage {
   readonly request: PptRequest;
   /** The deck routes under this plugin. */
   readonly api: string;
-  showFailure(error: unknown, fallback?: string): void;
+  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   showSaveFailure(error: unknown): void;
   showNote(text: string, isError?: boolean): void;
   /** What was just added washes once, so the eye finds it. */
@@ -129,7 +129,7 @@ export interface PptPage {
   setColor(root: Element | null, value: string): void;
   liveRecord(): Ppt;
   paintView(record: Ppt): void;
-  /** Brings the chosen slide into view in the preview, which scrolls by itself. */
+  /** Keeps the active thumbnail visible on either axis. */
   showCurrentCard(): void;
   renderSlideList(record: Ppt): void;
   syncSlideLabel(): void;
@@ -254,9 +254,9 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const el = elementsOf(bench), s = initialState();
   const page: PptPage = {
     host, el, s, work: createPageWork(bench), request: pptRequest(host), api: "/ppt",
-    showFailure(error, fallback = uiText.text("ppt.error.request")) {
+    showFailure(error, fallback = uiText.text("ppt.error.request"), steps) {
       if (isAbort(error)) return;
-      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, fallback));
+      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, fallback, steps));
     },
     showSaveFailure(error) {
       if (isAbort(error)) return;

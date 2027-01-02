@@ -33,7 +33,7 @@ export function askTeam(body: { requestId: string; prompt: string; track: string
 export async function teamDestination(signal: AbortSignal) {
   const view=await molisWorkRequest<{current:{teamId?:string};status?:TeamSpaceStatus;teams:{name:string;space:{teamId?:string}}[]}>("/api/spaces?view=teams",{signal});
   const id=view.current.teamId;
-  if(!id||!view.status||view.status.teamId!==id)throw new Error("Invalid team scope");
+  if(!id||!view.status||view.status.teamId!==id)throw new Error(globalThis.t.text("workbench.desk.failed"));
   const name=view.teams.find(team=>team.space.teamId===id)?.name || id;
   return {id,name,status:view.status};
 }
@@ -392,11 +392,14 @@ export function bindMyWorkbench(root:HTMLElement) {
       const {id,status,name}=await teamDestination(signal);
       if(signal.aborted)return;
       target.replaceChildren(workbench(id,status,signal,false,name));
-    } catch {
+    } catch(error) {
       if(signal.aborted)return;
+      const why=node("p","","mw-muted");
+      why.setAttribute("role","alert");
+      molisWorkRequest.show(why,error,t("workbench.desk.failed"));
       const retry=node("button",t("common.control.retry"),"mw-btn mw-btn--secondary");
-      retry.type="button";retry.onclick=()=>{retry.remove();void mount();};
-      target.append(retry);
+      retry.type="button";retry.onclick=()=>{retry.disabled=true;void mount();};
+      target.replaceChildren(why,retry);
     }
   };
   void mount();

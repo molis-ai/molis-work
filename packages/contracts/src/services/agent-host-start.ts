@@ -49,6 +49,10 @@ export interface AgentStartExecution extends ActionCallOrigin {
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
+  /** Has another AI look over what the round's work changed, before it reaches the person (`agent.conversation.second_look`). Absent: nobody does. */
+  secondLook?(asked: import("./agent-second-look.js").AgentLookAsked): Promise<import("./agent-second-look.js").AgentLookAnswer>;
+  /** Why a result the round hands in does not stand, in words for the model; undefined when it does. */
+  refuseResult?(result: Record<string, unknown>, run: import("./agent-host-runtime.js").AgentRunRef): Promise<string | undefined>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(purpose?: "stop-record"): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
@@ -620,6 +624,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
   done_when?: string;
   /** The conversation whose AI asked for the work it is opened for: what the person chose for that one holds here as for a branch of it (`AgentHandoutsPort.answersTo`). */
   asked_in?: string | undefined;
+  /** It is made only for another AI to look over the work of this conversation (`AgentSecondLook`): no conversation of anybody's. */
+  looks_over?: string | undefined;
 };
 
 /**
@@ -811,7 +817,7 @@ interface AgentMemoryToolControl {
  */
 export interface AgentMemoryListing {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places?: import("./memory-cards.js").MemoryCardPlace[] };
-  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
+  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; /** The situation it is limited to, in a few words. */ when?: string; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
 }
 export interface AgentMemoryTools {
   /**
@@ -820,7 +826,7 @@ export interface AgentMemoryTools {
    */
   remember?(input: { text: string; said: string; /** Only for the Character carrying this work. */ for_character?: boolean; kind?: "preference" | "convention" | "fact" | "experience"; /** The card it goes on, from `list-memories`. */ card_id?: string; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
-    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
+    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string; /** Where it is used, or would be once they accept it: a card may have what is put on it used everywhere. */ used_in?: import("./memory.js").MemoryUsedIn }>;
   /** What is kept and in effect. A round's own look-up answers with everything but the words, which `hand_over` brings; a sub-task's answers with them. */
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string; asked_for?: boolean }): Promise<AgentMemoryListing>;
   /**

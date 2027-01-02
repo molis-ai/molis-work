@@ -260,6 +260,7 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
     if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
     if (reminder.kind === "unsettled") return [read("common.agent.note.unsettled"), ...reminder.items.map(item => item.what === "unchecked" ? read("common.agent.note.unsettled-unchecked")
       : item.what === "command" ? read("common.agent.note.unsettled-command", { command: item.command }) : read(UNSETTLED_CHECK_KEYS[item.state], { name: item.name })), ...(reminder.more ? [read("common.agent.note.unsettled-more", { count: reminder.more })] : [])].join("\n");
+    if (reminder.kind === "second-look") return read("common.agent.note.second-look", { count: reminder.findings });
     if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
     const [first = "", ...more] = reminder.new_modules;
     return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });
@@ -299,6 +300,8 @@ export interface AgentTurnView {
   steer?: import("./agent-inputs.js").AgentTurnSteer;
   /** Only on an answer to a question of an earlier round: what the person wrote of it themselves, none of it where they picked. `text` is the whole answer. */
   said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
+  /** Beside `said`: the options of it the person picked. */
+  picked?: readonly string[];
 }
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
@@ -401,7 +404,7 @@ export interface AgentToolActivity {
   error_fields?: readonly { readonly path: string; readonly rule: string }[];
   /** Why a tool did not run, recorded by its owner or original approval receipt. */
   failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
-  /** The verified command receipt's end; absent means no readable receipt. */
+  /** The verified command receipt's end. Absent: no receipt can be read, it still runs, or it was `cut_off`. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
   /** A command left in the background that has gone since, with the Host that ran it: how it ended is not known. */
   cut_off?: true;
@@ -410,6 +413,8 @@ export interface AgentToolActivity {
   answers?: readonly { question_id?: string; values: readonly string[] }[];
   /** Of those answers, what the person wrote themselves, where the Host heard it from them. */
   said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
+  /** And the options the person picked, where the Host heard those from them too. */
+  picked?: readonly string[];
   /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;
@@ -827,7 +832,7 @@ export interface AgentSessionList { sessions: AgentSessionListed[]; incomplete?:
  * One round of a saved conversation as another device reads it: read from the same events by the same projection as a round of its own,
  * with nothing that could act on it. No execution handles, grants, folders or setup.
  */
-export interface AgentSavedHistoryRun extends Pick<AgentRunView, "ref" | "phase" | "started_at" | "ended_at" | "turns" | "activity" | "error_code" | "stop_reason" | "stop_category" | "model_failure" | "turn_changes"> {
+export interface AgentSavedHistoryRun extends Pick<AgentRunView, "ref" | "phase" | "started_at" | "ended_at" | "turns" | "activity" | "before" | "error_code" | "stop_reason" | "stop_category" | "model_failure" | "turn_changes"> {
   /** The opening turn holds the person's own words. False: the round was not opened by words of theirs, and that turn is empty. */
   readonly requested: boolean;
   /** What the person sent the round with, by name; what is in them is for the model and is not in a transcript, nor is what the platform or a plugin added. */

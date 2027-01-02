@@ -45,9 +45,11 @@ export interface RenamesRun {
 export function createMemoryRenames(ports: {
   ledger: MemoryLedgerPort; preferences: MemoryPreferencesApi; scopes: Pick<MemoryScopeCommandsApi, "located">; cards: MemoryCardsApi;
   /** Kept at once, as the AI's guess. */
-  keep(caller: MemoryCaller, habit: NightlyGuess): Promise<void>; now(): Date;
+  keep(caller: MemoryCaller, habit: NightlyGuess): Promise<unknown>; now(): Date;
   /** A pattern that is out of use with what it rests on is told of to no model. */
   stands(actorId: string): (entry: MemoryBackendEntry) => boolean;
+  /** When the person last had everything in this space forgotten, in milliseconds; 0: never. */
+  clearedAt(actorId: string, space: string): number;
   /** Whether the model that is asked may be shown this one. */
   givenAtNight(actorId: string): (one: Located) => boolean;
 }) {
@@ -67,13 +69,13 @@ export function createMemoryRenames(ports: {
     const on = () => ports.preferences.tidiesIn(actor_id, [space]) && [ports.preferences.prefsIn(actor_id, space)].every(prefs => prefs.learn_from_ui && prefs.auto) && ports.preferences.formAllowed(actor_id, space);
     const id = JSON.stringify({ spaces: [space], renames: group }), fingerprint = all.map(({ key, one }) => `${key}:${one.now}`).sort().join("|");
     if (all.length < RENAMES_SHOWN || !on() || readTask(ledger, "tidy", actor_id, id)?.fingerprint === fingerprint || !await alive([space])) return true;
-    const stands = ports.stands(actor_id), given = ports.givenAtNight(actor_id), kept = (await ports.scopes.located(there)).filter(one => one.meta.state === "active" && stands(one.entry) && given(one) && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
+    const all_there = await ports.scopes.located(there), stands = ports.stands(actor_id), given = ports.givenAtNight(actor_id), kept = all_there.filter(one => one.meta.state === "active" && stands(one.entry) && given(one) && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
       .sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, SHOWN_KEPT).map(one => one.entry.text);
-    const shown = new Map(all.map((one, index) => [`r${index}`, one])), told = await ask({ renames: [...shown].map(([short, { one }]) => ({ id: short, was: one.was, now: one.now })), kept }, project_id);
+    const cleared = ports.clearedAt(actor_id, space), shown = new Map(all.map((one, index) => [`r${index}`, one])), told = await ask({ renames: [...shown].map(([short, { one }]) => ({ id: short, was: one.was, now: one.now })), kept }, project_id);
     if (told === undefined) return false;
     caller.signal?.throwIfAborted();
     // Without an answer it is asked again the next night.
-    if (!told || !on()) return true;
+    if (!told || !on() || ports.clearedAt(actor_id, space) !== cleared) return true;
     const text = told.habit?.text.trim() ?? "", behind = [...new Set(told.habit?.shown_by)].flatMap(short => shown.get(short) ?? []);
     if (text && behind.length >= RENAMES_SHOWN && behind.length === new Set(told.habit!.shown_by).size && !looksLikeInstruction(text)) {
       const card = (ledger.prefsNote(actor_id, CARDS, group) as { card_id: string } | null)?.card_id, examples = behind.slice(0, EXAMPLES).map(({ one }) => tryUiText("workbench.memory.rename.example", { was: one.was, now: one.now }) ?? `“${one.was}” → “${one.now}”`);
@@ -100,8 +102,9 @@ export function createMemoryRenames(ports: {
       for (const one of ledger.namesOf(actor_id, null, memoryNamesSince(ports.now()))) { const now = workName(one.id); if (now !== undefined) renamed(actor_id, one, now); }
       for (const { name, body } of ledger.prefsNotes(actor_id, RENAMED)) {
         const [project_id, by, kind, id] = JSON.parse(name) as [string, string | null, string, string], thing = { project_id, by, kind }, one = body as Renamed;
-        // The name it was given is told of no more by now.
-        if (given(actor_id, { ...thing, id }) === undefined) forget(actor_id, { ...thing, id });
+        // The name it was given is told of no more by now, or is from before everything here was forgotten.
+        const cleared = ports.clearedAt(actor_id, project_id), since = [memoryNamesSince(ports.now()), ...cleared ? [new Date(cleared + 1).toISOString()] : []].sort().at(-1)!;
+        if (ledger.nameOf(actor_id, { ...thing, id }, since) === undefined) forget(actor_id, { ...thing, id });
         else if (!one.used) groups.set(groupKey(thing), [...groups.get(groupKey(thing)) ?? [], { thing, key: name, one }]);
       }
       let more = true;

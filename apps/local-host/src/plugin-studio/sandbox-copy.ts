@@ -9,6 +9,10 @@ import { partitionPluginScope } from "../partition-plugin-scope.js";
 import { pluginsHeldBack } from "../plugin-install-records.js";
 import { type InstalledPlugin, type SpaceKept, spacesKept } from "../plugin-rows.js";
 import { copyPersonSettings } from "../person-settings/index.js";
+import { mayKnow } from "../team-project-scope.js";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PluginPackageStore } from "../plugin-package-store.js";
+import type { InstalledRelease } from "../installed-release.js";
 
 // The copy a version is tried on before it takes the installed one's place (S-studio-sandbox-contained): a Home of its own in the sandbox's
 // temporary folder, with what one plugin keeps in one space of the person's and nothing else of theirs. It is laid out as a Home is, so what
@@ -31,8 +35,14 @@ export class NoRoomForCopy extends Error { constructor(readonly short: number) {
 
 const present = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** The spaces a version is tried for. One in the recycle bin is left as it is until it is taken out. */
-export const spacesCopied = (home: string, plugin: InstalledPlugin): CopiedSpace[] => spacesKept(home, plugin).flatMap(({ partition_id, name, recycled }) => recycled ? []
+/** The package that wrote the data which was kept as the plugin was uninstalled. None where nothing was kept, or where that package cannot be read any more: then there is nothing to hold another version against. */
+export function keptCopy(home: string, record: PluginInstanceRecord): InstalledRelease | undefined {
+  if (record.state !== "uninstalled" || !record.retain_private_data) return undefined;
+  try { return new PluginPackageStore(home).installed(record); } catch { return undefined; }
+}
+
+/** The spaces a version is tried for. One in the recycle bin is left as it is until it is taken out, and so is one the person may not open now. */
+export const spacesCopied = (home: string, plugin: InstalledPlugin): CopiedSpace[] => spacesKept(home, plugin).flatMap(({ partition_id, name, recycled }) => recycled || !mayKnow(home, partition_id) ? []
   : [{ partition_id, name, ...(pluginsHeldBack(home, partition_id).has(plugin.plugin_uuid) ? { held_back: true as const } : {}) }]);
 
 /** Every file of a folder of the plugin's. Only files and folders are taken: a link leads out of what is the plugin's. */

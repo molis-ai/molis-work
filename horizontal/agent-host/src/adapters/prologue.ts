@@ -36,7 +36,7 @@ import { applyToolFailures, replaceActivity, settleProloguePending } from "./pro
 import { guardedCheckpoints, guardedCompaction, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-node-kit.js";
 import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
-import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
+import { clearNotifyTimer, PrologueRunStore, type CommandEnd } from "./prologue-run-store.js";
 import { startPrologueRun } from "./prologue-run-start.js";
 import { commandEndOf, endedAs } from "./prologue-common.js";
 
@@ -70,22 +70,27 @@ async function readOpenStepCounts(
   }
 }
 
+/** Puts on the view how each of its commands ended, where only the receipt says. Returns what was read, by call. */
 async function hydrateCommandReceipts(
   readCommandOutput: PrologueRuntimePort["readCommandOutput"],
   run: AgentRunRef,
   view: AgentRunView,
-): Promise<void> {
-  if (!readCommandOutput || !view.command_outputs?.length) return;
+): Promise<ReadonlyMap<string, CommandEnd>> {
+  const ends = new Map<string, CommandEnd>();
+  if (!readCommandOutput || !view.command_outputs?.length) return ends;
   const knownOutputs = new Set(view.command_outputs.map(ref => ref.call_id));
   await Promise.all([...view.activity].map(async item => {
     if (item.activity_kind !== "command" || item.state !== "completed" || !knownOutputs.has(item.call_id) || item.command_end !== undefined) return;
     try {
       const receipt = await readCommandOutput(run.session_id, { run_id: run.run_id, call_id: item.call_id });
-      replaceActivity(view.activity, item, { command_end: commandEndOf(receipt) });
+      const command_end = commandEndOf(receipt);
+      ends.set(item.call_id, command_end);
+      replaceActivity(view.activity, item, { command_end });
     } catch {
       // Receipt unreadable stays unknown; never synthesize success.
     }
   }));
+  return ends;
 }
 
 /**
@@ -319,7 +324,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const record = await this.#loadRun(run);
     // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
     const view = structuredClone(record.view);
-    await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
+    this.#store.keepCommandEnds(record, await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view));
     const ended = this.#runtime.backgroundEnds?.(run, view.activity) ?? {};
     for (const item of [...view.activity]) if (item.command_end === undefined && Object.hasOwn(ended, item.call_id)) replaceActivity(view.activity, item, endedAs(ended[item.call_id]!));
     if (this.#runtime.readToolFailures) {
@@ -423,7 +428,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     };
   }
 
-  async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2], heard?: true): Promise<void> {
+  async control(run: AgentRunRef, control: AgentRunControl, fromParent?: Parameters<AgentRuntimeAdapter["control"]>[2], heard?: Parameters<AgentRuntimeAdapter["control"]>[3]): Promise<void> {
     let dispatched = false;
     try {
       const record = await this.#loadRun(run);
@@ -454,7 +459,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           }
           // The Run owns whether the question is closed; drop it from the view only after the execution owner accepted the
           // answer. A parked Run ended with it: the session is read again, its next round no longer waits for checking.
-          if (await answer(run, control, fromParent, heard && (add => { record.state.heard_answers = add(record.state.heard_answers); })) === "queued") await this.#store.reloadSession(run.session_id);
+          if (await answer(run, control, fromParent, heard && { what: heard, keep: add => { record.state.heard_answers = add(record.state.heard_answers); } }) === "queued") await this.#store.reloadSession(run.session_id);
           else settleProloguePending(record.state, control.pending_id);
           break;
         }

@@ -404,7 +404,7 @@ export async function prepareRoundResources(
   const heldQuotes = new Map<string, readonly MaterialRef[]>();
   const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));
   const submitResult = input.character.result_schema
-    ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
+    ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt, input.refuse_result) : undefined;
   const surfaceControl = { ...dispatchGuard,
     assertCurrent: () => { if (!fences.cleanup.accepted) requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); fences.assertDispatchCurrent(); },
     beforeEffect: async () => { if (fences.cleanup.accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },

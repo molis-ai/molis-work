@@ -34,7 +34,7 @@ async function slides(t: test.TestContext) {
   const open = async () => {
     await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}${base}/?openPlugin=${PPT}&openItem=${presentation.id}` }, b.sessionId));
     await frame.clientReady();
-    await frame.waitFor("document.querySelector('[data-ppt-visuals] button')?.checkVisibility()");
+    await frame.waitFor("document.querySelector('.ppt-tools [data-ppt-image-pick]')?.checkVisibility()");
   };
   const text = (selector: string) => frame.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/gu, " ").trim() ?? ""`);
   const choose = (selector: string, label: string) => frame.evaluate(`(() => { const select = document.querySelector(${JSON.stringify(selector)});
@@ -91,6 +91,7 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   assert.ok((await frame.evaluate<string>("document.querySelector('.ppt-card .ppt-chart').textContent")).includes("206"));
   await shot("chart-old");
 
+  await frame.click("details:has([data-ppt-artifact-bar]) > summary");
   await frame.click("[data-ppt-artifact-bar]");
   await frame.waitFor("document.querySelector('[data-ppt-final-dialog]').open");
   assert.match(await text("[data-ppt-final-note]"), /^有 1 张图表的数据表已有更新/u);
@@ -99,6 +100,7 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await frame.click("[data-ppt-chart-refresh]");
   await frame.waitFor("document.querySelector('.ppt-card .ppt-chart')?.textContent.includes('241') && document.querySelector('[data-ppt-chart-state=current]')");
   assert.equal((await deck()).slides[0]!.chart!.total, "241");
+  await frame.click("details:has([data-ppt-artifact-bar]) > summary");
   await frame.click("[data-ppt-artifact-bar]");
   await frame.waitFor("document.querySelector('[data-ppt-final-dialog]').open && document.querySelector('[data-ppt-final-note]').hidden");
   // Changed elsewhere while the window is open: it shows the deck as it is now and asks again, instead of keeping what was not seen.
@@ -202,10 +204,47 @@ test("a picture comes from a document or this computer, shows on the card and on
     return [...document.querySelectorAll(".ppt-present-slide .ppt-placed")].filter(node => { const box = node.getBoundingClientRect(); return box.left < slide.left - 1 || box.right > slide.right + 1 || box.bottom > slide.bottom + 1; }).length; })()`), 0);
   await press("Escape");
   await frame.waitFor("!document.querySelector('.ppt-present')");
+  await frame.click(".ppt-page-menu > summary");
+  await frame.click("[data-slide-duplicate]");
+  await frame.waitFor("document.querySelector('[data-ppt-slide-list] > :nth-child(2) [aria-current]') && document.querySelector('.ppt-card .ppt-chart svg')");
+  const copies = (await deck()).slides;
+  assert.equal(copies.length, 2);
+  assert.deepEqual([copies[1]!.image, copies[1]!.chart], [copies[0]!.image, copies[0]!.chart]);
+  await frame.click(".ppt-page-menu > summary");
+  await frame.click('[data-slide-move="-1"]');
+  await frame.waitFor("document.querySelector('[data-ppt-slide-list] > :first-child [aria-current]')");
+  await frame.click("[data-ppt-inspect-image]");
   await frame.click("[data-ppt-image-remove]");
   await frame.waitFor("!document.querySelector('.ppt-card .ppt-picture') && document.activeElement?.matches('[data-ppt-image-pick]')");
   await saved();
   assert.equal((await deck()).slides[0]!.image, undefined);
+});
+
+test("a picture that cannot be read says so, and reading again brings it without opening the deck anew", { timeout: 120_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, open, choose, deck } = b, shown = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
+  await open();
+  await frame.click("[data-ppt-image-pick]");
+  await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
+  await choose("[data-ppt-picture-document]", "观影指南");
+  await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
+  await frame.click("[data-ppt-picture-dialog] [type=submit]");
+  await frame.waitFor(shown);
+  assert.equal((await deck()).slides[0]!.image!.alt, "河岸月色", "it is kept with the slide");
+  const off = b.on("Fetch.requestPaused", (event, session) => {
+    if (session === b.sessionId) void b.command("Fetch.failRequest", { requestId: String(event.requestId), errorReason: "ConnectionFailed" }, b.sessionId);
+  });
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: `*/ppt/${b.deckId}/images/*` }] }, b.sessionId);
+  const again = "[data-molis-failure-step]";
+  try {
+    await open();
+    await frame.waitFor(`document.querySelector('${again}')?.checkVisibility()`);
+    assert.equal(await frame.evaluate(shown), false);
+  } finally { off(); await b.command("Fetch.disable", {}, b.sessionId); }
+  await frame.click(again);
+  await frame.waitFor(shown);
+  assert.equal(await frame.evaluate(`Boolean(document.querySelector('${again}')?.checkVisibility())`), false, "what it said is over");
 });
 
 /** A JPEG as a phone held upright writes it: the picture on its side, and EXIF data that says to turn it. */
@@ -221,7 +260,7 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   const { presentation } = await add("", { slides: Array.from({ length: count }, (_, at) => ({ id: `s${at}`, title: `第 ${at + 1} 页`, bullets: [], notes: "" })) });
   for (const { id } of presentation.slides) await add("/images", { slide_id: id, data_base64: picture.split(",")[1], alt: "" });
   await open();
-  await frame.waitFor(`[...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`, 20_000);
+  await frame.waitFor(`[...document.querySelectorAll(".ppt-thumb .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`, 20_000);
   // From another deck back to this one: its pictures are read anew, and the cards are drawn once however many arrive after that.
   const { presentation: other } = await b.web.post<{ presentation: { id: string } }>(`/projects/${b.projectId}/api/plugins/${PPT}/ppt`, { title: "另一份" });
   // It has a picture of its own, so this deck's are let go.
@@ -230,9 +269,9 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   const select = async (id: string) => { await frame.waitFor(`document.querySelector('[data-ppt-id="${id}"]')`); await frame.evaluate(`document.querySelector('[data-ppt-id="${id}"]').click()`); };
   await select(other.id);
   await frame.waitFor("document.querySelector('[data-ppt-title]').value === '另一份' && document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640");
-  await frame.evaluate("(() => { window.drawn = 0; new MutationObserver(all => { window.drawn += all.filter(({ addedNodes }) => [...addedNodes].some(node => node.classList?.contains('ppt-preview-item'))).length; }).observe(document.querySelector('[data-ppt-preview]'), { childList: true }); })()");
+  await frame.evaluate("(() => { window.drawn = 0; new MutationObserver(all => { window.drawn += all.filter(({ addedNodes }) => [...addedNodes].some(node => node.classList?.contains('ppt-slide-row'))).length; }).observe(document.querySelector('[data-ppt-slide-list]'), { childList: true }); })()");
   await select(b.deckId);
-  await frame.waitFor(`window.drawn > 0 && [...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`);
+  await frame.waitFor(`window.drawn > 0 && [...document.querySelectorAll(".ppt-thumb .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`);
   assert.ok(await frame.evaluate<number>("window.drawn") <= count * 2, "each drawing puts every card in once");
 
   const folder = await mkdtemp(join(tmpdir(), "ppt-photo-"));

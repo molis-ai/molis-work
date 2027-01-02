@@ -61,6 +61,8 @@ export interface SessionIndex {
   forked_from?: { session: string; run?: string; inherited: string[]; /** What those rounds were told as they opened. */ told?: ToldOpening[] };
   /** What that conversation, or the one whose AI asked for the work this was opened for, answered to then, by the ids of `AgentHandoutsPort.answersTo`: what was chosen for it holds here until this one is chosen for. */
   branch_of?: string[];
+  /** It is made only for another AI to look over the work of this conversation (115-8): it is listed nowhere, and goes with that one. */
+  looks_over?: string;
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
   /** What the person typed for the round they queued last here, as the Host heard it. */
@@ -90,6 +92,8 @@ export interface SessionIndex {
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
     /** What the work had come to before this round, as far as it bears on the commands of this one, each by its mark (checks/work-standing.ts). */
     work_before?: import("@molis-ai/molis-work-contracts/services/agent-host").WorkBefore;
+    /** What another AI found as it looked over the piece of work this round ended (checks/second-look.ts). */
+    second_look?: import("@molis-ai/molis-work-contracts/services/agent-second-look").AgentSecondLook;
     /** What the language server last found in the files this round wrote: what it left standing is its work's own, also for the next round. Stays on this device. */
     looked_at?: import("../checks/landed-look.js").LookedAt;
     /** This round is a sub-task's and the person themselves stopped it. */

@@ -1,23 +1,19 @@
 import { redactText } from "@prologue/sdk";
 import { cutCharacters, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-/** How much on either side of a cut is looked at: more than the longest private key. */
+/** How much on the other side of a cut is looked at: more than the longest private key. */
 const AROUND = 16_384;
-
-/** Whether a cut at `at` leaves part of a key, or of a path of this computer, on either side: what is taken out of the two is not what is taken out of the whole. */
-function splitsKey(text: string, at: number): boolean {
-  const before = text.slice(Math.max(0, at - AROUND), at), after = text.slice(at, at + AROUND);
-  return redactText(before) + redactText(after) !== redactText(before + after);
-}
 
 /**
  * Half a key reads as none, so it would leave with the copy of a conversation another device reads, where keys are taken out of what was cut before (C-02).
- * `keptStart` and `keptEnd` cut a text where no key is: a cut that would split one goes back, or on, word by word until it does not. A key may run over several words
- * (a private key, `Bearer …`), so the nearest space alone is not enough.
+ * `keptStart` and `keptEnd` cut a text where that reading still finds in the part what it finds in the whole: a cut that hides a key from it goes back, or
+ * on, word by word until it does not. A key may run over several words (a private key, `Bearer …`), so the nearest space alone is not enough.
  */
 export function keptStart(text: string, characters: number): string {
   let kept = cutCharacters(text, characters);
-  while (kept && splitsKey(text, kept.length)) kept = kept.replace(/\S+\s*$|\s+$/u, "");
+  if (kept.length === text.length) return text;
+  const whole = redactText(text.slice(0, kept.length + AROUND));
+  while (!whole.startsWith(redactText(kept))) kept = kept.replace(/\S+\s*$|\s+$/u, "");
   return kept;
 }
 
@@ -33,6 +29,7 @@ export function keptEnd(text: string, limit: number): string {
   const at = text.length - limit, from = Math.max(0, at - AROUND), opened = [...text.slice(from).matchAll(OPENED)].filter(({ index }) => from + index < at).at(-1);
   const rest = opened ? text.slice(from + opened.index + opened[0].length).replace(KEY_LINES, "") : text;
   let kept = cutTail(rest, limit);
-  while (kept && splitsKey(rest, rest.length - kept.length)) kept = kept.replace(/^\s*\S+|^\s+/u, "");
+  const whole = redactText(rest.slice(-kept.length - AROUND));
+  while (!whole.endsWith(redactText(kept))) kept = kept.replace(/^\s*\S+|^\s+/u, "");
   return `… ${kept.trimStart()}`;
 }

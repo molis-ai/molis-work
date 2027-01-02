@@ -234,6 +234,14 @@ test("CUI-26: a long write target uses the same redaction on screen and in saved
   assert.equal(target, savedRound(events).activity[0]!.target);
 });
 
+test("115-7: what a long command is listed by has no part of a key at its cut, for the page hands it on to the next round (C-02)", () => {
+  const target = (input: object) => { const state = emptyPrologueStreamState(); apply(state, { type: "tool-call", call: { id: "c", name: "run-command", input } } as PrologueEvent); return state.activity[0]!.target; };
+  const words = "check ".repeat(29), long = (rest: string) => target({ executable: words + rest });
+  assert.match(long(`https://me:${"hunter2".repeat(3)}@example.test/`), /check …$/u);
+  const path = `/Users/someone/${"deep/".repeat(60)}a.ts`;
+  assert.match(long(path), /^.{200}…$/u, "a path is cut where it always was: what is left of it still reads as one");
+});
+
 test("CUI-26: a saved copy can distinguish two files with one safe name and a later edit of the first", () => {
   const paths = ["src/sk-settings.ts", "src/sk-checkout.ts", "src/sk-settings.ts"];
   const events = [...paths.map((path, turn) => ({ type: "turn-changes", turn,

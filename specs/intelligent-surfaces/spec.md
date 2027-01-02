@@ -324,7 +324,7 @@ flowchart LR
 | Form | 问卷、答卷 | 卡片（回收数、截止）、单份答卷速览 | 发出、存成数据表 |
 | PPT | 演示文稿、一页 | 页缩略、单页速览 | 打开到这一页、导出 |
 | Images | 图像、一组生成结果 | 缩略、对比、大图速览 | 采用、再生成、放进 |
-| Jelly（`112-2` 瘦身后） | 日程条目（`jelly_items`/`jelly_series`）、极简随手记（`jelly_notes`） | 日程行（时间、地点）、纯文本／Markdown 笔记卡片 | 加到日程、提醒我、打开笔记 |
+| Jelly | 日程条目（`jelly_items`/`jelly_series`） | 日程行（时间、地点） | 加到日程、提醒我 |
 | 灵光 | 随手记、灵感 | 卡片（去向：已转到某插件） | 转成待办、文稿或挂到… |
 | Cognia | 知识条目、问答 | 带出处的回答卡、条目速览 | 打开出处、放进 |
 | Issues | 问题 | 行（状态、负责人） | 指派、关闭 |
@@ -359,7 +359,7 @@ flowchart LR
 | Form | `form`（原 `plugins/native/form/src/search.ts`）；答卷有查询，单份答卷无独立 reader | 64 其余声明 |
 | PPT | `presentation`（原 `plugins/native/ppt/src/search.ts`）；单页无独立 reader | 64，核定单页定位 |
 | Images | `image_job`（原 `plugins/native/images/src/search.ts`）；单图无独立 reader | 64 |
-| Jelly | `jelly_item`、`jelly_note`（原 `plugins/native/jelly/src/search.ts`） | 64 |
+| Jelly | `jelly_item`（原 `plugins/native/jelly/src/search.ts`） | 64 |
 | 灵光 | `lingguang_spark`（原 `plugins/native/lingguang/src/search.ts`） | 64 |
 | Cognia | `cognia_material`（原 `plugins/native/cognia/src/search.ts`）；问答无独立 reader | 64 |
 | Issues | 无；[现有列表和详情](../../plugins/native/issues/src/actions.ts)有提交者，未见负责人和处理状态 | 64，不以提交者代负责人 |

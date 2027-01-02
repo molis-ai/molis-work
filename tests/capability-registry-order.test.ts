@@ -85,3 +85,23 @@ test("CapabilityRegistry.descriptors groups shared capability IDs by provider_id
     ["notes.list.extra", "provider-0", "proj-1"],
   ]);
 });
+
+test("CapabilityRegistry.descriptors of one project goes through that project's registrations and the unscoped ones, whatever else is open", () => {
+  const registry = new CapabilityRegistry<unknown>();
+  registry.register(makeAction("host.read", "host"), () => {});
+  registry.register(makeAction("home.only", "host"), () => {}, { homeOnly: true });
+  const close = new Map(["proj-1", "proj-2", "proj-3"].map(id => [id, registry.register(makeAction("notes.list", "notes", id), () => {})]));
+  const met = (projectId: string | null | undefined) => {
+    let asked = 0;
+    const listed = registry.descriptors(() => { asked += 1; return true; }, "offered", projectId).map(item => item.action_provider?.project_id ?? item.capability_id);
+    assert.equal(asked, listed.length, "the others are not even looked at");
+    return listed;
+  };
+  assert.deepEqual(met("proj-2"), ["host.read", "proj-2"]);
+  assert.deepEqual(met(null), ["home.only", "host.read"]);
+  assert.deepEqual(met(undefined), ["home.only", "host.read", "proj-1", "proj-2", "proj-3"]);
+  close.get("proj-2")!();
+  assert.deepEqual(met("proj-2"), ["host.read"], "a withdrawn registration is gone at once");
+  registry.register(makeAction("todo.list", "todo", "proj-2"), () => {});
+  assert.deepEqual(met("proj-2"), ["host.read", "proj-2"]);
+});

@@ -145,14 +145,25 @@ export async function teamAI(request, env, admit) {
     // Four-tuple identity: (owner_kind=TENANT, owner_id=team, actor_user_id, request_id).
     const scope = guardObjectName({ownerKind:'TENANT', ownerId:actor.teamId, actorUserId:actor.userId, requestId:body.requestId});
     const id = env.TEAM_AI_INVOCATIONS.idFromName(scope);
-    const result = await env.TEAM_AI_INVOCATIONS.get(id).fetch(new Request('https://team-ai.internal/' + (cancel ? 'cancel' : 'invoke'), {
+    const invocation = env.TEAM_AI_INVOCATIONS.get(id);
+    const result = await invocation.fetch(new Request('https://team-ai.internal/' + (cancel ? 'cancel' : 'invoke'), {
       method:'POST', headers:checked.headers, body:JSON.stringify({...body, actor}), signal:request.signal,
     }));
     if (!result.ok || cancel) return result;
     const current = await admit(checked);
-    if (!current.ok) return current;
-    const subject = await current.json();
-    return subject.teamId === actor.teamId && subject.userId === actor.userId && subject.accessRevision === actor.accessRevision && sameAccess(actor.proof,subject.proof) ? result : reply({error:'TEAM_ACCESS_DENIED'}, 403);
+    if (current.ok) {
+      const subject = await current.json();
+      if (subject.teamId === actor.teamId && subject.userId === actor.userId
+          && subject.accessRevision === actor.accessRevision && sameAccess(actor.proof,subject.proof)) return result;
+    }
+    // A definitive denial after settlement must invalidate the replay as well as this response.
+    if (current.ok || current.status === 403) {
+      const discarded = await invocation.fetch(new Request('https://team-ai.internal/discard', {
+        method:'POST', body:JSON.stringify({proof:actor.proof}),
+      }));
+      if (!discarded.ok) return discarded;
+    }
+    return current.ok ? reply({error:'TEAM_ACCESS_DENIED'}, 403) : current;
   } catch {
     return reply({error:'TEAM_AI_SERVICE_UNAVAILABLE'}, 503);
   }

@@ -167,6 +167,12 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
 const managed: NonNullable<ModelSettingsModel["managed"]> = { signed_in: true, space_kind: "local", owner_kind: "USER", active_track: "managed", selected_model_id: "molis/deepseek-flash", available_credits: "100", monthly_used_credits: "0", monthly_request_count: 0,
     cache_hit_ratio: null, plan_name: null, period_ends_at: null, billing_console_url: null, unavailable_reason: null, models: [] };
 
+test("team settings expose only the platform model even with a saved provider and no credits", () => {
+  const html = render({ providers: [provider({})], health: [], selected_provider_id: "alpha-1", managed: { ...managed, space_kind: "team", owner_kind: "TENANT", active_track: "byok", available_credits: "0" } });
+  assert.match(html, /data-managed-model/);
+  assert.doesNotMatch(html, /api\.alpha\.test|data-managed-enabled|data-managed-switch-byok|data-model-choose|data-model-fallback-choice|data-model-provider/);
+});
+
 function creditPage(overrides: Partial<typeof managed>) {
   return render({ managed: { ...managed, ...overrides }, providers: [], health: [], selected_provider_id: null });
 }

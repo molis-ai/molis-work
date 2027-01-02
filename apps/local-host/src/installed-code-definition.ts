@@ -70,7 +70,7 @@ export function installedLocalAccess(home: string, partitionId: string | null | 
   return { policy: { files, network }, release };
 }
 
-/** How long the Host waits for an author's asynchronous stop hook (BL-367, user 2026-11-09). */
+/** How long the Host waits for an author's stop hook (BL-367, user 2026-11-09). */
 export const PLUGIN_STOP_HOOK_MS = 2_000;
 
 export type PluginStopExecution = PluginDefinition["execution"];
@@ -84,7 +84,8 @@ export async function awaitPluginStopHook(definition: PluginDefinition, context:
   if (!definition.stop) return;
   const refusals = pluginRefusalDoor(pluginTextOwner(definition.manifest).prefix, activation);
   if (execution === "sandbox") { await refusals.guard(async () => { await definition.stop!(context); }); return; }
-  const pending: unknown = refusals.guard(() => definition.stop!(context));
+  // A worker's hook is asked without blocking the Host on it: one that never gives its thread back would hold up everything here, this limit included.
+  const asked = nonBlockingStub(definition.stop), pending: unknown = refusals.guard(() => asked ? asked([context]) : definition.stop!(context));
   if (!pending || typeof (pending as PromiseLike<void>).then !== "function") return;
   const expired = pluginErrors.stop_timeout("Timed out waiting for the plugin stop hook", { key: "common.error.timeout" });
   const lifetime = createExecutionLifetime({ timeout: { milliseconds: timeoutMs, reason: expired } });

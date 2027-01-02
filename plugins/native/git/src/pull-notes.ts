@@ -36,11 +36,11 @@ const watchIn = (db: PluginDatabaseTransaction): Watch | null => { const row = d
 export const listening = (database: PluginDatabase): boolean => createPartitionStores(database, watchIn, { label: "a note on a pull request" }).read(watch => watch?.on === true);
 /**
  * Is woken from then on as something happens to the pull requests there; the same again changes nothing. While the person keeps an account from Git there is nothing to hear:
- * it asks again each time it looks.
+ * it asks again each time it looks. The same where nobody tells of them: GitHub's plugin is gone.
  */
 function hearOf(due: PluginDueClient | undefined, { repository }: Watch): void {
   try { due?.watch(CHANGED, { thing: { slot_id: GITHUB_SLOT, kind: "github_pulls", name: repository }, quiet_ms: 1_000, most_ms: 60_000 }); }
-  catch (error) { if (!(error instanceof ActionError && error.kind === "forbidden")) throw error; }
+  catch (error) { if (!(error instanceof ActionError)) throw error; }
 }
 /** As a time of its own comes, before anything is called: what was kept from it then may be heard by now. */
 export const hearAgain = (database: PluginDatabase, due: PluginDueClient | undefined): void => { const watch = createPartitionStores(database, watchIn, { label: "a note on a pull request" }).read(one => one); if (watch?.on) hearOf(due, watch); };

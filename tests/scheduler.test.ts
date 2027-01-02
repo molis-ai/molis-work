@@ -674,6 +674,24 @@ test("120-4 whoever compared a thing with how it stood at a time tells what beca
   assert.deepEqual([told({ gone: true, since }), told({ gone: true, since })], [true, false]);
 });
 
+test("120-4 what somebody has to be asked about says since when that counts: from when it is waited for, and then from when it was last heard, also once the register is opened again", t => {
+  const { registry, owner, times, of, later, minutes, at } = changeRegister(t), plugin = { install_id: "git", plugin_id: "git", partition_id: "p1" }, since = () => registry.asked().map(one => [one.entry_key, one.subject.id, one.since]);
+  const began = at();
+  registry.watch(plugin, "pulls", { subject: of("slot:a"), ...times, asked: true });
+  registry.watch(plugin, "own", { subject: of("b", "form", "git"), ...times });
+  registry.subscribe(owner, "all", { to: "project", ...times });
+  later(5 * minutes);
+  registry.watch(plugin, "pulls", { subject: of("slot:a"), ...times, asked: true });
+  assert.deepEqual(since(), [["pulls", "slot:a", began]], "the same again changes nothing");
+  registry.askedUntil(plugin, "pulls", at());
+  assert.deepEqual(since(), [["pulls", "slot:a", at()]]);
+  later(minutes);
+  registry.watch(plugin, "pulls", { subject: of("slot:c"), ...times, asked: true });
+  assert.deepEqual(since(), [["pulls", "slot:c", at()]], "another thing begins anew");
+  registry.cancel(plugin, "pulls");
+  assert.deepEqual(since(), []);
+});
+
 test("120-4 a wake that ends after a later one does not bring back what that one was handed", async t => {
   const { registry, owner, times, of, later, minutes, at } = changeRegister(t), plugin = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
   registry.watch(plugin, "mine", { subject: of("a"), ...times }); registry.subscribe(owner, "all", { to: "project", ...times });

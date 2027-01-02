@@ -32,7 +32,10 @@ export interface DueEntryRecord extends DueEntryOwner {
   readonly change?: PluginDueChange & { readonly of: string; /** The one object it waited for, by its id. */ readonly of_id?: string; readonly watch: number; readonly upto: number; readonly behind: readonly PieceOfWork[] } & Partial<DueSubscribedChange>;
 }
 /** `PluginDueWatch` with its times said. */
-export interface DueWatch extends Required<Omit<PluginDueWatch, "under_way">>, Pick<PluginDueWatch, "under_way"> {}
+export interface DueWatch extends Required<Omit<PluginDueWatch, "under_way">>, Pick<PluginDueWatch, "under_way"> {
+  /** Nobody reports it: somebody has to be asked about it (S-97), and since when what becomes of it counts is kept, also over a restart. */
+  readonly asked?: true;
+}
 /** A time reached past the missed grace (`RUN_MISSED_GRACE_MS`): kept, never run. */
 export interface DueExpiredRecord extends DueEntryRecord {
   readonly expired_at: string;

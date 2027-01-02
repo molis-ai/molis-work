@@ -10,13 +10,13 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentWriteCheckError, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import {
   CheckCauseError, abortReason, checkLandedFiles, checkProposedWrite, fileUri, startLanguageServer,
-  type LandedText, type LanguageServerSpec, type LspClient, type ServerCapabilities,
+  type ErrorTally, type LandedText, type LanguageServerSpec, type LspClient, type ServerCapabilities,
 } from "./lsp-client.js";
 import {
   EXACT_VERSION, PACKAGE_NAME, codeIntelligenceReadiness, ensureTool, installStartNotice,
@@ -48,10 +48,13 @@ export interface SymbolCall {
   readonly afterDispatch?: (collect: () => Promise<string>) => void;
 }
 
-/** What the server finds in one file as it is on disk, without the errors it had before this round changed any. */
-export interface LandedFile { readonly path: string; readonly diagnostics: AgentWriteChecks["diagnostics"] }
+/**
+ * What the server finds in one file as it is on disk, without the errors it had before this round changed any: `diagnostics` tells of the first,
+ * `standing` counts them all. `again`: this round has not written it, and was only asked to look at it once more.
+ */
+export interface LandedFile { readonly path: string; readonly diagnostics: AgentWriteChecks["diagnostics"]; readonly standing: ErrorTally; readonly again?: true }
 /** By file, the errors the work before this round brought about and left standing. */
-export type LeftErrors = ReadonlyMap<string, readonly AgentWriteCheckError[]>;
+export type LeftErrors = ReadonlyMap<string, ErrorTally>;
 
 export interface CodeIntelligence {
   /** The `coding.symbol-index` executor; the official coding pack's `coding.find-symbol` calls it. */
@@ -60,9 +63,10 @@ export interface CodeIntelligence {
   checkWrite(input: { readonly path: string; readonly before: string | undefined; readonly after: string }): ReturnType<typeof checkProposedWrite>;
   /**
    * The files this round has written, looked at together once they are on disk: while they were being written, one could not know of the others
-   * (115-7). Undefined: another write began meanwhile, so this says nothing any more.
+   * (115-7). `again`: files of the work before it to be looked at with them, for what is changed here may mend or break those too; one whose server
+   * does not run is not looked at. A file that is gone is in no answer. Undefined: another write began meanwhile, so this says nothing any more.
    */
-  checkLanded(left?: LeftErrors): Promise<readonly LandedFile[] | undefined>;
+  checkLanded(left?: LeftErrors, again?: readonly string[]): Promise<readonly LandedFile[] | undefined>;
   /** Which languages the round's directory uses and whether each one's program is here (A4); starts and downloads nothing. */
   readiness(): ReturnType<typeof codeIntelligenceReadiness>;
   close(): Promise<void>;
@@ -87,6 +91,7 @@ export const BUILTIN_LANGUAGE_SERVERS: readonly LanguageServerSpec[] = [
 const MAX_TEXT_CHARS = 2_000_000;
 // A round reads a bounded number of files: handing the model an unbounded cache would hold whole trees in memory.
 const MAX_OPEN_DOCUMENTS = 64;
+const NONE: ErrorTally = new Map();
 /** How long a look at written files waits for the lookups it stopped for. */
 const LOOKUP_WAIT_MS = 15_000;
 
@@ -441,8 +446,11 @@ export function createCodeIntelligence(input: {
   };
   const withDocument = <T>(file: string, operation: () => Promise<T>) => withDocuments([file], operation);
 
+  type Written = Omit<LandedText, "text" | "server"> & { readonly path: string; readonly server: Awaited<ReturnType<typeof clientFor>> };
   /** Each file this round has written, the newest last: as the call named it, and what a look needs to know of it. */
-  const written = new Map<string, Omit<LandedText, "text" | "server"> & { readonly path: string; readonly server: Awaited<ReturnType<typeof clientFor>> }>();
+  const written = new Map<string, Written>();
+  /** The same of the files of the work before it that it has looked at again, as they were when it first did. */
+  const revisited = new Map<string, Written>();
   /** The look under way and when it has let go of its files; how many looks and writes there have been, for one before the newest says nothing any more. */
   let landing: AbortController | undefined, landed: Promise<unknown> = Promise.resolve(), looks = 0, writes = 0;
   const lookups = new Set<Promise<unknown>>();
@@ -502,9 +510,24 @@ export function createCodeIntelligence(input: {
   };
 
   /** One look at the files this round has written, all of them held meanwhile. */
-  const lookAtWritten = (signal: AbortSignal, before?: LeftErrors): Promise<readonly LandedFile[]> => {
+  const lookAtWritten = async (signal: AbortSignal, before?: LeftErrors, again: readonly string[] = []): Promise<readonly LandedFile[]> => {
+    const unserved: string[] = [], earlier: Written[] = [];
+    for (const name of again) {
+      const absolute = await insideRootForWrite(input.rootPath, name, input.protectedPath).catch(() => undefined);
+      if (!absolute || written.has(absolute)) continue;
+      // By a server the round's own files already have: a look starts none.
+      const spec = serverFor(input.servers, absolute), beside = spec && [...written.values()].find(one => serverFor(input.servers, one.absolute)?.spec === spec.spec);
+      let one = revisited.get(absolute);
+      if (!one) {
+        const text = await readFile(absolute, "utf8").catch(() => undefined);
+        if (text === undefined) continue;
+        if (beside) revisited.set(absolute, one = { absolute, path: name, server: { ...beside.server, languageId: spec.languageId }, before: text });
+      }
+      if (one) earlier.push(one); else unserved.push(name);
+    }
+    signal.throwIfAborted();
     // A server is not handed more than a round may hold open.
-    const all = [...written.values()], known = all.slice(-MAX_OPEN_DOCUMENTS), left = all.slice(0, -MAX_OPEN_DOCUMENTS);
+    const all = [...earlier, ...written.values()], known = all.slice(-MAX_OPEN_DOCUMENTS), left = all.slice(0, -MAX_OPEN_DOCUMENTS), only = (one: Written) => earlier.includes(one) ? { again: true as const } : {};
     return withDocuments(known.map(one => one.absolute), async () => {
       // What lookups left open is as it was then, and a command may have changed it since.
       for (const file of [...texts.keys()]) closeDocument(file);
@@ -519,8 +542,9 @@ export function createCodeIntelligence(input: {
       signal.throwIfAborted();
       try {
         const found = await checkLandedFiles(files.map(({ landed }) => landed), { closeDocument, signal });
-        return [...left.map(({ path: name }): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "incomplete", reason: "more files were written than are looked at together" } })),
-          ...files.flatMap(({ one, landed }, at): LandedFile[] => landed.text === undefined ? [] : [{ path: one.path, diagnostics: found[at]! }])];
+        return [...unserved.map((name): LandedFile => ({ path: name, diagnostics: { state: "unchecked", cause: "no-server", reason: "no language server runs for this file" }, standing: NONE, again: true })),
+          ...left.map((one): LandedFile => ({ path: one.path, diagnostics: { state: "unchecked", cause: "incomplete", reason: "more files were written than are looked at together" }, standing: NONE, ...only(one) })),
+          ...files.flatMap(({ one, landed }, at): LandedFile[] => landed.text === undefined ? [] : [{ path: one.path, ...found[at]!, ...only(one) }])];
       } finally {
         // What a file had before the round does not change: it is asked for once, even by a look that is cut short.
         for (const { one, landed } of files) { if (landed.had) one.had = landed.had; if (landed.missed) one.missed = true; }
@@ -539,12 +563,12 @@ export function createCodeIntelligence(input: {
       const absolute = await insideRootForWrite(input.rootPath, requested, input.protectedPath);
       let server: Awaited<ReturnType<typeof clientFor>> | undefined;
       const checked = await withDocument(absolute, () => checkProposedWrite({ clientFor: async file => server = await clientFor(file), closeDocument }, { absolute, before, after }));
-      const first = written.get(absolute), at = server ?? first?.server;
+      const first = written.get(absolute) ?? revisited.get(absolute), at = server ?? first?.server;
       written.delete(absolute);
       if (at) written.set(absolute, { absolute, path: path.posix.normalize(requested), server: at, before: first ? first.before : before, ...(first?.had ? { had: first.had } : {}), ...(first?.missed ? { missed: true } : {}) });
       return checked;
     },
-    async checkLanded(left) {
+    async checkLanded(left, again) {
       landing?.abort();
       const from = writes, turn = ++looks, over = () => lifetime.signal.aborted || writes !== from || looks !== turn;
       for (;;) {
@@ -552,7 +576,7 @@ export function createCodeIntelligence(input: {
         for (const until = performance.now() + LOOKUP_WAIT_MS; lookups.size && !over() && performance.now() < until;) await Promise.race([Promise.allSettled(lookups), new Promise(resolve => setTimeout(resolve, LOOKUP_WAIT_MS).unref())]);
         if (lookups.size || over()) return undefined;
         const mine = landing = new AbortController(), signal = AbortSignal.any([lifetime.signal, mine.signal]);
-        const current = lookAtWritten(signal, left);
+        const current = lookAtWritten(signal, left, again);
         landed = current.catch(() => undefined);
         try { return await current; }
         catch (error) { if (!signal.aborted) throw error; if (over()) return undefined; }
@@ -570,6 +594,7 @@ export function createCodeIntelligence(input: {
       texts.clear();
       openWith.clear();
       written.clear();
+      revisited.clear();
     },
   };
 }

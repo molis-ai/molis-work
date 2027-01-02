@@ -401,7 +401,7 @@ export interface AgentToolActivity {
   error_fields?: readonly { readonly path: string; readonly rule: string }[];
   /** Why a tool did not run, recorded by its owner or original approval receipt. */
   failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
-  /** The verified command receipt's end; absent means no readable receipt. */
+  /** The verified command receipt's end. Absent: no receipt can be read, it still runs, or it was `cut_off`. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
   /** A command left in the background that has gone since, with the Host that ran it: how it ended is not known. */
   cut_off?: true;
@@ -827,7 +827,7 @@ export interface AgentSessionList { sessions: AgentSessionListed[]; incomplete?:
  * One round of a saved conversation as another device reads it: read from the same events by the same projection as a round of its own,
  * with nothing that could act on it. No execution handles, grants, folders or setup.
  */
-export interface AgentSavedHistoryRun extends Pick<AgentRunView, "ref" | "phase" | "started_at" | "ended_at" | "turns" | "activity" | "error_code" | "stop_reason" | "stop_category" | "model_failure" | "turn_changes"> {
+export interface AgentSavedHistoryRun extends Pick<AgentRunView, "ref" | "phase" | "started_at" | "ended_at" | "turns" | "activity" | "before" | "error_code" | "stop_reason" | "stop_category" | "model_failure" | "turn_changes"> {
   /** The opening turn holds the person's own words. False: the round was not opened by words of theirs, and that turn is empty. */
   readonly requested: boolean;
   /** What the person sent the round with, by name; what is in them is for the model and is not in a transcript, nor is what the platform or a plugin added. */

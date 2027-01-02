@@ -34,7 +34,7 @@ import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
 import { unsettledNow, type Unsettled } from "../checks/before-stopping.js";
 import type { WorkPorts } from "../checks/work-rounds.js";
 import { createWorkStandings } from "../checks/work-standing.js";
-import { backgroundEndOf } from "./prologue-common.js";
+import { backgroundEndOf, backgroundEnds } from "./prologue-common.js";
 import { createChecksDesk } from "../checks/desk.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
@@ -669,7 +669,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return written;
     } });
 
-  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
+  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids),
+    before: (run, commands) => workStandings.before(run, commands), cutOff: (run, activity) => Object.entries(backgroundEnds(runtime, run, activity)).flatMap(([id, end]) => end === "unknown" ? [id] : []) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
     roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];

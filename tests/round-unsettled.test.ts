@@ -4,8 +4,8 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { agentHostNoticeText, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { agentHostNoticeText, childWork, roundChecks, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
 import { createWorkStandings, unsettledNow, type WorkPorts } from "@molis-ai/molis-work-service-agent-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -14,7 +14,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { handedOut } from "./fixtures/handed-out-round.ts";
-import { LIMIT, afterWriteRound, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
+import { LIMIT, OWNER, afterWriteRound, run, say, write, type Turn } from "./fixtures/after-write-round.ts";
 
 // 115-7: before a conversation's round ends, the platform tells the model once what its records still show of the files changed since the person last
 // wrote. The model is a script here; commands and the person's checks are real processes.
@@ -124,6 +124,32 @@ test("a long command that succeeded once it was put right is not said to have fa
   const view = await done(round, (await round.start(TOOLS, 20)).ref);
   assert.ok(view.activity.some(item => item.target.endsWith("…")), "its line was cut");
   assert.deepEqual([told(view), round.requests.length], [[], 5]);
+});
+
+test("of two long commands that only begin alike, the one that failed before the change says nothing of the other", () => {
+  const long = (call_id: string): TrailActivity => ({ call_id, name: "run-command", activity_kind: "command", target: `${"pnpm --filter app run test ".repeat(8).slice(0, 200)}…`, state: "completed", command_end: 1 });
+  const activity = [long("old"), { ...long("w"), name: "write", activity_kind: "file-change" as const, target: "a.ts" }, long("new")];
+  assert.deepEqual(roundChecks({ activity }).failed.map(one => [one.call_id, one.failed_before]), [["new", false]]);
+});
+
+/** As the page judges the round on this device, and from the copy another one has of it. */
+async function bothWays(round: Awaited<ReturnType<typeof afterWriteRound>>, { adapter }: Pick<Awaited<ReturnType<typeof afterWriteRound>>, "adapter">, ref: AgentRunView["ref"]) {
+  const view = await adapter.read(ref), before = await adapter.workBefore!(view), { project_id, plugin_id, actor_id } = OWNER;
+  const copy = savedAgentHistoryView(await adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, actor_id }, () => {})).runs.at(-1)!;
+  return [{ ...view, ...(before ? { before } : {}) }, copy].map(run => { const { failed, pending } = roundChecks(run); return { failed: failed.map(one => [one.command, one.end, one.failed_before]), pending }; });
+}
+
+test("the copy another device reads says whose a failure is, and that a command was cut off, as this device does", LIMIT, async t => {
+  const round = await open(t, [write("a.txt", "one"), run("false"), say("Done."), say("It fails."), run("false"), write("b.txt", "two"), run("false"), say("Tried."), say("Still fails.")]);
+  await done(round, (await round.start(TOOLS, 20)).ref);
+  const second = (await round.start(TOOLS, 20, undefined, "carry")).ref;
+  await done(round, second);
+  const own = { failed: [["bash -c false", 1, false]], pending: undefined };
+  assert.deepEqual(await bothWays(round, round, second), [own, own]);
+  const left = await open(t, [write("a.txt", "one"), { tool: "start-command", input: { executable: "bash", argv: ["-c", "sleep 60"] } }, say("Running.")]), { ref } = await left.start([...TOOLS, "start-command"], 20);
+  await done(left, ref);
+  const cut = { failed: [], pending: { command: "bash -c 'sleep 60'", cut_off: true } };
+  assert.deepEqual(await bothWays(left, await left.again(), ref), [cut, cut]);
 });
 
 test("a later round of the person's starts afresh: what an earlier one left is not brought up again", LIMIT, async t => {
@@ -289,6 +315,20 @@ test("what the person's check said of a sub-task's change is there for the page 
   const round = await handedOut(t, { step: [note("a.txt")], checks: [{ display_name: "Types", when: "after-changes", command: "exit 1" }] });
   await over(round);
   assert.deepEqual((await round.helper())!.checks?.runs.map(one => [one.display_name, one.state, one.exit_code]), [["Types", "failed", 1]]);
+});
+
+test("a sub-task that is asked something once it was over still has what it left before to answer for", LIMIT, async t => {
+  const round = await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "false", argv: [] } }], checks: [{ display_name: "Types", when: "after-changes", command: "exit 1" }] });
+  const left = async () => { const view = await over(round), { failed, helped, own } = roundChecks(view, [{ session_id: (await round.helper())!.child_run!.session_id, run: childWork((await round.helper())!) }]); return { failed, helped: helped.map(one => [one.command, one.end, one.failed_before]), own: own.map(one => [one.name, one.state]) }; };
+  const first = await left(), { subagent_id, child_run } = (await round.helper())!;
+  assert.deepEqual(first, { failed: [], helped: [["false", 1, false]], own: [["Types", "failed"]] });
+  await round.adapter.subagents!.command!(round.ref, subagent_id, { kind: "continue", child_run: child_run!, text: "What did you change?", request_id: "again" }, { actor_id: "user", by_person: true, original_text: "What did you change?", execution: {} } as never);
+  for (const until = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 20))) {
+    const now = (await round.helper())!;
+    if (now.child_run!.run_id !== child_run!.run_id && now.state === "completed") break;
+    assert.ok(Date.now() < until, now.state);
+  }
+  assert.deepEqual([(await round.helper())!.activity?.some(item => item.activity_kind === "command"), await left()], [false, first]);
 });
 
 /** Stops the sub-task once `held` is there, by the person's hand or the Host's. */

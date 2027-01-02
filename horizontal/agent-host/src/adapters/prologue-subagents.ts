@@ -348,6 +348,8 @@ interface ChildLedgerFacts {
   /** `sealed`: the attempt's ledger has the SDK's terminal event, so it takes no more events. */
   attempts: { ref: ExactRef<"run">; sealed: boolean; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
   latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category" | "model_failure"> & { result: string | null };
+  /** What the attempts before it changed and ran. */
+  earlier: { run: string; activity: PrologueStreamState["activity"] }[];
   /** The first attempt's one caller opening; shown as the task only once the parent's provenance proves that generation. */
   opening: string | undefined;
 }
@@ -362,16 +364,18 @@ async function readChildLedger(runtime: Runtime, child: SubagentHandle) {
 
 function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): ChildLedgerFacts {
   let latest = emptyPrologueStreamState();
-  const summaries = attempts.map(({ ref, events }) => {
+  const earlier: ChildLedgerFacts["earlier"] = [];
+  const summaries = attempts.map(({ ref, events }, at) => {
     const stream = emptyPrologueStreamState();
     for (const event of events) applyRunEvent(stream, event, null);
     latest = stream;
+    if (at < attempts.length - 1) earlier.push({ run: ref.id, activity: stream.activity.filter(bearsOnWork) });
     const terminal = [...events].reverse().find(event => event.type === "completed" || event.type === "failed" || event.type === "cancelled")?.type as ChildLedgerFacts["attempts"][number]["terminal"];
     return { ref, sealed: events.some(event => isTerminalEventType(event.type)), ...(terminal ? { terminal } : {}),
       ...(stream.usage ? { usage: stream.usage } : {}), ...(stream.stop_reason ? { stop_reason: stream.stop_reason } : {}) };
   });
   return {
-    attempts: summaries,
+    attempts: summaries, earlier: earlier.filter(({ activity }) => activity.length > 0),
     latest: { activity: latest.activity, usage: latest.usage, stop_reason: latest.stop_reason, error_code: latest.error_code, stop_category: latest.stop_category,
       model_failure: latest.model_failure,
       result: latest.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n") || null },
@@ -379,9 +383,11 @@ function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): Chi
   };
 }
 
-/** How the commands of a child that is over ended, by their own receipts: its steps do not say. One whose receipt cannot be read goes without. */
-async function readEnds(runtime: Runtime, { latest }: ChildLedgerFacts, events: readonly ModelEvent[]): Promise<void> {
-  const open = new Map(latest.activity.filter(item => item.activity_kind === "command" && item.state === "completed" && item.command_end === undefined).map(item => [item.call_id, item]));
+const bearsOnWork = (item: PrologueStreamState["activity"][number]) => item.activity_kind === "file-change" || item.activity_kind === "command";
+
+/** How the commands of an attempt that is over ended, by their own receipts: its steps do not say. One whose receipt cannot be read goes without. */
+async function readEnds(runtime: Runtime, activity: PrologueStreamState["activity"], events: readonly ModelEvent[]): Promise<void> {
+  const open = new Map(activity.filter(item => item.activity_kind === "command" && item.state === "completed" && item.command_end === undefined).map(item => [item.call_id, item]));
   for (const event of events) {
     const item = event.type === "command-receipt" ? open.get(event.callId) : undefined;
     if (!item || event.type !== "command-receipt") continue;
@@ -396,10 +402,10 @@ function childView(
   provenance: PrologueSubagentProvenance,
   roles: ReadonlyMap<string, AgentFrozenSubagentRole>,
   defaultMaxTurns: number,
-  { attempts, latest, opening }: ChildLedgerFacts,
+  { attempts, latest, earlier, opening }: ChildLedgerFacts,
   hooks: PrologueSubagentHooks,
-  /** What the person's checks came to there. */
-  checks: AgentSubagentView["checks"],
+  /** What the person's checks came to there, by attempt. */
+  checks: ReadonlyMap<string, AgentSubagentView["checks"]>,
 ): AgentSubagentView {
   const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.filter(({ ref }) => ref.id !== child.unstartedRun).map(({ ref, terminal, usage, stop_reason }, idx, admitted) => {
     // An earlier attempt that left no terminal event did not finish: a retry replaced it.
@@ -410,6 +416,7 @@ function childView(
       ...(usage ? { usage: structuredClone(usage) } : {}), ...(error ? { error } : {}) };
   });
 
+  const checksIn = (id: string) => { const found = checks.get(id); return found ? { checks: structuredClone(found) } : {}; };
   const role = childGrant(roles, child.character);
   if (!role) throw agentErrors.role_not_declared("Original subtask role provenance unavailable", { key: "common.error.invalid" });
   // The Host gives no child a directory of its own: it works in its parent's, and one bound to another is not the Host's.
@@ -450,7 +457,8 @@ function childView(
     workspace_path: provenance.path,
     // Each view gets its own copies: the facts behind it may be shared by every later list.
     activity: structuredClone(latest.activity),
-    ...(checks ? { checks: structuredClone(checks) } : {}),
+    ...checksIn(child.run.id),
+    ...(earlier.length ? { earlier: earlier.map(({ run: id, activity }) => ({ activity: structuredClone(activity), ...checksIn(id) })) } : {}),
     usage: latest.usage && structuredClone(latest.usage),
     host_tools: [...role.host_tools],
     budget: {
@@ -489,14 +497,22 @@ export function createPrologueSubagents(
   // changes (a retry, a continuation, a state), so its facts are read once per handle instead of on every list (105-2 ①). The facts
   // stay the SDK's: they live as long as its register keeps the handle and are read again after a restart.
   const settled = new WeakMap<SubagentHandle, ChildLedgerFacts>();
+  /** What attempts that were gone on from changed and ran, by attempt: nothing of it changes any more, and while the next one runs it is asked for again and again. */
+  const over = new Map<string, PrologueStreamState["activity"]>();
   const remember = async (child: SubagentHandle, attempts: PrologueSubagentProjection["attempts"]) => {
     const facts = childLedgerFacts(attempts);
-    if (facts.attempts.every(attempt => attempt.sealed)) { await readEnds(runtime, facts, attempts.at(-1)!.events); settled.set(child, facts); }
+    for (const one of facts.earlier) {
+      const known = over.get(one.run);
+      if (known) { one.activity = known; continue; }
+      await readEnds(runtime, one.activity, attempts.find(({ ref }) => ref.id === one.run)!.events);
+      over.set(one.run, one.activity);
+    }
+    if (facts.attempts.every(attempt => attempt.sealed)) { await readEnds(runtime, facts.latest.activity, attempts.at(-1)!.events); settled.set(child, facts); }
     return facts;
   };
   // Only an attempt that changed something can have had them look at it. They may run on once it is over, so they are no part of what is kept of it.
-  const own = async (child: SubagentHandle, { latest }: ChildLedgerFacts) => latest.activity.some(item => item.activity_kind === "file-change" || item.activity_kind === "command")
-    ? hooks.checksOf?.({ session_id: child.session.id, run_id: child.run.id }) : undefined;
+  const own = async (child: SubagentHandle, { latest, earlier }: ChildLedgerFacts) => new Map(await Promise.all([...earlier.map(one => one.run), ...(latest.activity.some(bearsOnWork) ? [child.run.id] : [])]
+    .map(async id => [id, await hooks.checksOf?.({ session_id: child.session.id, run_id: id })] as const)));
   // Reading the parent and the ledger can span either side of reconciliation. Refresh the same attempt only.
   const currentAttempt = (child: SubagentHandle, current: SubagentHandle | undefined) =>
     current?.run.id === child.run.id && current.session.id === child.session.id ? current : child;

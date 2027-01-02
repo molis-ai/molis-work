@@ -269,6 +269,16 @@ const looks = (run: AgentCheckRun, path: string) => !run.endings?.length || run.
  */
 export interface WorkRound { readonly run: WriteRun; readonly children?: readonly { readonly session_id: string; readonly run: WriteRun; readonly going?: true }[] }
 
+/**
+ * All a sub-task did, its attempts one after another: asked something once it was over, or tried again, it still has to answer for what it did before.
+ * A call's id names it within its own attempt only, so those before the newest are told apart.
+ */
+export function childWork({ activity = [], checks, earlier = [] }: { readonly activity?: WriteRun["activity"]; readonly checks?: AgentRoundChecks; readonly earlier?: readonly Pick<WriteRun, "activity" | "checks">[] }): Pick<WriteRun, "activity" | "checks"> {
+  const before = earlier.map((one, at) => ({ activity: one.activity.map(item => ({ ...item, call_id: `${at}/${item.call_id}` })), runs: (one.checks?.runs ?? []).map(run => run.call_id === undefined ? run : { ...run, call_id: `${at}/${run.call_id}` }) }));
+  const runs = [...before.flatMap(one => one.runs), ...checks?.runs ?? []];
+  return { activity: [...before.flatMap(one => one.activity), ...activity], ...(checks || runs.length ? { checks: { ...checks, runs } } : {}) };
+}
+
 /** `by`: the sub-task whose step it is; none for the round's own, whose `index` is its place among the round's activity. */
 interface Stood extends Placed<WorkStep> { readonly by?: string }
 
@@ -338,8 +348,11 @@ export class WorkStanding {
     this.failing.delete(command); this.failing.set(command, held); this.passed.delete(command);
   }
   of(command: string): CommandStand | undefined { const failing = this.failing.get(command); return failing ? failing.own ? "own" : "before" : this.passed.has(command) ? "passed" : undefined; }
-  /** It was not passing already before this point, and that is none of the work's doing. One that passed after it and then did not is not that, though nothing changed in between. */
-  stoodSo(command: string, point: number): boolean { const failing = this.failing.get(command); return failing !== undefined && !failing.own && failing.since < point; }
+  /**
+   * It was not passing already before this point, and that is none of the work's doing. One that passed after it and then did not is not that, though nothing
+   * changed in between; and of a line that was cut nobody can say that it is the same command as before.
+   */
+  stoodSo(command: string, point: number): boolean { const failing = this.failing.get(command); return failing !== undefined && !failing.own && failing.since < point && namesItsObject(command); }
 }
 
 /** A command that came to a result since the first change, by its newest run, and how that stands to the changes. */

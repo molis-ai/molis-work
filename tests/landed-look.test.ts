@@ -159,16 +159,18 @@ test("a file taken away, or made a link that leads out of the folder, is not loo
   assert.deepEqual(found(await intelligence.checkLanded()), [["src/kept.go", "clean"], ["src/next.go", ["1 bad line"]]]);
 });
 
+type Landed = NonNullable<Awaited<ReturnType<ReturnType<typeof createCodeIntelligence>["checkLanded"]>>>[number];
+/** One file as a look finds it: clean, or with these errors. */
+const at = (path: string, ...lines: readonly (readonly [line: number, text: string])[]): Landed => ({ path, diagnostics: lines.length ? { state: "errors", source: "gopls", more: 0, errors: lines.map(([line, text]) => ({ line, text, code: "E1" })) } : { state: "clean", source: "gopls" }, standing: new Map(lines.map(([, text]) => [text, 1])) });
 /** Nothing was left by the work before. */
-const alone = { left: async () => new Map(), keep: async () => {} };
+const alone = { left: async () => ({ all: new Map(), piece: new Map(), told: [] }), keep: async () => {} };
 test("a look says something only once there is an error, then also that it is gone; each error is told once, wherever it has moved to", async () => {
-  type Found = NonNullable<Awaited<ReturnType<ReturnType<typeof createCodeIntelligence>["checkLanded"]>>>;
-  const errors = (...lines: readonly (readonly [number, string])[]): Found => [{ path: "src/a.go", diagnostics: { state: "errors", source: "gopls", more: 0, errors: lines.map(([line, text]) => ({ line, text, code: "E1" })) } }];
-  const clean: Found = [{ path: "src/a.go", diagnostics: { state: "clean", source: "gopls" } }], silent: Found = [{ path: "src/a.go", diagnostics: { state: "unchecked", cause: "silent", reason: "" } }];
+  const errors = (...lines: Parameters<typeof at> extends [string, ...infer Lines] ? Lines : never) => [at("src/a.go", ...lines)];
+  const clean = [at("src/a.go")], silent: Landed[] = [{ ...at("src/a.go"), diagnostics: { state: "unchecked", cause: "silent", reason: "" } }];
   const runs: AgentCheckRun[] = [], told: string[][] = [];
-  let next: Found | undefined = clean;
-  const kept: unknown[] = [], look = createLandedLook({ ...alone, keep: async now => { kept.push(now.errors.map(one => one.text)); }, lookOf: () => async () => next, record: async run => { runs.push(run); }, tell: async facts => { told.push(facts.errors.map(one => `${one.line} ${one.text}`)); } }, "s");
-  const land = async (what: Found | undefined) => { next = what; look.landed("call"); look.look(); return look.settled(); };
+  let next: Landed[] = clean;
+  const kept: unknown[] = [], look = createLandedLook({ ...alone, keep: async now => { kept.push(Object.values(now.standing).flatMap(one => one.tally.map(([mark]) => mark))); }, lookOf: () => async () => next, record: async run => { runs.push(run); }, tell: async facts => { told.push(facts.errors.map(one => `${one.line} ${one.text}`)); } }, "s");
+  const land = async (what: Landed[]) => { next = what; look.landed("call"); look.look(); return look.settled(); };
   assert.equal(await land(clean), false);
   assert.equal(await land(silent), false);
   assert.deepEqual([runs, told], [[], []], "nothing was wrong so far, and a server that says nothing is no news");
@@ -179,23 +181,25 @@ test("a look says something only once there is an error, then also that it is go
   assert.deepEqual(told, [["3 x is missing"], ["1 y is missing"]]);
   assert.deepEqual(runs.map(({ state, reason, output }) => [state, reason ?? output]), [["failed", "src/a.go:3 x is missing (E1)"], ["failed", "src/a.go:9 x is missing (E1)"], ["failed", "src/a.go:9 x is missing (E1)\nsrc/a.go:1 y is missing (E1)"], ["not-run", "timed-out"], ["passed", undefined]]);
   assert.ok(runs.every(run => run.origin === "platform" && run.call_id === "call" && run.endings?.join() === ".go"));
-  assert.deepEqual(kept, [["x is missing"], ["x is missing"], ["x is missing", "y is missing"], [], []], "what stands is kept for the round that goes on from here");
+  assert.deepEqual(kept, [["x is missing"], ["x is missing"], ["x is missing", "y is missing"], ["x is missing", "y is missing"], []], "what stands is kept for the round that goes on from here, as long as nobody could say that it is gone");
 });
 
 test("an error the work before this round left standing is still its own, and one that was there before any of it is not", async t => {
   const { intelligence, write, had } = folder(t);
   had("src/a.go", "BAD old\nBAD new\n");
   await write("src/a.go", "BAD old\nBAD new\nmore\n");
-  assert.deepEqual(found(await intelligence.checkLanded()), [["src/a.go", "clean"]]);
-  const looks = [{ files: ["src/a.go"], errors: [{ path: "src/a.go", line: 2, code: "E1", text: "bad line" }] }, { files: ["src/b.go"], errors: [] }];
-  assert.deepEqual(found(await intelligence.checkLanded(leftStanding(looks))), [["src/a.go", ["2 bad line"]]], "one of the two");
-  assert.equal(leftStanding([...looks, { files: ["src/a.go"], errors: [] }]).size, 0, "put right since");
+  const first = await intelligence.checkLanded();
+  assert.deepEqual([found(first), first![0]!.standing.size], [[["src/a.go", "clean"]], 0]);
+  const other = folder(t);
+  await other.write("src/a.go", "BAD one\n");
+  const [mark] = [...(await other.intelligence.checkLanded())![0]!.standing.keys()];
+  assert.deepEqual(found(await intelligence.checkLanded(new Map([["src/a.go", new Map([[mark!, 1]])]]))), [["src/a.go", ["2 bad line"]]], "one of the two");
 });
 
 test("a look that a write cut short is made before the round may end, and one of an ended round says nothing", async () => {
   const told: unknown[] = [], waits = Promise.withResolvers<undefined>();
   let looks = 0;
-  const error = [{ path: "a.go", diagnostics: { state: "errors" as const, source: "gopls", more: 0, errors: [{ line: 1, text: "x", code: "" }] } }];
+  const error = [at("a.go", [1, "x"])];
   const look = createLandedLook({ ...alone, lookOf: () => async () => ++looks === 1 ? undefined : looks === 2 ? error : waits.promise.then(() => error), record: async () => {}, tell: async facts => { told.push(facts); } }, "s");
   look.landed("call"); look.look();
   assert.equal(await look.settled(), true);
@@ -208,7 +212,7 @@ test("a look that a write cut short is made before the round may end, and one of
 test("what a reply changed while the one before was being looked at is looked at too, once nothing of it changes files any more", async () => {
   const first = Promise.withResolvers<[]>(), runs: AgentCheckRun[] = [];
   let looks = 0;
-  const error = [{ path: "a.go", diagnostics: { state: "errors" as const, source: "gopls", more: 0, errors: [{ line: 1, text: "x", code: "" }] } }];
+  const error = [at("a.go", [1, "x"])];
   const look = createLandedLook({ ...alone, lookOf: () => async () => ++looks === 1 ? first.promise : error, record: async run => { runs.push(run); }, tell: async () => {} }, "s");
   look.landed("one"); look.look();
   look.landed("two");
@@ -218,6 +222,61 @@ test("what a reply changed while the one before was being looked at is looked at
   look.look();
   await look.settled();
   assert.deepEqual([looks, runs.map(run => run.call_id)], [2, ["two"]]);
+});
+
+/** The rounds of a conversation, each with a server of its own over the same files, as the Host has them: what one left is on its record for the next. */
+function conversation(t: TestContext, entries: readonly object[] = SERVERS) {
+  const root = mkdtempSync(join(tmpdir(), "molis-piece-")), record: NonNullable<Parameters<typeof leftStanding>[0][number]>[] = [];
+  mkdirSync(join(root, "src"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  /** `goes_on`: the platform went on by itself. `gone`: taken away by a command before the look. */
+  return async (files: Record<string, string>, { goes_on = false, gone = [] as readonly string[] } = {}) => {
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram: name => name, servers: languageServersFrom({ servers: entries }), rootPath: root });
+    const run_id = `r${record.length}`, runs: AgentCheckRun[] = [], told: string[] = [], round: { -readonly [Key in keyof typeof record[number]]: typeof record[number][Key] } = { run_id, ...(goes_on ? { by_itself: true } : {}), frozen: { directory: { canonical_path: root } } };
+    record.push(round);
+    const look = createLandedLook({ lookOf: () => intelligence.checkLanded, left: async () => leftStanding(JSON.parse(JSON.stringify(record)), run_id, root), keep: async now => { round.looked_at = now; }, record: async run => { runs.push(run); }, tell: async facts => { told.push(...facts.errors.map(one => `${one.path} ${one.text}`)); } }, "s");
+    for (const [path, text] of Object.entries(files)) {
+      await intelligence.checkWrite({ path, before: existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : undefined, after: text });
+      writeFileSync(join(root, path), text);
+    }
+    for (const path of gone) rmSync(join(root, path));
+    look.landed("call"); look.look();
+    const held = await look.settled(), last = runs.at(-1);
+    await intelligence.close();
+    return { told, held, said: last && [last.state, last.errors?.count ?? 0, last.errors?.first.path] };
+  };
+}
+const bad = (from: number, to: number) => Array.from({ length: to - from }, (_, n) => `BAD ${from + n}\n`).join("");
+
+test("what a piece of work left in one file is still said after a look at another, and told to the model once; mended through that other one, it is gone", { timeout: 240_000 }, async t => {
+  const round = conversation(t);
+  assert.deepEqual(await round({ "src/a.go": "NEEDS b\n" }), { told: ["src/a.go b is nowhere"], held: true, said: ["failed", 1, "src/a.go"] });
+  assert.deepEqual(await round({ "src/c.go": "fine\n" }, { goes_on: true }), { told: [], held: false, said: ["failed", 1, "src/a.go"] });
+  assert.deepEqual(await round({ "src/c.go": "BAD\n" }, { goes_on: true }), { told: ["src/c.go bad line"], held: true, said: ["failed", 2, "src/a.go"] });
+  assert.deepEqual(await round({ "src/b.go": "HAS b\n", "src/c.go": "fine\n" }, { goes_on: true }), { told: [], held: false, said: ["passed", 0, undefined] });
+  // A round of the person's is asked about what it wrote, and hears again of what it left there.
+  await round({ "src/d.go": "BAD\n" });
+  assert.equal((await round({ "src/c.go": "fine still\n" })).said, undefined);
+  assert.deepEqual(await round({ "src/d.go": "BAD\nmore\n" }), { told: ["src/d.go bad line"], held: true, said: ["failed", 1, "src/d.go"] });
+  assert.deepEqual(await round({ "src/c.go": "fine too\n" }, { goes_on: true, gone: ["src/d.go"] }), { told: [], held: false, said: ["passed", 0, undefined] }, "a file that is gone has nothing wrong with it");
+});
+
+test("a file whose server does not run in a later round of the piece is as it was left", { timeout: 90_000 }, async t => {
+  const round = conversation(t, [...SERVERS, { extensions: [".rs"], command: process.execPath, args: [fake, "rust"], languageId: "rust" }]);
+  await round({ "src/a.go": "BAD\n" });
+  assert.deepEqual(await round({ "src/b.rs": "fine\n" }, { goes_on: true }), { told: [], held: false, said: ["failed", 1, "src/a.go"] });
+});
+
+test("more errors than are told of are all still the work's own in the next round: mended but for a few, those are left", { timeout: 240_000 }, async t => {
+  const round = conversation(t), one = (n: number) => bad(0, n);
+  assert.deepEqual((await round({ "src/a.go": one(25) })).said, ["failed", 25, "src/a.go"]);
+  assert.deepEqual((await round({ "src/a.go": one(5) })).said, ["failed", 5, "src/a.go"]);
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`src/f${n}.go`, one(20)]));
+  assert.equal((await round(many)).said?.[1], 180);
+  assert.equal((await round({ "src/f8.go": `${one(20)}more\n` })).said?.[1], 20, "past what one check may say, too");
+  await round(many);
+  const { told: [first], said } = await round({ "src/new.go": "NEEDS b\n" }, { goes_on: true });
+  assert.deepEqual([first, said], ["src/new.go b is nowhere", ["failed", 181, "src/f0.go"]], "what is new is told, however many older ones there are");
 });
 
 /** A round of Coding on the real Host, its model a script. `looked`: it answers once the record has this many results of the look, which goes on beside it. */

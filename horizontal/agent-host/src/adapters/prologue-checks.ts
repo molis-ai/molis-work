@@ -374,7 +374,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 
   const landedLook = ({ session, run, folder }: Place) => createLandedLook({ lookOf: id => state.landedLooks.get(id), record: one => writeDown({ session, run }, one),
-    left: async () => { const all = (await index.read(session))?.attempts ?? []; return leftStanding(all.slice(0, all.findIndex(one => one.run_id === run)).flatMap(one => one.looked_at && one.frozen.directory?.canonical_path === folder ? [one.looked_at] : [])); },
+    left: async () => leftStanding((await index.read(session))?.attempts ?? [], run, folder),
     keep: now => index.update(session, saved => { const attempt = saved.attempts.find(one => one.run_id === run); if (attempt) attempt.looked_at = now; }),
     tell: facts => tell(run, ERRORS_STAND, facts, { this_round: true }) }, session);
 

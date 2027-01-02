@@ -395,8 +395,10 @@ export interface AssistantRound {
   person_said?: readonly string[];
   /** It went on by itself from the round before (a command it waited for had ended, say): the person said nothing new in it. */
   goes_on?: true;
-  /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
-  trigger?: "subtask-update";
+  /** What it had waited for and is here, where the round is told of that (120-4). */
+  arrived?: readonly AssistantArrival[];
+  /** What woke this same conversation: a background child, or only what it waited for to appear or change (`arrived`). The Host opening is context for that, not another request. */
+  trigger?: "subtask-update" | "arrived";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;
   context: AssistantContextSnapshot | null;
   started_at: string;
@@ -538,6 +540,65 @@ export interface AssistantTerminal { panel_id: string }
 /** A question asked below a work, in the round that asked it. */
 export type AssistantDelegatedQuestion = AgentPendingQuestion & { delegated_from: { work_id: string; run_id: string } };
 
+/** One object that appeared or changed, by what it is called, and nothing of what is in it. */
+export interface AssistantWaitedObject {
+  readonly kind: string;
+  readonly id: string;
+  readonly title?: string;
+  /** The icon its service shows such a thing with; one of a plugin has that of its kind. */
+  readonly icon?: string;
+  readonly at: string;
+  /** How the person sees it: read from its owner (`GET …/works/:work_id/waited`), a file of the project, or another AI tool's session. None: it has nothing to see. */
+  readonly opens?: "read" | "file" | "session";
+}
+
+/** What a round began with that the conversation had waited for. */
+export interface AssistantArrival extends AssistantWaitedObject {
+  /** `came`: it appeared. `changed`: one that was there is as it was waited for. `gone`: that one was deleted. */
+  readonly what: "came" | "changed" | "gone";
+  /** Where it stands, in its service's own word. */
+  readonly stands?: string;
+  /** The person said that it is the one. */
+  readonly picked?: true;
+}
+
+/** What came of one thing a conversation waits for. */
+export interface AssistantWaitedChange {
+  change_id: string;
+  since: string;
+  /** What was looked at and was not it, latest last; `unsure`: nobody could tell. */
+  looked: readonly (AssistantWaitedObject & { readonly unsure?: true })[];
+  /** What came and was not looked at yet, those it could be told the names of by name. */
+  came: readonly AssistantWaitedObject[];
+  /** It is here: what was found to be it, or the person said is. */
+  here?: AssistantWaitedObject;
+  /** Why they were not: no text model is set up, the call did not succeed, they cannot be read now; or nothing is heard until the person sees to the account (`cut_off`, and of what). */
+  problem?: "no_model" | "failed" | "unreadable" | "cut_off";
+  cut_off?: "account" | "thing";
+  /** The outside service it is heard from, by its name. */
+  service?: string;
+  /** What the one thing is called, where it is one, and where it stands, in its service's own word. */
+  title?: string;
+  stands?: string;
+}
+
+/** Something a conversation waits for that comes about without the person. */
+export interface AssistantWaitView {
+  wait_id: string;
+  /** The step of its task board that waits. */
+  node_id: string;
+  /** In the conversation's own words. */
+  reason: string;
+  since: string;
+  until?: string;
+  /** `here`: it is here, and the conversation goes on in a moment. `paused`: it is here, and what runs by itself is held back. `expired`: its time ran out. `unread`: it is here, and the person said something no round has read. `blocked`: it did not go on by itself (`note`). */
+  stands: "waiting" | "here" | "paused" | "expired" | "unread" | "blocked";
+  /** Given up, or with its time run out, it can be had wait for the same again. */
+  returns?: true;
+  note?: string;
+  changes: readonly AssistantWaitedChange[];
+}
+
 export interface AssistantWorkView {
   terminal?: AssistantTerminal;
   /** 「每步先问我」 (PWA-156): once a step is finished, the work asks the person before it starts the next. Absent: this work has no such switch, or it cannot be read now. */
@@ -584,6 +645,8 @@ export interface AssistantWorkView {
   looks?: AssistantPartLook[];
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
+  /** What it waits for, the longest first. */
+  waits?: AssistantWaitView[];
   /** Changes still running at their owner when a round stopped or ran out of time, and what the owner finally did. */
   unsettled?: AssistantUnsettledChange[];
   /** Changes of this work that say how they are undone: each can be taken back once, by the person. */
@@ -705,6 +768,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   only_if_last?: true;
   /** With `written_by: "page"`: the person pressed 「接着做」 on the work's board. Their own act, though the words are the page's: it goes on with a work they stopped. */
   board_go_on?: true;
+  /** With `board_go_on`: the person has it go on now, and not wait for that any more. The round begins with giving it up, and is told of it. */
+  gives_up_wait?: string;
   /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
   steer_run_id?: string;
   /**

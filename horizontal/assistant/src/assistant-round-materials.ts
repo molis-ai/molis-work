@@ -157,7 +157,7 @@ function dayOfWeek(now: Date, zone: string, locale: UiLanguageTag | undefined): 
   return { weekday: WEEKDAYS[today - 1]!, ...(locale ? { week_starts_on: WEEKDAYS[firstDayOfWeek(platformLanguage(locale)?.intl ?? locale) - 1]! } : {}) };
 }
 
-type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools" | "memoryUnread" | "remembering"> & { changeWaits: Pick<ChangeWaits, "arrivedMaterial">; jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };
+type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools" | "memoryUnread" | "remembering"> & { changeWaits: Pick<ChangeWaits, "arrivedMaterial" | "arrived">; jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "dispatches"> };
 
 /**
  * What a round is given and what the person brings: the round's situation as marked data, objects read again from
@@ -230,6 +230,8 @@ export class AssistantRoundMaterials {
     const told = { undos: [] as string[], unsettled: [] as string[] };
     // A click may land while this round opens. Only the materials in a started round count as delivered.
     const receipts: NonNullable<RoundMaterials["receipts"]> = {};
+    const arrived = here ? this.link.changeWaits.arrived(work, new Set(history.flatMap(round => (round.arrived ?? []).map(({ change_id }) => change_id)))) : [];
+    if (arrived.length) receipts.arrived = arrived;
     const cards = new Map(history.flatMap(round => (round.delivered_cards ?? []).map(card => [card.card_id, card.revision] as const)));
     const handled = this.store.cards(work.work_id).filter(card => cards.get(card.card_id) !== card.revision && ["done", "failed", "unknown", "dismissed", "stale"].includes(card.status));
     if (handled.length) {

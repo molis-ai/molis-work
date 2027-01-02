@@ -133,6 +133,8 @@ export interface StoredRound {
   no_folder?: { default: true } | { default?: undefined; workspace_id: string; name: string };
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
+  /** What it had waited for and was told is here. */
+  arrived?: import("./assistant-change-waits.js").StoredArrival[];
   /** A card can be revised after an earlier outcome. A sub-task can be taken back only once. */
   delivered_cards?: Pick<StoredCard, "card_id" | "revision">[];
   delivered_takebacks?: string[];
@@ -144,7 +146,7 @@ export interface StoredRound {
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
-  opening?: { kind: "page"; event: import("./assistant-inputs.js").PageEvent } | { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" }
+  opening?: { kind: "page"; event: import("./assistant-inputs.js").PageEvent } | { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" | "arrived" }
     | { kind: "handback"; title: string; results: string[]; pending: number } | { kind: "delegation"; person_said: readonly string[] }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] } | { kind: "look" };
   text: string;

@@ -657,6 +657,39 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & .assistant-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
     & .assistant-fields dt { color: var(--muted); }
     & .assistant-fields dd { margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* What the conversation waits for, last in it: a line each on quiet ground, what it is at the left and the ways out at the right. */
+    & .assistant-waits { display: grid; gap: 8px; min-width: 0; margin-block: 6px 2px; }
+    & .assistant-wait {
+      min-width: 0; padding: 8px 8px 8px 12px; border-radius: 12px; background: var(--surface-soft);
+      &[aria-busy="true"] .assistant-wait-keys { opacity: .6; }
+      & > .assistant-wait-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 28px; > svg { flex: none; width: 14px; height: 14px; color: var(--muted); } }
+      & .assistant-wait-said { display: flex; flex: 1 1 200px; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; line-height: 1.55; overflow-wrap: anywhere; text-wrap: pretty; }
+      & .assistant-wait-under { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: start; }
+      & button.assistant-wait-under { cursor: pointer; &:hover { color: var(--ink); } > svg { flex: none; width: 12px; height: 12px; transition: transform var(--dur-hover) var(--ease-quint); } &[aria-expanded="true"] > svg { transform: rotate(180deg); } }
+      & .assistant-wait-keys { display: flex; flex: none; gap: 4px; margin-inline-start: auto; }
+      /* The quieter way out is only words until it is pointed at: one key of a line is the one to press. */
+      & .mw-btn--ghost:not(:hover, :focus-visible) { border-color: transparent; box-shadow: none; }
+      &[data-needs] { & > .assistant-wait-line > svg { color: var(--amber); } & .assistant-wait-said > span:first-child { font-weight: 560; } }
+      & > ul { display: grid; margin: 0; padding: 4px 0 4px 24px; list-style: none; &[hidden] { display: none; } }
+      & li { display: flex; align-items: center; gap: 10px; min-height: 36px; &:not(:first-child) { border-top: 1px solid var(--line); } > svg { flex: none; width: 14px; height: 14px; color: var(--muted); } }
+      & li > time { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+      & .assistant-wait-name { flex: 1; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+      & button.assistant-wait-name { cursor: pointer; &:hover { text-decoration: underline; text-underline-offset: 3px; } }
+      & .assistant-wait-unsure { flex: none; color: var(--muted); font-size: 12px; }
+      & :is(.assistant-wait-under, .assistant-wait-name):focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+      @media (max-width: 560px), (pointer: coarse) {
+        & .assistant-wait-keys { flex: 1 1 100%; margin-inline-start: 24px; }
+        & > ul { padding-inline-start: 0; }
+        & li { flex-wrap: wrap; gap: 4px 10px; min-height: 44px; padding-block: 4px; }
+        & .assistant-wait-name { flex: 1 1 55%; }
+      }
+    }
+    /* What arrived, over what was made of it: the words open the thing itself. */
+    & .assistant-arrivals {
+      display: grid; gap: 4px; min-width: 0;
+      & > :is(button, p) { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; margin: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: start; > svg { flex: none; width: 14px; height: 14px; } > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } &::after { content: ""; flex: 1 1 24px; height: 1px; background: var(--line); } }
+      & > button { cursor: pointer; &:hover { color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; } }
+    }
     & .assistant-problem { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 12px; border-radius: 10px; background: var(--wash); }
     & .assistant-problem p { margin: 0; }
     & .assistant-popover {

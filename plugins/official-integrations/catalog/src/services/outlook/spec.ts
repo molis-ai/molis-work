@@ -30,5 +30,5 @@ export default spec("outlook", "Outlook", "mail", { key: "outlook.connection.sum
       ...(text(row.conversationId) ? { message: { kind: OUTLOOK_CONVERSATION, id: text(row.conversationId), revision: text(row.id) } } : {}),
     })),
   },
-  messages: [{ kind: OUTLOOK_CONVERSATION }],
+  messages: [{ kind: OUTLOOK_CONVERSATION, icon: "mail" }],
 });

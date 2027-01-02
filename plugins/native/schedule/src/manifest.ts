@@ -2,7 +2,7 @@ import { defineSearchEntriesAction, defineSubjectContextAction, type ActionDefin
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PartitionPluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantScheduledActions, type AssistantScheduledTaker } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { automaticActions, type AutomaticReadResult, type AutomaticStopResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { createActionDefinition, definePrimaryPageContribution, defineSelfRunningAction, localizeManifestActions, objectSchema as object, withResultItems, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { scheduleTracking } from "./replication.js";
 import { schedulePrompts, scheduleSentenceAction } from "./sentence.js";
@@ -65,7 +65,8 @@ export const scheduleActions = {
     listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })), { list: "items", id: "id", title: "title" }),
   // The page's way to what the others run: the platform's one table, asked as the person (`actions:delegate`). Anyone but the page asks the platform.
   others: define<AutomaticReadResult>()("others.read", "别处会自己跑的事", "Read what everyone else in this project runs by itself, for the Schedule page.", "query", automaticActions.read.action.input_schema!, automaticActions.read.action.output_schema!, PAGE_ONLY),
-  stopOther: define<{ stopped: true }>()("others.stop", "停下别处的一件", "Stop one of them from running by itself, for the Schedule page. Its owner turns it on again.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, { ...PAGE_ONLY, ...OTHERS }),
+  stopOther: define<AutomaticStopResult>()("others.stop", "停下别处的一件", "Stop one of them from running by itself, for the Schedule page.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, { ...PAGE_ONLY, ...OTHERS }),
+  resumeOther: define<{ resumed: true }>()("others.resume", "撤销停下", "Take back that one of them was stopped just now, for the Schedule page.", "local_write", automaticActions.resume.action.input_schema!, automaticActions.resume.action.output_schema!, { ...PAGE_ONLY, ...OTHERS }),
   hold: define<{ held_until: string | null }>()("others.hold", "一起停一阵", "Hold back all this project does by itself until a time, or let it go on, for the Schedule page.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
   running: defineSelfRunningAction("schedule.tasks.running", "会自己跑的定时", READ),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
@@ -144,6 +145,7 @@ const ACTION_TEXT = {
   "schedule.tasks.revert": ["schedule.actions.tasks-revert.title", "schedule.actions.tasks-revert.description"],
   "schedule.others.read": ["schedule.actions.others-read.title", "schedule.actions.others-read.description"],
   "schedule.others.stop": ["schedule.actions.others-stop.title", "schedule.actions.others-stop.description"],
+  "schedule.others.resume": ["schedule.actions.others-resume.title", "schedule.actions.others-resume.description"],
   "schedule.others.hold": ["schedule.actions.others-hold.title", "schedule.actions.others-hold.description"],
   "schedule.tasks.running": ["schedule.actions.tasks-running.title", "schedule.actions.tasks-running.description"],
   "schedule.sentence.read": ["schedule.actions.sentence-read.title", "schedule.actions.sentence-read.description"],
@@ -182,6 +184,7 @@ export const SCHEDULE_STYLES = `
     &:hover { background: var(--nav-hover); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -2px); }
   }
+  .sch-heading { margin: 32px 0 4px; font-size: 15px; font-weight: var(--weight-title, 600); }
   .sch-rows li + li, .sch-runs li + li { border-top: 1px solid var(--line); }
   .sch-name { display: grid; min-width: 0; gap: 4px; }
   .sch-title { font-size: 15px; font-weight: var(--weight-title, 600); }

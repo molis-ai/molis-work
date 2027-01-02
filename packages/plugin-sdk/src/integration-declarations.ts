@@ -9,6 +9,7 @@ import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import { isLocalOnlyHostname, isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { INTEGRATION_KINDS, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthMethodProblems } from "./oauth-declarations.js";
+import { PLUGIN_ICON_NAMES } from "./ui/html.js";
 import { draftTextOwner, tryOwnedTextRef } from "./ui/text-lookup.js";
 import {
   fixedPath,
@@ -344,11 +345,11 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   return problems;
 }
 
-const MESSAGE_KIND = /^[a-z][a-z0-9_]{0,63}$/u, MESSAGE_FIELDS = new Set(["kind", "target", "settings", "states", "scopes", "private_scopes"]), scopeName = (scope: string) => scope.length <= 200 && !/\s/u.test(scope);
+const MESSAGE_KIND = /^[a-z][a-z0-9_]{0,63}$/u, MESSAGE_FIELDS = new Set(["kind", "target", "settings", "states", "state_words", "icon", "scopes", "private_scopes"]), scopeName = (scope: string) => scope.length <= 200 && !/\s/u.test(scope);
 function validMessages(value: unknown): boolean {
   const words = (list: unknown, one: (word: string) => boolean) => list === undefined || Array.isArray(list) && list.length > 0 && list.every(word => typeof word === "string" && one(word)) && new Set(list).size === list.length;
   return Array.isArray(value) && value.length > 0 && value.every(entry => isRecord(entry) && Object.keys(entry).every(key => MESSAGE_FIELDS.has(key)) && typeof entry.kind === "string" && MESSAGE_KIND.test(entry.kind)
-    && (entry.target === undefined || entry.target === true) && (entry.settings === undefined || entry.target === undefined && isRecord(entry.settings) && Object.entries(entry.settings).every(([name, setting]) => name.length <= 200 && typeof setting === "string" && setting.length <= 200)) && words(entry.states, word => OBJECT_STATE_WORD.test(word)) && words(entry.scopes, scopeName) && words(entry.private_scopes, scopeName))
+    && (entry.target === undefined || entry.target === true) && (entry.settings === undefined || entry.target === undefined && isRecord(entry.settings) && Object.entries(entry.settings).every(([name, setting]) => name.length <= 200 && typeof setting === "string" && setting.length <= 200)) && words(entry.states, word => OBJECT_STATE_WORD.test(word)) && (entry.state_words === undefined || isRecord(entry.state_words) && Object.entries(entry.state_words).every(([state, word]) => Array.isArray(entry.states) && entry.states.includes(state) && (typeof word === "string" ? word.trim() !== "" : isRecord(word) && typeof word.key === "string"))) && (entry.icon === undefined || (PLUGIN_ICON_NAMES as readonly unknown[]).includes(entry.icon)) && words(entry.scopes, scopeName) && words(entry.private_scopes, scopeName))
     && new Set(value.map(entry => (entry as { kind: string }).kind)).size === value.length;
 }
 

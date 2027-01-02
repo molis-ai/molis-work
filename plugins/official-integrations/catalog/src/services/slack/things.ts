@@ -63,7 +63,7 @@ async function saidIn(ctx: CatalogAuthContext, http: CatalogHttp, kind: typeof S
 }
 
 export const slackThings: CatalogThings = {
-  messages: [{ kind: SLACK_CHANNEL, target: true }, { kind: SLACK_THREAD, target: true }, { kind: SLACK_MESSAGE, settings: { kind: SLACK_MESSAGE } }],
+  messages: [{ kind: SLACK_CHANNEL, icon: "message", target: true }, { kind: SLACK_THREAD, icon: "message", target: true }, { kind: SLACK_MESSAGE, icon: "message", settings: { kind: SLACK_MESSAGE } }],
   async read(ctx, http, { cursor, since, settings, now }) {
     const before = readCursor(cursor), own = before?.own ?? await ownerOf(ctx, http), from = before?.ts ?? stampOf(Date.parse(since));
     if (settings.kind === SLACK_MESSAGE) return toThePerson(ctx, http, { own, ts: from, ...(before?.left ? { left: before.left } : {}) }, now);

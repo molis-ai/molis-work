@@ -17,7 +17,7 @@ import { belongingTo, checkItemPlacement, inReads, itemLineScope, placeInItem, r
 import { compareCodeUnits, isNonEmptyString as text, isRecord as record } from "@molis-ai/molis-work-contracts/platform/json";
 import { actionReferenceOf as referenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference as same } from "@molis-ai/molis-work-plugin-sdk";
 
-export { readAutomatic, stopAutomatic } from "./automatic.js";
+export { readAutomatic, resumeAutomatic, stopAutomatic } from "./automatic.js";
 export { decideRelation, findRelations, inTheWay, type InTheWay, keepRead, suggestRelation, undoRelation, withdrawRelation } from "./relation-actions.js";
 export { assertStillJoined, matterReader, type JoinedProjects, type MatterProject, type MatterText, type RelationPlaces, type RelationPorts } from "./matter-text.js";
 export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,

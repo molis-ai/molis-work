@@ -29,7 +29,7 @@ const isDue = (next: AgentContinuationView | undefined): boolean => next?.state 
 type Ports = Pick<AssistantHostParts, "serveStarts"> & {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   /** Start the round the work goes on in: from a wait of its own rounds, or from what its parts handed back. `changes`: the waits for something to appear or change that it takes up. `persons_part`: all of it was the person's to bring about. `handed`: the runtime has the round. */
-  start(work: StoredWork, from: { readonly rounds: readonly string[]; readonly changes?: readonly AgentCollaborationWait[]; readonly persons_part?: true; handed(): void } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
+  start(work: StoredWork, from: { readonly rounds: readonly string[]; readonly changes?: readonly AgentCollaborationWait[]; /** Nothing else is what it goes on from. */ readonly only_changes?: true; readonly persons_part?: true; handed(): void } & ({ wait: AgentCollaborationWait; continued_from?: AgentRunRef } | { event: HandBackEvent }), current: () => boolean): Promise<{ run_id?: string } | unknown>;
   handedBack?: AssistantDelegations["handedBack"];
   nothingBack?: AssistantDelegations["nothingBack"];
   sdkReturn?: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["returnGuard"];
@@ -112,7 +112,7 @@ export class AssistantContinuations {
     const views = works.size ? await (await this.ports.host()).adapter(RUNTIME).collaboration?.read(project_id) ?? [] : [];
     // What is here and held back by the person's pause goes on once that is over, and can be stopped until then.
     const stands = (work: StoredWork, { wait, continuation }: OwnWait) => wait.state === "waiting" || continuation?.state === "eligible" && waitsForChange(wait) && !!this.ports.pausedThere?.(work);
-    return views.flatMap(view => { const work = works.get(view.session_id); return work ? ownWaits(view).filter(one => stands(work, one) && !one.wait.background_subtasks && !one.wait.conditions.some(personsPart)).map(({ wait }) => ({ work, wait })) : []; });
+    return views.flatMap(view => { const work = works.get(view.session_id); return work ? ownWaits(view).filter(one => stands(work, one) && endsByItself(one.wait)).map(({ wait }) => ({ work, wait })) : []; });
   }
   /** Whether all that is open here is something it waits for, also where the person has to bring that about: no round is stopped on it, and another may begin beside it. */
   async onlyWaits(work: StoredWork): Promise<boolean> {
@@ -185,16 +185,21 @@ export class AssistantContinuations {
     if (!by_round) this.ports.gaveUp?.(work);
     return given;
   }
+  /** It waits for the same once more, after the person gave that up or its time ran out. */
+  async waitAgain(work: StoredWork, wait_id: string, authority: AgentActionReviewControl): Promise<void> {
+    const adapter = (await this.ports.host()).adapter(RUNTIME);
+    await inAssistantWorkEffect(adapter, authority, () => adapter.collaboration!.control(owner(work), { kind: "wait-again", wait_id }, this.ports.actorId));
+  }
   /**
    * The person says something here. What the work waits for stands, whatever they say: only the round that reads it gives a wait up
    * (`assistant.waits.withdraw`). What was held for them is over, and their word is what it was held for; the round is told of it. Helpers sent off from
    * the work's own step are waited for again as the round that takes that step up now ends; from any other step, that wait stands like the rest.
    */
-  async heard(work: StoredWork, authority: AgentActionReviewControl): Promise<OwnWait[]> {
+  async heard(work: StoredWork, authority: AgentActionReviewControl, /** One they said themselves what becomes of. */ except?: string): Promise<OwnWait[]> {
     const said = "The user sent a new message; proceed with the latest instructions";
     // The round that begins now is what becomes of it: nothing is left undone by it, and a part that waited goes on in that round.
-    const over = await this.withdraw(work, said, authority, ({ continuation }) => continuation !== undefined && ["blocked", "needs-reconciliation"].includes(continuation.state), true);
-    return [...over, ...await this.withdraw(work, said, authority, ({ wait }) => wait.background_subtasks !== undefined && wait.node_id === WORK_STEP)];
+    const over = await this.withdraw(work, said, authority, ({ wait, continuation }) => wait.wait_id !== except && continuation !== undefined && ["blocked", "needs-reconciliation"].includes(continuation.state), true);
+    return [...over, ...await this.withdraw(work, said, authority, ({ wait }) => wait.wait_id !== except && wait.background_subtasks !== undefined && wait.node_id === WORK_STEP)];
   }
   watch(work: StoredWork, run: AgentRunRef): void {
     // Whoever starts a work's rounds also starts those it goes on in by itself, in a Host nobody attached a schedule to as well.
@@ -273,7 +278,7 @@ export class AssistantContinuations {
     this.enter(work.work_id);
     entered = true;
     try {
-      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(changes.length ? { changes } : {}), ...(all.length && all.every(personsAlone) ? { persons_part: true as const } : {}), handed: () => { handed = true; }, ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
+      const started = await this.ports.start(live, { rounds: seen?.for_rounds ?? [], ...(changes.length ? { changes } : {}), ...(changes.length && all.every(({ conditions }) => conditions.every(({ change_id }) => change_id !== undefined)) ? { only_changes: true as const } : {}), ...(all.length && all.every(personsAlone) ? { persons_part: true as const } : {}), handed: () => { handed = true; }, ...(back ? { event: back.event } : { wait: wait!, continued_from: session.latest_run?.ref }) }, current);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : laterAnswer("assistant.not_started");
     } catch (error) {
@@ -288,6 +293,9 @@ export class AssistantContinuations {
 
 /** What only the person can bring about: their answer, or an account they connect. Any other wait ends by itself, and is told as work that goes on. */
 const personsPart = ({ kind, ref }: AgentCollaborationCondition): boolean => kind === "pending" || kind === "external" && ref === CONNECTOR_SETUP_CHECKER;
+
+/** It comes about without the person, and is not the Host's own wait for what was handed out. */
+export const endsByItself = (wait: AgentCollaborationWait): boolean => !wait.background_subtasks && !wait.conditions.some(personsPart);
 
 /** It waits for nothing else: what begins from it the person began. Beside something that ends by itself, either may be what it goes on from. */
 const personsAlone = ({ conditions }: AgentCollaborationWait): boolean => conditions.length > 0 && conditions.every(personsPart);

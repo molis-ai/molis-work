@@ -20,11 +20,12 @@ type Kind = "github_pull" | "github_pulls" | "github_checks" | "github_issue" | 
 /** What is not public is shown only to an account that may read the repository, and GitHub says "not found" otherwise. */
 const PRIVATE = { private_scopes: ["repo"] } as const;
 export const THINGS = [
-  { kind: "github_pull", target: true, states: ["open", "merged", "closed"], ...PRIVATE },
-  { kind: "github_pulls", target: true, ...PRIVATE },
-  { kind: "github_checks", target: true, states: ["none", "running", "passed", "failed"], ...PRIVATE },
-  { kind: "github_issue", target: true, states: ["open", "closed"], ...PRIVATE },
-  { kind: "github_release", target: true, ...PRIVATE },
+  { kind: "github_pull", icon: "git-branch", target: true, states: ["open", "merged", "closed"], state_words: { open: { key: "github.state.open" }, merged: { key: "github.state.merged" }, closed: { key: "github.state.closed" } }, ...PRIVATE },
+  { kind: "github_pulls", icon: "git-branch", target: true, ...PRIVATE },
+  { kind: "github_checks", icon: "git-branch", target: true, states: ["none", "running", "passed", "failed"],
+    state_words: { none: { key: "github.state.no-checks" }, running: { key: "github.state.running" }, passed: { key: "github.state.passed" }, failed: { key: "github.state.failed" } }, ...PRIVATE },
+  { kind: "github_issue", icon: "dot", target: true, states: ["open", "closed"], state_words: { open: { key: "github.state.open" }, closed: { key: "github.state.closed" } }, ...PRIVATE },
+  { kind: "github_release", icon: "tag", target: true, ...PRIVATE },
 ] as const satisfies readonly (PluginMessageDeclaration & { readonly kind: Kind })[];
 
 const NAME = /^(?<owner>[\w.-]+)\/(?<repository>[\w.-]+)(?:#(?<number>[1-9]\d{0,9})|@(?<ref>\S{1,250}))?$/u;
@@ -130,7 +131,9 @@ function listed(title: string, thing: unknown, list: string, each: (row: Json) =
   const shown = rows(thing, list), before = notHere(thing, list);
   return shown.length ? [`${title}${before > 0 ? ` (the latest ${shown.length}; ${before} earlier ones are not here)` : ""}:\n${shown.map(each).join("\n")}`] : [];
 }
-type Said = { readonly title: string; readonly content: string; readonly revision: string };
+type Said = { readonly title: string; readonly content: string; readonly revision: string; readonly url?: string };
+/** Where the person sees it at GitHub itself. */
+const page = (url: string): { readonly url?: string } => url.startsWith("https://") ? { url } : {};
 const described = (thing: unknown): string | null => { const words = said(thing, "body") ?? said(thing, "description"); return words && `What its author wrote:\n${quoted(words)}`; };
 
 /** The reader of one of these kinds: one fixed query, and its answer as text. */
@@ -150,7 +153,7 @@ const pullReader = reader("github_pull", "github.pull.context", {
   `query PullText(${OF},$number:Int!){repository(owner:$owner,name:$repository){pullRequest(number:$number){${PULL} body ${PEOPLE} reviewDecision reviews(last:${LAST}){totalCount nodes{state body submittedAt ${PEOPLE}}}
  comments(last:${LAST}){totalCount nodes{${SAID}}} reviewThreads(last:${LAST}){totalCount nodes{isResolved path comments(last:${LAST_IN_THREAD}){totalCount nodes{${SAID}}}}}}}}`, (repository, name) => {
     const pull = at(repository, "pullRequest"), now = standsNow("github_pull", name, repository);
-    return now && { title: now.title, revision: now.revision, content: parts(`Pull request ${name}: ${now.title}`, `State: ${now.state}${yes(pull, "isDraft") ? ", a draft" : ""}. Review decision: ${said(pull, "reviewDecision")?.toLowerCase().replaceAll("_", " ") ?? "none"}. By ${said(pull, "author", "login") ?? "somebody"}.`, described(pull),
+    return now && { title: now.title, revision: now.revision, ...page(now.url), content: parts(`Pull request ${name}: ${now.title}`, `State: ${now.state}${yes(pull, "isDraft") ? ", a draft" : ""}. Review decision: ${said(pull, "reviewDecision")?.toLowerCase().replaceAll("_", " ") ?? "none"}. By ${said(pull, "author", "login") ?? "somebody"}.`, described(pull),
       listed("Reviews", pull, "reviews", row => line(row, ` (${lower(row, "state").replaceAll("_", " ")})`)), listed("Comments", pull, "comments"),
       listed("Comments on the code", pull, "reviewThreads", thread => `${inLine(said(thread, "path") ?? "?")}${yes(thread, "isResolved") ? " (resolved)" : ""}${notHere(thread, "comments") > 0 ? ` (${notHere(thread, "comments")} earlier ones are not here)` : ""}\n${rows(thread, "comments").map(row => line(row)).join("\n")}`)) };
   });
@@ -160,7 +163,7 @@ const issueReader = reader("github_issue", "github.issue.context", {
 },
   `query IssueText(${OF},$number:Int!){repository(owner:$owner,name:$repository){issue(number:$number){number title url state updatedAt body ${PEOPLE} assignees(first:20){nodes{login}} comments(last:${LAST}){totalCount nodes{${SAID}}}}}}`, (repository, name) => {
     const issue = at(repository, "issue"), now = standsNow("github_issue", name, repository), assigned = rows(issue, "assignees").flatMap(one => said(one, "login") ?? []);
-    return now && { title: now.title, revision: now.revision, content: parts(`Issue ${name}: ${now.title}`, `State: ${now.state}. Assigned to ${assigned.join(", ") || "nobody"}. By ${said(issue, "author", "login") ?? "somebody"}.`, described(issue), listed("Comments", issue, "comments")) };
+    return now && { title: now.title, revision: now.revision, ...page(now.url), content: parts(`Issue ${name}: ${now.title}`, `State: ${now.state}. Assigned to ${assigned.join(", ") || "nobody"}. By ${said(issue, "author", "login") ?? "somebody"}.`, described(issue), listed("Comments", issue, "comments")) };
   });
 const checksReader = reader("github_checks", "github.checks.context", {
   title: "GitHub · Read the checks of a commit as text", description: "Read where the checks stand as one: none, running, passed or failed, and each of them. The subject id is <account>:<owner>/<repository>#<number> for the latest commit of a pull request, or <account>:<owner>/<repository>@<branch or commit>, with the connection id of the GitHub account.",
@@ -170,7 +173,7 @@ const checksReader = reader("github_checks", "github.checks.context", {
     const now = checksNow(repository);
     if (!now) return undefined;
     const { passed, failed, running, skipped, total } = now.counts;
-    return { title: now.title, revision: now.revision, content: parts(`Checks of ${name}: ${now.state}`, `Commit ${said(now.commit, "oid")}. ${total} checks: ${passed} passed, ${failed} failed, ${running} running, ${skipped} skipped.`,
+    return { title: now.title, revision: now.revision, ...page(now.url), content: parts(`Checks of ${name}: ${now.state}`, `Commit ${said(now.commit, "oid")}. ${total} checks: ${passed} passed, ${failed} failed, ${running} running, ${skipped} skipped.`,
       rows(now.commit, "statusCheckRollup", "contexts").map(row => { const about = said(row, "title") ?? said(row, "description"); return `- ${inLine(said(row, "name") ?? said(row, "context") ?? "?")}: ${(said(row, "conclusion") ?? said(row, "state") ?? said(row, "status") ?? "?").toLowerCase()}${about ? ` (${inLine(about)})` : ""}`; }).join("\n"),
       notHere(at(now.commit, "statusCheckRollup"), "contexts") > 0 ? `${notHere(at(now.commit, "statusCheckRollup"), "contexts")} more are not listed here.` : null) };
   });
@@ -180,7 +183,7 @@ const releaseReader = reader("github_release", "github.release.context", {
 },
   `query ReleaseText(${OF}){repository(owner:$owner,name:$repository){${RELEASES} description}}}}`, (repository, name) => {
     const now = standsNow("github_release", name, repository)!, release = latestRelease(repository);
-    return { title: release ? now.title : name, revision: now.revision, content: release ? parts(`The latest release of ${name}: ${said(release, "tagName")}${yes(release, "isPrerelease") ? " (a pre-release)" : ""}, published ${now.at}`, described(release)) : `${name} has released nothing yet.` };
+    return { title: release ? now.title : name, revision: now.revision, ...page(now.url), content: release ? parts(`The latest release of ${name}: ${said(release, "tagName")}${yes(release, "isPrerelease") ? " (a pre-release)" : ""}, published ${now.at}`, described(release)) : `${name} has released nothing yet.` };
   });
 
 const pullsReader = reader("github_pulls", "github.pulls.context", {

@@ -22,7 +22,7 @@ When creating a task with a chosen plugin, save the task paused until the Assist
 
 An outright refusal before the choice is made still removes the new task. Once the task and plugin are both ready, ask for authorization as usual. Stopping at that card leaves the completed setup in place. Check both stoppages by restarting the Schedule bench, replaying the original request and advancing the clock.
 
-The rows of others (workflows, sources that are fetched, turns agreed in conversations) come from the platform's `automatic.read`, which `schedule.others.read` asks for as the person (`actions:delegate`). Schedule names none of them: a row can be stopped (`schedule.others.stop`, the platform's `automatic.stop`) when its owner offers that, and is changed at its owner's own place. “Pause until” is `schedule.others.hold`, the platform's `automatic.hold`.
+The rows of others (workflows, sources that are fetched, turns agreed in conversations) come from the platform's `automatic.read`, which `schedule.others.read` asks for as the person (`actions:delegate`). Schedule names none of them: a row can be stopped (`schedule.others.stop`, the platform's `automatic.stop`) when its owner offers that, and is changed at its owner's own place. What conversations wait for (`when.awaits`) stands in a group of its own, last, with since when and what came of it so far; one is given up without being asked first, and the toast takes it back (`schedule.others.resume`, the platform's `automatic.resume`). “Pause until” is `schedule.others.hold`, the platform's `automatic.hold`.
 
 ## Where to read the code
 

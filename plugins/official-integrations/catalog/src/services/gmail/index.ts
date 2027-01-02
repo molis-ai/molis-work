@@ -77,7 +77,7 @@ export const gmailIntegrationManifest = {
   }],
   integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail", title: { key: "gmail.source.endpoint" }, presentation: "gmail-scope",
       // All that comes in, read elsewhere or not by the time it is asked for.
-      messages: [{ kind: GMAIL_THREAD, settings: { scope: "in:inbox" } }] },
+      messages: [{ kind: GMAIL_THREAD, icon: "mail", settings: { scope: "in:inbox" } }] },
     { integration_id: "gmail-recent", kind: "recent_mail", service_id: "gmail" }],
 } as const satisfies PluginManifest;
 

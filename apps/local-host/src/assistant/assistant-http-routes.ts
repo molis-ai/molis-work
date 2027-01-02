@@ -351,6 +351,13 @@ async function handleWorkReadRoute(ctx: RouteContext, workId: string, partition:
     const size = url.searchParams.get("page_size");
     return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };
   }
+  // Something a wait looked at, or that it was for, as its owner has it now: for the person who follows its name.
+  if (parts.length === 3 && parts[2] === "waited") {
+    if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench reads what a conversation waited for", { key: "common.error.forbidden" });
+    const read = await service.waits.original(store.get(WEB_ACTOR, workId), url.searchParams.get("kind") ?? "", url.searchParams.get("id") ?? "");
+    signal?.throwIfAborted(); control.assertCurrent();
+    return { status: 200, body: read };
+  }
   // The earlier rounds of a work, a page at a time before the round named (`AssistantWorkView.earlier_rounds`).
   if (parts.length === 3 && parts[2] === "rounds") {
     const page = await service.rounds(workId, url.searchParams.get("before") ?? "");

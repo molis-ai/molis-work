@@ -10,7 +10,7 @@ import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStart
 import { JOB, type Node } from "./prologue-board-nodes.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { keptStart } from "./whole-keys.js";
-import { backIn, boardNode, boardRef, codeOf, helpersOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
+import { backIn, boardNode, boardRef, codeOf, forChange, helpersOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
 
 /** The Host's wait that ends a followed job's step: the latest one the step was followed by. */
 const jobWait = (runtime: Runtime, graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);
@@ -368,11 +368,33 @@ async function controlPrologueWait(
     });
     return readSessionWaitView(ctx, session);
   }
-  if (control.kind === "cancel-wait") await giveUp(ctx, wait, at, actorId, control.note, stopping, control.by_round);
+  if (control.kind === "wait-again") await waitAgain(ctx, wait, at, actorId, control.note);
+  else if (control.kind === "cancel-wait") await giveUp(ctx, wait, at, actorId, control.note, stopping, control.by_round);
   // Over with some of what the round handed out, and waiting for the rest: the round started now takes it up.
   else if (wait.state !== "waiting") { if (!together.gathering(wait)) await giveStepBack(ctx, wait, at, actorId, control.note ?? tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"); }
   else await runtime.waits.continueEarly(wait.ref.id, control.note || (tryUiText("workbench.agent-host.wait.continued-early") ?? "User chose to continue without waiting"));
   return readSessionWaitView(ctx, wait.session.id);
+}
+
+/** The person has it wait for the same once more: that very wait, for the same step and round, with no end this time. Not while a round of the session is under way, or another wait stands in its place. */
+async function waitAgain(ctx: WaitsViewContext, wait: StepWait, at: number, actorId: string | undefined, note: string | undefined): Promise<void> {
+  const { runtime, starts } = ctx, { board, node } = wait.scope, over = ["cancelled", "expired"].includes(wait.state) && !wait.continued, next = continuationViewOf(runtime, starts, wait);
+  if (!over || !forChange(wait) || next?.starting || starts.underWay(wait.session.id)) throw alreadyEnded();
+  if (next && stillHeld(runtime, wait, next)) await giveStepBack(ctx, wait, at, actorId, note ?? tryUiText("workbench.agent-host.wait.again") ?? "User chose to keep waiting");
+  const ref = boardRef(board);
+  if (boardNode(runtime, board, node)?.state !== "ready") throw alreadyEnded();
+  // A wait hangs on a step under way.
+  await runtime.boards.transition({ ref, nodeId: node, to: "running" });
+  const { generation } = boardNode(runtime, board, node)!;
+  try {
+    // The round that waited is over, and the runtime takes a wait only for one that runs: `waitingRound` finds it by the step.
+    const armed = await runtime.waits.arm({ session: wait.session, reason: wait.reason, by: "app", arrangement: { scope: { kind: "board-step", board, node, generation },
+      on: wait.on, mode: wait.mode, until: wait.until, onFailure: wait.onFailure, onEarlyContinue: "keep", autoContinue: true } });
+    if (!armed.already && boardNode(runtime, board, node)?.state === "running") await runtime.boards.transition({ ref, nodeId: node, to: "waiting" });
+  } catch (error) {
+    if (boardNode(runtime, board, node)?.state === "running") await runtime.boards.transition({ ref, nodeId: node, to: "ready" }).catch(() => undefined);
+    throw error;
+  }
 }
 
 const alreadyEnded = () => agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });

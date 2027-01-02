@@ -12,7 +12,7 @@ const uiText = globalThis.t;
 
 export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
 export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.created" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
-  | "schedule.takers.list" | "schedule.tasks.let" | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
+  | "schedule.takers.list" | "schedule.tasks.let" | "schedule.others.read" | "schedule.others.stop" | "schedule.others.resume" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };
 
 type CallAction = <O>(capability: ScheduleAction, input: unknown, pressed?: boolean) => Promise<O>;

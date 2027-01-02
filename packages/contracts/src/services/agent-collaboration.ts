@@ -152,7 +152,12 @@ export type AgentCollaborationControl =
    * round, begun at once and whatever holds the wait for them: it failed, the most rounds in a row were run, they had stopped the
    * conversation, or a start came to nothing. Such a start that comes to nothing again is refused with why. Only they, or the plugin's open page, may ask.
    */
-  | { kind: "continue-now"; wait_id: string; note?: string };
+  | { kind: "continue-now"; wait_id: string; note?: string }
+  /**
+   * The person has it wait for the same once more, after they gave the wait up or its time ran out: the Host registers that very wait again for the same step and round, with no end
+   * this time. Only one for what is to appear or change (`change_id`), and only for who keeps those: no plugin can ask it.
+   */
+  | { kind: "wait-again"; wait_id: string; note?: string };
 
 /**
  * A continuation that may go on by itself now (its wait is over, it is `auto`, its session has no round going or starting):
@@ -535,7 +540,7 @@ const SESSION_VIEWS_OUTPUT = {
 
 /** `wait_id` with a session: that session as this one of its waits stands (it may have another). */
 export interface AgentCollaborationReadInput { runtime_id: string; session_id?: string; wait_id?: string }
-export type AgentCollaborationControlInput = AgentCollaborationControl & { runtime_id: string };
+export type AgentCollaborationControlInput = Exclude<AgentCollaborationControl, { kind: "wait-again" }> & { runtime_id: string };
 export interface AgentCollaborationStepInput { runtime_id: string; session_id: string; node: string }
 export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; change: AgentBoardChange }
 

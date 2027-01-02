@@ -256,9 +256,12 @@ export interface SelfRunning {
   state: (typeof SELF_RUNNING_STATES)[number];
   /** How it went the last time. */
   last?: { at: string; state: "running" | "waiting" | "done" | "failed" | "stopped" | "unknown" };
+  /** Only with `awaits`: from when on it waits, and how that stands by now in a few words of its owner's, such as how much was looked at and was not it. */
+  since?: string;
+  so_far?: string;
   /** Where the person sees and changes it. */
   open: OpenTarget;
-  /** Ends its running by itself, without deleting anything; an action of the same provider, offered to `workflow` as well. Absent where the person does that at its own place. */
+  /** Ends its running by itself, without deleting anything; an action of the same provider, offered to `workflow` as well. Absent where the person does that at its own place. One that declares `undo` can be taken back from there too (`automatic.resume`). */
   stop?: { action: ActionReference; input: Record<string, unknown> };
 }
 export interface SelfRunningCollection { items: SelfRunning[] }
@@ -268,7 +271,7 @@ export const SELF_RUNNING_SCHEMA = { type: "object", properties: { id: { ...bgId
     { type: "object", properties: { every_minutes: minutes }, required: ["every_minutes"] }, { type: "object", properties: { watches: nonemptyText }, required: ["watches"] }, { type: "object", properties: { awaits: nonemptyText }, required: ["awaits"] },
     { type: "object", properties: { on_open: { const: true } }, required: ["on_open"] }] },
   next_at: { anyOf: [{ type: "null" }, bgInstant] }, state: { enum: SELF_RUNNING_STATES },
-  last: { type: "object", properties: { at: bgInstant, state: { enum: ["running", "waiting", "done", "failed", "stopped", "unknown"] } }, required: ["at", "state"] }, open: OPEN_TARGET_SCHEMA,
+  last: { type: "object", properties: { at: bgInstant, state: { enum: ["running", "waiting", "done", "failed", "stopped", "unknown"] } }, required: ["at", "state"] }, since: bgInstant, so_far: nonemptyText, open: OPEN_TARGET_SCHEMA,
   stop: { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, input: { type: "object" } }, required: ["action", "input"] } }, required: ["id", "title", "when", "next_at", "state", "open"] };
 export const SELF_RUNNING_COLLECTION_SCHEMA = { type: "object", properties: { items: { type: "array", items: SELF_RUNNING_SCHEMA } }, required: ["items"] };
 /** The platform asks every owner as the caller. A plugin's page asks for the person (`actions:delegate`), and such a call is held to the `workflow` audience, as `stop` is. */

@@ -30,6 +30,8 @@ export type TaskLine = {
   phase?: boolean;
   /** Its record is the one open now. */
   current?: boolean;
+  /** It waits for something that comes about without anybody at work on it: a still clock stands where the arc would turn. */
+  awaits?: boolean;
   /** Whether the line opens something. What has not started opens nothing, so it is not a button. */
   opens?: boolean;
   /** What opens in place, drawn right under the line and as far in as it is (`board-hand.ts`). */
@@ -85,17 +87,18 @@ export function foldTaskLines(lines: readonly TaskLine[], options: {
 
 /**
  * The one mark of a line. Under way it is whoever holds the task, with a turning arc around them; everything else is lighter:
- * a tick, an amber dot for the person, a cross, a still ring. `still` is for a task whose own part is what is turning.
+ * a tick, an amber dot for the person, a cross, a still ring. `still` is for a task whose own part is what is turning, `awaits` for
+ * one nobody is at work on until what it waits for is here: a clock.
  */
-export function renderTaskMark(options: { state: TaskLineState; label: string; worker?: TaskWorker; still?: boolean; plain?: boolean }): string {
+export function renderTaskMark(options: { state: TaskLineState; label: string; worker?: TaskWorker; still?: boolean; awaits?: boolean; plain?: boolean }): string {
   const { state, worker } = options, held = state === "running" || state === "held";
-  const glyph = state === "done" ? icon("check") : state === "failed" ? icon("x") : held && worker && !options.plain ? icon(worker.icon) : "";
-  return `<span class="mw-task-mark" data-state="${state}"${worker?.tone ? ` data-tone="${worker.tone}"` : ""}${options.still ? " data-still" : ""} role="img" aria-label="${escapeHtml(options.label)}">${glyph}</span>`;
+  const glyph = options.awaits ? icon("clock") : state === "done" ? icon("check") : state === "failed" ? icon("x") : held && worker && !options.plain ? icon(worker.icon) : "";
+  return `<span class="mw-task-mark" data-state="${state}"${worker?.tone ? ` data-tone="${worker.tone}"` : ""}${options.still ? " data-still" : ""}${options.awaits ? " data-awaits" : ""} role="img" aria-label="${escapeHtml(options.label)}">${glyph}</span>`;
 }
 
 function renderLine(line: TaskLine, depth: number): string {
   const children = line.children ?? [], inner = children.some(taskIsLive), headed = Boolean(line.phase && inner);
-  const mark = headed ? "" : renderTaskMark({ state: line.state, label: line.stateLabel, ...(line.worker ? { worker: line.worker } : {}), still: inner });
+  const mark = headed ? "" : renderTaskMark({ state: line.state, label: line.stateLabel, ...(line.worker ? { worker: line.worker } : {}), still: inner, ...(line.awaits ? { awaits: true } : {}) });
   const by = line.by ? `<span class="mw-task-line__by">${escapeHtml(line.by)}</span>` : "";
   const note = line.note && !((by || inner && !line.phase) && line.state === "running") ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
   const attrs = renderAttrs({ "data-task": line.id, "data-state": line.state, "data-stage": line.phase, "data-phase": headed, style: depth ? `--depth:${depth}` : undefined, title: line.words === undefined ? line.name : undefined, ...line.attrs });
@@ -118,8 +121,8 @@ export function renderTaskBoard(options: { label: string; lines: readonly TaskLi
 }
 
 /** Where the board has no room beside the conversation: one line at its end that says what is under way and opens the board. */
-export function renderTaskGlance(options: { name: string; more?: string; state?: TaskLineState; stateLabel: string; worker?: TaskWorker; attrs?: Record<string, AttrValue> }): string {
-  return `<button type="button" class="mw-task-glance"${renderAttrs(options.attrs)}>${renderTaskMark({ state: options.state ?? "running", label: options.stateLabel, ...(options.worker ? { worker: options.worker } : {}) })}<span>${escapeHtml(options.name)}</span>${options.more ? `<small>${escapeHtml(options.more)}</small>` : ""}${icon("chevron-right")}</button>`;
+export function renderTaskGlance(options: { name: string; more?: string; state?: TaskLineState; stateLabel: string; worker?: TaskWorker; awaits?: boolean; attrs?: Record<string, AttrValue> }): string {
+  return `<button type="button" class="mw-task-glance"${renderAttrs(options.attrs)}>${renderTaskMark({ state: options.state ?? "running", label: options.stateLabel, ...(options.worker ? { worker: options.worker } : {}), ...(options.awaits ? { awaits: true } : {}) })}<span>${escapeHtml(options.name)}</span>${options.more ? `<small>${escapeHtml(options.more)}</small>` : ""}${icon("chevron-right")}</button>`;
 }
 
 export type RecordTab = { id: string; label: string; current?: boolean; attrs?: Record<string, AttrValue>; /** Present on a tab that can be closed. */ close?: { label: string; attrs?: Record<string, AttrValue> } };

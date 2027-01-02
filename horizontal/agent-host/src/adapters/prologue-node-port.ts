@@ -435,7 +435,10 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       },
       prioritize: prioritize(deps),
     },
-    collaboration: { ...deps.waitsPort.collaboration, ...(queue ? { async read(project, ...which) {
+    collaboration: { ...deps.waitsPort.collaboration,
+      // What a wait is checked by goes on long after the press that gave it up or laid it down again, and so does what the others of its queue are checked by.
+      control: (project, control, ...more) => { const change = () => deps.waitsPort.collaboration.control(project, control, ...more); return control.kind === "cancel-wait" || control.kind === "wait-again" ? deps.effects.untilDone(change) : change(); },
+      ...(queue ? { async read(project, ...which) {
       const views = await deps.waitsPort.collaboration.read(project, ...which), awaited = await awaitedFromBelow({ subagents, boards: deps.workGraphs.port }, queue, project);
       return views.map(view => awaited.has(view.session_id) ? { ...view, asks_approval: true as const } : view);
     } } : {}), serveStarts: starter => deps.starts.serve(starter), ownerRuns: (owner, session) => deps.starts.ownerRuns(owner, session), revise: deps.changeBoard, boards: deps.workGraphs.port,

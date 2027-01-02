@@ -80,7 +80,7 @@ async function rig(t: TestContext, { judge = holds, account, views = account ? [
         return { receipt_id: "r", driver_id: kind, started_at: "", completed_at: "", result: tracker.fails ? { ok: false, mode: "live", failure: tracker.fails, message: "no" } : { ok: true, mode: "live", cursor_after: { told: upto }, ...(upto < tracker.told.length ? { more: true } : {}),
           events: told.map(({ at, n, ...message }) => ({ raw_event_id: `${connection_id}-${n}`, provider_dedupe_id: String(n), occurred_at: new Date(at).toISOString(), observed_at: now().toISOString(), payload: {}, message })) } };
       } },
-      awake: () => s.runs, quietly: read => read(), wrote: async () => s.wrote,
+      awake: () => s.runs, apart: run => run(), quietly: read => read(), wrote: async () => s.wrote,
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => { s.given?.(); return s.may; }, rests_on: { keep: (id, _work, name) => { if (!s.barred.has(name)) rests.set(id, [...rests.get(id) ?? [], name]); }, of: id => rests.get(id) ?? [], drop: id => { rests.delete(id); } },
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES], ["external_session", SESSIONS], ["mention", TRACKER], ["ticket", TRACKER]].map(([kind, plugin]) => { const read = reader(plugin!, kind!, !s.off.has(kind!)), one = kind === account ? { ...read, action: { ...read.action, account: { service_id: "tracker", methods: ["token"] } } } as ActionView : read; return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
         invoke: async (_reference, input) => {
@@ -180,6 +180,56 @@ test("120-4 where an object stands is no question for a model, and one that is d
   assert.equal(r.asked.length, 0);
   assert.deepEqual([done, written].map(id => { const { answer } = r.records.get(id)!; return [answer?.outcome, answer?.object.title, answer?.object.state]; }), [["arrived", "JOB", "done"], ["gone", "DOC", undefined]]);
   assert.deepEqual(r.material().map(one => (one as { outcome: string }).outcome), ["here", "deleted"]);
+  assert.deepEqual([done, written].map(id => r.waits.shown(id)!.here?.title), ["JOB", undefined], "what was deleted has not come");
+});
+
+test("120-4 given up and had back a wait misses nothing: what came shortly before is looked at as well, what was looked at is not once more; after a while, or once a permission was taken back, it is not had back", async t => {
+  const r = await rig(t), work = { work_id: "w", scope: { project_id: PROJECT }, project_ref: { project_id: PROJECT } } as unknown as StoredWork, id = await r.watch({ waits_for: "报价", kind: "note" });
+  const giveUp = async () => { r.waits.layDown("wait", [id]); r.s.open.delete(id); r.s.waiting.delete(id); r.waits.soon("w"); await r.pass(0); assert.equal(r.records.get(id), undefined); };
+  const back = () => r.waits.putBack(work, "wait", undefined, async () => { r.s.open.add(id); r.s.waiting.add(id); });
+  r.write("other", "别的事"); await r.pass(3);
+  assert.deepEqual([r.asked.length, r.records.get(id)!.declined.length], [1, 1]);
+  // It is there a minute before the person gives the wait up, and nobody was told: things had not quietened down yet.
+  await r.pass(30); r.write("quote", "报价：三万"); await r.pass(1);
+  await giveUp();
+  assert.equal(await back(), true);
+  await r.pass(3);
+  assert.deepEqual([r.asked.length, Object.values(r.asked[1]!.things).map(({ title }) => title), r.records.get(id)!.answer?.object.title], [2, ["QUOTE"], "QUOTE"]);
+  assert.equal(r.waits.toCome(work, [id]), false, "it is here: not to be waited for once more");
+
+  const more = await r.watch({ waits_for: "合同", kind: "note" }), again = () => r.waits.putBack(work, "more", undefined, async () => assert.fail("nothing is there to be waited for"));
+  const lay = () => { r.waits.layDown("more", [more]); r.s.open.delete(more); r.s.waiting.delete(more); r.waits.soon("w"); };
+  lay(); await r.pass(0); await r.pass(11);
+  assert.equal(await again(), false, "too long ago");
+  const last = await r.watch({ waits_for: "发票", kind: "note" });
+  r.waits.layDown("last", [last]); r.waits.forgetLaidDown(); r.s.open.delete(last); r.waits.soon("w"); await r.pass(0);
+  assert.equal(await r.waits.putBack(work, "last", undefined, async () => assert.fail("nothing is there to be waited for")), false, "a permission was taken back meanwhile");
+
+  // No step waits for it before the runtime has laid it down again: a look at just that moment does not let go of it. One that cannot be laid down again is let go of, and can be asked for once more.
+  const slow = await r.watch({ waits_for: "场地", kind: "note" }), stands = Promise.withResolvers<void>();
+  r.waits.layDown("slow", [slow]); r.s.open.delete(slow); r.s.waiting.delete(slow); r.waits.soon("w"); await r.pass(0);
+  const coming = r.waits.putBack(work, "slow", undefined, () => stands.promise);
+  r.waits.soon("w"); await r.pass(0);
+  assert.ok(r.records.get(slow));
+  stands.reject(new Error("the runtime is gone"));
+  await assert.rejects(coming, /the runtime is gone/u); await r.pass(0);
+  assert.equal(r.records.get(slow), undefined);
+  assert.equal(await r.waits.putBack(work, "slow", undefined, async () => { r.s.open.add(slow); r.s.waiting.add(slow); }), true);
+  await r.pass(0);
+  assert.ok(r.records.get(slow));
+});
+
+test("120-4 once a model is set up, what came is looked at as the person looks at the conversation, and not when its turn comes", async t => {
+  const r = await rig(t), work = { work_id: "w", project_ref: { project_id: PROJECT } } as unknown as StoredWork, id = await r.watch({ waits_for: "报价", kind: "note" });
+  r.s.model = false; r.write("quote", "报价"); await r.pass(3);
+  assert.equal(r.records.get(id)!.problem, "no_model");
+  const calls = r.s.calls;
+  r.waits.lookWithModel(work); await r.pass(0);
+  r.waits.lookWithModel(work); await r.pass(0);
+  assert.equal(r.s.calls, calls + 1, "at most once a minute, where it still will not do");
+  r.s.model = true; await r.pass(1);
+  r.waits.lookWithModel(work); await r.pass(0);
+  assert.equal(r.records.get(id)!.answer?.object.title, "QUOTE");
 });
 
 test("120-4 without a model, when the call fails or while a plugin does not run, what came is kept and looked at later", async t => {
@@ -189,6 +239,7 @@ test("120-4 without a model, when the call fails or while a plugin does not run,
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], [undefined, 1], "whether it still waits could not be told");
   r.s.unknown = false; await r.pass(10);
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.asked.length], ["no_model", 1, 0]);
+  assert.deepEqual(r.waits.shown(id)?.came.map(({ kind, title }) => [kind, title]), [["note", "QUOTE"]], "the person has it by name");
   r.s.model = true; r.s.fails = true; await r.pass(10);
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], ["failed", 1]);
   r.s.fails = false; r.s.off.add("note"); await r.pass(10);

@@ -141,6 +141,13 @@
     "github.press.rerun": "再実行",
     "github.press.resolve": "解決済みにする",
     "github.press.unresolve": "再開",
-    "github.press.create": "PR を作成"
+    "github.press.create": "PR を作成",
+    "github.state.open": "オープン",
+    "github.state.merged": "マージ済み",
+    "github.state.closed": "クローズ済み",
+    "github.state.no-checks": "チェックはまだありません",
+    "github.state.running": "実行中",
+    "github.state.passed": "すべて成功",
+    "github.state.failed": "失敗あり"
   }
 }

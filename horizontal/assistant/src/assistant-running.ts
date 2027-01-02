@@ -1,9 +1,14 @@
-import { bindActionHandler, defineSelfRunningAction, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SelfRunning, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPersonsPress } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionError, bindActionHandler, defineSelfRunningAction, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type SelfRunning, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { assistantErrors } from "./assistant-errors.js";
+import type { AssistantWaitedChange } from "@molis-ai/molis-work-contracts/services/assistant";
+import { workPartition } from "./assistant-service-shared.js";
 import type { ChangeWait } from "./assistant-change-waits.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
+import { type AssistantWaits, reasonOf } from "./assistant-waits.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { ProactiveGate } from "./assistant-proactive.js";
 import type { ProactiveLooks } from "./assistant-proactive-looks.js";
@@ -32,10 +37,16 @@ export const assistantRunningActions = {
     description: "Put back a scheduled turn that assistant.followups.stop called off. Refused once its only time has passed or its conversation is gone.",
     scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: stopInput, output_schema: { type: "object", properties: { resumed: { const: true } }, required: ["resumed"] } }), provider_id: PROVIDER },
   /** Has one conversation of the project wait no more for one thing. */
-  stopWait: { ...createActionDefinition<InferActionInput<typeof waitInput>, { stopped: true }>("assistant.waits.stop", "local_write", { title: "Stop waiting for something",
+  stopWait: { ...createActionDefinition<InferActionInput<typeof waitInput>, { stopped: true; work_id?: string; wait_id?: string }>("assistant.waits.stop", "local_write", { title: "Stop waiting for something",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-stop.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-stop.description" },
-    description: "Have a conversation of this project wait no more for one thing, by the IDs from assistant.followups.running: nothing goes on from it. The conversation and what it waited for stay as they are.",
-    scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: waitInput, output_schema: { type: "object", properties: { stopped: { const: true } }, required: ["stopped"] } }), provider_id: PROVIDER },
+    description: "Have a conversation of this project wait no more for one thing, by the IDs from assistant.followups.running: nothing goes on from it. The conversation and what it waited for stay as they are. Answers with the IDs where assistant.waits.again can have it wait again for a while.",
+    scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: waitInput, output_schema: { type: "object", properties: { stopped: { const: true }, ...waitInput.properties }, required: ["stopped"] },
+    undo: { capability_id: "assistant.waits.again", input: { work_id: "work_id", wait_id: "wait_id" } } }), provider_id: PROVIDER },
+  /** And has it wait for that again. */
+  waitAgain: { ...createActionDefinition<InferActionInput<typeof waitInput>, { waiting: true }>("assistant.waits.again", "local_write", { title: "Wait for something again",
+    title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-again.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-waits-again.description" },
+    description: "Have a conversation of this project wait again for what assistant.waits.stop gave up a moment ago, or for what did not come before its time ran out. What came meanwhile counts. Refused once that is too long ago, or a permission it needs was taken back.",
+    scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: waitInput, output_schema: { type: "object", properties: { waiting: { const: true } }, required: ["waiting"] } }), provider_id: PROVIDER },
   /** Leaves the project out of the look the Assistant takes by itself. */
   leaveOut: { ...createActionDefinition<InferActionInput<typeof nothing>, { stopped: true }>("assistant.proactive.leave-out", "local_write", { title: "Leave a project out of proactive help",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-proactive-leave-out.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-proactive-leave-out.description" },
@@ -53,11 +64,22 @@ function lookRow({ gate, enabled }: LookOver, project: string): SelfRunning[] {
     ...(off ? {} : { stop: { action: { capability_id: assistantRunningActions.leaveOut.capability_id, provider_id: PROVIDER }, input: {} } }) }];
 }
 
+interface WaitRecords { get(changeId: string): ChangeWait | undefined; shown(changeId: string): AssistantWaitedChange | undefined }
+/** What a conversation waits for is the person's to end and to have back (S-continuation-start): no AI, workflow or plugin does it by itself, in whoever's name. */
+const personsPress = (caller: Parameters<typeof isPersonsPress>[0]): void => { if (!isPersonsPress(caller)) throw new ActionError("actions.person_required", "Only the person ends a wait or has it back", { text_key: "common.error.forbidden" }); };
+/** How it stands by now, in a few words, and whether it is for the person to see to. `hidden`: what it is about is not for who asks, and so is where that stands. */
+function waitSoFar(changes: readonly AssistantWaitedChange[], hidden: boolean): { readonly so_far?: string; readonly needs?: true } {
+  if (changes.some(({ cut_off }) => cut_off)) return { so_far: readWorkbenchText("workbench.assistant-wait.board-cut-off"), needs: true };
+  if (changes.some(({ problem }) => problem === "no_model")) return { so_far: readWorkbenchText("workbench.assistant-wait.board-cant-tell"), needs: true };
+  const count = changes.reduce((sum, { looked }) => sum + looked.length, 0), stands = !hidden && changes.length === 1 ? changes[0]!.stands : undefined;
+  return count ? { so_far: uiText.text("workbench.assistant-wait.looked-at", { count }) } : stands ? { so_far: stands } : {};
+}
 /** What a conversation waits for, as one row: it goes on by itself, once, when that is here. `of`: the one object it waits for; `kept`: what that is called is not for who asks, and neither are words about it. */
-function waitRow({ work, wait }: Awaited<ReturnType<AssistantContinuations["standingIn"]>>[number], of: (changeId: string) => ChangeWait | undefined, kept: (one: ChangeWait) => boolean): SelfRunning {
-  const ones = wait.conditions.flatMap(({ change_id }) => change_id && of(change_id) || []), what = wait.conditions.map(({ label }) => label).join(" · "), hidden = ones.some(kept), label = readWorkbenchText("workbench.common.assistant");
-  return { id: `wait:${wait.wait_id}`, title: hidden ? what : wait.reason, when: { awaits: hidden ? what : ones.flatMap(({ title }) => title ?? []).join(" · ") || wait.reason }, next_at: null, state: work.continuation_hold ? "waiting" : "on",
-    open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || (hidden ? what : wait.reason), label },
+function waitRow({ work, wait }: Awaited<ReturnType<AssistantContinuations["standingIn"]>>[number], { get: of, shown }: WaitRecords, kept: (one: ChangeWait) => boolean): SelfRunning {
+  const ones = wait.conditions.flatMap(({ change_id }) => change_id && of(change_id) || []), what = wait.conditions.map(({ label }) => label).join(" · "), hidden = ones.some(kept), said = hidden ? what : reasonOf(wait), label = readWorkbenchText("workbench.common.assistant"), { so_far, needs } = waitSoFar(ones.flatMap(({ change_id }) => shown(change_id) ?? []), hidden);
+  return { id: `wait:${wait.wait_id}`, title: said, when: { awaits: hidden ? what : ones.flatMap(({ title }) => title ?? []).join(" · ") || said }, next_at: null, state: needs || work.continuation_hold ? "waiting" : "on",
+    since: [wait.created_at, ...ones.map(({ created_at }) => created_at)].sort()[0]!, ...(so_far ? { so_far } : {}),
+    open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || said, label },
     stop: { action: { capability_id: assistantRunningActions.stopWait.capability_id, provider_id: PROVIDER }, input: { work_id: work.work_id, wait_id: wait.wait_id } } };
 }
 
@@ -70,7 +92,7 @@ function rowOf({ followUp, work, next }: ReturnType<AssistantFollowUps<StoredWor
     stop: { action: { capability_id: assistantRunningActions.stop.capability_id, provider_id: PROVIDER }, input: { followup_id } } };
 }
 
-export function assistantRunningRegistration(followUps: () => AssistantFollowUps<StoredWork>, look: () => LookOver, waits: () => Pick<AssistantContinuations, "standingIn" | "withdraw">, of: (changeId: string) => ChangeWait | undefined): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
+export function assistantRunningRegistration(followUps: () => AssistantFollowUps<StoredWork>, look: () => LookOver, waits: () => Pick<AssistantContinuations, "standingIn"> & Pick<AssistantWaits, "stop" | "again"> & { work(work_id: string): StoredWork | null }, records: () => WaitRecords): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (project: string | null): string => {
     if (project === null) throw assistantErrors.scope("Scheduled turns are read in a project", { key: "common.error.project-required" });
     return project;
@@ -79,13 +101,20 @@ export function assistantRunningRegistration(followUps: () => AssistantFollowUps
     bindActionHandler(assistantRunningActions.list, async (_input, caller) => {
       const project = here(caller.project_id), standing = await waits().standingIn(project);
       const kept = ({ to }: ChangeWait) => to !== "project" && to.id !== undefined && !!caller.kept_from_ai?.([{ kind: to.kind, id: to.id }]).length;
-      return { items: [...lookRow(look(), project), ...followUps().running(project).map(rowOf), ...standing.map(one => waitRow(one, of, kept))] };
+      return { items: [...lookRow(look(), project), ...followUps().running(project).map(rowOf), ...standing.map(one => waitRow(one, records(), kept))] };
     }),
     bindActionHandler(assistantRunningActions.stopWait, async ({ work_id, wait_id }, caller) => {
+      personsPress(caller);
       const found = (await waits().standingIn(here(caller.project_id))).find(({ work, wait }) => work.work_id === work_id && wait.wait_id === wait_id);
-      const given = found ? await waits().withdraw(found.work, "The person stopped it", assistantPermissionCaller(caller), ({ wait }) => wait.wait_id === wait_id) : [];
-      if (!given.length) throw assistantErrors.not_found("No such wait in this project", { key: "workbench.assistant.error.wait-gone" });
-      return { stopped: true as const };
+      if (!found) throw assistantErrors.not_found("No such wait in this project", { key: "workbench.assistant.error.wait-gone" });
+      return { stopped: true as const, ...(await waits().stop(found.work, wait_id, assistantPermissionCaller(caller)) ? { work_id, wait_id } : {}) };
+    }),
+    bindActionHandler(assistantRunningActions.waitAgain, async ({ work_id, wait_id }, caller) => {
+      personsPress(caller);
+      const project = here(caller.project_id), work = waits().work(work_id);
+      if (!work || workPartition(work) !== project) throw assistantErrors.not_found("No such wait in this project", { key: "workbench.assistant.error.wait-gone" });
+      await waits().again(work, wait_id, assistantPermissionCaller(caller));
+      return { waiting: true as const };
     }),
     bindActionHandler(assistantRunningActions.leaveOut, async (_input, caller) => {
       const project = here(caller.project_id), { gate, looks } = look();

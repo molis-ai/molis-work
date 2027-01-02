@@ -483,6 +483,7 @@ export function createRender(options: Options) {
     for (const review of withdrawn) put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));
     conversation.putUnsettled(work, put);
     handoff.after(work && session.view, put);
+    conversation.waits.put(work, put);
     renderProblemBox(options, work);
     library.paint(); info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work); conversation.pending.draw();
     const latest = rounds.at(-1);

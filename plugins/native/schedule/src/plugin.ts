@@ -2,7 +2,7 @@ import { ActionError, bindActionHandler, searchText, type ActionDefinition, type
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory, PluginDefinition, PluginDueClient, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions, type AssistantScheduledAnswer } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult, type AutomaticStopResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { actionErrorKind, bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, recurrenceTimingText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scheduleDirectoryHandler } from "./directory.js";
@@ -126,7 +126,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const read = await delegated<AutomaticReadResult>(automaticActions.read, {}), own = (source: { provider_id: string; capability_id: string }) => source.capability_id === scheduleActions.running.capability_id;
       return { ...read, items: read.items.filter(row => !own(row.source)), issues: read.issues.filter(issue => !own(issue.source)) };
     }),
-    bind(scheduleActions.stopOther, input => delegated<{ stopped: true }>(automaticActions.stop, input)),
+    bind(scheduleActions.stopOther, input => delegated<AutomaticStopResult>(automaticActions.stop, input)),
+    bind(scheduleActions.resumeOther, input => delegated<{ resumed: true }>(automaticActions.resume, input)),
     bind(scheduleActions.hold, input => delegated<{ held_until: string | null }>(automaticActions.hold, input)),
     bind(scheduleActions.running, async (_input, caller) => ({
       items: (await views(listTasks(runtime.db), caller, { runs: 1 })).filter(item => item.state === "on").map((item): SelfRunning => {

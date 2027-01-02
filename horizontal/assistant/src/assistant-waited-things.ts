@@ -33,6 +33,8 @@ export interface WaitedThing {
   readonly ends?: readonly string[];
   /** It comes there again and again, and `state` says so while it is on its way: waited for is the next time. Its `revision` is a count that only grows, and where it stands there now it has to be more. */
   readonly again?: string;
+  /** Where the person sees it, as no plugin reads it to them (`AssistantWaitedObject.opens`). */
+  readonly opens?: "file" | "session";
   /** Nobody reads it beside this: that it may be told to the conversation is settled by `stands`. */
   readonly unread?: true;
   /**

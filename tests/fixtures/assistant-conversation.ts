@@ -38,7 +38,7 @@ export async function until<T>(what: string, read: () => T | Promise<T>, stands:
  * `helper`: what a helper or a part sent off with HELPER_TASK in its instruction answers or calls; its calls are not the conversation's. `judge`: what the one short judgment of
  * what came while it waits answers, given all that was sent for it. `plugins`: what is in the project.
  */
-export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [], own_location = false }: { judge?: (said: string) => Record<string, string>; plugins?: readonly string[]; /** The project works in its own default location and not in `work`. */ own_location?: boolean } = {}) {
+export async function conversation(t: TestContext, script: Reply[], helper?: () => Promise<string | Call>, { judge, plugins = [], own_location = false }: { judge?: (said: string) => Record<string, string> | Promise<Record<string, string>>; plugins?: readonly string[]; /** The project works in its own default location and not in `work`. */ own_location?: boolean } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "assistant-keeps-waits-"))), folder = join(home, "work");
   // node:test runs after hooks in registration order. Close every Host before its model and temporary Home.
   const steps: CleanupStep[] = [["Home", () => rm(home, { recursive: true, force: true })]];
@@ -48,7 +48,7 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
   await recordingTextModel(scope("model"), home, async (body: ModelWire) => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
     const said = JSON.stringify(body.messages);
-    if (judge && said.includes("waits_for") && (body.tools as unknown[]).length < 4) return cogniaScriptedResponse({ name: (body.tools as { name: string }[])[0]!.name, input: judge(said) });
+    if (judge && said.includes("waits_for") && (body.tools as unknown[]).length < 4) return cogniaScriptedResponse({ name: (body.tools as { name: string }[])[0]!.name, input: await judge(said) });
     // A helper's or a part's own conversation was given the task; the one that sent it off gave it.
     const has = (role: string) => JSON.stringify((body.messages as { role: string }[]).filter(one => one.role === role)).includes("HELPER_TASK");
     if (helper && has("user") && !has("assistant")) { const reply = await helper(); return typeof reply === "string" ? cogniaModelResponse(reply) : cogniaScriptedResponse(reply); }
@@ -74,7 +74,7 @@ export async function conversation(t: TestContext, script: Reply[], helper?: () 
   const stands = (rounds: number, as: string) => until(`${rounds} rounds, ${as}`, async () => {
     const view = await read();
     return view.rounds.length === rounds && view.rounds.at(-1)!.phase === "completed" && view.work.state === as ? view : undefined;
-  }, state);
+  }, state, 90_000);
   const waits = async () => {
     const [view] = await agentHost.adapter("prologue").collaboration!.read(project.project_id, (await read()).work.session_id!);
     return openWaits(view).map(({ wait }) => ({ id: wait.wait_id, for: wait.reason, state: wait.state }));

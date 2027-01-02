@@ -211,7 +211,7 @@ export function subjectContextPage(input: Parameters<typeof subjectContext>[0], 
  */
 export const serviceSubject = (id: string, kind: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text" | "tells_of"> & { account: ActionAccount & { send?: never } },
-  read: (name: string, call: ServiceCall) => Promise<Pick<ActionSubjectContext, "revision" | "title" | "content"> & Partial<Pick<ActionSubjectContext, "omitted">>>) =>
+  read: (name: string, call: ServiceCall) => Promise<Pick<ActionSubjectContext, "revision" | "title" | "content"> & Partial<Pick<ActionSubjectContext, "omitted" | "url">>>) =>
   serviceAction(id, { ...options, effect: "read", input: SUBJECT_CONTEXT_INPUT_SCHEMA, output: SUBJECT_CONTEXT_OUTPUT_SCHEMA }, async (input, call, caller): Promise<ActionSubjectContext> => {
     const named = parseServiceSubjectId(input.subject_id);
     return named ? subjectContextPage({ subject: { kind, id: input.subject_id }, ...await read(named.name, call) }, input, caller) : call.refuse("not_found");

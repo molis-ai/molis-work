@@ -444,13 +444,13 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.switched_to = { provider_id: target.provider_id, model_id: target.model }; }).catch(() => undefined);
       },
       steer: async input => {
-        const taken = await deps.effects.untilInputReceipt(() => control.steer(input));
+        const taken = await deps.effects.untilDone(() => control.steer(input));
         // The person's words end a wait for the page, also those the Host hands on with what came with them (a file, a selection, a Skill). A note of
         // the Host's own is read whenever the round goes on.
         if (input.source !== "app" || input.original?.source === "person") at.surface.words?.accepted(taken.steerId);
         return taken;
       },
-      withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
+      withdrawSteer: steerId => deps.effects.untilDone(() => control.withdrawSteer(steerId)),
       subscribe(listener) {
         const controlSubscription = control.subscribe(listener), settledSubscription = deps.state.settledRuns.observe(started.run.ref.id, listener);
         return () => { controlSubscription(); settledSubscription(); };

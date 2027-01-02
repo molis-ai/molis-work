@@ -7,7 +7,7 @@ import { ActionError, bindActionHandler, defineSelfRunningAction, type ActionCal
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
-import { readAutomatic, stopAutomatic } from "@molis-ai/molis-work-service-mainline";
+import { readAutomatic, resumeAutomatic, stopAutomatic } from "@molis-ai/molis-work-service-mainline";
 import { mainlineProvider } from "../apps/local-host/dist/mainline-actions.js";
 
 const PROJECT = "project-1", person: ActionCallContext = { actor_id: "person", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] };
@@ -99,4 +99,23 @@ test("C-11 automatic.hold allows only the person directly or a person-initiated 
     { code: "actions.forbidden" },
     "agent audience refused",
   );
+});
+
+test("R-46 a stop whose action says how it is taken back can be taken back, by nothing but that undo of the same owner and as the caller", async () => {
+  const service = new ActionService(), done: string[] = [], item = { id: "one", title: "one", when: { awaits: "报价" }, next_at: null, state: "on" as const, open: { kind: "surface" as const, surface: "alpha", id: null, title: "one", label: "alpha" }, stop: { action: { capability_id: "alpha.stop" }, input: { id: "one" } } };
+  const input = objectSchema({ id: { type: "string" } }), define = (name: string, more: object = {}) => createActionDefinition<{ id: string }, { id: string }>(`alpha.${name}`, "local_write", { title: name, description: name, scope: "project", permissions: ["notes:write"], subject_kinds: [], audiences: ["user", "workflow"], input_schema: input, output_schema: input, ...more });
+  const running = defineSelfRunningAction("alpha.running", "alpha", ["notes:read"]), stop = define("stop", { undo: { capability_id: "alpha.again", input: { id: "id" } } }), again = define("again"), wipe = define("wipe");
+  service.registerProvider({ provider: { provider_id: "alpha", plugin_id: "alpha", title: "alpha", kind: "plugin", project_id: PROJECT }, definitions: [running, stop, again, wipe],
+    handlers: [bindActionHandler(running, () => ({ items: [item] })), ...[stop, again, wipe].map(action => bindActionHandler(action, ({ id }) => { done.push(`${action.capability_id}/${id}`); return { id }; }))] as ActionHandlerBinding[] });
+  const source = { capability_id: "alpha.running", provider_id: "alpha" }, { back } = await stopAutomatic(person, service, { source, id: "one" });
+  assert.deepEqual(back, { capability_id: "alpha.again", input: { id: "one" } });
+  await assert.rejects(resumeAutomatic(person, service, { source, back: { capability_id: "alpha.wipe", input: { id: "one" } } }), { code: "mainline.task_changed" });
+  await assert.rejects(resumeAutomatic({ ...person, permissions: ["notes:read"] }, service, { source, back: back! }), { code: "mainline.task_changed" }, "who may not do it is not offered it");
+  assert.deepEqual(await resumeAutomatic(person, service, { source, back: back! }), { resumed: true });
+  assert.deepEqual(done, ["alpha.stop/one", "alpha.again/one"]);
+  // What its owner keeps for its own page is not offered from a page that asks through a plugin.
+  const kept = new ActionService(), own = define("again", { audiences: ["user"] });
+  kept.registerProvider({ provider: { provider_id: "alpha", plugin_id: "alpha", title: "alpha", kind: "plugin", project_id: PROJECT }, definitions: [running, stop, own],
+    handlers: [bindActionHandler(running, () => ({ items: [item] })), ...[stop, own].map(action => bindActionHandler(action, ({ id }) => ({ id })))] as ActionHandlerBinding[] });
+  assert.deepEqual(await stopAutomatic({ ...person, audience: "workflow" }, kept, { source, id: "one" }), { stopped: true });
 });

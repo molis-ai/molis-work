@@ -120,7 +120,7 @@ export interface PrologueEffects {
   /** First-class SDK `ScopedStorage` guard observing logical unprefixed kinds (`sessions`, `memories`, `memory-candidates`). */
   readonly storageGuard: StorageGuard;
   call<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
-  untilInputReceipt<T>(work: () => Promise<T>): Promise<T>;
+  untilDone<T>(work: () => Promise<T>): Promise<T>;
   guardStorage<T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T>;
   memory<T>(control: AgentMemoryExecutionControl | undefined, work: () => Promise<T>): Promise<T>;
   start<T>(execution: AgentStartExecution | undefined, work: () => Promise<T>): Promise<T>;
@@ -436,8 +436,9 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   const call = <T>(control: AgentMemoryExecutionControl, work: () => Promise<T>): Promise<T> =>
     calls.run({ control, active: true, accepted: false }, work);
   // The SDK's progress writer can keep draining Run events after acknowledging an input. Guard the input's
-  // commit through its receipt, then release only this writer's frame, leaving the enclosing invocation guarded.
-  const untilInputReceipt = async <T>(work: () => Promise<T>): Promise<T> => {
+  // commit through its receipt, then release only this writer's frame, leaving the enclosing invocation guarded. So is a
+  // timer the SDK sets in a call, which carries the call's frame along.
+  const untilDone = async <T>(work: () => Promise<T>): Promise<T> => {
     const caller = calls.getStore();
     if (!caller?.active) return work();
     const frame: EffectFrame = { control: caller.control, active: true, accepted: false };
@@ -481,7 +482,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     close() { closed = true; for (const observation of watch.observers) observation.closed = true; watch.observers.clear(); },
     host: { ...host, storage },
     runtimeHost: { ...host, storage: runtimeStorage },
-    storageGuard, call, untilInputReceipt, guardStorage, memory, start, bindStart, acceptance, beforeEffect, assertCurrent, observeMemoryWrites,
+    storageGuard, call, untilDone, guardStorage, memory, start, bindStart, acceptance, beforeEffect, assertCurrent, observeMemoryWrites,
     accepted: () => calls.getStore()?.accepted ?? false,
     accept() { const frame = calls.getStore(); if (frame) { frame.accepted = true; frame.active = false; } },
     detach: <T>(work: () => T) => calls.exit(work),

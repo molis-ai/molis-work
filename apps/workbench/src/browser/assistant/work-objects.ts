@@ -81,6 +81,7 @@ interface TaskBoardOptions {
   island: HTMLElement; panel: HTMLElement; thread: HTMLElement; side: HTMLElement; host: Host; session: Session;
   layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; api: Api; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
   /** To what counts as done, in 信息. */ openDoneWhen(): void;
+  /** Brings the line of what a step waits for into view, in the conversation. */ showWait(task: string): void;
   /** The words a step was added on, and the way to them. */ source(task: AgentBoardTask): { readonly text: string; open(): void } | undefined;
 }
 
@@ -427,7 +428,8 @@ export function taskBoard(options: TaskBoardOptions) {
   rows.addEventListener("click", event => { if (changes().click(event)) event.stopPropagation(); }, { signal });
   rows.addEventListener("submit", event => changes().submit(event), { signal });
   rows.addEventListener("keydown", event => { if (changes().keydown(event)) event.stopPropagation(); }, { signal });
-  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") state.information = tab === "info"; draw(); }, terminal, unfold, records.openTask,
+  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") state.information = tab === "info"; draw(); }, terminal, unfold,
+    (id, from) => { if (session.view?.waits?.some(({ node_id }) => node_id === id)) { records.back(); options.showWait(id); } else records.openTask(id, from); },
     id => { const task = taskOf(id), from = task && source(task); if (!from) return; records.back(); from.open(); },
     // 信息 takes the list's place beside a conversation of its own width; maximized, both are there.
     () => { if (!panel.hasAttribute("data-max") && layout.spacious()) { terminal.setFront(false); state.information = true; draw(); } options.openDoneWhen(); });

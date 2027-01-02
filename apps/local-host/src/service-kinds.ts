@@ -16,10 +16,10 @@ const ASKS_WITH = /^(?:network|secret):/u;
 export function serviceKinds(home: string): readonly ServiceKind[] {
   return (existingPartitionPluginHost(home)?.declaring(one => one.kind === "source" && !!one.messages) ?? []).flatMap(plugin_uuid => {
     const { integrations = [], actions = [] } = installedPluginDeclaration(home, plugin_uuid)?.manifest ?? {};
-    return integrations.flatMap(({ kind: of, integration_id, service_id, messages = [] }) => of !== "source" || !service_id ? [] : messages.flatMap(({ kind, target, settings, states, scopes = [], private_scopes }) => {
+    return integrations.flatMap(({ kind: of, integration_id, service_id, messages = [] }) => of !== "source" || !service_id ? [] : messages.flatMap(({ kind, target, settings, states, state_words, icon, scopes = [], private_scopes }) => {
       const use = actions.find(({ action }) => action?.account?.service_id === service_id && isSubjectReader(action) && action.subject_kinds.includes(kind))?.action?.account;
       const named = syncIntegrationRegistry(home)?.connectionService(service_id), service = named?.word(named.declaration.title) ?? service_id;
-      return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(settings ? { settings } : {}), ...(states ? { states } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
+      return use ? [{ plugin_uuid, integration_id, service, kind, ...(target ? { target } : {}), ...(settings ? { settings } : {}), ...(states ? { states } : {}), ...(icon ? { icon } : {}), ...(state_words && named ? { state_word: (state: string) => state_words[state] && named.word(state_words[state]) } : {}), ...(private_scopes ? { private_scopes } : {}), use: { service_id, methods: use.methods, scopes: [...new Set([...use.scopes ?? [], ...scopes])] } }] : [];
     }));
   });
 }

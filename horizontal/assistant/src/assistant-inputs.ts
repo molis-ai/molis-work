@@ -34,6 +34,8 @@ export function checkDelivery(input: AssistantSendInput) {
   if (input.only_if_last !== undefined && (input.only_if_last !== true || !input.goes_on_run || input.reask !== undefined || input.board_go_on !== undefined
     || input.delivery !== undefined || input.steer_run_id !== undefined || input.about !== undefined || input.subtask !== undefined))
     throw assistantErrors.invalid("A conditional continuation needs a single original round", { key: "common.error.invalid" });
+  if (input.gives_up_wait !== undefined && (typeof input.gives_up_wait !== "string" || !input.gives_up_wait || input.board_go_on !== true))
+    throw assistantErrors.invalid("Only the person going on gives a wait up with that", { key: "common.error.invalid" });
   if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
     input.subtask || input.about !== undefined)) {
     throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
@@ -99,7 +101,7 @@ export function inputEvent(intent: SendIntent | undefined, text: string) {
 
 /** The page's `id` identifies the same supplement across retries, even if the Host lost its receipt.
  * `byHost` marks words from a page or the Host. `about` links a correction to the earlier input (D34). */
-export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update"; reask?: true;
+export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update" | "arrived"; reask?: true;
   folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
   /** The person sent this in the workbench and named no folder: the round works in the default one. */
   default_folder?: true;
@@ -109,6 +111,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   goes_on_run?: string;
   /** The page's conditional continuation still targets this round even when it inherits no folder. */
   only_after?: string;
+  /** What the person has it go on without (`AssistantSendInput.gives_up_wait`). */
+  gives_up_wait?: string;
   /** Whom the person named for it. */
   hand_to?: readonly AssistantNamed[];
   /** What it goes on from is the person's own doing: an account they connected. Their unread words go along. */

@@ -58,10 +58,10 @@ const brief = ({ state }: ScheduleRunView): string => state === "missed" ? uiTex
 export const reason = (run: ScheduleRunView): string => !run.problem ? "" : uiText.text(run.problem.text_key, run.problem.text_args);
 
 interface Line {
-  key: string; title: string; group: "ask" | "scheduled" | "always" | "off"; sort: string;
+  key: string; title: string; group: "ask" | "scheduled" | "always" | "off" | "awaits"; sort: string;
   when: string; note: string; status: string; symbol: string; warn: boolean; other: boolean; paused: boolean;
 }
-const priority = { ask: 0, scheduled: 1, always: 2, off: 3 };
+const priority = { ask: 0, scheduled: 1, always: 2, off: 3, awaits: 4 };
 export const rowKey = (row: AutomaticRow): string => `${row.source.provider_id}:${row.id}`;
 const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => !state.modelReady && item.state === "on";
 function ownLine(item: ScheduleItem, state: ScheduleState): Line {
@@ -75,10 +75,10 @@ function ownLine(item: ScheduleItem, state: ScheduleState): Line {
 }
 export const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed", stopped: "schedule.run.stopped", unknown: "schedule.run.unknown" } as const;
 function otherLine(row: AutomaticRow): Line {
-  const { last, when } = row, always = "watches" in when || "awaits" in when || "every_minutes" in when || "on_open" in when, asks = row.state === "waiting", off = row.state === "off";
-  return { key: rowKey(row), title: row.title, other: true, paused: off, sort: row.next_at ?? last?.at ?? "", group: asks ? "ask" : off ? "off" : always ? "always" : "scheduled",
-    when: off ? "" : "watches" in when ? uiText.text("schedule.when.on-change") : "awaits" in when ? uiText.text("schedule.when.on-arrival") : "on_open" in when ? uiText.text("schedule.when.on-open") : "every_minutes" in when ? every(when.every_minutes) : row.next_at ? whenLabel(row.next_at) : whenOf(row),
-    note: row.origin.title, status: asks ? uiText.text("schedule.run.waiting") : off ? uiText.text("schedule.state.paused") : last ? uiText.text(HOW[last.state]) : uiText.text("schedule.state.active"),
+  const { last, when } = row, awaits = "awaits" in when, always = "watches" in when || "every_minutes" in when || "on_open" in when, asks = row.state === "waiting", off = row.state === "off";
+  return { key: rowKey(row), title: row.title, other: true, paused: off, sort: row.next_at ?? last?.at ?? row.since ?? "", group: awaits ? "awaits" : asks ? "ask" : off ? "off" : always ? "always" : "scheduled",
+    when: off ? "" : "watches" in when ? uiText.text("schedule.when.on-change") : awaits ? row.since ? uiText.text("schedule.when.since", { time: whenLabel(row.since) }) : "" : "on_open" in when ? uiText.text("schedule.when.on-open") : "every_minutes" in when ? every(when.every_minutes) : row.next_at ? whenLabel(row.next_at) : whenOf(row),
+    note: row.origin.title, status: awaits ? row.so_far ?? uiText.text("schedule.wait.nothing-yet") : asks ? uiText.text("schedule.run.waiting") : off ? uiText.text("schedule.state.paused") : last ? uiText.text(HOW[last.state]) : uiText.text("schedule.state.active"),
     warn: asks, symbol: off ? icon("pause") : asks ? renderStateRing({ state: "answer" }) : "" };
 }
 
@@ -145,8 +145,10 @@ export function renderList(state: ScheduleState): string {
   const lines = linesOf(state), notices = renderHeld(state) + renderUnread(state);
   if (!count(state)) return notices + (state.sentence || state.draft || state.unread ? "" : !state.othersRead ? renderSkeleton() : renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), ...(state.heldUntil ? {} : { action: addButton() }) }));
   const partial = state.next && (state.query.trim() || state.filter !== "all");
-  const rows = lines.length ? `<div class="sch-columns"><span>${uiText("schedule.list.task")}</span><span>${uiText("schedule.list.next")}</span><span>${uiText("schedule.list.status")}</span></div>
-    <ul class="sch-rows">${lines.map(line => renderLine(line, state)).join("")}</ul>`
+  // What conversations wait for has no next time and is not turned off: it stands by itself, last.
+  const timed = lines.filter(({ group }) => group !== "awaits"), awaited = lines.filter(({ group }) => group === "awaits"), list = (some: readonly Line[]) => `<ul class="sch-rows">${some.map(line => renderLine(line, state)).join("")}</ul>`;
+  const rows = lines.length ? `${timed.length ? `<div class="sch-columns"><span>${uiText("schedule.list.task")}</span><span>${uiText("schedule.list.next")}</span><span>${uiText("schedule.list.status")}</span></div>
+    ${list(timed)}` : ""}${awaited.length ? `<h2 class="sch-heading">${uiText("schedule.wait.heading")}</h2>${list(awaited)}` : ""}`
     : partial || state.unread || !state.othersRead ? "" : `<p role="status" class="sch-more sch-muted">${uiText("schedule.list.no-matches")}</p>`;
   return `${notices}${state.draft ? "" : renderNoModel(state)}${rows}
     ${state.next ? `<div class="sch-more">${partial ? `<p class="sch-muted">${uiText("schedule.list.partial")}</p>` : ""}${act("more", uiText.text("schedule.list.more"), "ghost")}</div>` : ""}`;

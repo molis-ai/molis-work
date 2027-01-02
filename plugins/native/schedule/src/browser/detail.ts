@@ -108,9 +108,16 @@ function own(state: ScheduleState, item: ScheduleItem): string {
     <p class="sch-said">${esc(item.instructions)}</p>${problemSlot}${results(state, item.runs, waiting)}`;
 }
 
+/** What a conversation waits for: since when and what came of it so far, and the two things to do about it. */
+const awaited = (state: ScheduleState, row: AutomaticRow): string => `${toolbar(state, (row.stop ? act("stop-other", uiText.text("schedule.wait.stop"), "ghost") : "") + act("there", uiText.text("schedule.run.open"), "primary", "message"), "")}${renderHeld(state)}${renderUnread(state)}
+    <h1>${esc(row.title)}</h1><div class="sch-meta">${row.since ? fact("clock", uiText.text("schedule.when.since", { time: whenLabel(row.since) })) : ""}${fact("message", row.open.title)}</div>
+    <p class="sch-said">${esc(whenOf(row))}</p>${problemSlot}
+    <section class="sch-results"><h2>${uiText("schedule.list.status")}</h2><div class="sch-stamp"><span${row.state === "waiting" ? " data-warn" : ""}>${esc(row.so_far ?? uiText.text("schedule.wait.nothing-yet"))}</span></div></section>`;
+
 export function renderDetail(state: ScheduleState, other?: AutomaticRow): string {
   if (!other) return state.detail ? own(state, state.detail) : toolbar(state, "", "") + renderSkeleton() + problemSlot;
   const { origin, last } = other;
+  if ("awaits" in other.when) return awaited(state, other);
   const open = act("there", uiText.text("schedule.other.look"), "primary", "external");
   const menu = other.stop ? option("stop-other", uiText.text("schedule.other.stop"), "pause") : "";
   return `${toolbar(state, open, menu)}${renderHeld(state)}${renderUnread(state)}

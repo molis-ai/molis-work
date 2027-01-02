@@ -610,6 +610,14 @@ export function isDirectPerson(caller: DirectPersonCaller): boolean {
 }
 
 /**
+ * A press of the person's own: made by them directly, or on a page a plugin draws, which hands it in for them (`actions:delegate`, such as Schedule's). Not what an AI, a judgment, a
+ * workflow or a plugin does by itself, whoever it does that for.
+ */
+export function isPersonsPress(caller: DirectPersonCaller & Pick<ActionCallContext, "delegated_audience">): boolean {
+  return isDirectPerson(caller) || caller.principal?.kind === "human" && caller.judgment_use === undefined && caller.audience === "workflow" && caller.delegated_by !== undefined && caller.delegated_audience === "user";
+}
+
+/**
  * Single authoritative predicate for "the local person acting directly" — never delegated, never a judgment's own call,
  * never a plugin/runtime/non-user context. Replaces hand-rolled `isPerson` / `assertPerson` guards.
  */

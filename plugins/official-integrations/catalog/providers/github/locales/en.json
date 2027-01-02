@@ -141,6 +141,13 @@
     "github.press.rerun": "Run again",
     "github.press.resolve": "Resolve",
     "github.press.unresolve": "Reopen",
-    "github.press.create": "Open pull request"
+    "github.press.create": "Open pull request",
+    "github.state.open": "open",
+    "github.state.merged": "merged",
+    "github.state.closed": "closed",
+    "github.state.no-checks": "no checks yet",
+    "github.state.running": "still running",
+    "github.state.passed": "all passed",
+    "github.state.failed": "some failed"
   }
 }

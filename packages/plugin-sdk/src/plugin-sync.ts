@@ -152,8 +152,13 @@ export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
 
 function parseSyncSubjects(value: unknown): readonly SyncSubjectDeclaration[] {
   return Object.freeze(list(value).map(input => {
-    const subject = row(input, ["kind", "table", "id", "record", "state", "revision", "parts"]);
-    if (typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200 || !id(subject.table) || !id(subject.id) || [subject.state, subject.revision].some(column => column !== undefined && !id(column))) failSchema();
+    const subject = row(input, ["kind", "table", "id", "record", "state", "revision", "gone", "parts"]);
+    if (typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200 || !id(subject.table) || !id(subject.id) || subject.revision !== undefined && !id(subject.revision)) failSchema();
+    if (subject.state !== undefined && !id(subject.state)) { const { table, of, column } = row(subject.state, ["table", "of", "column"]); if (!id(table) || !id(of) || !id(column)) failSchema(); }
+    if (subject.gone !== undefined) {
+      const { column, is, at } = row(subject.gone, ["column", "is", "at"]);
+      if (!id(column) || is !== undefined && (at !== undefined || list(is).some(word => typeof word !== "string" || !word)) || at !== undefined && !(typeof at === "string" && /^(?:\/[^/]{1,200})+$/u.test(at))) failSchema();
+    }
     if (subject.record !== undefined && subject.record !== "all") ids(subject.record);
     if (subject.parts !== undefined) for (const part of list(subject.parts)) { const { table, of } = row(part, ["table", "of"]); if (!id(table) || !id(of)) failSchema(); }
     return Object.freeze(structuredClone(subject)) as unknown as SyncSubjectDeclaration;

@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { artifactSyncSelection, existingPartitionPluginHost, LocalProjectDatabase, molisWorkHostProjectReference, platformDueEntries, PREINSTALLED_LIST, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { artifactSyncSelection, existingPartitionPluginHost, LocalProjectDatabase, molisWorkHostProjectReference, platformDueEntries, PREINSTALLED_LIST, projectApprovalSyncSelection, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { ARTIFACTS_PROVIDER_ID, ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
+import { GOALS_ACTION_PERMISSIONS, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { person } from "./fixtures/home-runtime.js";
@@ -63,6 +64,21 @@ test("S-partition-wake-scope 120-4 a result another device kept is told as one o
   for (const { sync } of [source, target, source, target]) { await sync.run(); assert.equal(sync.status().error, null); }
   await new Promise(resolve => setTimeout(resolve, 600));
   for (const [plugin_uuid, kind, id] of [[PAGES_PLUGIN_ID, "pages_document", document.id], [ARTIFACTS_PROVIDER_ID, ARTIFACT_SUBJECT_KIND, version.version_uuid], [ARTIFACTS_PROVIDER_ID, ARTIFACT_SUBJECT_KIND, kept]] as const) assert.equal(due.lastOf(project_id, { plugin_uuid, kind, id })?.what, "made", `${kind} ${id}`);
+});
+
+test("S-partition-wake-scope 120-4 where one record is a whole board only the goals that changed are told of, each where it stands, and one that went into the trash is gone", { timeout: 120_000 }, async t => {
+  const { owner, source, target } = await syncOwnerPair(t, [GOALS_PLUGIN_ID]), { project_id } = source.project(), services = runningPartitionPlatformServices(target.home)!, client = bindActionClient(source.actions(), () => ({ ...person(GOALS_ACTION_PERMISSIONS, project_id), actor_id: owner }));
+  const reported: string[][] = [], { report } = services.due, round = async () => { reported.length = 0; for (const { sync } of [source, target, source]) { await sync.run(); assert.equal(sync.status().error, null); } await new Promise(resolve => setTimeout(resolve, 700)); return reported.sort(); };
+  t.mock.method(services.due, "report", (...of: Parameters<typeof report>) => { reported.push(...of[1].filter(({ subject }) => subject.kind === "goal").map(({ subject, gone, made, state }) => [subject.id, gone ? "gone" : made ? "made" : "changed", state ?? ""])); return report.apply(services.due, of); });
+  for (const goal_id of ["a", "b", "c"]) { await client.invoke(goalsActions.create, { goal_id, title: `目标 ${goal_id}`, idempotency_key: goal_id }); await client.invoke(goalsActions.note, { goal_id, body: "先看看", idempotency_key: `first-${goal_id}` }); }
+  await source.sync.save({ ...source.sync.policy(), selections: [...goalsManifest.sync!.collections.map(({ id }) => ({ plugin_uuid: GOALS_PLUGIN_ID, collection_id: id })), projectApprovalSyncSelection] });
+  await round(); await round();
+  for (const id of ["a", "b", "c"]) assert.deepEqual([services.due.lastOf(project_id, { plugin_uuid: GOALS_PLUGIN_ID, kind: "goal", id })].map(last => [last?.what, last?.state]), [["made", "open"]], id);
+  await client.invoke(goalsActions.note, { goal_id: "b", body: "报价到了", idempotency_key: "second" });
+  assert.deepEqual(await round(), [["b", "changed", "open"]]);
+  await client.invoke(goalsActions.close, { goal_id: "c", kind: "cancel", reason: "不办了", idempotency_key: "close" } as never);
+  await client.invoke(goalsActions.trash, { goal_id: "a", trashed: true, reason: "重复了", idempotency_key: "trash" });
+  assert.deepEqual(await round(), [["a", "gone", ""], ["c", "changed", "cancelled"]]);
 });
 
 test("S-partition-wake-scope 120-4 each plugin whose things can be waited for and are synced says which of its rows they are", () => {

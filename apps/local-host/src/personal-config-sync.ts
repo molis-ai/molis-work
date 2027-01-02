@@ -463,7 +463,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
         writeReplicaExtras(replicaDb, key, parsed.storedExtras as Record<string, unknown> | undefined);
       },
     });
-    return library ? tellingReplica(replica, replicaDb, [{ kind: ARTIFACT_SUBJECT_KIND, table: ARTIFACT_TABLES.versions, id: "version_uuid", record: ["artifact_id"] }], changes => partitionObjectsSynced(home, id, ARTIFACTS_PROVIDER_ID, changes)) : replica;
+    return library ? tellingReplica(replica, replicaDb, { subjects: [{ kind: ARTIFACT_SUBJECT_KIND, table: ARTIFACT_TABLES.versions, id: "version_uuid", record: ["artifact_id"] }] }, changes => partitionObjectsSynced(home, id, ARTIFACTS_PROVIDER_ID, changes)) : replica;
   };
   // Only the catalog collection creates a partition (110-2 ①): content, or a body, for one that is not here yet waits for it.
   const awaitPartition = async (id: string) => {

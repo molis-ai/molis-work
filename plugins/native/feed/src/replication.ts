@@ -108,7 +108,7 @@ export const feedSync: PluginSyncDeclaration = {
   collections: [
     { id: "capture_rules", adapter: { projection: "owner", conflict: "keep-both", location: { surface: FEED_PLUGIN_ID, project: true, record: 2 } }, tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
     { id: "source_descriptions", adapter: { projection: "owner", conflict: "keep-both" }, title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking,
-      subjects: [{ kind: "source", table: "feed_sources", id: "source_id" }] },
+      subjects: [{ kind: "source", table: "feed_sources", id: "source_id", gone: { column: "config_json", at: "/_molis_work_lifecycle/deleted_at" } }] },
     { id: "messages", adapter: { projection: "owner", conflict: "keep-both" }, title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking,
       subjects: [{ kind: "feed_item", table: "feed_items", id: "item_id", record: ["signal_id", "item_id"], parts: [{ table: "feed_materials", of: "item_id" }] }] },
     ATTENTION_SYNC_COLLECTION,

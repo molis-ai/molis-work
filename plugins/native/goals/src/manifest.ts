@@ -196,7 +196,7 @@ export const goalsManifest: PluginManifest = {
       adapter: { projection: "owner", conflict: "keep-both" },
       title: "Goals, relationships, and work records", schema_version: 1, requires: [], sections: goalSectionsDeclaration, tracking: goalSectionsTracking, approval_outcomes: goalApprovalOutcomes,
       // One record is the whole board.
-      subjects: [{ kind: "goal", table: "goals", id: "goal_id", record: "all", parts: ["acceptance_criteria", "goal_work_events", "goal_event_work_status"].map(table => ({ table, of: "goal_id" })) }] }, ATTENTION_SYNC_COLLECTION] },
+      subjects: [{ kind: "goal", table: "goals", id: "goal_id", record: "all", state: { table: "goal_event_work_status", of: "goal_id", column: "work_status" }, gone: { column: "trashed_at" }, parts: ["acceptance_criteria", "goal_work_events", "goal_event_work_status"].map(table => ({ table, of: "goal_id" })) }] }, ATTENTION_SYNC_COLLECTION] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: GOALS_TEXT_PREFIX },
     help: GOALS_UI_HELP,
     contributions: [GOALS_STAGE_CONTRIBUTION_ID],

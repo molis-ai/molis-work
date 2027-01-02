@@ -334,7 +334,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
     blobs.relocate(owner, [version.version_uuid], partition);
   };
   // A version another device fixed is one of the project's results as it comes in, by the kind and the owner they all go by.
-  const telling = (own: ReturnType<typeof createSqliteReplica>) => tellingReplica(own, db, [{ kind: ARTIFACT_SUBJECT_KIND, table: FIXED_VERSIONS_TABLE, id: "version_uuid" }], changes => partitionObjectsSynced(home, partition, ARTIFACTS_PROVIDER_ID, changes));
+  const telling = (own: ReturnType<typeof createSqliteReplica>) => tellingReplica(own, db, { subjects: [{ kind: ARTIFACT_SUBJECT_KIND, table: FIXED_VERSIONS_TABLE, id: "version_uuid" }] }, changes => partitionObjectsSynced(home, partition, ARTIFACTS_PROVIDER_ID, changes));
   const replica = telling(createSqliteReplica(db, {
     authorize, conflictState: context.conflictState, mergesConcurrent: true,
     canUpload: () => context.canUploadProject(partition),

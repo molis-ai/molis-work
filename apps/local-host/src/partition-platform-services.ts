@@ -404,6 +404,8 @@ export class PartitionPlatformServices {
     // One that names no object is left out, and the others are still told.
     const changes = subjects.map(({ kind, id }) => ({ ...what, subject: { plugin_uuid: ownerId, kind, id } })).filter(({ subject }) => isSubject(subject));
     if (!changes.length) return;
+    // What came in before it is noted before it.
+    this.noteSynced();
     // A change that cannot be noted is no reason to fail what made it.
     try { if (this.due.report(partitionId, changes, pieces)) this.timer.arm(); }
     catch (error) { hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId, plugin_id: ownerId }); }
@@ -430,6 +432,7 @@ export class PartitionPlatformServices {
 
   /** One of the platform's own subscriptions; what it is to hear of already falls due at once. */
   subscribeDue(owner: DueEntryOwner, entryKey: string, subscription: DueSubscription): void {
+    this.noteSynced();
     this.due.subscribe(owner, entryKey, subscription);
     this.timer.arm();
   }

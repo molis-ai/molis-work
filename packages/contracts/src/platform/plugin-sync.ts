@@ -45,9 +45,11 @@ export interface SyncSubjectDeclaration {
   readonly id: string;
   /** The columns one of which holds what a record's key ends with, where that is not its id. `all`: one record is all of them together. */
   readonly record?: readonly string[] | "all";
-  /** The column with the word for where it stands, and the one with its version, as its commands give them (`result_subject.state`, `.revision`). */
-  readonly state?: string;
+  /** The column with the word for where it stands, or that column of the row that names it in another table, and the column with its version, as its commands give them (`result_subject.state`, `.revision`). */
+  readonly state?: string | { readonly table: string; readonly of: string; readonly column: string };
   readonly revision?: string;
+  /** A row that is kept though the thing was deleted: the column that says so, by being set, by one of these words (`is`) or by what its JSON has at `at` (a JSON Pointer). */
+  readonly gone?: { readonly column: string; readonly is?: readonly string[]; readonly at?: string };
   /** What else of it changes it: the rows that name it in that column. */
   readonly parts?: readonly { readonly table: string; readonly of: string }[];
 }

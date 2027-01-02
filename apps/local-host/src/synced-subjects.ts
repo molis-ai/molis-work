@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
-import type { SyncSubjectDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import type { PluginSyncCollection, SyncSubjectDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ReportedChange } from "@molis-ai/molis-work-service-scheduler";
-import type { ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import { forwardConflictPages, type ReplicaDatabase, type SqliteReplica } from "@molis-ai/molis-work-sync-journal";
 
 /**
  * What became of an owner's things as records that another device wrote came in (120-4, S-partition-wake-scope): its rows are looked at just before and just after, as it says
  * which of them are which thing (`PluginSyncCollection.subjects`). Only whether they are the same is kept of them, and only as long as that takes.
  */
 export type SyncedChange = Omit<ReportedChange, "subject"> & { readonly kind: string; readonly id: string };
+type Told = Pick<PluginSyncCollection, "subjects" | "sections" | "aggregates">;
 type Stands = ReadonlyMap<string, { readonly kind: string; readonly id: string; readonly digest: string; readonly state?: string; readonly revision?: string }>;
 type Row = Readonly<Record<string, unknown>>;
 
@@ -20,23 +21,42 @@ function endOf(key: string): string | undefined {
   try { const last: unknown = (JSON.parse(key) as unknown[]).at(-1); return typeof last === "string" ? last : undefined; }
   catch { return undefined; }
 }
-function digestOf(rows: readonly Row[]): string {
+/** The columns of a table that go from device to device, where the collection names them: what each device counts for itself is no change of anything. */
+function carried({ sections, aggregates = [] }: Told, table: string): ReadonlySet<string> | undefined {
+  for (const { tables, sequenceFields } of sections?.business ?? []) { const found = tables.find(({ name }) => name === table); if (found) return new Set(found.columns.filter(column => !sequenceFields.includes(column))); }
+  const found = aggregates.find(one => one.table === table) ?? aggregates.flatMap(({ children }) => children).find(one => one.table === table);
+  return found && new Set(found.columns);
+}
+function digestOf(row: Row, columns: ReadonlySet<string> | undefined): string {
   const hash = createHash("sha256");
-  for (const row of rows) { hash.update("\n"); for (const value of Object.values(row)) { hash.update(value instanceof Uint8Array ? value : `${typeof value}:${String(value)}`); hash.update("\0"); } }
+  for (const [column, value] of Object.entries(row)) if (!columns || columns.has(column)) { hash.update(`${column}:${typeof value}:`); hash.update(value instanceof Uint8Array ? value : String(value)); hash.update("\0"); }
   return hash.digest("base64");
+}
+function isGone(row: Row, { column, is, at }: NonNullable<SyncSubjectDeclaration["gone"]>): boolean {
+  let value = row[column];
+  if (at !== undefined) {
+    try { value = at.slice(1).split("/").reduce<unknown>((now, name) => (now as Row | null | undefined)?.[name.replaceAll("~1", "/").replaceAll("~0", "~")], JSON.parse(String(value))); }
+    catch { return false; }
+  }
+  return is ? is.includes(String(value)) : value !== null && value !== undefined;
 }
 function rowsOf(db: ReplicaDatabase, { table, id, record = [id] }: SyncSubjectDeclaration, keys: readonly string[]): readonly Row[] {
   if (record === "all") return db.prepare(`SELECT * FROM ${quoted(table)}`).all() as Row[];
   const read = db.prepare(`SELECT * FROM ${quoted(table)} WHERE ${record.map(column => `${quoted(column)} = ?`).join(" OR ")}`);
   return [...new Set(keys.flatMap(key => endOf(key) ?? []))].flatMap(end => read.all(...record.map(() => end)) as Row[]);
 }
-function standsIn(db: ReplicaDatabase, subjects: readonly SyncSubjectDeclaration[], keys: readonly string[]): Stands {
+function standsIn(db: ReplicaDatabase, told: Told, keys: readonly string[]): Stands {
   const found = new Map<string, { kind: string; id: string; digest: string; state?: string; revision?: string }>();
-  for (const subject of keys.length ? subjects : []) {
-    const parts = (subject.parts ?? []).map(({ table, of }) => db.prepare(`SELECT * FROM ${quoted(table)} WHERE ${quoted(of)} = ? ORDER BY rowid`));
+  for (const subject of keys.length ? told.subjects ?? [] : []) {
+    const { kind, state: stands } = subject, own = carried(told, subject.table), elsewhere = typeof stands === "object" ? db.prepare(`SELECT ${quoted(stands.column)} AS state FROM ${quoted(stands.table)} WHERE ${quoted(stands.of)} = ?`) : undefined;
+    const parts = (subject.parts ?? []).map(({ table, of }) => ({ read: db.prepare(`SELECT * FROM ${quoted(table)} WHERE ${quoted(of)} = ?`), columns: carried(told, table) }));
     for (const row of rowsOf(db, subject, keys)) {
-      const id = word(row[subject.id]), { kind } = subject, state = subject.state && word(row[subject.state]), revision = subject.revision && word(row[subject.revision]);
-      if (id !== undefined) found.set(JSON.stringify([kind, id]), { kind, id, digest: digestOf([row, ...parts.flatMap(part => part.all(id) as Row[])]), ...(state ? { state } : {}), ...(revision ? { revision } : {}) });
+      const id = word(row[subject.id]);
+      if (id === undefined || subject.gone && isGone(row, subject.gone)) continue;
+      const state = typeof stands === "string" ? word(row[stands]) : word((elsewhere?.get(id) as Row | undefined)?.state), revision = subject.revision && word(row[subject.revision]);
+      // In no order of their own: where its parts stand in their table says nothing of it.
+      const digest = [digestOf(row, own), ...parts.flatMap(({ read, columns }) => (read.all(id) as Row[]).map(part => digestOf(part, columns)).sort())].join();
+      found.set(JSON.stringify([kind, id]), { kind, id, digest, ...(state ? { state } : {}), ...(revision ? { revision } : {}) });
     }
   }
   return found;
@@ -47,16 +67,18 @@ function becameOf(before: Stands, after: Stands): readonly SyncedChange[] {
 }
 
 /** The same replica, which tells what became of these things each time something of another device's was taken in. It is there by then. */
-export function tellingReplica<R extends SyncReplicaAdapter>(replica: R, db: ReplicaDatabase, subjects: readonly SyncSubjectDeclaration[], tell: (changes: readonly SyncedChange[]) => void): R {
+export function tellingReplica<R extends SyncReplicaAdapter & Partial<Pick<SqliteReplica, "inspectReceive">>>(replica: R, db: ReplicaDatabase, told: Told, tell: (changes: readonly SyncedChange[]) => void): R {
   const takeIn = (keys: readonly string[], run: () => void): void => {
-    const before = standsIn(db, subjects, keys);
+    const before = standsIn(db, told, keys);
     run();
-    const changes = becameOf(before, standsIn(db, subjects, keys));
+    const changes = becameOf(before, standsIn(db, told, keys));
     if (changes.length) tell(changes);
   };
-  return { ...replica,
-    receive: (event, options) => takeIn([event.key], () => replica.receive(event, options)),
+  /** Most of what comes is this device's own, or known: nothing is read for that. */
+  const taken = (event: SyncEvent, options: Parameters<R["receive"]>[1]) => { const how = replica.inspectReceive?.(event, options); return how === undefined || how === "apply" || how === "conflict"; };
+  return forwardConflictPages(replica, { ...replica,
+    receive: (event, options) => { if (taken(event, options)) takeIn([event.key], () => replica.receive(event, options)); else replica.receive(event, options); },
     resolve: (key, choice, revision, state) => takeIn([key], () => replica.resolve(key, choice, revision, state)),
-    ...(replica.retryWaiting ? { retryWaiting: () => takeIn(replica.conflicts().flatMap(({ key, waiting }) => waiting ? [key] : []), () => replica.retryWaiting!()) } : {}),
-    ...(replica.restoreRecovery ? { restoreRecovery: (id: string, choice: "local" | "remote", revision: number) => { const key = replica.inspectRecovery?.(id)?.key; takeIn(key === undefined ? [] : [key], () => replica.restoreRecovery!(id, choice, revision)); } } : {}) };
+    ...(replica.retryWaiting ? { retryWaiting: () => takeIn(replica.counts().conflicts ? replica.conflicts().flatMap(({ key, waiting }) => waiting ? [key] : []) : [], () => replica.retryWaiting!()) } : {}),
+    ...(replica.restoreRecovery ? { restoreRecovery: (id: string, choice: "local" | "remote", revision: number) => { const key = replica.inspectRecovery?.(id)?.key; takeIn(key === undefined ? [] : [key], () => replica.restoreRecovery!(id, choice, revision)); } } : {}) });
 }

@@ -108,9 +108,10 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const parent = child && await index.read(child.parentSession.id).catch(() => undefined);
       return parent ? { project: parent.owner.project_id } : undefined;
     },
-    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with.
+    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with, and does
+    // where the project's board cannot be read: a name holds up no message.
     async title(project, sessionId) {
-      return await boards.project.title(project, sessionId) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
+      return await boards.project.title(project, sessionId).catch(() => undefined) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
     },
     steer: (sessionId, text, from) => steer(sessionId, text, SESSION_HANDOFF, { note: { notice: "session-message", ...(from ? { other_session: { title: from } } : {}) } }),
     async overlapping(sessionId) {

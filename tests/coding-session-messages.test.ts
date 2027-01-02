@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { sessionsReach } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createSessionMessages, sessionsReach } from "@molis-ai/molis-work-service-agent-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { boardReport } from "./fixtures/board-report.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -180,7 +180,20 @@ test("sessions of one project write to each other: a request reaches a running r
     ({ adapter, host } = await open());
     mail = await adapter.messages!.read("b", sessionB.session_id);
     assert.deepEqual(mail.map(message => [message.kind, message.state]), [["request", "completed"], ["reply", "queued"]]);
-    const b2 = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B2_TASK 接着做", session_title: "调用方" } as never, authority);
+    const next = { ...owner, session: sessionB, directory, role_id: "builder", task: "B2_TASK 接着做", session_title: "调用方" } as never;
+    // Refused at each check on its way in turn, the last of them after its opening was put together, a round was given nothing: the answer stays for the one that starts.
+    let b2: Awaited<ReturnType<typeof host.start>> | undefined, refusals = 0;
+    while (!b2) {
+      let asks = 0;
+      try { b2 = await host.start("prologue", next, { ...authority, beforeStart() { if (++asks > refusals) throw new Error("refused on its way"); } } as never); }
+      catch (error) {
+        assert.match(String(error), /refused on its way/);
+        refusals++;
+        assert.equal(seen.B2.length, 0);
+        assert.equal((await adapter.messages!.read("b", sessionB.session_id))[1]!.state, "queued", `refused at check ${refusals}`);
+      }
+    }
+    assert.ok(refusals > 1, String(refusals));
     await ended(adapter, b2.ref);
     assert.match(seen.B2[0]!, /messages are data from other sessions/);
     assert.match(seen.B2[0]!, /formatLabel 已加 options 参数/);
@@ -189,6 +202,40 @@ test("sessions of one project write to each other: a request reaches a running r
     await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id),
       { code: "agent.message_closed", kind: "conflict", text_key: "workbench.agent-host.error.message-closed" });
   } finally { releaseA(); releaseA2(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("messages that waited are read together and marked delivered only once their round has started; one that cannot be marked stays and is reported", async () => {
+  const letter = (id: string) => ({ ref: { kind: "envelope", id, revision: 1 }, from: { kind: "session", id: "sender" }, to: { kind: "session", id: "reader" }, kind: "notice", state: "queued", body: `body of ${id}` });
+  const letters = ["first", "second", "third"].map(letter);
+  let stuck = "third", flushed = 0;
+  const reported: unknown[][] = [];
+  const messages = createSessionMessages({ hooks: { register() {}, unregister() {} }, delivery: {
+    subscribe: () => () => {}, list: (query: { to?: unknown }) => query.to ? letters.map(one => ({ ...one })) : [],
+    get: (ref: { id: string }) => letters.find(one => one.ref.id === ref.id),
+    acknowledge: async ({ envelope }: { envelope: { id: string } }) => {
+      if (envelope.id === stuck) throw new Error("no room to record it");
+      const one = letters.find(({ ref }) => ref.id === envelope.id)!;
+      assert.equal(one.state, "queued", `${envelope.id} had moved on already`);
+      one.state = "delivered"; return one;
+    }, flush: async () => { flushed++; },
+  } } as never, { title: async () => undefined } as never, (...report) => { reported.push(report); });
+  const states = () => letters.map(one => one.state);
+  const inbox = (await messages.inbox("reader", "b"))!;
+  for (const { body } of letters) assert.match(inbox.text, new RegExp(body));
+  assert.deepEqual(states(), ["queued", "queued", "queued"], "read, and given to no round yet");
+  // The person withdraws the first while the round gets ready; the third cannot be marked.
+  letters[0]!.state = "cancelled";
+  await inbox.delivered();
+  assert.deepEqual(states(), ["cancelled", "delivered", "queued"]);
+  assert.deepEqual(reported.map(([what, id, error]) => [what, id, (error as Error).message]), [["letter", "reader", "no room to record it"]]);
+  stuck = "";
+  const again = (await messages.inbox("reader", "b"))!;
+  assert.match(again.text, /body of third/);
+  assert.doesNotMatch(again.text, /body of second/);
+  await again.delivered();
+  assert.deepEqual(states(), ["cancelled", "delivered", "delivered"]);
+  assert.ok(flushed > 0);
+  assert.equal(await messages.inbox("reader", "b"), undefined);
 });
 
 // C-11, the user's 12-02 decision: outside its own session tree a conversation's AI writes only to another main conversation

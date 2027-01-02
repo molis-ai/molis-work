@@ -7,7 +7,7 @@ import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentExecutionReminderFacts, AgentUnsettledItem } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
@@ -420,7 +420,7 @@ function savedNotes(index: Pick<SessionIndexStore, "supplement">, run: AgentRunR
   if (!notes.length) return {};
   const there = stepsIn(run, started_at, copied), names = new Map(stepsIn(run, started_at, events).flatMap(({ activity_kind, target }, at) => activity_kind === "command" && there[at] ? [[target, there[at].target] as const] : []));
   return { told: Object.fromEntries(notes.map(([id, note]) => {
-    const items = note.items.flatMap((item): AgentUnsettledItem[] => item.what === "command" ? names.has(item.command) ? [{ ...item, command: names.get(item.command)! }] : [] : [item.what === "check" ? { ...item, name: redactText(item.name) } : item]), more = (note.more ?? 0) + note.items.length - items.length;
+    const items = note.items.flatMap((item): AgentUnsettledItem[] => item.what === "command" ? names.has(item.command) ? [{ ...item, command: names.get(item.command)! }] : [] : [item.what === "check" ? { ...item, name: redactCut(item.name, AGENT_CHECK_LIMITS.name) } : item]), more = (note.more ?? 0) + note.items.length - items.length;
     return [id, { kind: "unsettled" as const, items, ...(more ? { more } : {}) }];
   })) };
 }
@@ -438,9 +438,11 @@ async function savedStandings(run: AgentRunRef, started_at: string, events: read
 
 /** A check still running when the Host stopped has no result, and will have none. */
 const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
+/** Words kept only up to a length: where they were cut, the last of them may be the first half of a key, which nothing would know for one any more (C-02). */
+const redactCut = (words: string, limit: number) => redactText(words.length < limit ? words : words.replace(/\S+$/u, "…"));
 /** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02), and so does what is only kept to check it later. */
-const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
-  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactText(run.errors.first.text) } } } : {}) })) });
+const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactCut(run.display_name, AGENT_CHECK_LIMITS.name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
+  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactCut(run.errors.first.text, AGENT_CHECK_LIMITS.error) } } } : {}) })) });
 const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) && checks.runs.every(run => text(run?.run_id) && text(run.check_id) && text(run.display_name) && text(run.at) && AGENT_CHECK_MOMENTS.includes(run.when)
   && AGENT_CHECK_STATES.includes(run.state) && optional(run.reason, (reason: AgentCheckReason) => AGENT_CHECK_REASONS.includes(reason)) && Array.isArray(run.files) && run.files.every(text) && optional(run.exit_code, Number.isInteger));
 

@@ -12,7 +12,7 @@ const uiText = globalThis.t;
 
 /** The requests Git makes on its own isolated page: Git's routes for itself, and `diff.state` via page actions. */
 export function gitRequests(host: GitFactoryHost): Pick<GitHost, "request" | "diffState"> {
-  const send = pluginRequest(host, { fallback: () => uiText.text("git.error.workspace-unreadable") });
+  const send = pluginRequest(host);
   const request: GitHost["request"] = (path, method = "GET", body, signal, pressed) =>
     send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal, undefined, pressed);
   const diffState: GitHost["diffState"] = (reference, signal) =>
@@ -279,7 +279,7 @@ export function sayFailure(page: GitPage, fill: (target: HTMLElement) => void): 
  */
 export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, workspaceId: string, again: () => void): void {
   const said = document.createElement("span");
-  molisWorkRequest.show(said, error, uiText.text("git.error.command-failed"));
+  molisWorkRequest.show(said, error);
   target.replaceChildren(said);
   const workspaces = page.host.workspaces;
   if ((error as { code?: unknown } | null)?.code !== "projects.directory_read_only" || !workspaces || !workspaceId) return;
@@ -288,7 +288,7 @@ export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, w
   page.lifetime.listen(button, "click", () => {
     button.disabled = true;
     void workspaces.setReadWrite(workspaceId).then(() => { if (page.lifetime.alive) again(); },
-      (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; molisWorkRequest.show(said, failure, uiText.text("git.error.command-failed")); });
+      (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; molisWorkRequest.show(said, failure); });
   });
   target.append(" ", button);
 }

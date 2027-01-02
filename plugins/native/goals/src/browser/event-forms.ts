@@ -74,7 +74,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     }
     else list.textContent = globalThis.t.text("goals.event-document-deliverables.loading-artifacts");
     try {
-      const read = <T>(path: string) => molisWorkRequest<T>(route(path), { fallback: globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again") });
+      const read = <T>(path: string) => molisWorkRequest<T>(route(path));
       const readPages = async <T>(kind: "deliverables" | "candidates") => {
         let stopped = false;
         const rows = await collectPages<T>(
@@ -166,7 +166,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
         const writeKey = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
         await molisWorkRequest(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables"), { method: "POST",
           headers: { accept: "application/json" },
-          body: { [pin ? "subject" : "reference"]: JSON.parse(input.value), delivered: input.checked, idempotency_key: writeKey }, fallback: globalThis.t.text("goals.event-document-deliverables.deliverables-were-not-recorded") });
+          body: { [pin ? "subject" : "reference"]: JSON.parse(input.value), delivered: input.checked, idempotency_key: writeKey } });
         input.dataset.was = String(input.checked);
         // A pinned version is now an ordinary deliverable; pinning again would write another version.
         if (pin) input.disabled = true;

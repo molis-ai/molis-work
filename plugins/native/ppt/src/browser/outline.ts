@@ -49,7 +49,7 @@ const showOutlineFailure = (ctx: OutlineContext, error: unknown, reply?: string)
   if (!errorBox) return;
   errorBox.hidden = false;
   // Checking reads the open deck again (its slides and version), as a manual refresh does; once read, the next ask is a new one.
-  molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => {
+  molisWorkRequest.show(errorBox, error, undefined, { check_result: () => {
     endOutline(ctx.page);
     void ctx.page.refresh({ trigger: "manual", signal: ctx.page.host.scope.signal })
       .then(() => { ctx.asked = null; ctx.box.close(); }, (next: unknown) => showOutlineFailure(ctx, next));
@@ -141,7 +141,7 @@ async function paintOutlineSource(ctx: OutlineContext, signal = ctx.page.host.sc
     if (pageNote) {
       pageNote.hidden = false;
       pageNote.classList.add("is-error");
-      molisWorkRequest.show(pageNote, error, uiText.text("ppt.outline.docs-failed"), { retry: () => void paintOutlineSource(ctx) });
+      molisWorkRequest.show(pageNote, error, undefined, { retry: () => void paintOutlineSource(ctx) });
     }
   }
 }

@@ -47,12 +47,12 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
   const stop = () => { state.trial?.abort(); state.trial = null; };
   page.scope.own(() => { stop(); state.form?.stop(); });
 
-  const said = (selector: string, text: string, error?: unknown, fallback = "") => {
+  const said = (selector: string, text: string, error?: unknown) => {
     const line = part(selector);
     if (!line || isAbort(error)) return;
     line.classList.toggle("is-error", error !== undefined);
     if (error === undefined) line.textContent = text;
-    else molisWorkRequest.show(line, error, fallback);
+    else molisWorkRequest.show(line, error);
   };
   const paintTry = (open: RecipeEntry, draft: RecipeDraft) => {
     const place = part("[data-shelf-recipe-try]"), usable = triable(state.materials, draft.kinds);
@@ -106,7 +106,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
       box.scrollIntoView({ block: "nearest" });
       (slot === NEW_RECIPE ? part("[data-shelf-recipe-name]") : part("[data-shelf-recipe-prompt]"))?.focus({ preventScroll: true });
     }
-    const snapshot = await molisWorkRequest<Snapshot>(page.api + "/", { scope: page.scope, fallback: uiText.text("shelf.settings.load-failed") });
+    const snapshot = await molisWorkRequest<Snapshot>(page.api + "/", { scope: page.scope });
     state.materials = snapshot.materials;
     const open = entryOf(state.slot);
     if (open && state.slot === slot && !state.trial) paintTry(open, readDraft(open));
@@ -182,7 +182,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     try {
       // It files nothing, so an answer that got lost is only a try to make again (`readOnly`).
       const got = await molisWorkRequest<ShelfRecipeTrial>(page.api + "/recipes/try", {
-        method: "POST", readOnly: true, signal: trial.signal, scope: page.scope, fallback: uiText.text("shelf.recipes.try-failed"),
+        method: "POST", readOnly: true, signal: trial.signal, scope: page.scope,
         body: { prompt: prompt.trim(), name: name.trim(), item_ids, ...(open.button ? { replaces: open.button.recipe, option_id: state.options.get(open.slot) ?? open.button.default_choice } : { kinds }) },
       });
       if (state.trial !== trial) return;
@@ -190,7 +190,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
       result.innerHTML = "<h3>" + escText(uiText.text("shelf.recipes.try-result")) + "</h3>" + usePane(got) + '<div class="shelf-plain" translate="no">' + escText(got.text) + "</div>";
       result.hidden = false;
     } catch (error) {
-      if (state.trial === trial) said("[data-shelf-try-said]", "", error, uiText.text("shelf.recipes.try-failed"));
+      if (state.trial === trial) said("[data-shelf-try-said]", "", error);
     } finally {
       if (state.trial === trial) state.trial = null;
       run.disabled = false;
@@ -199,7 +199,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
   };
 
   const at = (event: Event, selector: string) => (event.target as Element | null)?.closest<HTMLElement>(selector);
-  const report = (work: Promise<void>) => work.catch(error => said("[data-shelf-recipe-said]", "", error, uiText.text("shelf.settings.save-failed")));
+  const report = (work: Promise<void>) => work.catch(error => said("[data-shelf-recipe-said]", "", error));
   const listen = (target: HTMLElement, name: string, handle: (event: Event) => void) => {
     target.addEventListener(name, handle);
     page.scope.own(() => target.removeEventListener(name, handle));

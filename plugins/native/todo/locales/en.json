@@ -76,8 +76,6 @@
     "todo.empty.waiting-text": "Ask {assistant} to track a waiting item (e.g. “Wait for Alex to send the report”), or set a to-do’s status to “Waiting on others.” Items are grouped by person.",
     "todo.empty.waiting-title": "Nothing waiting on others",
     "todo.error.conflict": "This to-do was just updated elsewhere. Your current input is still here but unsaved. Copy anything you need, then reload.",
-    "todo.error.not-open": "Couldn’t load Todo. Refresh and try again.",
-    "todo.error.request": "Couldn’t confirm the result — it won’t retry automatically. Check your to-dos before trying again.",
     "todo.error.title-empty": "Title can’t be empty",
     "todo.error.not-found": "This to-do couldn’t be found. It may have been deleted.",
     "todo.error.archived": "This to-do is archived. Unarchive it and try again.",

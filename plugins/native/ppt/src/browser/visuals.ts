@@ -148,7 +148,7 @@ export function installVisuals(page: PptPage): void {
     read(record, image).catch((error: unknown) => {
       if (isAbort(error) || s.selected?.id !== record.id) return;
       failed.set(image.id, s.editorSeq);
-      page.showFailure(error, uiText.text("ppt.image.unreadable"), { retry: () => {
+      page.showFailure(error, { retry: () => {
         const open = s.selected;
         if (open?.id !== record.id) return;
         const images = open.slides.flatMap(slide => slide.image && failed.has(slide.image.id) ? [slide.image] : []);

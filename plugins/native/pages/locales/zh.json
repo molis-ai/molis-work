@@ -537,7 +537,6 @@
     "pages.template.weekly-report.summary": "完成、进行中、下周、风险",
     "pages.template.weekly-report.title": "周报",
     "pages.word.export": "导出",
-    "pages.word.failed": "无法导出这个版本，请重试。",
     "pages.word.lead": "导出所选固定版本的标题、正文和支持的图片，不包含评论、备注和内部标记。",
     "pages.word.loading": "正在加载这个版本…",
     "pages.word.no-version": "导出 Word 需要先保存固定版本。这篇文档还没有固定版本，请先将当前内容保存为固定版本。",

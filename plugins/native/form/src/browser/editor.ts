@@ -281,7 +281,6 @@ export const fillEditor = (page: FormPage, record: FormRecord, createdVersion?: 
     page.one("[data-form-result-empty]")!.hidden = true;
     page.one("[data-form-result-each]")!.hidden = true;
     page.one("[data-form-export-csv]")!.hidden = true;
-    page.one("[data-form-results-retry]")!.hidden = true;
     page.one("[data-form-results-error]")!.hidden = true;
     page.one<HTMLButtonElement>("[data-form-results-more]")!.hidden = true;
   }
@@ -451,7 +450,7 @@ export const rereadForm = async (page: FormPage): Promise<boolean> => {
 
 export const showSaveFailure = (page: FormPage, error: unknown) => {
   const seq = page.editorSeq;
-  showFailure(page, error, { scope: "save", fallback: uiText.text("form.save.failed"), steps: {
+  showFailure(page, error, { scope: "save", steps: {
     check_result: () => {
       if (!page.sel || page.editorSeq !== seq) return;
       void page.work.inTurn(() => rereadForm(page)).catch(next => showFailure(page, next, { scope: "save" }));

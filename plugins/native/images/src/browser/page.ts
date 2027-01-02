@@ -89,7 +89,7 @@ export interface ImagesPage {
   readonly statuses: Readonly<Record<string, string>>;
   field<T extends HTMLElement = HTMLElement>(name: string): T;
   projectId(): string;
-  showFailure(error: unknown, fallback?: string, selector?: string, steps?: UiFailureSteps): void;
+  showFailure(error: unknown, selector?: string, steps?: UiFailureSteps): void;
   say(message: string, isError?: boolean, selector?: string): void;
   /** The model a picture is made with now: the person's pick here, else their default, else the first listed (which then says why it cannot be used). */
   pickedModel(): ImageModel | undefined;
@@ -145,7 +145,6 @@ export const firstCharacters = (value: string, max: number): string => [...value
 function imagesRequest(host: ImagesHost, life: Scope): ImagesRequest {
   return pluginRequest(host, {
     scope: life,
-    fallback: (method, path) => method === "POST" && path === "/jobs" ? uiText.text("images.compose.unconfirmed") : uiText.text("images.error.request"),
   });
 }
 
@@ -183,12 +182,12 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       node.hidden = !message;
       node.classList.toggle("is-error", Boolean(message && isError));
     },
-    showFailure(error, fallback = uiText.text("images.error.request"), selector = "[data-images-note]", steps) {
+    showFailure(error, selector = "[data-images-note]", steps) {
       if (!life.alive || isAbort(error)) return;
       const node = required<HTMLElement>(root, selector);
       node.hidden = false;
       node.classList.add("is-error");
-      molisWorkRequest.show(node, error, fallback, steps);
+      molisWorkRequest.show(node, error, undefined, steps);
     },
     pickedModel: () => s.model ? s.models.find((item) => sameModel(item, s.model!)) : s.models.find((item) => item.is_default) ?? s.models[0],
     saveDraft() {

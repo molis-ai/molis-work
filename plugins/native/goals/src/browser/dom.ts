@@ -78,10 +78,10 @@ export const failureOf = (error: unknown): { status?: number; code?: string } =>
 };
 
 /** Build the same structured failure that `molisWorkRequest` throws from an already-read non-2xx JSON body. */
-export const responseFailure = (body: unknown, status: number, fallback: string): UiRequestFailure => {
+export const responseFailure = (body: unknown, status: number): UiRequestFailure => {
   const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
   const field = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
-  return Object.assign(new Error(field(fields.error) ?? fallback), {
+  return Object.assign(new Error(field(fields.error) ?? globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again")), {
     code: field(fields.code) ?? UI_HOST_CLIENT_CODES.uncoded,
     status,
     callId: field(fields.call_id),

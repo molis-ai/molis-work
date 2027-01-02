@@ -1,6 +1,5 @@
 import { elementOf } from "./dom.js";
 import type { GoalCollection, ReadGoalView, SetWorkspaceMode } from "./dom.js";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { momentumViewport, type CanvasView, type ViewportHost } from "./momentum-viewport.js";
 
 export { momentumViewport, type CanvasView, type ViewportHost };
@@ -138,12 +137,10 @@ function createGraphLoader(
     }
     graph.setAttribute("aria-busy", "true");
     const status = graph.querySelector<HTMLElement>("[data-goal-momentum-status]");
-    const retry = graph.querySelector<HTMLElement>("[data-retry-goal-momentum]");
     if (status) {
       status.hidden = state.graphLoadedOnce;
       status.textContent = globalThis.t.text("goals.momentum-client.loading-goal-relationships");
     }
-    if (retry) retry.hidden = true;
     goalGraphRequest = (async () => {
       let staleSelection = false;
       try {
@@ -185,11 +182,10 @@ function createGraphLoader(
         const message = graph.querySelector<HTMLElement>("[data-goal-momentum-status]");
         if (message) {
           message.hidden = false;
-          molisWorkRequest.show(message, error, globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry"), {
-            retry: () => { void loadGoalGraph(true); },
+          molisWorkRequest.show(message, error, undefined, {
+            read_again: () => { void loadGoalGraph(true); },
           });
         }
-        if (!stepOf(error)) graph.querySelector("[data-retry-goal-momentum]")?.removeAttribute("hidden");
         return false;
       } finally {
         if (!signal?.aborted) graph.removeAttribute("aria-busy");

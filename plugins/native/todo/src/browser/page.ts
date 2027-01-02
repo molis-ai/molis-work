@@ -55,7 +55,8 @@ export interface TodoPage {
   $<T extends Element = HTMLElement>(selector: string): T;
   field(name: string): HTMLInputElement | HTMLTextAreaElement;
   projectId(): string; statusName(status: string): string; dayDiff(date: string): number; dayLabel(date: string): string; timeLabel(iso: string): string;
-  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
+  /** `lead` is what the failure cannot say itself: which item it was, or what to look at before trying again. */
+  showFailure(error: unknown, lead?: string, steps?: UiFailureSteps): void;
   showNote(text: string, options?: NoteOptions): void;
   detailHint(text: string): void; detailFailure(error: unknown, reload?: boolean): void;
   ask(message: string, okLabel: string, run?: () => Promise<unknown>, tone?: "primary" | "danger"): Promise<boolean>;
@@ -138,9 +139,15 @@ export async function showAfterChange(page: TodoPage, result: string, undo: Undo
   if (host.scope.alive && current()) page.showNote(refresh ? uiText.text("todo.note.changed-refresh-failed", { result }) : result, { undo, refresh });
 }
 
+/** A failure as the platform shows one, after what the page has to say of it. */
+export function sayFailure(target: HTMLElement, { error, steps }: NonNullable<NoteOptions["failure"]>, lead: string): void {
+  molisWorkRequest.show(target, error, undefined, steps);
+  if (lead) target.prepend(lead, " ");
+}
+
 /** Requests to Todo's routes. Every write that answers with todos tells `changed` about each of them. */
 function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => void): TodoRequest {
-  const request = pluginRequest(host, { readRefusal: true, scope: host.scope, fallback: () => uiText.text("todo.error.request") });
+  const request = pluginRequest(host, { readRefusal: true, scope: host.scope });
   return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => {
     const payload = await request<T>(method, path, body, signal);
     if (method === "POST") {
@@ -198,9 +205,8 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     if (options.failure && isAbort(options.failure.error)) return;
     clearTimeout(state.noteTimer);
     state.noteTimer = 0;
-    el.note.hidden = !text;
-    if (options.failure) molisWorkRequest.show(el.noteText, options.failure.error, text, options.failure.steps);
-    else el.noteText.textContent = text;
+    el.note.hidden = !text && !options.failure;
+    if (options.failure) sayFailure(el.noteText, options.failure, text); else el.noteText.textContent = text;
     el.note.classList.toggle("is-error", Boolean(options.failure));
     state.undo = options.undo || null;
     el.undoButton.hidden = !state.undo;
@@ -222,7 +228,9 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     el.detailNote.hidden = false;
     el.detailNote.classList.add("is-error");
     $("[data-todo-reload-here]").hidden = !reload;
-    molisWorkRequest.show($("[data-todo-detail-note-text]"), error, reload ? uiText.text("todo.error.conflict") : uiText.text("todo.error.request"));
+    // Reloading drops what is typed here, which only this page knows: its sentence takes the place of the general one.
+    if (reload && error instanceof Error) error.message = uiText.text("todo.error.conflict");
+    molisWorkRequest.show($("[data-todo-detail-note-text]"), error);
   };
   const ask = (message: string, okLabel: string, run?: () => Promise<unknown>, tone: "primary" | "danger" = "primary") => {
     const ok = el.confirmBox.querySelector<HTMLElement>("[data-confirm-ok]");
@@ -256,7 +264,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const page = {
     settled: afterPress(target => [el.rowsEl, el.remindersBox, el.reviewEl].some(part => part.contains(target)), host.scope.signal),
     host, readText: uiText.text, el, state, request, $, projectId, dayDiff, dayLabel, timeLabel, showNote, detailHint, detailFailure, ask,
-    showFailure(error, fallback = uiText.text("todo.error.request"), steps) { if (!isAbort(error)) page.showNote(fallback, { failure: { error, steps } }); },
+    showFailure(error, lead = "", steps) { if (!isAbort(error)) page.showNote(lead, { failure: { error, steps } }); },
     tellAssistant, publishContext, post: <T,>(item: TodoItem, tail: string, body?: Record<string, unknown>) => request<T>("POST", `/items/${encodeURIComponent(item.id)}${tail}`, { ...body }),
     candidateOf, statusName: (status: string) => STATUS_KEYS[status] ? uiText.text(STATUS_KEYS[status]!) : status,
     field: (name: string) => $<HTMLInputElement | HTMLTextAreaElement>(`[data-todo-field="${name}"]`),

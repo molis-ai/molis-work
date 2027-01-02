@@ -87,7 +87,7 @@ export function diffPage(host: Host): void {
   if (!lifetime) return;
   renderDiffStage(root, host.pluginId);
   const work = createPageWork(root);
-  const request = pluginRequest(host, { fallback: () => uiText.text("diff.error.unreadable") });
+  const request = pluginRequest(host);
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const sources = required(root, "[data-diff-sources]");
   const menu = root.querySelector<HTMLElement>("#diff-page-more");
@@ -222,7 +222,7 @@ export function diffPage(host: Host): void {
           shown = undefined; drawn = ""; reading = undefined; root.dataset.diffContent = "empty";
           clearFeedback();
         }
-        molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
+        molisWorkRequest.show(note, error, undefined, { retry: () => void load() });
       }
     } finally {
       clearTimeout(slow);

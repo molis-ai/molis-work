@@ -1,5 +1,5 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
-import { codeOf, collectPages, composing, createElement as makeEl, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, collectPages, composing, createElement as makeEl, createFailureToast, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
@@ -464,7 +464,8 @@ export function inboxClient(host: InboxHost): void {
     const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: signal ? AbortSignal.any([reads.signal, signal]) : reads.signal, method, body });
     signal?.throwIfAborted(); check(); return result;
   };
-  const error = (failure: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || isAbortError(failure) || codeOf(failure) === "actions.cancelled") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, failure); } else host.showToast(molisWorkRequest.text(failure), { tone: "error" }); };
+  const toast = createFailureToast(root, scope);
+  const error = (failure: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || isAbortError(failure) || codeOf(failure) === "actions.cancelled") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, failure); } else toast(failure); };
   const state: InboxPage["state"] = { view: "open", query: "", picked: new Set(), selected: "" };
   let itemTab = false;
   const page: InboxPage = {
@@ -477,7 +478,7 @@ export function inboxClient(host: InboxHost): void {
       if (itemTab && scope.visible) host.openPlugin(INBOX_PLUGIN_ID);
       else stage.collapse(focusRow);
     },
-    applyView: () => {}, setView: () => {}, paintPicks: () => {}, toggleRow: async () => {}, handleDetail: async () => {}, batch: async () => {},
+    applyView: () => {}, setView: () => {}, paintPicks: () => {}, toggleRow: async () => {}, handleDetail: async () => {}, batch: async () => {}, fail: toast,
   };
   const ctx: ClientContext = { host, root, page, routePrefix, q, all, rows, rowOf, draw, guard, api, error, change, visibleSignal: () => visibleSignal };
   const compose = createComposeController(ctx);

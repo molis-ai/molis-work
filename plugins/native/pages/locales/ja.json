@@ -557,7 +557,6 @@
     "pages.template.weekly-report.summary": "完了・進行中・来週の予定・リスク",
     "pages.template.weekly-report.title": "週報",
     "pages.word.export": "書き出す",
-    "pages.word.failed": "この版を書き出せませんでした。もう一度お試しください。",
     "pages.word.lead": "選択した固定版のタイトル、本文、対応画像を書き出します。コメント、メモ、内部用のマークは含まれません。",
     "pages.word.loading": "この版を読み込んでいます…",
     "pages.word.no-version": "Word 書き出しには固定版が必要です。このドキュメントにはまだ固定版がないため、先に現在の内容を固定版として保存してください。",

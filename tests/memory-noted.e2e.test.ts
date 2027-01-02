@@ -171,7 +171,7 @@ test("what the night added is said once, under the first answer after it, in Cod
   await page.wait(`document.querySelector(${JSON.stringify(`${round(second.run_id)} [data-memory-noted="undo"]`)})?.checkVisibility()`, { timeoutMs: 15_000 });
   await shot(take, "assistant-noted-night");
   await page.click(`${round(second.run_id)} [data-memory-noted="undo"]`);
-  await page.wait(`${line(round(second.run_id))} === "已撤销，没有记录"`, { timeoutMs: 15_000 });
+  await page.wait(`${line(round(second.run_id))} === "已撤销夜间整理时的记录"`, { timeoutMs: 15_000 });
   const third = await send("好", first.work.work_id);
   await answered(third.run_id);
   await page.wait(`![...document.querySelectorAll('[data-round] ${NIGHT}')].some(one => one.checkVisibility())`, { timeoutMs: 15_000 });

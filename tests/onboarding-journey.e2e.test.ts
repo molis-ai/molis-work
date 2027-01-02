@@ -558,11 +558,11 @@ test("117-6 in motion, a key pressed twice, a name still being typed and a row p
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }, { name: "prefers-color-scheme", value: "light" }] }, sessionId);
   /** Enter, and `then` while the act before is still going: both by the page's own clock, however slow the machine is. */
-  const enterAnd = (then: string) => evaluate(`(async () => { const enter = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), soon = () => new Promise(done => setTimeout(done, 20)); enter(); await soon(); ${then}; })()`);
+  const enterAnd = (then: string, first = "") => evaluate(`(async () => { ${first}; const enter = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })), soon = () => new Promise(done => setTimeout(done, 20)); enter(); await soon(); ${then}; })()`);
   await go("/settings/names"); await waitFor("!!document.querySelector('[data-names-meet]')");
   await click("[data-names-meet]"); await waitFor(`${act("name")} && ${on("meet-name")}`);
 
-  await evaluate("document.querySelector('[data-meet=suggest]').click()"); await enterAnd("enter()");
+  await enterAnd("enter()", "document.querySelector('[data-meet=suggest]').click()");
   await waitFor(`${act("form")} && !document.querySelector('.meet.is-crossing')`);
   assert.equal(await evaluate("document.querySelector('.meet-letters').textContent"), "阿笺", "gone on while it was typing the name, it is the whole name");
   assert.equal(await evaluate("(({ x, y, width, height }) => !!document.elementFromPoint(x + width / 2, y + height / 2)?.closest('[data-meet=suggest]'))(document.querySelector('[data-meet=suggest]').getBoundingClientRect())"), false, "what is out of sight cannot be pressed");

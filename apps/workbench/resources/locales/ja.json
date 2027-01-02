@@ -1957,7 +1957,7 @@
     "workbench.memory-page.tidied": "整理履歴",
     "workbench.memory-page.tidied-nothing": "確認待ちはありません。",
     "workbench.memory-page.tidied-done": "最近の変更",
-    "workbench.memory-page.tidied-foot": "自動整理でご自身の文章を書き換えることはありません。自己紹介は複数のメモリに分けることがありますが、元の文章は残ります。ほかに変更が必要な場合は提案を表示します。",
+    "workbench.memory-page.tidied-foot": "自動整理でご自身の文章を書き換えることはありません。自己紹介は複数のメモリに分けることがありますが、元の文章は残ります。ほかにご自身の文章の変更が必要な場合は、先に提案を表示します。",
     "workbench.memory-page.tidied-last": "前回の整理：{date}。",
     "workbench.memory-page.tidied-asked": "直近の夜間整理でのモデル呼び出し：{count} 回。",
     "workbench.memory-page.tidied-put-off": "一晩の上限に達したため、残りは翌晩に続けて整理します。",

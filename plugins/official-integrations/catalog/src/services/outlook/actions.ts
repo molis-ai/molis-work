@@ -1,7 +1,9 @@
-import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
 import { graphNext, graphQuery } from "../microsoft-graph.js";
 import { cursor, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
+import { conversationText } from "../thing-text.js";
+import { OUTLOOK_CONVERSATION } from "./conversation.js";
 
 const account = { service_id: "outlook", methods: ["oauth", "token"] } as const;
 const mail = { ...account, scopes: ["Mail.Read"] };
@@ -36,6 +38,24 @@ const thread = serviceAction("outlook.thread.read", {
   const { data } = await call.request(`/v1.0/me/messages?${params}`, { headers: { prefer: 'outlook.body-content-type="text"' }, response });
   return { items: data.value.map(({ id, subject, receivedDateTime, from, body }) =>
     ({ id, subject, receivedDateTime, from: from?.emailAddress.address ?? "", body: body.content })), next_cursor: graphNext(call, data["@odata.nextLink"]) };
+});
+
+const LATEST = 8;
+const context = serviceSubject("outlook.conversation.context", OUTLOOK_CONVERSATION, {
+  title: "Outlook · Read a conversation as text", description: "Read the latest mails of one Outlook conversation: who wrote each, when and what. Its subject id is <account>:<conversationId>, with the connection id of the Outlook account.",
+  title_text: { key: "outlook.conversation.context" }, description_text: { key: "outlook.conversation.context.help" }, account: mail, tells_of: MAIL,
+}, async (name, { request, refuse }) => {
+  const of = `$filter=${encodeURIComponent(`conversationId eq '${name.replaceAll("'", "''")}'`)}`, listed = objectSchema({ id: str, receivedDateTime: str });
+  // Outlook orders none of what it finds this way: when each came is asked for first, and what the latest say after that.
+  const { data } = await request(`/v1.0/me/messages?${of}&$select=id,receivedDateTime&$top=500`, { response: objectSchema({ value: arraySchema(listed) }) });
+  const all = [...data.value].sort((a, b) => Date.parse(a.receivedDateTime) - Date.parse(b.receivedDateTime)), latest = all.slice(-LATEST), letters = [];
+  let subject = "";
+  for (const { id, receivedDateTime } of latest) {
+    const { data: one } = await request(`/v1.0/me/messages/${encodeURIComponent(id)}?$select=id,subject,receivedDateTime,from,body`, { headers: { prefer: 'outlook.body-content-type="text"' }, response: letter });
+    subject ||= one.subject;
+    letters.push({ from: one.from?.emailAddress.address ?? "", at: receivedDateTime, body: one.body.content });
+  }
+  return latest.length ? { title: subject || "(no subject)", revision: latest.at(-1)!.id, content: conversationText(subject || "(no subject)", letters, all.length - latest.length) } : refuse("not_found");
 });
 
 const time = objectSchema({ dateTime: str, timeZone: str });
@@ -106,6 +126,6 @@ const create = serviceAction("outlook.event.create", {
   return { id: data.id, webLink: data.webLink };
 });
 
-export default { actions: [search, thread, list, draft, send, reply, create],
+export default { actions: [search, thread, context, list, draft, send, reply, create],
   additional_scopes: ["Calendars.ReadBasic", "Mail.ReadWrite", "Mail.Send", "Calendars.ReadWrite"],
   scope_upgrade: "incremental" } satisfies ServiceActions;

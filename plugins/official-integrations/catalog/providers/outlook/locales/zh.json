@@ -7,6 +7,8 @@
     "outlook.message.search.description": "搜索 Outlook 邮件，获取邮件 ID 和会话 ID。微软最多返回 1,000 条结果。",
     "outlook.thread.read": "读取 Outlook 邮件会话",
     "outlook.thread.read.description": "按会话 ID 读取 Outlook 邮件正文，不含附件。",
+    "outlook.conversation.context": "Outlook · 读取邮件会话的文字",
+    "outlook.conversation.context.help": "读取一段 Outlook 邮件会话里最近的几封：谁写的、什么时候、写了什么。",
     "outlook.event.list": "查看 Outlook 日程",
     "outlook.event.list.description": "查看 Outlook 默认日历中指定时段的日程。起止时间需包含 UTC 偏移量。",
     "outlook.draft.create": "保存 Outlook 草稿",
@@ -35,6 +37,6 @@
     "outlook.permission.secret.reason": "使用已安全保存的 Outlook 连接凭据",
     "outlook.does.things": "邮件和日程",
     "outlook.does.writes": "保存草稿、发送或回复邮件、新建日程",
-    "outlook.does.watches": "收件箱中的邮件"
+    "outlook.does.watches": "收件箱中的邮件，以及助理在等的来信和回复"
   }
 }

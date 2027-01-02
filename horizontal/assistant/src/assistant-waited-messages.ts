@@ -13,6 +13,8 @@ export interface ServiceKind {
   readonly kind: string;
   /** One of them is waited for by its name there, and only that one is asked about. */
   readonly target?: true;
+  /** What its source is pulled with for who waits. */
+  readonly settings?: Readonly<Record<string, string>>;
   /** The words for where one can stand. */
   readonly states?: readonly string[];
   /** What it is read with, and what the account must have granted for it to be heard of. */
@@ -49,7 +51,7 @@ export interface ServiceMessages {
    * What is new of it since `cursor`, along with everybody else who takes it. Refused where the Assistant may not use that account for it, also while the service is asked:
    * `forbidden` where this conversation is to use another, and `service.…` where the person has to see to the account.
    */
-  pull(work: StoredWork, of: ServiceKind, from: Pick<HearsFrom, "connection_id" | "target">, at: { readonly cursor: unknown; readonly by: string; readonly first?: true }, signal: AbortSignal): Promise<ConnectorPullReceipt>;
+  pull(work: StoredWork, of: ServiceKind, from: Pick<HearsFrom, "connection_id" | "target">, at: { readonly cursor: unknown; readonly by: string; /** It begins to wait: only what happened from then on is news to it. */ readonly first?: string }, signal: AbortSignal): Promise<ConnectorPullReceipt>;
 }
 
 /** Read at once at most; what is left is heard the next time. */
@@ -58,11 +60,11 @@ export interface Heard { readonly from: HearsFrom; /** What became of each thing
 
 /** What has come of it since it was last asked. `by`: the wait. */
 export async function hearOf(services: ServiceMessages, work: StoredWork, of: ServiceKind, from: HearsFrom, by: string, now: () => Date, signal: AbortSignal): Promise<Heard> {
-  const { connection_id, target, first, since } = from, began = now().toISOString(), messages = new Map<string, ConnectorMessage & { readonly revision: string }>();
+  const { connection_id, target, first, since } = from, began = now().toISOString(), messages = new Map<string, ConnectorMessage & { readonly revision: string }>(), latest = new Map<string, number>();
   let { cursor, stands } = from;
   const all = () => [...messages.values()], so_far = () => ({ cursor, ...(stands ? { stands } : {}) });
   for (let page = 0; page < PAGES_AT_ONCE; page += 1) {
-    const { result } = await services.pull(work, of, { connection_id, ...(target === undefined ? {} : { target }) }, { cursor, by, ...(first ? { first } : {}) }, signal);
+    const { result } = await services.pull(work, of, { connection_id, ...(target === undefined ? {} : { target }) }, { cursor, by, ...(first ? { first: since } : {}) }, signal);
     if (!result.ok) return { from: result.failure === "stale_history" ? { ...from, cursor: null, first: true } : { ...from, ...so_far() }, messages: all(), failed: result.failure };
     for (const { message, occurred_at, raw_event_id } of result.events) {
       if (message?.kind !== of.kind || target !== undefined && message.id !== target) continue;
@@ -70,7 +72,11 @@ export async function hearOf(services: ServiceMessages, work: StoredWork, of: Se
       const so = stands?.state === state ? stands : undefined, { revision } = message;
       if (state !== undefined && (!so || so.revision !== revision && !so.anew)) stands = { state, at: began, ...(revision === undefined ? {} : { revision }), ...(so ? { anew: true } : {}) };
       // Without a version of its own, each time it is told of is one: told twice it is the same.
-      if (!first || occurred_at !== null && Date.parse(occurred_at) >= Date.parse(since)) messages.set(message.id, { ...message, ...(messages.get(message.id)?.what === "made" && !message.what ? { what: "made" } : {}), revision: message.revision ?? raw_event_id });
+      if (first && !(occurred_at !== null && Date.parse(occurred_at) >= Date.parse(since))) continue;
+      // As it stands by now: some list what came last first.
+      const at = occurred_at === null ? Number.POSITIVE_INFINITY : Date.parse(occurred_at), before = messages.get(message.id), one = before && at < latest.get(message.id)! ? before : message;
+      latest.set(message.id, Math.max(at, latest.get(message.id) ?? at));
+      messages.set(message.id, { ...one, ...((before?.what === "made" || message.what === "made") && !one.what ? { what: "made" } : {}), revision: one === before ? before.revision : message.revision ?? raw_event_id });
     }
     const over = !result.more || isDeepStrictEqual(cursor, result.cursor_after);
     cursor = result.cursor_after;

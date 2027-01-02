@@ -258,9 +258,9 @@ async function pullAccountSource(
 export interface MessagesAsked { readonly integration_id: string; readonly connection_id: string; readonly service_id: string; readonly settings?: Readonly<Record<string, string>>; readonly partitionId: string }
 /**
  * Pulls what is new of it for one of the Assistant's waits (`by`), along with everybody else who takes it (S-97). `may` throws where the Assistant may not use that account
- * for it: asked before the request goes out, as it returns and before anything is handed over. `first`: it begins to wait, and hears what was there already.
+ * for it: asked before the request goes out, as it returns and before anything is handed over. `first`: it begins to wait, and hears what was there already, of which only what happened from then on is news.
  */
-export async function pullMessages(options: ConnectorSourcePortOptions, { integration_id, connection_id, service_id, settings, partitionId }: MessagesAsked, { cursor, by, first }: { readonly cursor: unknown; readonly by: string; readonly first?: boolean },
+export async function pullMessages(options: ConnectorSourcePortOptions, { integration_id, connection_id, service_id, settings, partitionId }: MessagesAsked, { cursor, by, first }: { readonly cursor: unknown; readonly by: string; readonly first?: string },
   { signal, may }: { readonly signal: AbortSignal; may(): void }): Promise<ConnectorPullReceipt> {
   const { home } = options, current = () => { signal.throwIfAborted(); may(); };
   const run: SourceRun = { signal, current, beforeEffect: async () => current(), retainProvider: () => undefined };
@@ -269,8 +269,8 @@ export async function pullMessages(options: ConnectorSourcePortOptions, { integr
     return row && row.service_id === service_id && usableAccount(home, store, row) ? row : null;
   }, true) ?? null;
   return withAccountSource(options, { service_id, record: connection_id, partitionId, account }, { integration_id, ...(settings ? { settings } : {}) }, run, () => refusal(integration_id), async call => {
-    const receipt = await takeMessages({ home, connection_id, marker: call.marker, integration_id, settings }, { cursor, by, own: first },
-      from => pullOnce(call, run, { cursor: from, ...(first ? { intent: { sync_mode: "first_read" } } : {}) }, first ? "first_read" : undefined));
+    const receipt = await takeMessages({ home, connection_id, marker: call.marker, integration_id, settings }, { cursor, by, own: first !== undefined },
+      from => pullOnce(call, run, { cursor: from, ...(first === undefined ? {} : { intent: { sync_mode: "first_read", since: first } }) }, first === undefined ? undefined : "first_read"));
     current();
     return receipt;
   });

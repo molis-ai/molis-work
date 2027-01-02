@@ -1,8 +1,9 @@
 import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { readMessageBody } from "./provider-sync.js";
+import { conversationText, type Letter } from "../thing-text.js";
+import { GMAIL_THREAD, readMessageBody } from "./provider-sync.js";
 import { accessFailures, cursor, definite_failures, idReceiptSchema as receipt, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;
@@ -47,6 +48,25 @@ const thread = serviceAction("gmail.thread.read", {
   return { messages };
 });
 
+const LATEST = 8;
+const context = serviceSubject("gmail.thread.context", GMAIL_THREAD, {
+  title: "Gmail · Read a conversation as text", description: "Read the latest mails of one Gmail conversation: who wrote each, when and what. Its subject id is <account>:<threadId>, with the connection id of the Gmail account.",
+  title_text: { key: "gmail.thread.context" }, description_text: { key: "gmail.thread.context.help" }, account: read, tells_of: MAIL,
+}, async (name, { request, refuse }) => {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(name)) return refuse("not_found");
+  const { data: { messages: all } } = await request(`/gmail/v1/users/me/threads/${name}?format=minimal`, { response: objectSchema({ messages: arraySchema(objectSchema({ id: str, internalDate: text }, ["id"])) }) });
+  const latest = all.slice(-LATEST), letters: Letter[] = [], getPart = async (path: string) => (await request(path, { response: objectSchema({ data: text }) })).data;
+  let subject = "";
+  // One by one: a whole conversation may be more than one answer brings.
+  for (const { id, internalDate } of latest) {
+    const { data: mail } = await request(`/gmail/v1/users/me/messages/${id}?format=full`, { response: objectSchema({ payload }) }), header = (wanted: string) => mail.payload.headers.find(one => one.name.toLowerCase() === wanted)?.value ?? "";
+    const { body, reason } = await readMessageBody(id, mail.payload, getPart);
+    subject ||= header("subject");
+    letters.push({ from: header("from"), at: internalDate && /^\d{1,16}$/u.test(internalDate) ? new Date(Number(internalDate)).toISOString() : header("date"), body: reason ?? body });
+  }
+  return latest.length ? { title: subject || "(no subject)", revision: latest.at(-1)!.id, content: conversationText(subject || "(no subject)", letters, all.length - latest.length) } : refuse("not_found");
+});
+
 const scopes = ["https://www.googleapis.com/auth/gmail.compose"];
 const send = { method: "POST", path: "/upload/gmail/v1/users/me/drafts?uploadType=media",
   upload: { field: "file", content_type: "message/rfc822" },
@@ -86,4 +106,4 @@ const reply = serviceAction("gmail.message.reply", {
   return { id: data.id, threadId: data.threadId };
 });
 
-export default { actions: [search, thread, draft, message, reply], additional_scopes: [...scopes, ...writer.scopes], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, thread, context, draft, message, reply], additional_scopes: [...scopes, ...writer.scopes], scope_upgrade: "reconnect" } satisfies ServiceActions;

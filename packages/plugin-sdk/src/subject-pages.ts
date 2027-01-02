@@ -210,7 +210,7 @@ export function subjectContextPage(input: Parameters<typeof subjectContext>[0], 
  * what it says now. The account it is read with is the one its id names, as the Host sees to; nobody has to name that beside it.
  */
 export const serviceSubject = (id: string, kind: string,
-  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & { account: ActionAccount & { send?: never } },
+  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text" | "tells_of"> & { account: ActionAccount & { send?: never } },
   read: (name: string, call: ServiceCall) => Promise<Pick<ActionSubjectContext, "revision" | "title" | "content"> & Partial<Pick<ActionSubjectContext, "omitted">>>) =>
   serviceAction(id, { ...options, effect: "read", input: SUBJECT_CONTEXT_INPUT_SCHEMA, output: SUBJECT_CONTEXT_OUTPUT_SCHEMA }, async (input, call, caller): Promise<ActionSubjectContext> => {
     const named = parseServiceSubjectId(input.subject_id);

@@ -1,5 +1,5 @@
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginMessageDeclaration, PluginServiceProjectHints, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -107,6 +107,8 @@ export interface CatalogConnectorSpec {
   /** Its identity request takes only a pasted token, so a source shows the account's saved name instead of asking. */
   readonly identity_needs_token?: true;
   feed: CatalogFeed;
+  /** What of it can be waited for: the feed gives these items their `message`. */
+  readonly messages?: readonly PluginMessageDeclaration[];
 }
 
 /** What a service's worker reads of its entry: the catalog's own entry for it, before the setup links its Manifest declares are added. */

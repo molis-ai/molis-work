@@ -80,6 +80,9 @@ interface FeedProgress {
   /** Between the pages of one pull: the service's mark for the next page, and the newest time met so far. */
   page?: string;
   newest?: string;
+  /** Of a feed that can be waited for: the entries dated as late as `since`, which are listed again and told of no more, and those as late as `newest`. */
+  known?: readonly string[];
+  latest?: readonly string[];
   /** Only a feed of changes: the service's own position. */
   position?: string;
   more?: true;
@@ -141,17 +144,19 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   const { json, headers } = answer;
   // The service's clock, not this computer's. An entry dated ahead of it must not hide what comes in until then.
   const clock = Date.parse(headers.get("date") ?? "") || now.getTime();
-  const items = feed.read(json, ctx);
+  // Each pull lists the newest page again: what was there as the last one ended is told of no more.
+  const items = feed.read(json, ctx).map(({ message, ...entry }) => message && !(since && (Date.parse(entry.occurredAt ?? "") < Date.parse(since) || progress.known?.includes(entry.externalId))) ? { ...entry, message } : entry);
   const times = items.map(entry => Date.parse(entry.occurredAt ?? "")).filter(Number.isFinite);
   const met = progress.newest ? [Date.parse(progress.newest), ...times] : times;
   const latest = met.length ? new Date(Math.min(Math.max(...met), clock)).toISOString() : undefined;
+  const late = latest && spec.messages ? [...latest === progress.newest ? progress.latest ?? [] : [], ...latest === since ? progress.known ?? [] : [], ...items.filter(entry => Date.parse(entry.occurredAt ?? "") >= Date.parse(latest)).map(entry => entry.externalId)] : [];
   const next = feed.next(json, headers, page);
   if (next && next === page) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
   // A page may be empty with more behind it. Entries without a time cannot say where the last pull ended, so the pages stop there.
   if (next && (items.length === 0 || since && times.length > 0 && !times.some(time => time < Date.parse(since)))) {
-    return { items, progress: { ...(since ? { since } : {}), page: next, ...(latest ? { newest: latest } : {}), more: true } };
+    return { items, progress: { ...(since ? { since } : {}), page: next, ...(latest ? { newest: latest } : {}), ...(progress.known ? { known: progress.known } : {}), ...(late.length ? { latest: [...new Set(late)] } : {}), more: true } };
   }
-  return { items, progress: { since: latest ?? since ?? new Date(clock).toISOString() } };
+  return { items, progress: { since: latest ?? since ?? new Date(clock).toISOString(), ...(late.length ? { known: [...new Set(late)] } : {}) } };
 }
 
 /** What the account holds, for a preview. It keeps no position. */
@@ -237,7 +242,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
           // Another account's position says nothing of this one: its entries would be skipped, and its marks refused.
           const same = previous && (previous.account_id && account.account_id ? previous.account_id === account.account_id : previous.account_login === account.login);
           // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
-          const progress: FeedProgress = !previous || !same ? {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
+          const progress: FeedProgress = !previous || !same ? {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}), ...(previous.known ? { known: previous.known } : {}) } : previous;
           return { ...account, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
         });
         return {
@@ -286,6 +291,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     || !Number.isFinite(Date.parse(cursor.next_poll_at))
   ) return null;
   const mark = (name: "since" | "page" | "newest" | "position") => typeof cursor[name] === "string" && cursor[name] ? { [name]: cursor[name] } : {};
+  const marks = (name: "known" | "latest") => Array.isArray(cursor[name]) ? { [name]: cursor[name].filter(one => typeof one === "string") } : {};
   return {
     v: 1,
     provider,
@@ -295,7 +301,7 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     poll_interval_seconds: 60,
     next_poll_at: cursor.next_poll_at,
     synced_at: typeof cursor.synced_at === "string" ? cursor.synced_at : cursor.next_poll_at,
-    ...mark("since"), ...mark("page"), ...mark("newest"), ...mark("position"),
+    ...mark("since"), ...mark("page"), ...mark("newest"), ...mark("position"), ...marks("known"), ...marks("latest"),
     ...(cursor.more === true ? { more: true } : {}),
   };
 }

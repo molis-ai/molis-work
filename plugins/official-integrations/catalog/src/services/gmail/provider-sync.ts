@@ -243,11 +243,15 @@ function gmailMessageOccurredAt(msgJson: Record<string, unknown>, headers: Array
 }
 
 const EXTERNAL_ID = "gmail-msg-";
+/** A conversation is waited for: a mail that begins one makes it, and each that comes into it changes it. */
+export const GMAIL_THREAD = "gmail_thread";
+/** A mail may be listed this much later than it is dated. */
+const LATE_MS = 60 * 60_000;
 
 function mapMessageDetailToItem(
   msgJson: Record<string, unknown>,
   fallbackId: string,
-  opts: { accountEmail: string; labelIds: string[]; nowMs?: number; outline?: boolean },
+  opts: { accountEmail: string; labelIds: string[]; nowMs?: number; outline?: boolean; /** It came in from then on, by Google's clock: an older one is listed for what was done to it since, and is no news of its conversation. */ newSince?: number },
 ): IntegrationProviderItem | null {
   const payload = msgJson.payload;
   if (!isRecord(payload) || !Array.isArray(payload.headers)) return null;
@@ -265,8 +269,9 @@ function mapMessageDetailToItem(
   const snippet = typeof msgJson.snippet === "string" ? msgJson.snippet : "";
   const id = typeof msgJson.id === "string" && msgJson.id ? msgJson.id : fallbackId;
   const { text, incomplete } = messageText(payload as GmailPart);
-  const body = text.trim(), attachments = messageAttachments(payload as GmailPart);
+  const body = text.trim(), attachments = messageAttachments(payload as GmailPart), occurredAt = gmailMessageOccurredAt(msgJson, headers, opts.nowMs), { threadId } = msgJson;
   return {
+    ...(typeof threadId === "string" && threadId && !(opts.newSince !== undefined && Date.parse(occurredAt) < opts.newSince) ? { message: { kind: GMAIL_THREAD, id: threadId, revision: id, ...(threadId === id ? { what: "made" as const } : {}) } } : {}),
     externalId: `${EXTERNAL_ID}${id}`,
     title: subject,
     summary: snippet || subject,
@@ -275,7 +280,7 @@ function mapMessageDetailToItem(
     ...(incomplete || opts.outline && !body ? { body_omitted: "too_large" } : {}),
     ...(attachments.length ? { attachments } : {}),
     url: `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(opts.accountEmail)}#all/${encodeURIComponent(id)}`,
-    occurredAt: gmailMessageOccurredAt(msgJson, headers, opts.nowMs),
+    occurredAt,
     kind: "message",
     priority: attentionMatches.length ? "high" : "medium",
     tags: [
@@ -316,7 +321,7 @@ const FULL_SYNC_BATCH = 50;
 const PAGE_KEPT_MS = 60 * 60 * 1_000;
 /** A message without its words: who, what and which files, however large the text is. */
 const PART_FIELDS = (depth: number): string => `partId,mimeType,filename,headers,body(size,attachmentId)${depth > 0 ? `,parts(${PART_FIELDS(depth - 1)})` : ""}`;
-const MESSAGE_OUTLINE_FIELDS = `id,labelIds,snippet,internalDate,payload(${PART_FIELDS(5)})`;
+const MESSAGE_OUTLINE_FIELDS = `id,threadId,labelIds,snippet,internalDate,payload(${PART_FIELDS(5)})`;
 
 function buildMessagesListUrl(opts: { pageToken?: string; query?: string }): string {
   const params = new URLSearchParams({ maxResults: String(FULL_SYNC_BATCH) });
@@ -370,6 +375,18 @@ async function gmailGetJson(
   return { ok: true, json };
 }
 
+/** What came into the range from then on, for somebody who begins to wait, and the position the mailbox had just before it was asked. */
+export async function runSince(ctx: GmailFetchContext, since: string): Promise<IntegrationProviderSyncResult> {
+  const profile = await fetchProfileHighWaterMark(ctx);
+  if (!profile.ok) return profile;
+  const list = await fetchMessagesList(ctx, undefined, `after:${Math.floor(Date.parse(since) / 1_000)}`);
+  if (!list.ok) return list;
+  const details = await fetchDetails({ ctx, ids: "ids" in list ? list.ids : [], accountEmail: profile.emailAddress });
+  if (!details.ok) return details;
+  const cursor = buildGmailLiveCursor({ historyId: profile.historyId, at: nowIso(ctx.nowMs), provenance: "full_sync", scope: ctx.scope, accountEmail: profile.emailAddress, listing: undefined });
+  return cursor.ok ? { ok: true, mode: "live", items: [...details.byId.values()].reverse(), cursor: cursor.cursor } : providerFailure("profile", { reason: "malformed" });
+}
+
 /**
  * One batch of everything in the range, from the start or from where the last batch ended (`from`). History is followed from the position the
  * mailbox had before the first page, so what changes while the batches are read is read after them.
@@ -410,8 +427,8 @@ async function fetchProfileHighWaterMark(ctx: GmailFetchContext): Promise<{ ok: 
   return { ok: true, historyId, emailAddress: emailAddress.trim().toLowerCase() };
 }
 
-async function fetchMessagesList(ctx: GmailFetchContext, pageToken?: string): Promise<{ ok: true; ids: string[]; nextPageToken?: string } | { ok: true; expired: true } | ConnectorSyncFailure> {
-  const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessagesListUrl({ pageToken, query: ctx.scope })}`, "list", pageToken ? { skipStatuses: [400] } : undefined);
+async function fetchMessagesList(ctx: GmailFetchContext, pageToken?: string, within = ""): Promise<{ ok: true; ids: string[]; nextPageToken?: string } | { ok: true; expired: true } | ConnectorSyncFailure> {
+  const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${buildMessagesListUrl({ pageToken, query: [ctx.scope, within].filter(Boolean).join(" ") })}`, "list", pageToken ? { skipStatuses: [400] } : undefined);
   if (!result.ok) return result;
   if ("skipped" in result) return { ok: true, expired: true };
   const messages = result.json.messages === undefined ? [] : result.json.messages;
@@ -451,7 +468,7 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
   }
   if (!completed) return providerFailure("history", { reason: "malformed" });
 
-  const details = await fetchDetails({ ctx, ids: completed.messageIds, accountEmail: profile.emailAddress });
+  const details = await fetchDetails({ ctx, ids: completed.messageIds, accountEmail: profile.emailAddress, newSince: Date.parse(startCursor.at) - LATE_MS });
   if (!details.ok) return details;
   const items: IntegrationProviderItem[] = [];
   for (const id of completed.messageIds) {
@@ -462,7 +479,7 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
   return { ok: true, mode: "live", items, cursor: completed.candidateCursor, ...(completed.more ? { more: true } : {}) };
 }
 
-async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accountEmail: string }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {
+async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accountEmail: string; newSince?: number }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {
   const { ctx } = opts;
   const byId = new Map<string, IntegrationProviderItem>();
   const raceSkipped = new Set<string>();
@@ -481,7 +498,7 @@ async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accou
     const failed = await readMissingText(id, result.json.payload, path =>
       gmailGetJson(ctx, `https://${GMAIL_HOST}${path}`, "detail", { skipStatuses: [404, 410], tooLarge: async () => ({ ok: true, skipped: true }) }));
     if (failed) return failed;
-    const item = mapMessageDetailToItem(result.json, id, { accountEmail: opts.accountEmail, labelIds, nowMs: ctx.nowMs, outline: result.outline === true });
+    const item = mapMessageDetailToItem(result.json, id, { accountEmail: opts.accountEmail, labelIds, nowMs: ctx.nowMs, outline: result.outline === true, newSince: opts.newSince });
     if (!item) return providerFailure("detail", { reason: "malformed" });
     byId.set(id, item);
   }

@@ -199,14 +199,14 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
-  if (generate) try {
-    await service.sortIntroduction(caller, ABOUT_YOU_CARD, async introduction => { await input.beforeDispatch?.(); return introductionNotes(input.homeDirectory, introduction, signal ?? new AbortController().signal, () => generate); });
-  } catch (error) { signal?.throwIfAborted(); hostLog.warn("memory", "introduction_unsorted", error); }
   return service.upkeep(caller, {
     ...(input.asked ? { asked: true as const } : {}),
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
     onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
-    ...(generate ? { tidy: async (entries, spaces) => {
+    ...(generate ? { introduction: { card_id: ABOUT_YOU_CARD, sort: async introduction => {
+      await input.beforeDispatch?.();
+      return introductionNotes(input.homeDirectory, introduction, signal ?? new AbortController().signal, () => generate);
+    } }, tidy: async (entries, spaces) => {
       // Counted for the one project they are used in; what is used in several, everywhere or in the personal space belongs to none.
       const project_id = spaces.length === 1 ? switchesOf(spaces[0]!).project_id : null;
       signal?.throwIfAborted();

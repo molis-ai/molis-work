@@ -65,14 +65,15 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
       const hands = document.createElement("div"), others = [...host.root.children] as HTMLElement[], turn = Object.assign(document.createElement("button"), { type: "button", textContent: "Hands on" });
       hands.hidden = true;
       hands.innerHTML = '<p class="story">The fox slept. <b>It dreamt</b> of snow all night.</p><p class="picked"></p>'
-        + '<div class="card" tabindex="0" role="button" aria-label="Card" style="width:90px;height:30px;touch-action:none">Card</div><p class="place"></p>'
-        + '<div class="long" style="height:70vh;overflow:auto"><p style="height:90vh">It begins here</p><p>It ends here</p></div>';
+        + '<div class="card" tabindex="0" role="button" aria-label="Card" style="width:90px;height:30px;touch-action:none">Card</div><p class="place"></p><input type="date" aria-label="Day"><p class="day"></p>'
+        + '<div class="long" style="height:50vh;overflow:auto"><p style="height:70vh">It begins here</p><p>It ends here</p></div>';
       turn.addEventListener("click", () => { hands.hidden = !hands.hidden; for (const one of others) one.hidden = !hands.hidden; });
       const card = hands.querySelector(".card") as HTMLElement, say = (where: string, words: string) => { hands.querySelector(where)!.textContent = words; };
       hands.querySelector(".story")!.addEventListener("mouseup", () => say(".picked", "Picked: " + getSelection()!.toString()));
       let from: { x: number; y: number } | null = null, later: ReturnType<typeof setTimeout> | undefined, times = 0;
       card.addEventListener("pointerdown", event => { from = { x: event.clientX, y: event.clientY }; card.setPointerCapture(event.pointerId); });
       card.addEventListener("pointerup", event => { if (from) say(".place", "Moved by " + Math.round(event.clientX - from.x) + " and " + Math.round(event.clientY - from.y)); from = null; });
+      hands.querySelector("input")!.addEventListener("change", event => say(".day", "Due " + (event.target as HTMLInputElement).value));
       hands.querySelector(".long")!.addEventListener("scroll", () => { clearTimeout(later); later = setTimeout(() => { void host.invokeAction({ capability_id: "reading.books.add" }, { title: "Place " + ++times }); }, 700); });
       host.root.append(turn, hands);
     }`);
@@ -185,6 +186,9 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.equal(await use({ action: "drag", text: "slept. It  dreamt of" }, "Picked: slept. It dreamt of"), "met");
   assert.equal(await use({ action: "drag", node: node(await qa.look(of, url, call), "Card"), by: { right: 40, down: 10 } }, "Moved by 40 and 10"), "met");
   assert.equal(await use({ action: "drag", text: "Card", by: { right: -20 } }, "Moved by -20 and 0"), "met");
+  // A day goes into a field that only has a picker for it, and the page hears of it.
+  await qa.act(of, url, { action: "type", node: node(await qa.look(of, url, call), "Day"), text: "2026-11-10" }, call);
+  await seen(/Due 2026-11-10/u, () => qa.look(of, url, call));
   for (const text of ["The dog", "It ends here"]) await assert.rejects(qa.act(of, url, { action: "drag", text }, call), { code: "plugin_builder.qa_browser_page", message: /is not on the screen/u }, text);
   // What is further down is on the page all along: a scroll is what brings it before the person, and takes it away again.
   assert.equal(await use({ action: "scroll" }, "It ends here"), "met");

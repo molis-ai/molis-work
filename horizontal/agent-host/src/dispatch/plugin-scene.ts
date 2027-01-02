@@ -115,6 +115,7 @@ function buildDispatchScene(state: PluginSceneState): DispatchScene {
     },
     words: (parent, handout) => partWords(state, parent, handout),
     ...(state.ports.decides ? { decides: true } : {}),
+    ...(state.ports.members ? { members: true } : {}),
     answer: async (part, run, answer, assertCurrent, from) => { await answerPart(state, part, run, { kind: "answer", ...answer }, assertCurrent, from); },
     latestRun: of => handouts.session(of.id)?.rounds.at(-1)?.run_id,
     authority: () => ports.authorize(),

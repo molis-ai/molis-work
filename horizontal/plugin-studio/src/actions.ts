@@ -419,7 +419,7 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: idString, language: idString }, required: ["build_uuid"] }, qaPageOutput),
   qaAct: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.act", "local_write", "Use the sandbox page",
     "Click a control, type into a field (replacing what it holds), press keys, scroll most of a screen (`to`) or drag with the mouse on the draft's sandbox page, then return the page as it is afterwards. Take node from the last look: every look and step gives new tokens. drag with `node` and `by` moves a control. With `text` it goes over that passage, as a person selects a sentence, or with `by` as well takes hold of it there and moves it. Only sandbox data changes.",
-    { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press", "scroll", "drag"] }, ...gesture, text: { type: "string", description: "What type writes, or the passage drag goes over or takes hold of." } }, required: ["build_uuid", "action"] },
+    { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press", "scroll", "drag"] }, ...gesture, text: { type: "string", description: "What type writes (a day as 2026-11-10, a time as 14:30), or the passage drag goes over or takes hold of." } }, required: ["build_uuid", "action"] },
     qaPageOutput),
   qaWatch: define<{ view_url: string | null }>(PERSON_ONLY, STUDIO_READ)("plugin_builder.qa.watch", "query", "Watch QA at work",
     "Give the address the person can watch QA's page of this draft at while QA uses it, or null while QA has none open. The picture is for the person alone: no model is given it and it is not kept.",

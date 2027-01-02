@@ -220,6 +220,8 @@ export interface DispatchScene {
   watch(parts: readonly string[], changed: (id: string) => void): () => void;
   /** `AgentDelegation.decides`, for every conversation of this scene. */
   readonly decides?: true;
+  /** `AgentDelegation.members`, for every conversation of this scene. */
+  readonly members?: true;
   /** The words a fact may be quoted from: the person's instruction it was handed out under, and what it was handed. */
   words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[] | Promise<readonly { readonly key: string; readonly text: string }[]>;
   /**

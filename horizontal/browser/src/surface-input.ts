@@ -110,6 +110,23 @@ async function drag(round: BrowserSurfaceRound, session: BrowserSurfaceSession, 
   await round.settle();
 }
 
+/** A day, a month, a week, a time or both, as a field that has a picker for it keeps it. */
+const PICKED = /^(?:\d{4}-(?:\d{2}(?:-\d{2}(?:T\d{2}:\d{2})?)?|W\d{2})|\d{2}:\d{2})$/u;
+/**
+ * Such a field takes no text: a person turns its parts one by one, in the order of their own language. It is given the value whole, and the page
+ * hears of it as of any other. Answers false for every other field, and where the value is not of its kind: nothing was done then.
+ */
+async function pick(session: BrowserSurfaceSession, focus: string, value: string, dispatched: () => void): Promise<boolean> {
+  const { object } = await session.send("DOM.resolveNode", { backendNodeId: Number(focus) }) as { object?: { objectId?: string } }, objectId = object?.objectId;
+  if (!objectId) return false;
+  const ask = async (body: string, before?: () => void) => (await session.send("Runtime.callFunctionOn", { objectId, functionDeclaration: `function(value) { ${body} }`, arguments: [{ value }], returnByValue: true }, before) as { result?: { value?: unknown } }).result?.value === true;
+  try {
+    const takes = `const field = this, type = field.localName === "input" ? field.type : ""; if (!["date", "datetime-local", "month", "week", "time"].includes(type)) return false; const trial = Object.assign(document.createElement("input"), { type }); trial.value = value; if (trial.value === "") return false;`;
+    if (!await ask(`${takes} return true;`)) return false;
+    return await ask(`${takes} Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value); for (const name of ["input", "change"]) field.dispatchEvent(new Event(name, { bubbles: true, composed: true })); return true;`, dispatched);
+  } finally { void session.cleanup("Runtime.releaseObject", { objectId }).catch(() => undefined); }
+}
+
 /** Waits in short steps so a cancelled or revoked round stops waiting at once. */
 async function wait(session: BrowserSurfaceSession, ms: number): Promise<void> {
   for (const until = Date.now() + ms; ;) {
@@ -142,14 +159,16 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         await round.settle(); return;
       case "key": return await key(round, session, action.keys, sent);
       case "text": {
-        await withSurfaceField(session, field => {
+        await withSurfaceField(session, async field => {
           if (field.sensitive) throw browserErrors.load_failed("Sensitive field has focus", { key: "workbench.browser.error.sensitive-field" });
           if (expected.approved_focus !== undefined && field.focus !== expected.approved_focus) throw browserErrors.load_failed("Approved input focus changed", { key: "workbench.prologue.error.focus-changed" });
-          return session.send("Input.insertText", { text: action.text }, () => {
+          const written = () => {
             round.mark(field.label
               ? readWorkbenchText("workbench.browser.step.type-field", undefined, textArgs({ origin, field: field.label, count: [...action.text].length }))
               : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: [...action.text].length })), null); round.page.typedInto(); sent();
-          });
+          };
+          if (field.focus !== undefined && PICKED.test(action.text) && await pick(session, field.focus, action.text, written)) return;
+          await session.send("Input.insertText", { text: action.text }, written);
         });
         round.assertCurrent(); return;
       }

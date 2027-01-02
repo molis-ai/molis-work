@@ -94,6 +94,23 @@ test("114-3 a lead that would stop before QA looked is told what is still wanted
   assert.match(said, /wait is blocked/u);
 });
 
+test("114-3 a part of the lead's goes to a member by its id or to nobody, and the lead is told so beside how a helper is sent", { timeout: 60_000 }, async t => {
+  const told: string[] = [], { name, input } = handTo("qa", "Verify");
+  const keep = (next: StudioTurn): StudioTurn => body => { told.push(JSON.stringify(body.messages.at(-1)!.content)); return next(body); };
+  const world = await studioWorld(t, {
+    lead: [() => openStep("check"), () => ({ name, input: { ...input, role: undefined } }), keep(() => ({ name, input: { ...input, role: "qa" } })), keep(() => ({ name, input })), () => "Handed out.", finish, finish],
+    qa: [() => "Not verified."],
+  });
+  const { build_uuid } = await world.draft("Counter");
+  await world.send(build_uuid, "Make a counter");
+  await world.until(() => world.calls.some(({ who }) => who === "qa"), 30_000);
+  assert.match(told[0]!, /role/u); assert.match(told[1]!, /exact ID from Available delegates/u);
+  assert.deepEqual((await world.parts(build_uuid)).length, 1, "only the one that named a member went out");
+  assert.deepEqual(world.others, [], "nobody else was sent");
+  const tool = world.calls[0]!.body.tools!.find(one => one.name === name)! as unknown as { description: string; input_schema: { required?: string[] } };
+  assert.match(tool.description, /To a member of your team[^]*To a helper/u);
+});
+
 test("114-3 what a member asks the lead is settled by the lead in its own words, also after it reported its step blocked; the person is not asked, and no answer passes for theirs", { timeout: 90_000 }, async t => {
   const asked = Promise.withResolvers<void>();
   t.after(() => asked.resolve());

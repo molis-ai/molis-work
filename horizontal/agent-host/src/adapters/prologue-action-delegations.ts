@@ -50,22 +50,22 @@ const FACT_FIELDS = { work_id: { type: "string" }, pending_id: { type: "string" 
 /** Tool registrations for the Host-governed companion tools (delegation, delivery report, and personal memory). */
 export function companionToolDefinitions(
   timeoutMs: number,
-  { itemized, permit: elsewhere, looks, chose, pass_on, decides }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks" | "chose" | "pass_on" | "decides"> = {},
+  { itemized, permit: elsewhere, looks, chose, pass_on, decides, members }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks" | "chose" | "pass_on" | "decides" | "members"> = {},
   helpers = false,
 ): RoundTool[] {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
-    registration: { name, description: (helpers && name === DELEGATION_TOOLS.start ? GATEWAY_GUIDES[name].withHelper : name === DELEGATION_TOOLS.follow && (pass_on || decides) ? GATEWAY_GUIDES[name][pass_on ? "passesOn" : "decides"] : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
+    registration: { name, description: (name === DELEGATION_TOOLS.start && (helpers || members) ? GATEWAY_GUIDES[name][members ? helpers ? "membersWithHelper" : "toMembers" : "withHelper"] : name === DELEGATION_TOOLS.follow && (pass_on || decides) ? GATEWAY_GUIDES[name][pass_on ? "passesOn" : "decides"] : GATEWAY_GUIDES[name].description).body, parameters, timeoutMs,
       ...(effectKind === "read" ? repeatableRead(false) : { effectKind }) },
   });
   return [
     tool(DELEGATION_TOOLS.start,
-      { type: "object", required: ["title", "brief", "acceptance", ...(looks || chose ? ["role"] : [])], properties: {
+      { type: "object", required: ["title", "brief", "acceptance", ...(looks || chose || members ? ["role"] : [])], properties: {
         title: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].title.body },
         brief: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].brief.body },
         acceptance: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].acceptance.body },
         materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].materials.body },
-        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start][looks ? "looks" : chose ? "chosen" : "role"].body }, ...(elsewhere && !chose ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
+        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start][looks ? "looks" : chose ? "chosen" : members ? "member" : "role"].body }, ...(elsewhere && !chose ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check,
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,

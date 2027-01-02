@@ -757,6 +757,8 @@ export interface AgentDelegation {
    * is kept as its answer, never as the person's. Absent, it may only quote. What a part asks of the person is theirs either way.
    */
   readonly decides?: true;
+  /** Whoever works here hands a part only to a member of its own team, by its role's id: one that names none is refused, never done by somebody who is no member. */
+  readonly members?: true;
   /**
    * `role`: one of the roles offered this round (its id); the part is then done as exactly that role, else as the scene's own.
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.

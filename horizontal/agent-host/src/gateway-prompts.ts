@@ -68,7 +68,11 @@ export const FIXED_SUGGEST = {
 } as const;
 
 /** The fields of an assignment, as they go together in one call (`DELEGATION_TOOLS.start`). */
-const ASSIGNMENT_FORM = `Give title, brief and acceptance. For a particular role, pass its id from the roles directory. With no role it is done as you would do it. Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.`;
+const ASSIGNED = "Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.";
+const ASSIGNMENT_FORM = `Give title, brief and acceptance. For a particular role, pass its id from the roles directory. With no role it is done as you would do it. ${ASSIGNED}`;
+/** Of a conversation that leads a team (`AgentDelegation.members`). */
+const MEMBER_FORM = `Give title, brief, acceptance and, as role, the member's id from the roles directory ("Available delegates"). ${ASSIGNED} Example: {"title": "Check the list", "brief": "Check each requirement on the latest build.", "acceptance": "Every requirement has a result.", "role": "<the member's id>"}`;
+const HELPER_FORM = `send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`;
 const HANDED_OUT = "Whoever does it sees only what you send, may use a helper of its own and hands nothing to a role. The Host enforces permissions and reviews. A result can list `writes`: the kinds of write that work sent and got no answer for; what they said stays there. With outcome `unknown` nobody knows whether it happened, and the person is asked: until they have said, do not do it again in any form, and nothing else is written or handed out either, by you or by what you handed out. Go on with what needs no write. `happened` means it was done: do not do it again. `not-happened` means it was not: do it only if it is still wanted.";
 
 /** Each main description and each parameter hint can be traced independently. A deferred tool
@@ -106,8 +110,16 @@ export const GATEWAY_GUIDES = {
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
-      `1. For a small piece of this turn's work, send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`,
+      `1. For a small piece of this turn's work, ${HELPER_FORM}`,
       `2. An assignment, for a part worth a conversation of its own that is no more of what a sub-task already did (that is follow-up-delegated-work): no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
+      HANDED_OUT,
+    ].join("\n")),
+    toMembers: internalPrompt("system:agent-host", "tool.delegate.to-members",
+      `Hand one part of the work to a member of your team, one that is no more of what a sub-task already did (that is follow-up-delegated-work). ${MEMBER_FORM} ${HANDED_OUT}`),
+    membersWithHelper: internalPrompt("system:agent-host", "tool.delegate.members-with-helper", [
+      "Hand out one part of the work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
+      `1. To a member of your team, whenever the part is a member's to do: no subagent. It is for a part that is no more of what a sub-task already did (that is follow-up-delegated-work). ${MEMBER_FORM}`,
+      `2. To a helper, only for a small piece of your own work in this turn: ${HELPER_FORM} A helper is no member. It has none of a member's tools, and what it says of a member's part counts for nothing.`,
       HANDED_OUT,
     ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
@@ -120,6 +132,9 @@ export const GATEWAY_GUIDES = {
       "Provide the text needed for this task. Long originals can be read by range."),
     role: internalPrompt("system:agent-host", "tool.delegate.role",
       "Optional: the id of one role from the roles directory (\"Available delegates\") when this part needs that role. That id goes here and never into subagent.character. The role works in a conversation of its own, with no tool you do not have. One whose row says it works in another plugin (`works`) works there instead, with that plugin's own tools and folders, and the person is asked before it goes there. Leave it out to have it done as you would."),
+    /** Of a conversation that leads a team (`AgentDelegation.members`). */
+    member: internalPrompt("system:agent-host", "tool.delegate.role-member",
+      "The id of the member who is to do this part, from the roles directory (\"Available delegates\"). It goes here and never into subagent. The member works in a conversation of its own, with its own tools and Skills."),
     /** Of a round whose role changes nothing (`AgentDelegation.looks`). */
     looks: internalPrompt("system:agent-host", "tool.delegate.role-looks",
       "The id of one role from the roles directory (\"Available delegates\") whose row is marked `read_only`. This conversation works as a role that changes nothing, so a part goes only to one of those: it is done in the plugin the row names (`works`), with that plugin's own tools and folders, and the person is asked before it goes there. When what is wanted needs a change, hand nothing out: say so, and that the person can turn the role off for this conversation."),

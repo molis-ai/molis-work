@@ -6,13 +6,13 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { JELLY_PLUGIN_ID as id, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("Jelly changes calendar mode and keeps a category colour after reopening the page", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { navigate, command, sessionId, projectId, origin } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
@@ -63,7 +63,7 @@ test("Jelly changes calendar mode and keeps a category colour after reopening th
 });
 
 test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back when it fails, and a phone gets the whole month", { timeout: 100_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"] });
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"] });
   assert.ok(browser);
   const { navigate, command, sessionId, projectId, origin } = browser;
   const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
@@ -169,7 +169,7 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
 });
 
 test("a month that got no answer says the service cannot be reached and is read again on the spot, never that something may have been done", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { navigate, command, sessionId, projectId, origin } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
@@ -202,7 +202,7 @@ test("a month that got no answer says the service cannot be reached and is read 
 });
 
 test("a fixed-time entry can start repeating on the current computer's clock", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser);
   const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
   const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
@@ -232,7 +232,7 @@ test("a fixed-time entry can start repeating on the current computer's clock", {
 });
 
 test("an existing calendar series previews remaining dates and reopens with the same dates after a split", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser);
   const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
   const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
@@ -274,7 +274,7 @@ test("an existing calendar series previews remaining dates and reopens with the 
 });
 
 test("125-5 what is said about one day of a repeating entry is seen while that day is open, not while the calendar is, for another day, or once it is closed in its tab", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
   const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));

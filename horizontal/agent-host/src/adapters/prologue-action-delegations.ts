@@ -145,7 +145,7 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
       const result = await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), ...(forCharacter ? { for_character: true } : {}), said: text(args.said, "said"),
         ...(kind ? { kind } : {}), ...(args.card_id !== undefined ? { card_id: text(args.card_id, "card_id") } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
         ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id }));
-      const applies = feedback(forCharacter ? "memoryCharacter" : "memoryHere");
+      const applies = feedback(forCharacter ? "memoryCharacter" : result.used_in === "everywhere" ? "memoryEverywhere" : "memoryHere");
       return JSON.stringify({ ...receipt(result), applies });
     }),
     // The directory is this tool's output. The words of what a card holds are the runtime's to bring, and to leave out again (`hand_over`).
@@ -195,8 +195,8 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
         signal.throwIfAborted();
         assertRoundMemories(tools, restIds);
       }
-      return JSON.stringify({ ...page, ...(page.next_cursor ? { items_in_all: items.length } : {}), items: page.items.map(({ version: _version, other_work: _otherWork, text, ...line }) =>
-        ({ ...line, ...(given.includes(line.memory_id) ? { words: "given after this result" } : above.includes(line.memory_id) ? { words: "given above" } : { text }) })) });
+      return JSON.stringify({ ...page, ...(page.next_cursor ? { items_in_all: items.length } : {}), items: page.items.map(({ version: _version, other_work, text, ...line }) =>
+        ({ ...line, ...(other_work ? { limited_to: "other work than this" } : {}), ...(given.includes(line.memory_id) ? { words: "given after this result" } : above.includes(line.memory_id) ? { words: "given above" } : { text }) })) });
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);

@@ -29,7 +29,7 @@ import { createMemoryPreferences, type MemoryPreferencesApi } from "./preference
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryRenames, type MemoryRenamesApi, type NamedThing } from "./renames.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
-import { createMemoryScopeCommands, viewedSpaces, type Located, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { createMemoryScopeCommands, skippedHere, viewedSpaces, type Located, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
@@ -122,7 +122,7 @@ export class MemoryService {
     this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.answersTo);
     this.nightly = createNightlyCalls(ports.ledger, now, ports.timeZone);
     this.patternBasis = createPatternBasis(ports.ledger, now);
-    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId, rests: actorId => this.patternBasis.rests(actorId), bindable: caller => this.bindableSpaces(caller) });
+    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId, rests: actorId => this.patternBasis.rests(actorId), keptOut: caller => skippedHere({ conversations: this.conversations }, caller), bindable: caller => this.bindableSpaces(caller) });
     const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,
       cardEverywhere: (actor_id, cardId) => cards.chosen({ actor_id, project_id: null, consumer: "ui", person: true }, cardId)?.everywhere === true });
@@ -230,7 +230,8 @@ export class MemoryService {
 
   /**
    * At night the platform's own model is the Assistant (`MemoryReader`): what the person closed to that, all of it or a card, it is not shown. What a
-   * plugin keeps for itself is no such thing: it is tidied like the rest, and stays that plugin's, also summed up.
+   * plugin keeps for itself is no such thing: it is tidied like the rest, and stays that plugin's, also summed up. Nor is it shown what the person has
+   * forgotten by then. A night asks several questions, so this is asked anew before each.
    */
   private givenAtNight(actorId: string): (one: Pick<Located, "entry" | "meta">) => boolean {
     const readers = new Map<string, ((one: Pick<Located, "entry" | "meta">) => boolean) | undefined>();
@@ -241,7 +242,8 @@ export class MemoryService {
       }
       return readers.get(space);
     };
-    return one => one.meta.spaces.some(space => readerIn(space)?.(one));
+    const forgotten = this.forgetting.readPhase();
+    return one => !forgotten.hidden("memory", one.entry.memory_id) && one.meta.spaces.some(space => readerIn(space)?.(one));
   }
 
   /** Where a memory is used, as the log last recorded it; none for one it does not know. */

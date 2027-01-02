@@ -6,7 +6,7 @@ import { assistantRoundsIn, type AssistantStore, type StoredWork, ASSISTANT_STOR
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
-import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE, memoryLine, memoryUsedIn, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
 import { type AssistantConversationRef, type MatterRound, typedIn, type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
@@ -363,9 +363,9 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
         // A suggestion means 允许记住 is on for this scope (the memory service refuses outright when it is off), so the model is told that too, rather than guessing a reason (D32-b).
         // BL-323: the card from this controlled write is the outcome; no second list read or unrelated card can replace it.
         if (result.outcome === "candidate") return { memory_id: "",
-          candidate_id: result.candidate!.candidate_id, note: "memoryCandidate" as const };
+          candidate_id: result.candidate!.candidate_id, note: "memoryCandidate" as const, used_in: memoryUsedIn(result.candidate!.spaces, projectId) };
         const memory = result.memory!;
-        const kept = { memory_id: memory.memory_id };
+        const kept = { memory_id: memory.memory_id, used_in: memoryUsedIn(memory.spaces, projectId) };
         if (result.outcome !== "duplicate") return kept;
         const note = { expired: "memoryExpired", disabled: "memoryDisabled", active: "memoryDuplicate" } as const;
         return { ...kept, note: note[memoryDuplicateState(memory, new Date())] };

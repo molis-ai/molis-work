@@ -811,7 +811,7 @@ interface AgentMemoryToolControl {
  */
 export interface AgentMemoryListing {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places?: import("./memory-cards.js").MemoryCardPlace[] };
-  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
+  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; /** The situation it is limited to, in a few words. */ when?: string; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
 }
 export interface AgentMemoryTools {
   /**
@@ -820,7 +820,7 @@ export interface AgentMemoryTools {
    */
   remember?(input: { text: string; said: string; /** Only for the Character carrying this work. */ for_character?: boolean; kind?: "preference" | "convention" | "fact" | "experience"; /** The card it goes on, from `list-memories`. */ card_id?: string; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
-    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
+    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string; /** Where it is used, or would be once they accept it: a card may have what is put on it used everywhere. */ used_in?: import("./memory.js").MemoryUsedIn }>;
   /** What is kept and in effect. A round's own look-up answers with everything but the words, which `hand_over` brings; a sub-task's answers with them. */
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string; asked_for?: boolean }): Promise<AgentMemoryListing>;
   /**

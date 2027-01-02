@@ -88,7 +88,7 @@ export function tidyPortion<One extends Located>(all: readonly One[], { settled,
   return { part, beside, with: [...goesOn ? done ?? [] : [], ...beside.map(mark)], last: beside.length === others.length };
 }
 
-async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
+async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean, given: () => (one: Located) => boolean): Promise<void> {
   const { ports } = run.step, { caller, options, at, report, failures, aside } = run;
   const mergedAway = new Map<string, Located>();
   const raised = (a: Located, b: Located, kind: MemoryPair["kind"]) => {
@@ -151,7 +151,7 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
     fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id) && (!active.includes(one) || progress.settled.has(mark(one)))).map(mark).sort().join("|"),
     ...(progress.part ? { part: progress.part, with: progress.with ?? [] } : {}) }, at);
   for (;;) {
-    const next = tidyPortion(active.filter(one => !mergedAway.has(one.entry.memory_id)), { ...progress, through });
+    const shown = given(), next = tidyPortion(active.filter(one => !mergedAway.has(one.entry.memory_id) && shown(one)), { ...progress, through });
     if (!next) break;
     const compared = new Set([...next.part, ...next.beside]), told = compared.size < 2 ? { duplicates: [], conflicts: [] } : await askTonight(run, "tidy", () => tidy(active.filter(one => compared.has(one)).map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
       .catch(error => { if (caller.signal?.aborted) throw error; return null; });
@@ -208,14 +208,14 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
       }
     });
   }
-  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces), given = (one: Located) => ports.givenAtNight(caller.actor_id)(one);
+  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces), given = () => ports.givenAtNight(caller.actor_id), first = given();
   // What sums up others says the same as they do, and is looked after below.
-  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta) && given(one)), allowed);
+  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta) && first(one)), allowed, given);
   if (!ask || !allowed()) return;
   // As it stands once the duplicates are merged. An earlier pattern's words go into no question, so it is there for what it rests on, also while that holds it back.
-  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place)), shown = (one: Located) => isPattern(one.entry.meta) || given(one);
+  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place)), open = given(), shown = (one: Located) => isPattern(one.entry.meta) || open(one);
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
-  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there.filter(shown), closed: now_there.filter(one => !shown(one)), ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
+  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there.filter(shown), closed: now_there.filter(one => !shown(one)), given, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed,
     keeps: () => spaces.every(space => ports.preferences.formAllowed(caller.actor_id, space) && ports.preferences.prefsIn(caller.actor_id, space).auto) },
     { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
   report.patterns += patterns; report.filed += filed; report.new_cards += cards;

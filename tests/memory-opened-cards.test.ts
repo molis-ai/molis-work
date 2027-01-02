@@ -154,6 +154,23 @@ test("116-5: one kept in another plugin's work is opened as any other on its car
   assert.ok((await manager().invoke(memoryActions.list, {})).items.every(one => one.last_used));
 });
 
+test("116-5: what one is limited to is told where it is opened, and it does not come by itself with a card that is always given; kept on a card used everywhere, it is said to be used everywhere", { timeout: 180_000 }, async t => {
+  const { f, sent, manager, round } = await scripted(t), WORKING = "system.assistant/conversation/working", CARD = CARDS[0]!, talk = assistantTalk(f);
+  const entry = (text: string, applies: object, card: string) => ({ text, kind: "preference" as const, source: "auto" as const, basis: "explicit" as const, applies, origin: "2026-11-20", expires_at: null, classification: { scenes: ["common"], lifecycle: "long-term" as const }, cards: [card] });
+  await manager().invoke(memoryActions.import, { spaces: ["*"], package: { format: "molis.memory", version: 1, exported_at: "2026-12-01T00:00:00.000Z", redactions: [], categories: [],
+    entries: [entry("把风险放在最前面", { task: "写项目周报时" }, CARD), entry("数字都带上单位", { task: "写报价单时" }, WORKING), entry("先给结论", {}, WORKING)] } });
+  await round(talk, [open(CARD)], "给住户写个通知");
+  assert.deepEqual(words(sent[0]!), ["先给结论"], "one for quotations alone is not given to every round");
+  assert.match(answers(sent.at(-1)!), /\\?"when\\?":\\?"写项目周报时\\?"/);
+  await f.web.post("/api/memory/cards", { action: "edit", id: CARD, everywhere: true });
+  const SAID = "记住：给住户的通知最后都写前台电话 8080", remember = (card_id: string, text: string) => ({ name: "remember", input: { text, said: text, kind: "preference", card_id } });
+  await round(talk, [remember(CARD, SAID)], SAID);
+  assert.match(answers(sent.at(-1)!), /Everywhere: in every project and the personal space/);
+  const HERE = "记住：周五的例会改到三点";
+  await round(talk, [remember(CARDS[1]!, HERE)], HERE);
+  assert.match(answers(sent.at(-1)!), /Only in this space/);
+});
+
 test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {
   // Small, with room beside what every round opens with for some of the card and not for all of it.
   const { f, sent, keep, round } = await scripted(t, 40_960);

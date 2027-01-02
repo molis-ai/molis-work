@@ -27,8 +27,8 @@ interface Held {
   end?: string;
   /** What each pull brought since, one after the other, by where it began; the last one led to `end`. */
   links: readonly { readonly from: string; readonly receipt: Pulled; readonly at: number }[];
-  /** How far each of them was told, and when. */
-  readonly takers: Map<string, { readonly mark: string; readonly at: number }>;
+  /** How far each of them was told, and when. `more`: in the middle of what it reads. */
+  readonly takers: Map<string, { readonly mark: string; readonly at: number; readonly more?: true }>;
   asked?: { readonly by: string; readonly at: number; readonly receipt: Pulled };
   /** The service said when it may be asked again, and nobody asks before. */
   limited?: { readonly until: number; readonly receipt: ConnectorPullReceipt };
@@ -77,7 +77,7 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
     return receipt;
   };
   const tellsTo = (here: Held, receipt: ConnectorPullReceipt): ConnectorPullReceipt => {
-    if (pulled(receipt)) { here.takers.set(by, { mark: mark(receipt.result.cursor_after), at: Date.now() }); prune(here, Date.now()); }
+    if (pulled(receipt)) { here.takers.set(by, { mark: mark(receipt.result.cursor_after), at: Date.now(), ...(receipt.result.more ? { more: true } : {}) }); prune(here, Date.now()); }
     return receipt;
   };
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => queue.run(`${home}\0${name}`, work);
@@ -111,6 +111,10 @@ export function takeMessages({ home, connection_id, integration_id, settings, ma
     };
     const { end, asked } = here, lately = asked && !asked.receipt.result.more && now - asked.at < FRESH_MS ? asked : undefined;
     if (end !== undefined && from !== end && !here.links.some(link => link.from === from)) {
+      // It is in the middle of what it reads for itself, or may be: with a service that begins with the latest, what the others have got since is in none of what is left. It goes to where they are
+      // once it has read a whole from its own place.
+      const before = here.takers.get(by);
+      if (before?.mark !== from || before.more) return told(await ask(cursor));
       // Nobody can tell which of two places is the later one: it is told what came since its own, and goes on from where the others are. They are asked for first, so that
       // what comes between the two requests is told twice rather than not at all.
       const ahead = lately ? lately.receipt : await go(end, JSON.parse(end));

@@ -105,8 +105,8 @@ const draftShown = ({ written_at, changed, body: { title, text, missing, next_st
 /** The round reads the message and corrects itself by it: the hand-in is a tool of the Host's own, whose words go on to the model. */
 const refused = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 
-/** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. */
-export async function lookAtThing(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal, /** Whose kind it is, where that is known: another plugin may have one of that name. */ owner?: string): Promise<ActionSubjectContext | "gone" | "no-text" | undefined> {
+/** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. `why`: what an outside service refuses it with is thrown. */
+export async function lookAtThing(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal, /** Whose kind it is, where that is known: another plugin may have one of that name. */ owner?: string, why?: true): Promise<ActionSubjectContext | "gone" | "no-text" | undefined> {
   const readers = findSubjectReaders(views, subject.kind, owner === undefined ? undefined : { plugin_id: owner }).filter(view => view.availability.available);
   if (readers.length !== 1) return undefined;
   try {
@@ -114,6 +114,7 @@ export async function lookAtThing(reads: LookReads, views: readonly ActionView[]
     return belongsElsewhere(project, context) ? undefined : context;
   } catch (error) {
     signal?.throwIfAborted();
+    if (why && error instanceof ActionError && error.kind !== "not_found" && error.code.startsWith("service.")) throw error;
     return !(error instanceof ActionError) ? undefined : error.kind === "not_found" ? "gone" : error.code === "actions.subject_incompatible" ? "no-text" : undefined;
   }
 }

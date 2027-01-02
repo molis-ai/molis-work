@@ -68,9 +68,10 @@ export interface ChangeWait {
   readonly states?: readonly string[];
   /**
    * Nobody reports its changes, so the platform looks at it while it is waited for (`lookAfter`): how it stood as the wait began, or as it was last told to have changed
-   * where what is in it is waited for. No version: that it changed since the wait began to count is known already. `untold`: where it stood could not be told then.
+   * where what is in it is waited for. No version: that it changed since the wait began to count is known already. `untold`: where it stood could not be told then. `own`: that version is what
+   * the conversation wrote itself, which is no news to it, whoever else tells of it; but what somebody else made of it before is, as long as it is not handed over yet (`told`).
    */
-  readonly stood?: { readonly absent?: true; readonly revision?: string; readonly untold?: true };
+  readonly stood?: { readonly absent?: true; readonly revision?: string; readonly untold?: true; readonly own?: true; readonly told?: true };
   /** It is of an outside service: what the platform asks that for it (S-97), and how far it has heard. */
   readonly from?: HearsFrom;
   /** From when what was told of that counts as told: since the wait began, or since something told of it was let go of as it did not last. */
@@ -222,8 +223,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   const { store: { changeWaits: records }, store, due, now, things } = ports, thingOf = (kind: string | undefined) => things.find(one => one.kind === kind);
   const queue = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController(), hearing = new Map<string, AbortController>();
   const serviceKinds = () => ports.services?.kinds() ?? [], serviceKind = ({ plugin_uuid, kind }: { readonly plugin_uuid: string; readonly kind?: string }) => serviceKinds().find(one => one.plugin_uuid === plugin_uuid && one.kind === kind);
-  /** What is read with one account of an outside service is read one after the other: some take few requests at once, and refuse the rest. */
-  const asking_with = createKeyedQueue(), inTurn = <T>(subject: Subject, read: () => Promise<T>): Promise<T> => { const account = serviceKind(subject) && parseServiceSubjectId(subject.id)?.account; return account ? asking_with.run(account, read) : read(); };
+  /** What is read with one account of an outside service is read one after the other: some take few requests at once, and refuse the rest. `queued`: that may be a while later. */
+  const asking_with = createKeyedQueue(), inTurn = <T>(subject: Subject, read: (queued: boolean) => Promise<T>): Promise<T> => { const account = serviceKind(subject) && parseServiceSubjectId(subject.id)?.account; return account ? asking_with.run(account, () => read(true)) : read(false); };
   const failures = repeatingFailure("assistant", "change_wait_not_looked_at");
   const later = (ms: number) => new Date(now().getTime() + ms).toISOString();
   const workOf = (workId: string) => whenThere(() => store.get(ports.actorId, workId));
@@ -434,7 +435,11 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         if (!batch.length) continue;
         const { reads, views, unreadable, readsOf } = await access(work), things: Thing[] = [], gone: ObjectChange[] = [], nobodys: ObjectChange[] = [];
         for (const [index, { change, context }] of (await Promise.all(batch.map(async change => ({ change, context: change.what === "gone" || ports.keptFromAi(work, change.subject) ? "gone" as const
-          : reads && await inTurn(change.subject, async () => left().some(wait => wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await thingNow(reads, views, partition, change.subject)) })))).entries()) {
+          : reads && await inTurn(change.subject, async queued => {
+            // Given up meanwhile: no more is asked of the service for it (C-09).
+            const still = queued ? (await ports.standing(work)).waiting : undefined;
+            return left().some(wait => (!still || still.has(wait.change_id)) && wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await thingNow(reads, views, partition, change.subject);
+          }) })))).entries()) {
           if (context === "refused") withheld.push(change);
           else if (context === "gone" && change.what !== "gone" && await hides(work, change.subject)) hidden.push(change);
           else if (context === "gone") gone.push(change);
@@ -520,8 +525,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     // The register does not reach back to the version that was read: the object is looked at as it stands now.
     const unknown: ObjectChange[] = change?.missing && !change.changes?.length && isOne(wait.to) ? [{ subject: wait.to, what: "changed", at: now().toISOString() }] : [];
     // What is told of only while somebody waits for it is nothing that came for who waits for anything in the project; nor what came with another account.
-    const changes = [...change?.changes ?? [], ...unknown].filter(({ subject }) => isOne(wait.to) || (wait.from ? parseServiceSubjectId(subject.id)?.account === wait.from.connection_id : !thingOf(subject.kind) && !serviceKind(subject)));
-    if (changes.length) records.change(wait.change_id, row => ({ ...row, pending: merged(row.pending, changes) }));
+    const changes = [...change?.changes ?? [], ...unknown].filter(({ subject, revision }) => isOne(wait.to) ? !(wait.stood?.own && !wait.stood.told && revision !== undefined && revision === wait.stood.revision) : (wait.from ? parseServiceSubjectId(subject.id)?.account === wait.from.connection_id : !thingOf(subject.kind) && !serviceKind(subject)));
+    if (changes.length || change && wait.stood?.told) records.change(wait.change_id, ({ stood, ...row }) => { const { told: _told, ...now_stood } = stood ?? {}; return { ...row, ...(stood ? { stood: change ? now_stood : stood } : {}), pending: merged(row.pending, changes) }; });
     soon(wait.work_id);
   };
 
@@ -573,7 +578,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         const tells = stands.absent ? !wait.yet_to_come : wait.states || !await itsOwn(work, wait.created_at, stands);
         if (tells) due.report(workPartition(work), { subject: stands.subject, since: wait.told_since ?? wait.created_at,
           ...(stands.absent ? { gone: true } : { ...(wait.stood!.absent ? { made: true } : {}), ...(stands.state === undefined ? {} : { state: stands.state }), ...(stands.revision === undefined ? {} : { revision: stands.revision }) }) });
-        if (!wait.states) records.change(change_id, row => ({ ...row, stood: now_stood, ...(tells ? {} : { told_since: now().toISOString() }) }));
+        if (!wait.states) records.change(change_id, row => ({ ...row, stood: { ...now_stood, ...(tells ? { told: true } : { own: true, ...(row.stood?.told ? { told: true } : {}) }) }, ...(tells ? {} : { told_since: now().toISOString() }) }));
       } catch (error) {
         if (stopped.signal.aborted) return;
         // It stands as it did, as far as anybody knows: the next look tells.

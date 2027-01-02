@@ -20,48 +20,65 @@ export function placeOf(kind: keyof typeof NAMES, name: string): { channel: stri
 const SPOKEN = new Set(["", "bot_message", "file_share", "me_message", "thread_broadcast"]);
 export const isSaid = (row: { readonly subtype?: unknown }): boolean => SPOKEN.has(text(row.subtype));
 const API = "https://slack.com/api/", PAGE = "100", PAGES_MOST = 5;
-/** None there, or none that the account is shown: a bot has to be in the channel. */
-const NOT_THERE = new Set(["channel_not_found", "thread_not_found", "not_in_channel"]);
 
-/** Who the account is there: what it wrote is no news to it. */
-const own = async (ctx: CatalogAuthContext, http: CatalogHttp): Promise<string> => text(asRecord((await http.json(get(`${API}auth.test`, bearer(ctx)))).json)?.user_id);
+/** Who the account is there: what it wrote is no news to it. That is the bot where a bot signed in, and nobody says whose bot it is. */
+const ownerOf = async (ctx: CatalogAuthContext, http: CatalogHttp): Promise<string> => text(asRecord((await http.json(get(`${API}auth.test`, bearer(ctx)))).json)?.user_id);
 const later = (one: string, than: string): boolean => Number(one) > Number(than);
-const stampOf = (iso: string): string => (Date.parse(iso) / 1_000).toFixed(6);
+const stampOf = (at: number): string => (at / 1_000).toFixed(6);
 
-interface Cursor { /** The account there. */ readonly me: string; /** The latest it was told of. */ readonly ts: string }
-const readCursor = (value: unknown): Cursor | undefined => isRecord(value) && typeof value.me === "string" && typeof value.ts === "string" ? value as unknown as Cursor : undefined;
+interface Cursor { /** Whose messages are no news. */ readonly own: string; /** The latest that was there, or when Slack was last asked. */ readonly ts: string }
+const readCursor = (value: unknown): Cursor | undefined => isRecord(value) && typeof value.own === "string" && typeof value.ts === "string" ? value as unknown as Cursor : undefined;
 
-/** What was said in that conversation or thread after then: of a thread the earliest of it first, page by page. Nothing where there is none, or the account is not shown it. */
-async function saidIn(ctx: CatalogAuthContext, http: CatalogHttp, kind: typeof SLACK_CHANNEL | typeof SLACK_THREAD, { channel, ts }: { channel: string; ts: string }, oldest: string): Promise<{ rows: Row[]; more: boolean } | undefined> {
-  const url = `${API}${kind === SLACK_THREAD ? "conversations.replies" : "conversations.history"}?${new URLSearchParams({ channel, ...(kind === SLACK_THREAD ? { ts } : {}), oldest, limit: PAGE })}`;
-  try { const json = asRecord((await http.json(get(url, bearer(ctx)))).json); return { rows: asList(json?.messages).filter(isRecord), more: kind === SLACK_THREAD && json?.has_more === true }; }
-  catch (error) { if (error instanceof CatalogLiveError && NOT_THERE.has(error.code ?? "")) return undefined; throw error; }
+/**
+ * What was said in that conversation or thread after then. Slack begins with the latest of a channel, which is read on until somebody else is found to have said something, and with the earliest
+ * of a thread, which is gone on with the next time. Nothing where there is no such thing.
+ */
+async function saidIn(ctx: CatalogAuthContext, http: CatalogHttp, kind: typeof SLACK_CHANNEL | typeof SLACK_THREAD, { channel, ts }: { channel: string; ts: string }, oldest: string, news: (row: Row) => boolean, known: boolean): Promise<{ rows: Row[]; more: boolean } | undefined> {
+  const thread = kind === SLACK_THREAD, rows: Row[] = [];
+  for (let position = "", page = 0; page < PAGES_MOST; page += 1) {
+    const url = `${API}${thread ? "conversations.replies" : "conversations.history"}?${new URLSearchParams({ channel, ...(thread ? { ts } : {}), oldest, limit: PAGE, ...(position ? { cursor: position } : {}) })}`;
+    let json: Row | null;
+    try { json = asRecord((await http.json(get(url, bearer(ctx)))).json); }
+    catch (error) {
+      const code = error instanceof CatalogLiveError ? error.code : undefined;
+      if (code === "thread_not_found" || code === "channel_not_found" && !known) return undefined;
+      // A bot has to be in the channel. Slack also says of one the account is not shown any more that there is none: that is for the person to see to.
+      if (code === "not_in_channel" || code === "channel_not_found") throw new CatalogLiveError("needs_auth", undefined, "The account is not shown this conversation", undefined, undefined, code);
+      throw error;
+    }
+    rows.push(...asList(json?.messages).filter(isRecord));
+    position = json?.has_more === true ? nestedText(json, ["response_metadata", "next_cursor"]) : "";
+    if (!position || thread || rows.some(news)) return { rows, more: thread && !!position };
+  }
+  return { rows, more: false };
 }
 
 export const slackThings: CatalogThings = {
   messages: [{ kind: SLACK_CHANNEL, target: true }, { kind: SLACK_THREAD, target: true }, { kind: SLACK_MESSAGE, settings: { kind: SLACK_MESSAGE } }],
   async read(ctx, http, { cursor, since, settings, now }) {
-    const before = readCursor(cursor), me = before?.me ?? await own(ctx, http), from = before?.ts ?? stampOf(since);
-    if (settings.kind === SLACK_MESSAGE) return { items: await toThePerson(ctx, http, me, since), cursor: { me, ts: from } satisfies Cursor };
+    const before = readCursor(cursor), own = before?.own ?? await ownerOf(ctx, http), from = before?.ts ?? stampOf(Date.parse(since));
+    // It stands elsewhere each time: who takes along is told what came between two places.
+    if (settings.kind === SLACK_MESSAGE) return { items: await toThePerson(ctx, http, own, since), cursor: { own, ts: stampOf(now.getTime()) } satisfies Cursor };
     const kind = settings.kind === SLACK_THREAD ? SLACK_THREAD : SLACK_CHANNEL, name = String(settings.target ?? ""), place = placeOf(kind, name);
     // No such name leads anywhere: Slack is not asked.
     if (!place) throw new CatalogLiveError("configuration");
-    const said = await saidIn(ctx, http, kind, place, from);
-    if (!said) return { items: [item({ externalId: `slack-${name}`, title: name, occurredAt: now.toISOString(), message: { kind, id: name, what: "gone", revision: "gone" } })], cursor: { me, ts: from } satisfies Cursor };
     // A thread comes with the message it began with, whenever that was.
-    const { rows, more } = said, news = rows.filter(row => later(text(row.ts), from) && isSaid(row) && text(row.user) !== me && text(row.ts) !== place.ts).map(row => text(row.ts)), latest = news.sort((a, b) => Number(a) - Number(b)).at(-1);
+    const isNews = (row: Row) => later(text(row.ts), from) && isSaid(row) && text(row.user) !== own && text(row.ts) !== place.ts;
+    const said = await saidIn(ctx, http, kind, place, from, isNews, !!before);
+    if (!said) return { items: [item({ externalId: `slack-${name}`, title: name, occurredAt: now.toISOString(), message: { kind, id: name, what: "gone", revision: "gone" } })], cursor: { own, ts: from } satisfies Cursor };
+    const latest = said.rows.filter(isNews).map(row => text(row.ts)).sort((a, b) => Number(a) - Number(b)).at(-1);
     return { items: latest === undefined ? [] : [item({ externalId: `slack-${name}`, title: name, occurredAt: unixTime(latest, 1_000) ?? now.toISOString(), message: { kind, id: name, revision: latest } })],
-      cursor: { me, ts: [from, ...rows.map(row => text(row.ts))].reduce((one, other) => later(other, one) ? other : one) } satisfies Cursor, more };
+      cursor: { own, ts: [from, ...said.rows.map(row => text(row.ts))].reduce((one, other) => later(other, one) ? other : one) } satisfies Cursor, more: said.more };
   },
 };
 
 /** Direct messages to the person, and messages that mention them, as Slack's search finds them: newest first, back to then. It may find one a little later than it was written. */
-async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, me: string, since: string): Promise<ReturnType<typeof item>[]> {
+async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, own: string, since: string): Promise<ReturnType<typeof item>[]> {
   const found = new Map<string, Row>(), back_to = Date.parse(since) / 1_000;
-  for (const query of ["to:me", `<@${me}>`]) for (let page = 1; page <= PAGES_MOST; page += 1) {
+  for (const query of ["to:me", `<@${own}>`]) for (let page = 1; page <= PAGES_MOST; page += 1) {
     const { json } = await http.json(get(`${API}search.messages?${new URLSearchParams({ query, sort: "timestamp", sort_dir: "desc", count: PAGE, page: String(page) })}`, bearer(ctx)));
     const messages = asRecord(asRecord(json)?.messages), rows = asList(messages?.matches).filter(isRecord);
-    for (const row of rows) { const channel = nestedText(asRecord(row.channel), ["id"]); if (channel && text(row.ts) && text(row.user) !== me) found.set(`${channel}/${text(row.ts)}`, row); }
+    for (const row of rows) { const channel = nestedText(asRecord(row.channel), ["id"]); if (channel && text(row.ts) && text(row.user) !== own) found.set(`${channel}/${text(row.ts)}`, row); }
     if (!rows.length || rows.some(row => Number(text(row.ts)) < back_to) || page >= Number(nestedText(messages, ["paging", "pages"]) || 1)) break;
   }
   return [...found].map(([id, row]) => item({ externalId: `slack-${id}`, title: id, url: text(row.permalink) || undefined, occurredAt: unixTime(row.ts, 1_000), message: { kind: SLACK_MESSAGE, id, revision: text(row.ts), what: "made", listed: true } }));

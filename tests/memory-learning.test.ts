@@ -88,6 +88,31 @@ test("background, a lesson and a guess are kept the same way, the guess marked a
   assert.deepEqual((await service.candidates(person)).map(one => [one.text, one.hold_reason]), [[riskFirst.text, "Auto-remember is turned off, so please review first"]]);
 });
 
+test("what an AI only suggested of the person's words goes once a memory says it, also one put right by them; what the memory leaves out, and what was suggested of its own, goes on waiting", { timeout: 60_000 }, async t => {
+  const { service, learn } = await memoryHome(t), kind = "convention" as const;
+  // Each: what the person said, what the AI handed over, what is learned from it, and the memory that puts right.
+  const ROUNDS: { said: string; handed: string; learned?: string; replaces?: string; waits?: true }[] = [
+    { said: "看看记着什么", handed: "清掉 dist 再编一次能解决找不到模块", waits: true },
+    { said: "以后这个项目装依赖统一用 pnpm", handed: "这个项目装依赖统一用 pnpm", learned: "这个项目装依赖统一用 pnpm。" },
+    { said: "提交说明用中文写，以后都这样", handed: "提交说明用中文写。", learned: "提交说明都用中文写。" },
+    { said: "以后接口统一返回 JSON，日志里不写手机号", handed: "日志里不写手机号", learned: "接口统一返回 JSON。", waits: true },
+    { said: "看看有什么要注意的", handed: "提交前跑测试", waits: true },
+    { said: "只改文档时，提交前不用跑测试", handed: "只改文档时不跑测试", learned: "只改文档时，提交前不用跑测试。", waits: true },
+    { said: "以后截图都用浅色，发布说明要写日期", handed: "以后截图都用浅色，发布说明要写日期", learned: "截图都用浅色。", waits: true },
+    { said: "这个项目装依赖改成用 yarn", handed: "装依赖改成用 yarn", learned: "这个项目装依赖改成用 yarn，不再用 pnpm。", replaces: "这个项目装依赖统一用 pnpm。" },
+  ];
+  const stands: string[] = [], waits: string[] = [];
+  for (const [index, one] of ROUNDS.entries()) {
+    const caller = inWork(`handed-${index}`, one.said);
+    await service.propose(caller, { text: one.handed, kind, basis: "inferred", why: "它觉得值得记", from: "work" });
+    await learn(caller, { said: [one.said], proposals: one.learned ? [{ text: one.learned, kind, basis: "explicit", quote: one.said, ...(one.replaces ? { supersedes: "it", replaces_text: one.replaces } : {}) }] : [] });
+    if (one.replaces) stands.splice(stands.indexOf(one.replaces), 1);
+    if (one.learned) stands.push(one.learned);
+    if (one.waits) waits.push(one.handed);
+    assert.deepEqual([(await service.list(person)).items.map(item => item.text).sort(), (await service.candidates(person)).map(item => item.text).sort()], [[...stands].sort(), [...waits].sort()], `after 「${one.said}」`);
+  }
+});
+
 test("words the person never said, an instruction to an AI, or 'don't remember' — none takes effect by itself", { timeout: 60_000 }, async t => {
   const { service, sources, learn } = await memoryHome(t);
   const invented = await learn(inWork("work-1", "周报"), { said: ["以后周报用表格吧"], proposals: [{ ...riskFirst, quote: "风险放最前面" }] });
@@ -161,7 +186,7 @@ test("an automatic save that stopped after its note was written keeps its condit
   assert.deepEqual(await service.candidates(person, { spaces: ["project-q4"] }), []);
 });
 
-test("the drawing-out sends one registered instruction and the person's originals; malformed output writes nothing", { timeout: 60_000 }, async t => {
+test("the drawing-out sends one registered instruction and the person's originals; an answer without a shape writes nothing and is no answer, while a blank one says there is nothing", { timeout: 60_000 }, async t => {
   const { service, sources, setGeneration } = await memoryHome(t);
   const sent: Array<{ prompt: string; options?: Parameters<HostTextGeneration>[1] }> = [];
   const reply = (structured: unknown): HostTextGeneration => async (prompt, options) => {
@@ -178,7 +203,12 @@ test("the drawing-out sends one registered instruction and the person's original
   assert.equal(sent[0]!.options?.structured?.name, "memory_formation");
   setGeneration(reply(undefined));
   const bad = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["以后都用要点列表"], sources: [sources.add("bad-original", "以后都用要点列表")] });
-  assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "completed"); assert.deepEqual(bad.learned, []);
+  assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "failed", "so that it is asked again"); assert.deepEqual(bad.learned, []);
+  for (const none of [{ drafts: [] }, { drafts: [{}] }, { drafts: [null] }, { drafts: [{ text: "", slot_id: null }] }]) {
+    setGeneration(reply(none));
+    const blank = await learnFromWork(service, { caller: inWork("work-2", "x"), said: ["这次的表格用浅色就好"], sources: [sources.add(`blank-${JSON.stringify(none)}`, "这次的表格用浅色就好")] });
+    assert.deepEqual([blank.formation?.outcome, blank.learned], ["completed", []], JSON.stringify(none));
+  }
   assert.equal((await service.list(person)).items.length, 1);
   const before = sent.length;
   // A round in which the person said nothing asks no model; what they did say is the model's to judge.

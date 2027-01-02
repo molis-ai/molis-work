@@ -27,19 +27,22 @@ export function wordsOf(row: unknown): string {
   try { content = JSON.parse(raw); } catch { return raw; }
   const put = (words: unknown) => typeof words === "string" ? words.replace(/@_user_\d+/gu, key => names.get(key) ?? key) : "";
   if (type === "text") return put(asRecord(content)?.text);
-  if (type === "post") {
-    const rows = asList(asRecord(content)?.content).map(line => asList(line).filter(isRecord).map(part => part.tag === "at" ? names.get(text(part.user_id)) ?? `@${text(part.user_name) || "somebody"}` : part.tag === "img" ? "[image]" : put(part.text)).join(""));
-    return [put(asRecord(content)?.title), ...rows].filter(Boolean).join("\n");
+  // A card is listed the way a rich text is.
+  const body = asRecord(content)?.content ?? asRecord(content)?.elements;
+  if (Array.isArray(body)) {
+    const rows = body.map(line => asList(line).filter(isRecord).map(part => part.tag === "at" ? names.get(text(part.user_id)) ?? `@${text(part.user_name) || "somebody"}` : part.tag === "img" ? "[image]" : put(part.text)).join(""));
+    const words = [put(asRecord(content)?.title), ...rows].filter(Boolean).join("\n");
+    if (words) return words;
   }
   const name = inLine(text(asRecord(content)?.file_name));
   return `[${inLine(type) || "message"}${name ? `: ${name}` : ""}]`;
 }
 
-const LATE_MS = 60 * 60_000, DEEPEST = 5;
+const LATE_MS = 60 * 60_000, DEEPEST = 5, PAGES_MOST = 5;
 const SEARCH = (service: Service) => `${originOf(service)}/open-apis/im/v1/messages/search`;
 const time_range = closed({ start_time: { type: "string" }, end_time: { type: "string" } });
-/** None there, or none that the account is shown: an app has to be in the group. */
-const NOT_THERE = new Set(["230001", "230002", "230073", "231203"]), NOT_LET = new Set(["230027", "99991672", "99991679"]);
+/** There is such a group and the account is not shown it, such as an app that is not in it; or the account was not let read messages. */
+const NOT_SHOWN = new Set(["230002", "230027", "230073", "231203", "99991672", "99991679"]), NO_SUCH = "230001";
 
 interface Cursor { /** Who signed in; empty for an app. */ readonly me: string; /** The latest it was told of, or when it was last asked. */ readonly at: number }
 const readCursor = (value: unknown): Cursor | undefined => isRecord(value) && typeof value.me === "string" && typeof value.at === "number" ? value as unknown as Cursor : undefined;
@@ -73,14 +76,23 @@ export function chatThings(service: Service): CatalogThings {
       // No such name leads anywhere: nobody is asked.
       if (!isChatId(name)) throw new CatalogLiveError("configuration");
       const told = (at: number, message: object) => item({ externalId: `${service}-${name}`, title: name, occurredAt: new Date(at).toISOString(), message: { kind: chat, id: name, ...message } });
-      let rows: Row[];
-      try { rows = asList(asRecord(asRecord((await http.json(get(`${api}im/v1/messages?${new URLSearchParams({ container_id_type: "chat", container_id: name, start_time: String(Math.floor(from / 1_000)), sort_type: "ByCreateTimeDesc", page_size: "50" })}`, bearer(ctx)))).json)?.data)?.items).filter(isRecord); }
-      catch (error) {
-        if (error instanceof CatalogLiveError && NOT_LET.has(error.code ?? "")) throw new CatalogLiveError("needs_auth", error.status, "The account lacks a permission", undefined, undefined, error.code);
-        if (!(error instanceof CatalogLiveError) || !NOT_THERE.has(error.code ?? "")) throw error;
-        return { cursor: { me, at: from } satisfies Cursor, items: [told(now.getTime(), { what: "gone", revision: "gone" })] };
+      const isNews = (row: Row) => madeAt(row) > from && isFromOthers(row, me), rows: Row[] = [];
+      // The latest comes first: read on until somebody else is found to have said something.
+      for (let position = "", page = 0; page < PAGES_MOST && !rows.some(isNews); page += 1) {
+        const query = new URLSearchParams({ container_id_type: "chat", container_id: name, start_time: String(Math.floor(from / 1_000)), sort_type: "ByCreateTimeDesc", page_size: "50", ...(position ? { page_token: position } : {}) });
+        try {
+          const data = asRecord(asRecord((await http.json(get(`${api}im/v1/messages?${query}`, bearer(ctx)))).json)?.data);
+          rows.push(...asList(data?.items).filter(isRecord));
+          position = data?.has_more === true ? text(data.page_token) : "";
+        } catch (error) {
+          const code = error instanceof CatalogLiveError ? error.code ?? "" : "";
+          if (code === NO_SUCH && !before) return { cursor: { me, at: from } satisfies Cursor, items: [told(now.getTime(), { what: "gone", revision: "gone" })] };
+          if (code === NO_SUCH || NOT_SHOWN.has(code)) throw new CatalogLiveError("needs_auth", undefined, "The account is not shown this group", undefined, undefined, code);
+          throw error;
+        }
+        if (!position) break;
       }
-      const news = rows.filter(row => madeAt(row) > from && isFromOthers(row, me)).sort((a, b) => madeAt(b) - madeAt(a))[0];
+      const news = rows.filter(isNews).sort((a, b) => madeAt(b) - madeAt(a))[0];
       return { cursor: { me, at: Math.max(from, ...rows.map(madeAt)) } satisfies Cursor, items: news ? [told(madeAt(news), { revision: text(news.message_id) })] : [] };
     },
   };

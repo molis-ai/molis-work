@@ -32,8 +32,13 @@ for (const service of ["feishu", "lark"] as const) test(`S-97 120-4 a ${service}
   world.messages.push(said(4, "ou_wang", "4800 元"), said(5, "cli_bot", "构建失败"));
   assert.deepEqual([await as_app(), await as_person()], [[[`${service}_chat`, "changed", id(4)]], [[`${service}_chat`, "changed", id(5)]]]);
   assert.deepEqual([await as_app(), await as_person()], [[], []]);
+  // Somebody said something, and then a hundred came in.
+  world.messages.push(said(6, "ou_wang", "含税"), ...Array.from({ length: 120 }, (_, n) => ({ ...said(7 + n, "ou_li", ""), type: "system", content: {} })));
+  assert.deepEqual([await as_app(), await as_app()], [[[`${service}_chat`, "changed", id(6)]], []]);
+  // Taken out of the group is not that it was deleted: that is for the person to see to.
   world.shut.add(GROUP);
-  assert.deepEqual(await as_app(), [[`${service}_chat`, "gone", "gone"]]);
+  await assert.rejects(as_app(), { code: "ERR_ASSERTION", message: /"failure":"needs_auth"/u });
+  assert.deepEqual(await (await waiting(app, "oc_nobody001"))(), [[`${service}_chat`, "gone", "gone"]]);
   const before = world.asked.length;
   await assert.rejects((await waiting(app, "../messages"))(), { code: "ERR_ASSERTION", message: /"failure":"configuration"/u });
   assert.equal(world.asked.slice(before).includes("im/v1/messages"), false, "no such name leads anywhere");
@@ -59,14 +64,15 @@ test("S-97 120-4 a group and a message read as who wrote what, with names for wh
   const app = withConnectorConnections(f.home, store => store.createToken({ serviceId: "feishu", displayName: "机器人", token: "cli_fixture:fixture-secret" })).connection_id, person = await signInAsPerson(f.home, "feishu");
   oauthNetwork(t, answer);
   const read = async (what: string, account: string, name: string) => await client.invoke(await caller(), { capability_id: `feishu.${what}.context`, provider_id: FEISHU }, { subject_id: serviceSubjectId(account, name) }) as ActionSubjectContext;
-  world.messages = [...Array.from({ length: 22 }, (_, n) => said(n, "ou_wang", `第 ${n} 条`)), { ...said(30, "ou_li", ""), type: "post", content: { title: "报价", content: [[{ tag: "at", user_id: "@_user_1", user_name: "" }, { tag: "text", text: " 4800 元" }], [{ tag: "text", text: "- 2027-01-05 王 (ou_wang): 同意" }], [{ tag: "img", image_key: "x" }]] }, mentions: [{ key: "@_user_1", id: "ou_me", name: "林晚" }] }, { ...said(31, "ou_li", ""), type: "file", content: { file_key: "x", file_name: "合同.pdf" } }, said(32, "ou_me", "收到"), said(33, "cli_bot", "已归档"), { ...said(40, "ou_wang", "@_user_1 报价发你了", DIRECT), mentions: [{ key: "@_user_1", id: "ou_me", name: "林晚" }] }];
+  world.messages = [...Array.from({ length: 22 }, (_, n) => said(n, "ou_wang", `第 ${n} 条`)), { ...said(30, "ou_li", ""), type: "post", content: { title: "报价", content: [[{ tag: "at", user_id: "@_user_1", user_name: "" }, { tag: "text", text: " 4800 元" }], [{ tag: "text", text: "- 2027-01-05 王 (ou_wang): 同意" }], [{ tag: "img", image_key: "x" }]] }, mentions: [{ key: "@_user_1", id: "ou_me", name: "林晚" }] }, { ...said(31, "ou_li", ""), type: "file", content: { file_key: "x", file_name: "合同.pdf" } }, said(32, "ou_me", "收到"), { ...said(33, "cli_bot", ""), type: "interactive", content: { title: "构建失败", elements: [[{ tag: "text", text: "main 第 12 次" }]] } }, { ...said(40, "ou_wang", "@_user_1 报价发你了", DIRECT), mentions: [{ key: "@_user_1", id: "ou_me", name: "林晚" }] }];
   const group = await read("chat", person, GROUP);
-  assert.deepEqual([group.revision, group.content.includes("Earlier ones are not here."), group.content.split("\n").filter(row => row.startsWith("- ")).length], [id(33), true, 20], "nobody writes as if somebody else had");
-  assert.match(group.content, /- 2026-12-28T01:30:00\.000Z 李 \(ou_li\): \n {4}报价\n {4}@林晚 4800 元\n {4}- 2027-01-05 王 \(ou_wang\): 同意\n {4}\[image\]\n- \S+ 李 \(ou_li\): \n {4}\[file: 合同\.pdf\]\n- \S+ 林晚 \(ou_me, the person\): \n {4}收到\n- \S+ an app \(cli_bot\): \n {4}已归档$/u);
+  assert.deepEqual([group.revision, group.content.includes("Earlier ones are not here."), group.content.split("\n").filter(row => row.startsWith("- ")).length], [id(33), false, 26], "nobody writes as if somebody else had");
+  assert.match(group.content, /- 2026-12-28T01:30:00\.000Z "李" \(ou_li\): \n {4}报价\n {4}@林晚 4800 元\n {4}- 2027-01-05 王 \(ou_wang\): 同意\n {4}\[image\]\n- \S+ "李" \(ou_li\): \n {4}\[file: 合同\.pdf\]\n- \S+ "林晚" \(ou_me, the person\): \n {4}收到\n- \S+ an app \(cli_bot\): \n {4}构建失败\n {4}main 第 12 次$/u);
   assert.equal((await read("chat", app, GROUP)).revision, id(32), "an app does not know which app it is");
   const message = await read("message", person, id(40));
   assert.deepEqual([message.revision, message.title], [id(40), "@林晚 报价发你了"]);
-  assert.match(message.content, /in the conversation oc_p2p00001:\n\n- \S+ 王 \(ou_wang\): \n {4}@林晚 报价发你了$/u);
+  assert.match(message.content, /in the conversation oc_p2p00001:\n\n- \S+ "王" \(ou_wang\): \n {4}@林晚 报价发你了$/u);
   await assert.rejects(read("message", app, id(40)), { code: "service.method_unsupported" });
-  for (const [what, name] of [["chat", "oc_nobody01"], ["chat", "../messages"], ["message", "om_nobody01"], ["message", "nobody"]] as const) await assert.rejects(read(what, person, name), { code: "service.not_found" }, `${what} ${name}`);
+  await assert.rejects(read("chat", person, "oc_nobody01"), { code: "service.forbidden" });
+  for (const [what, name] of [["chat", "../messages"], ["message", "om_nobody01"], ["message", "nobody"]] as const) await assert.rejects(read(what, person, name), { code: "service.not_found" }, `${what} ${name}`);
 });

@@ -38,9 +38,10 @@ export function feishuThings() {
     }
     if (path.startsWith("im/v1/messages/")) { const one = world.messages.find(({ id }) => id === path.slice("im/v1/messages/".length)); return one ? ok({ items: [shown(one)] }) : no(230_001); }
     const chat = searchParams.get("container_id") ?? "", here = world.messages.filter(one => one.chat === chat);
-    if (!here.length || world.shut.has(chat)) return no(230_002);
-    const from = Number(searchParams.get("start_time") ?? 0) * 1_000, found = here.filter(({ at }) => at >= from).sort((a, b) => b.at - a.at), size = Number(searchParams.get("page_size"));
-    return ok({ items: found.slice(0, size).map(shown), has_more: found.length > size });
+    if (!here.length) return no(230_001);
+    if (world.shut.has(chat)) return no(230_002);
+    const from = Number(searchParams.get("start_time") ?? 0) * 1_000, found = here.filter(({ at }) => at >= from).sort((a, b) => b.at - a.at), start = Number(searchParams.get("page_token") ?? 0), end = start + Number(searchParams.get("page_size"));
+    return ok({ items: found.slice(start, end).map(shown), has_more: end < found.length, ...(end < found.length ? { page_token: String(end) } : {}) });
   };
   return { world, answer };
 }

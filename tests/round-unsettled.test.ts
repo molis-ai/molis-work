@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { agentHostNoticeText, childWork, roundChecks, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostNoticeText, childWork, editedPaths, roundChecks, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
 import { createWorkStandings, unsettledNow, type WorkPorts } from "@molis-ai/molis-work-service-agent-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -317,8 +317,18 @@ test("what the person's check said of a sub-task's change is there for the page 
   assert.deepEqual((await round.helper())!.checks?.runs.map(one => [one.display_name, one.state, one.exit_code]), [["Types", "failed", 1]]);
 });
 
+test("the attempts of a sub-task are told apart: a check stands at the step it followed, and a file goes by its path", () => {
+  const item = (call_id: string, name: string, kind: "file-change" | "file-read" | "command", target: string, more: object = {}) => ({ call_id, name, activity_kind: kind, target, state: "completed", ...more }) as TrailActivity;
+  const check = (state: "failed" | "passed", call_id: string) => ({ run_id: `${state}-${call_id}`, check_id: "types", display_name: "Types", when: "after-changes", origin: "own", pace: "batch", files: ["a.ts"], state, call_id, at: "" }) as AgentCheckRun;
+  // The check of its first reply followed a read; what mended it came after, in the same attempt or in the next.
+  const first = [item("w", "write", "file-change", "a.ts", { file_number: 0 }), item("r", "read", "file-read", "a.ts")], mended = item("w2", "write", "file-change", "b.ts", { file_number: 1 });
+  const parent = { activity: [{ call_id: "s", name: "subagent", target: "", state: "completed", child_run: { session_id: "c", run_id: "x" } }] as TrailActivity[] }, judged = (child: Parameters<typeof childWork>[0]) => { const run = childWork(child), { own, clear } = roundChecks(parent, [{ session_id: "c", run }]); return [own.map(one => one.state), clear, editedPaths(run)]; };
+  assert.deepEqual(judged({ activity: [], earlier: [{ activity: [...first, mended], checks: { runs: [check("failed", "r"), check("passed", "w2")] } }] }), [["passed"], true, ["a.ts", "b.ts"]]);
+  assert.deepEqual(judged({ activity: [{ ...mended, call_id: "w", file_number: 0 }], checks: { runs: [check("passed", "w")] }, earlier: [{ activity: first, checks: { runs: [check("failed", "r")] } }] }), [["passed"], true, ["a.ts", "b.ts"]]);
+});
+
 test("a sub-task that is asked something once it was over still has what it left before to answer for", LIMIT, async t => {
-  const round = await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "false", argv: [] } }], checks: [{ display_name: "Types", when: "after-changes", command: "exit 1" }] });
+  const round = await handedOut(t, { step: [note("a.txt"), { name: "read", input: { path: "a.txt" } }, { name: "run-command", input: { executable: "false", argv: [] } }], checks: [{ display_name: "Types", when: "after-changes", command: "exit 1" }] });
   const left = async () => { const view = await over(round), { failed, helped, own } = roundChecks(view, [{ session_id: (await round.helper())!.child_run!.session_id, run: childWork((await round.helper())!) }]); return { failed, helped: helped.map(one => [one.command, one.end, one.failed_before]), own: own.map(one => [one.name, one.state]) }; };
   const first = await left(), { subagent_id, child_run } = (await round.helper())!;
   assert.deepEqual(first, { failed: [], helped: [["false", 1, false]], own: [["Types", "failed"]] });

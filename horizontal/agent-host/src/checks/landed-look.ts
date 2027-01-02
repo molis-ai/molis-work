@@ -97,8 +97,8 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
       shown = true;
       // What is new is told whatever older ones the record has room for, that of the file written last before the rest.
       const fresh = listed([...known].reverse().flat().filter(one => !told.has(markOf(one)))), unsaid = count - new Set([...errors, ...fresh]).size;
-      for (const one of fresh) told.add(markOf(one));
-      await deps.keep({ files: [...settled], told: [...told], standing: Object.fromEntries([...held].map(([path, { tally, first }]) => { const said = errors.filter(one => one.path === path).map(({ path: _path, ...one }) => one); return [path, { tally, first: said.length ? said : first.slice(0, 1) }]; })) });
+      const keep = () => deps.keep({ files: [...settled], told: [...told], standing: Object.fromEntries([...held].map(([path, { tally, first }]) => { const said = errors.filter(one => one.path === path).map(({ path: _path, ...one }) => one); return [path, { tally, first: said.length ? said : first.slice(0, 1) }]; })) });
+      await keep();
       const language_server = [...new Set(looked.map(({ diagnostics }) => (diagnostics as { readonly source: string }).source))].join(", ") || LANGUAGE_SERVER_CHECK;
       await deps.record({ run_id: randomUUID(), check_id: LANGUAGE_SERVER_CHECK, display_name: language_server, when: "after-changes", origin: "platform", pace: "batch",
         endings: [...new Set(found.map(({ path }) => posix.extname(path)))].filter(Boolean), files: found.slice(0, FILES_NAMED).map(({ path }) => path),
@@ -108,6 +108,9 @@ export function createLandedLook(deps: LandedLookDeps, session: string) {
       if (!fresh.length || over) return;
       tells += 1;
       await deps.tell({ language_server, errors: fresh, ...(unsaid ? { more: unsaid } : {}) });
+      // Only what it was really told is not told again.
+      for (const one of fresh) told.add(markOf(one));
+      await keep();
     }).catch(() => undefined);
   };
   return {

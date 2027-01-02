@@ -164,7 +164,7 @@ export interface AgentSubagentView {
   activity?: AgentToolActivity[];
   /** What the person's checks of the folder came to over what this attempt changed. */
   checks?: import("./agent-host-checks.js").AgentRoundChecks;
-  /** What its attempts before this one changed and ran, oldest first: gone on with, it still has that to answer for (`childWork`). */
+  /** The steps of its attempts before this one that changed or ran something, oldest first: gone on with, it still has that to answer for (`childWork`). */
   earlier?: readonly { readonly activity: readonly AgentToolActivity[]; readonly checks?: import("./agent-host-checks.js").AgentRoundChecks }[];
   usage?: AgentRunUsage;
   host_tools?: string[];

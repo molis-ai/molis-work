@@ -65,8 +65,8 @@ test("120-4 each thing a conversation waits for is a line at its end: what, sinc
   await waitFor("document.querySelector('.assistant-wait > ul')?.checkVisibility()");
   assert.deepEqual(await evaluate("[document.activeElement.dataset.waitList, document.activeElement.ariaExpanded, [...document.querySelectorAll('.assistant-wait li')].map(row => [row.querySelector('.assistant-wait-name').innerText, row.querySelector('.assistant-wait-unsure')?.innerText ?? ''])]"),
     ["", "true", [["小王：周六几点到？", ""], ["设备清单（扫描件）", "看不清，说不准"]]]);
-  await click("[data-wait-open='1']");
-  await click("[data-wait-pick='1']");
+  await click(".assistant-wait li:nth-child(2) [data-wait-open]");
+  await click(".assistant-wait li:nth-child(2) [data-wait-pick]");
   await waitFor("asked.length === 2");
   assert.deepEqual(await evaluate("asked"), [["/works/W/waited?kind=gmail_thread&id=a%3A2", null], ["/works/W/waits/w-quote", { change: "pick", picked: { change_id: "quote", kind: "gmail_thread", id: "a:2", at: LOOKED[1]!.at } }]]);
 

@@ -155,6 +155,8 @@ export interface ChangeWaitsPorts {
   cutOff(work: StoredWork, connection_id: string, service: string | undefined): void;
   /** Whether the project is open and that plugin runs there just now: neither is started to look at something of it. */
   awake(work: StoredWork, plugin_uuid: string): boolean;
+  /** Runs as work of the Host's own: for no request or call that happened to set it going, and not in the language of its page. */
+  apart<T>(run: () => Promise<T>): Promise<T>;
   /** Reads without it counting as use of the project: a look each minute does not keep it awake. */
   quietly<T>(read: () => Promise<T>): Promise<T>;
   /** What the conversation wrote to files itself since then, with all it handed out: the digest of each file as it was left. */
@@ -230,7 +232,7 @@ interface SoFar { readonly worked: Set<string>; readonly told: Set<string>; read
 export type ChangeWaits = ReturnType<typeof createChangeWaits>;
 export function createChangeWaits(ports: ChangeWaitsPorts) {
   const { store: { changeWaits: records }, store, due, now, things } = ports, thingOf = (kind: string | undefined) => things.find(one => one.kind === kind);
-  const queue = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController(), hearing = new Map<string, AbortController>();
+  const queue = createKeyedQueue(), presses = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController(), hearing = new Map<string, AbortController>();
   const serviceKinds = () => ports.services?.kinds() ?? [], serviceKind = (subject: Parameters<typeof kindOf>[1]) => kindOf(serviceKinds(), subject);
   /** What is read with one account of an outside service is read one after the other: some take few requests at once, and refuse the rest. `queued`: that may be a while later. */
   const asking_with = createKeyedQueue(), inTurn = <T>(subject: Subject, read: (queued: boolean) => Promise<T>): Promise<T> => { const account = serviceKind(subject) && parseServiceSubjectId(subject.id)?.account; return account ? asking_with.run(account, () => read(true)) : read(false); };
@@ -241,6 +243,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   const stateWord = (of: ServiceKind | undefined, state: string | undefined): { readonly stands?: string } => { const stands = state === undefined ? undefined : of?.state_word?.(state); return stands === undefined ? {} : { stands }; };
   /** What the person gave up just now, by its wait, for as long as they may have it back; gone with this Host, and with any permission taken back meanwhile (S-27). */
   const laid_down = new Map<string, { readonly until: number; readonly ones: readonly { readonly wait: ChangeWait; readonly rests_on: readonly string[] }[] }>();
+  /** What the person is having back just now: no step waits for it yet, and it is not let go of for that. */
+  const coming_back = new Map<string, object>();
   /** When what came was last looked at only because a model is set up again, by its conversation. */
   const with_model = new Map<string, number>();
   const later = (ms: number) => new Date(now().getTime() + ms).toISOString();
@@ -397,7 +401,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const { open, waiting, under_way } = await ports.standing(work), at = now().toISOString(), due_now: ChangeWait[] = [], own_end = new Map<string, ObjectChange>(), taken_back = new Set<string>(), out_of_reach = new Set<string>();
     for (const wait of kept) {
       // The round that began it may still come to wait for it, and the one that goes on from it is told of it.
-      if (!open.has(wait.change_id)) { if (!under_way) letGo(work, wait); continue; }
+      if (!open.has(wait.change_id)) { if (!under_way && !coming_back.has(wait.change_id)) letGo(work, wait); continue; }
       if (!waiting.has(wait.change_id) || wait.answer) continue;
       // Giving it again does not bring the wait back.
       if (!(isOne(wait.to) && thingOf(wait.to.kind)?.unread) && !ports.rests_on.of(wait.change_id).length) { taken_back.add(wait.change_id); continue; }
@@ -521,7 +525,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
     const timer = setTimeout(() => {
       gathering.delete(workId);
       // Often asked for in a call that is over by then, such as the person's stop of a reply, whose authority would refuse all that is done here.
-      void by_itself(() => queue.run(workId, () => look(workId))).catch(error => {
+      void by_itself(() => ports.apart(() => queue.run(workId, () => look(workId)))).catch(error => {
         if (stopped.signal.aborted) return;
         failures.failed(workId, error);
         // Whether it still waits could not be told just now: what changed is kept, and looked at later.
@@ -815,7 +819,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       const wait = records.get(change_id);
       if (!wait) return undefined;
       const { declined, pending, problem, from, to, title, answer } = wait, kinds = serviceKinds(), of = to === "project" ? undefined : kindOf(kinds, to);
-      return { change_id, since: wait.created_at, looked: declined.map(one => ({ ...named(one, kinds), ...(one.unsure ? { unsure: true } : {}) })), came: pending.filter(one => !one.unshown).map(one => named(one, kinds)), ...(answer ? { here: named(answer.object, kinds) } : {}),
+      return { change_id, since: wait.created_at, looked: declined.map(one => ({ ...named(one, kinds), ...(one.unsure ? { unsure: true } : {}) })), came: pending.filter(one => !one.unshown).map(one => named(one, kinds)), ...(answer?.outcome === "arrived" ? { here: named(answer.object, kinds) } : {}),
         ...(problem ? { problem } : {}), ...(from?.cut_off ? { cut_off: from.cut_off } : {}), ...(of ? { service: of.service } : {}), ...(title ? { title } : {}), ...(isOne(to) ? stateWord(of, from?.stands?.state) : {}) };
     },
     /** Which of the things it waited for that is, for one the person was shown: what was looked at, or what is here. */
@@ -830,8 +834,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       answered(wait, workPartition(work), "arrived", object, true);
     },
 
-    /** What the person does about a wait, in turn with the looks at what that conversation waits for: none of these finds it half given up or half back. */
-    inTurn: <T>(work_id: string, act: () => Promise<T>): Promise<T> => queue.run(work_id, act),
+    /** What the person does about the waits of a conversation, one after the other. It is not in turn with the looks: one of these may be asking a model, and a press waits for none. */
+    press: <T>(work_id: string, act: () => Promise<T>): Promise<T> => presses.run(work_id, act),
     /** Whether all of these are still to come. One that has come is not waited for once more. */
     toCome: (work: StoredWork, changeIds: readonly string[]): boolean => changeIds.length > 0 && changeIds.every(id => { const wait = records.get(id); return wait?.work_id === work.work_id && !wait.answer; }),
     /** The person gives a wait up: how it stood is kept for a while, before it is let go of. */
@@ -839,20 +843,33 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       for (const [id, { until }] of laid_down) if (until < now().getTime()) laid_down.delete(id);
       laid_down.set(wait_id, { until: now().getTime() + LAID_DOWN_MS, ones: changeIds.flatMap(id => { const wait = records.get(id); return wait && !wait.answer ? [{ wait, rests_on: [...ports.rests_on.of(id)] }] : []; }) });
     },
-    /** It was not given up after all, or stands again. */
+    /** It was not given up after all. */
     pickUp(wait_id: string): void { laid_down.delete(wait_id); },
-    /** They want it back: it waits for the same from where it was, and what came meanwhile counts. Answers whether all of it is there to be waited for. What was kept of it stays until it stands again (`pickUp`). */
-    putBack(work: StoredWork, wait_id: string, changeIds?: readonly string[]): boolean {
-      const kept = laid_down.get(wait_id), ids = changeIds ?? kept?.ones.map(({ wait }) => wait.change_id) ?? [];
-      if (kept && kept.until >= now().getTime()) for (const { wait, rests_on } of kept.ones) {
-        if (records.get(wait.change_id) || wait.work_id !== work.work_id) continue;
-        records.add(wait);
-        for (const name of rests_on) ports.rests_on.keep(wait.change_id, work, name);
-        // What came may have been waiting for things to quieten down as it was given up, and was told to nobody yet.
-        const began = [wait.waiting_since, wait.created_at].flatMap(at => at ?? []).sort()[0]!, untold = new Date(kept.until - LAID_DOWN_MS - QUIET.most_ms).toISOString();
-        due.subscribe(workPartition(work), wait.change_id, { to: wait.to, since: { at: began > untold ? began : untold }, not_of: wait.work_id, ...QUIET });
+    /**
+     * They want it back: it waits for the same from where it was, and what came meanwhile counts. `stand` has the runtime wait for it. Answers whether all of it is there to be waited for; without
+     * that, or where it cannot be laid down again, what was kept of it stays for as long as it would have.
+     */
+    async putBack(work: StoredWork, wait_id: string, changeIds: readonly string[] | undefined, stand: () => Promise<void>): Promise<boolean> {
+      const kept = laid_down.get(wait_id), ids = changeIds ?? kept?.ones.map(({ wait }) => wait.change_id) ?? [], turn = {};
+      for (const id of ids) coming_back.set(id, turn);
+      try {
+        if (kept && kept.until >= now().getTime()) for (const { wait, rests_on } of kept.ones) {
+          if (records.get(wait.change_id) || wait.work_id !== work.work_id) continue;
+          records.add(wait);
+          for (const name of rests_on) ports.rests_on.keep(wait.change_id, work, name);
+          // What came may have been waiting for things to quieten down as it was given up, and was told to nobody yet.
+          const began = [wait.waiting_since, wait.created_at].flatMap(at => at ?? []).sort()[0]!, untold = new Date(kept.until - LAID_DOWN_MS - QUIET.most_ms).toISOString();
+          due.subscribe(workPartition(work), wait.change_id, { to: wait.to, since: { at: began > untold ? began : untold }, not_of: wait.work_id, ...QUIET });
+        }
+        if (!ids.length || !ids.every(id => { const wait = records.get(id); return !!wait && wait.work_id === work.work_id && !wait.answer && (ports.rests_on.of(id).length > 0 || isOne(wait.to) && !!thingOf(wait.to.kind)?.unread); })) return false;
+        await stand();
+        laid_down.delete(wait_id);
+        return true;
+      } finally {
+        // A look that is under way has read what is waited for before this was: the next one reads it anew.
+        void queue.run(work.work_id, () => { for (const id of ids) if (coming_back.get(id) === turn) coming_back.delete(id); });
+        soon(work.work_id);
       }
-      return ids.length > 0 && ids.every(id => { const wait = records.get(id); return !!wait && wait.work_id === work.work_id && !wait.answer && (ports.rests_on.of(id).length > 0 || isOne(wait.to) && !!thingOf(wait.to.kind)?.unread); });
     },
     /**
      * The person looks at a conversation that could tell nothing for want of a model: where one is set up since, what came is looked at now and not when its turn comes. At most once a minute,

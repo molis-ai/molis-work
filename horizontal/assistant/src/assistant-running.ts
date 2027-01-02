@@ -8,7 +8,7 @@ import type { AssistantWaitedChange } from "@molis-ai/molis-work-contracts/servi
 import { workPartition } from "./assistant-service-shared.js";
 import type { ChangeWait } from "./assistant-change-waits.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
-import type { AssistantWaits } from "./assistant-waits.js";
+import { type AssistantWaits, reasonOf } from "./assistant-waits.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { ProactiveGate } from "./assistant-proactive.js";
 import type { ProactiveLooks } from "./assistant-proactive-looks.js";
@@ -76,10 +76,10 @@ function waitSoFar(changes: readonly AssistantWaitedChange[], hidden: boolean): 
 }
 /** What a conversation waits for, as one row: it goes on by itself, once, when that is here. `of`: the one object it waits for; `kept`: what that is called is not for who asks, and neither are words about it. */
 function waitRow({ work, wait }: Awaited<ReturnType<AssistantContinuations["standingIn"]>>[number], { get: of, shown }: WaitRecords, kept: (one: ChangeWait) => boolean): SelfRunning {
-  const ones = wait.conditions.flatMap(({ change_id }) => change_id && of(change_id) || []), what = wait.conditions.map(({ label }) => label).join(" · "), hidden = ones.some(kept), label = readWorkbenchText("workbench.common.assistant"), { so_far, needs } = waitSoFar(ones.flatMap(({ change_id }) => shown(change_id) ?? []), hidden);
-  return { id: `wait:${wait.wait_id}`, title: hidden ? what : wait.reason, when: { awaits: hidden ? what : ones.flatMap(({ title }) => title ?? []).join(" · ") || wait.reason }, next_at: null, state: needs || work.continuation_hold ? "waiting" : "on",
+  const ones = wait.conditions.flatMap(({ change_id }) => change_id && of(change_id) || []), what = wait.conditions.map(({ label }) => label).join(" · "), hidden = ones.some(kept), said = hidden ? what : reasonOf(wait), label = readWorkbenchText("workbench.common.assistant"), { so_far, needs } = waitSoFar(ones.flatMap(({ change_id }) => shown(change_id) ?? []), hidden);
+  return { id: `wait:${wait.wait_id}`, title: said, when: { awaits: hidden ? what : ones.flatMap(({ title }) => title ?? []).join(" · ") || said }, next_at: null, state: needs || work.continuation_hold ? "waiting" : "on",
     since: [wait.created_at, ...ones.map(({ created_at }) => created_at)].sort()[0]!, ...(so_far ? { so_far } : {}),
-    open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || (hidden ? what : wait.reason), label },
+    open: { kind: "item", surface: "assistant", id: work.work_id, title: work.title || said, label },
     stop: { action: { capability_id: assistantRunningActions.stopWait.capability_id, provider_id: PROVIDER }, input: { work_id: work.work_id, wait_id: wait.wait_id } } };
 }
 

@@ -1,3 +1,4 @@
+import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, type ActionView, isSubjectReader, PERSONAL_SPACE_PROJECT_ID, SUBJECT_REFERENCE_TYPE, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -547,7 +548,7 @@ function wireAssistantCollaborators(
     kinds: async work => await (await ports.scopeActions?.(work))?.discover(({ action }) => Boolean(action.search_source?.kinds.length) || action.input_type === SUBJECT_REFERENCE_TYPE) ?? [],
     things: [...ports.waitedThings ?? [], { kind: BACKGROUND_JOB_KIND, ends: JOB_ENDS, unread: true, stands: (work, id, of) => jobs.stands(work, id, of?.plugin_id) }],
     ...(ports.serviceMessages ? { services: ports.serviceMessages } : {}), cutOff: (work, connection_id, of) => { service.notices.cutOff(work, connection_id, of === undefined ? undefined : waitCutOff(work.title, of)); },
-    awake: (work, plugin_uuid) => ports.pluginRuns?.(workPartition(work), plugin_uuid) ?? false, quietly: read => ports.quietly?.(read) ?? read(),
+    awake: (work, plugin_uuid) => ports.pluginRuns?.(workPartition(work), plugin_uuid) ?? false, apart: run => hostStarted(() => withCallId(newCallId(), run)), quietly: read => ports.quietly?.(read) ?? read(),
     wrote: async (work, since) => {
       const adapter = (await ports.host()).adapter(RUNTIME), works = [work, ...store.delegatedBy(actorId, work, "any")];
       const runs = await Promise.all(works.flatMap(({ work_id, session_id }) => session_id ? store.rounds(work_id, ROUNDS_BACK).map(({ run_id }) => adapter.read({ session_id, run_id }).catch(() => undefined)) : []));

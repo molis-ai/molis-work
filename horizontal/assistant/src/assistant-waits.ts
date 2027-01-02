@@ -15,7 +15,7 @@ const changesOf = ({ conditions }: AgentCollaborationWait): string[] => conditio
 /** It waits for what is to appear or change, and for nothing else. */
 const onlyChanges = (wait: AgentCollaborationWait): boolean => wait.conditions.length > 0 && wait.conditions.every(({ change_id }) => change_id !== undefined);
 /** What it waits for, for the person. The runtime names a wait for commands by their numbers where nobody said what for: those say themselves what they are. */
-const reasonOf = ({ conditions, reason }: AgentCollaborationWait): string => conditions.length && conditions.every(({ kind }) => kind === "command") ? format.list.text(conditions.map(({ label }) => label)) : reason;
+export const reasonOf = ({ conditions, reason }: AgentCollaborationWait): string => conditions.length && conditions.every(({ kind }) => kind === "command") ? format.list.text(conditions.map(({ label }) => label)) : reason;
 /** Why it does not go on, where that is for the person; nothing for one that is about to. */
 function standsAs({ wait, continuation: next }: OwnWait, paused: boolean): AssistantWaitView["stands"] | undefined {
   if (wait.state === "waiting") return "waiting";
@@ -47,24 +47,23 @@ export function createAssistantWaits({ continuations, changeWaits, paused, perso
       }).sort((a, b) => a.since < b.since ? -1 : a.since > b.since ? 1 : 0);
     },
     /** It waits no more. Answers whether it can be had back as it was for a while (`again`). */
-    stop: (work: StoredWork, wait_id: string, authority: AgentActionReviewControl): Promise<boolean> => changeWaits.inTurn(work.work_id, async () => {
-      const found = await one(work, wait_id), back = !!found && returns(work, found.wait);
+    stop: (work: StoredWork, wait_id: string, authority: AgentActionReviewControl): Promise<boolean> => changeWaits.press(work.work_id, async () => {
+      const found = await one(work, wait_id);
+      if (!found) throw gone();
+      const back = returns(work, found.wait);
       if (back) changeWaits.layDown(wait_id, changesOf(found.wait));
-      try { if (!found || !(await continuations.withdraw(work, "The person stopped it", authority, ({ wait }) => wait.wait_id === wait_id)).length) throw gone(); }
-      catch (error) { changeWaits.pickUp(wait_id); throw error; }
+      try { if (!(await continuations.withdraw(work, "The person stopped it", authority, ({ wait }) => wait.wait_id === wait_id)).length) throw gone(); }
+      catch (error) { if (back) changeWaits.pickUp(wait_id); throw error; }
       return back;
     }),
     /** It waits for the same again, with no end: its time had run out, or the person gave it up just now. */
     async again(work: StoredWork, wait_id: string, authority: AgentActionReviewControl): Promise<void> {
       if (!mayWait(work)) throw gone();
-      try {
-        await changeWaits.inTurn(work.work_id, async () => {
-          const found = await one(work, wait_id);
-          if (found && (found.wait.state === "waiting" || !returns(work, found.wait)) || !changeWaits.putBack(work, wait_id, found && changesOf(found.wait))) throw gone();
-          await continuations.waitAgain(work, wait_id, authority);
-          changeWaits.pickUp(wait_id);
-        });
-      } finally { changeWaits.soon(work.work_id); }
+      await changeWaits.press(work.work_id, async () => {
+        const found = await one(work, wait_id);
+        if (found && (found.wait.state === "waiting" || !returns(work, found.wait))) throw gone();
+        if (!await changeWaits.putBack(work, wait_id, found && changesOf(found.wait), () => continuations.waitAgain(work, wait_id, authority))) throw gone();
+      });
     },
     /** One of the things it looked at is what it waits for. */
     async pick(work: StoredWork, wait_id: string, picked: { readonly change_id: string; readonly kind: string; readonly id: string; readonly at: string }, authority: AgentActionReviewControl): Promise<void> {

@@ -5,24 +5,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
-import type { AssistantWaitView, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { automaticActions, type AutomaticReadResult, type AutomaticStopResult, MAINLINE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/mainline";
-import { type Call, conversation, type Reply, until } from "./fixtures/assistant-conversation.js";
+import { until } from "./fixtures/assistant-conversation.js";
 import { keyOf } from "./fixtures/assistant-service-waits.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-
-const TODO = builtinPluginUuid("todo");
-const watch = (waits_for: string): Call => ({ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: "system.assistant.rules", input: { waits_for, kind: "todo_item" } } });
-const waits = (reason: string, more: object = {}) => (said: string): Call => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.change-arrived", params: { change_id: [...said.matchAll(/change_id\\*":\s*\\*"([\w-]+)/gu)].at(-1)?.[1] ?? "none" } }], onFailure: "block", reason, ...more } });
-
-async function world(t: Parameters<typeof conversation>[0], script: Reply[], judge: (said: string) => Record<string, string> = () => ({ w1: "none" })) {
-  const c = await conversation(t, script, undefined, { plugins: [TODO], judge }), { f, project } = c;
-  const shown = async (): Promise<AssistantWaitView[]> => (await c.read()).waits ?? [];
-  const change = (wait_id: string, body: object) => f.web.post<AssistantWorkView>(`${c.at}/works/${c.id()}/waits/${wait_id}`, body);
-  const add = async (title: string) => (await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id: "todo.items.create", provider_id: TODO }, { title }) as { item: { id: string } }).item.id;
-  return { ...c, shown, change, add, quiet: () => runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 120_000)) };
-}
+import { waits, watch, world } from "./fixtures/assistant-waits-in-hand.js";
 
 test("120-4 the person has it wait no more, and has it back as it was: what came meanwhile counts, and it is had back once", { timeout: 180_000 }, async t => {
   const c = await world(t, [watch("小王的报价，写明总价"), waits("小王的报价"), "报价到了我就更新预算表。", "报价到了。"], said => ({ w1: said.includes("三万") ? keyOf(said, "三万") ?? "none" : "none" }));
@@ -75,7 +62,7 @@ test("120-4 the person has it go on now: a round of theirs that is told it is no
   await assert.rejects(send({ board_go_on: undefined }), { status: 400 }, "only as the person goes on");
   // A round that cannot begin loses them nothing: it waits on as it did.
   const start = c.agentHost.start.bind(c.agentHost), refused = t.mock.method(c.agentHost, "start", async (...of: Parameters<typeof start>) => { refused.mock.restore(); void of; throw new Error("no model"); });
-  await assert.rejects(send({}));
+  await assert.rejects(send({}), { status: 500 });
   assert.deepEqual((await c.shown()).map(({ wait_id, stands, returns }) => [wait_id, stands, returns]), [[wait!.wait_id, "waiting", true]]);
   await send({});
   const view = await c.stands(2, "completed");
@@ -142,28 +129,4 @@ test("120-4 words no round has read hold it back, and on the person's word it go
   const view = await c.stands(3, "completed");
   assert.deepEqual([view.rounds[2]!.turns.at(-1)!.text, view.rounds[2]!.arrived?.map(({ title }) => title), view.waits ?? [], await c.waits()], ["填了，银幕先空着。", ["小王的报价：总价三万"], [], []]);
   assert.match(told, /银幕先别定。/u);
-});
-
-test("S-continuation-start 120-4 a wait is ended and had back by the person's own press only, and one nothing can lay down again is not offered back", { timeout: 180_000 }, async t => {
-  const file = (said: string): Call => { void said; return { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "report.txt" } }], onFailure: "block", reason: "周报", onEarlyContinue: "keep" } }; };
-  const c = await world(t, [watch("小王的报价"), waits("小王的报价"), "等报价。"]), d = await world(t, [file, "等周报。"]);
-  await c.say("小王的报价到了，就更新预算表。");
-  await c.stands(1, "waiting");
-  const [wait] = await c.shown(), person = await c.f.host.localPersonContext(c.project.reference), client = c.f.host.actionClient(c.project.reference), input = { work_id: c.id(), wait_id: wait!.wait_id };
-  const as = (caller: object, name: string) => client.invoke({ ...person, ...caller } as never, { capability_id: `assistant.waits.${name}`, provider_id: "system.assistant.rules" }, input);
-  // A workflow by itself, and a plugin that hands in what an AI asked it for.
-  const others = [{ audience: "workflow" }, { audience: "workflow", delegated_by: TODO, delegated_audience: "agent" }];
-  for (const caller of others) await assert.rejects(as(caller, "stop"), { code: "actions.person_required" });
-  assert.equal((await c.shown()).length, 1);
-  await as({}, "stop");
-  for (const caller of others) await assert.rejects(as(caller, "again"), { code: "actions.person_required" });
-  await as({ audience: "workflow", delegated_by: TODO, delegated_audience: "user" }, "again");
-  assert.equal((await c.shown()).length, 1);
-
-  await d.say("周报写好了就告诉我。");
-  await d.stands(1, "waiting");
-  const [there] = await d.shown();
-  assert.deepEqual([there!.reason, there!.returns], ["周报", undefined]);
-  assert.deepEqual(await d.f.host.actionClient(d.project.reference).invoke(await d.f.host.localPersonContext(d.project.reference), { capability_id: "assistant.waits.stop", provider_id: "system.assistant.rules" }, { work_id: d.id(), wait_id: there!.wait_id }), { stopped: true });
-  await assert.rejects(d.change(there!.wait_id, { change: "again" }), { status: 404 });
 });

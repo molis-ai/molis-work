@@ -88,6 +88,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
   /** What of the computer and of other tools can be waited for though no plugin lists it: a file of the project's folders, another AI tool's session. */
   waitedThings?: readonly import("./assistant-waited-things.js").WaitedThing[];
+  /** What of outside services can be waited for. */
+  serviceMessages?: import("./assistant-waited-messages.js").ServiceMessages;
   /** Whether that project is open and that plugin runs there just now; neither is started to answer. */
   pluginRuns?(projectId: string, plugin_uuid: string): boolean;
   /** Runs `read` without it counting as use of the projects it reads. */

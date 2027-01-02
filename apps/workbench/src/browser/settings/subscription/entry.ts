@@ -2,13 +2,27 @@ import type {
   BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription,
 } from "./billing.js";
 import { pageSessionScope } from "../../../account-cache-key.js";
-import { btn, capacity, chooser, confirmation, creditMetric, eligiblePlans, isRenewal, overview, planSummary, t } from "./view.js";
+import { btn, capacity, chooser, confirmation, creditMetric, editHistory, eligiblePlans, isRenewal, overview, planSummary, t } from "./view.js";
 import { style } from "./style.js";
 
 import {
   createSubscriptionHistory, PAGE_SIZES, readSubscription as read, sameOwner, sameSubject,
   type ResponseData, type Round, type Subject,
 } from "./history.js";
+
+export async function historyPluginNames(): Promise<string[]> {
+  try {
+    const { plugins } = await globalThis.molisWorkRequest<import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextSettings>("/api/settings/plugin-context");
+    const names = ["document", "slides"].map(kind => {
+      const owners = plugins.filter(plugin => plugin.history_preview === kind);
+      return owners.length === 1 ? owners[0]?.title : undefined;
+    });
+    return names.every((name): name is string => Boolean(name?.trim())) ? names : [];
+  } catch {
+    // Keep subscription rights visible even when plugin labels are unavailable.
+    return [];
+  }
+}
 
 const mounted = new WeakMap<HTMLElement, ReturnType<typeof createController>>();
 const refreshIcon = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/><path d="M13.5 2.5v2.75H10.75"/></svg>';
@@ -58,6 +72,8 @@ function createController(root: HTMLElement) {
   let owner: Subject | undefined, sub: BillingSubscription | undefined, balance: BillingBalance | undefined;
   let subAt = 0, balanceAt = 0, catalogAt = 0;
   let catalogNotice = "", notice = "", unread = false;
+  let usage: number | undefined;
+  let names: string[] = [];
   let plans: BillingPlan[] = [], options: BillingPlan[] = [], renewal = false, interval: BillingInterval = "MONTH";
   let quote = "";
   let chosen: BillingPlan | undefined, submitting = false;
@@ -152,7 +168,8 @@ function createController(root: HTMLElement) {
         { method: "GET", headers: { "x-molis-sync-space": id } });
       if (alive(r) && owner === subject && target.isConnected && top.contains(target)
         && typeof usedBytes === "number" && Number.isSafeInteger(usedBytes) && usedBytes >= 0) {
-        target.innerHTML = capacity(subscription, usedBytes);
+        usage = usedBytes;
+        target.innerHTML = capacity(subscription, usedBytes, names);
       }
     } catch {
       // Only sync knows usage. The subscription's storage limit remains visible.
@@ -199,10 +216,26 @@ function createController(root: HTMLElement) {
     r.confirmed = true;
     r.pending--;
     if (space) { space.textContent = t(sub.ownerKind); space.hidden = false; }
-    top.innerHTML = overview(sub, balance, plans, true);
+    usage = undefined;
+    names = [];
+    top.innerHTML = overview(sub, balance, plans, true, names);
     syncActions();
     notices();
     void loadStorage(r, owner, sub);
+    // First purchases and changes from a sync-off plan also show the personal catalog.
+    if (sub.ownerKind !== "USER") return;
+    r.pending++;
+    void historyPluginNames().then(labels => {
+      if (!alive(r)) return;
+      r.pending--;
+      names = labels;
+      if (next.currentPeriod?.entitlements.syncEnabled) find("[data-cloud]").innerHTML = capacity(next, usage, names);
+      // Keep the selected interval, focus and any open confirmation intact.
+      for (const item of choice.querySelectorAll<HTMLElement>("[data-history-plan]")) {
+        const plan = options[Number(item.dataset.historyPlan)];
+        if (plan) item.innerHTML = editHistory(plan.ownerKind, plan.entitlements.historyRetentionDays, false, names);
+      }
+    });
   }
 
   async function loadBalance(r: Round, suffix: string) {
@@ -366,7 +399,7 @@ function createController(root: HTMLElement) {
       } else interval = action;
       home.hidden = true;
       choice.hidden = false;
-      choice.innerHTML = chooser(options, interval, renewal, sub);
+      choice.innerHTML = chooser(options, interval, renewal, sub, names);
     }
     if (action.startsWith("select-") && sub && !choice.querySelector("dialog")) {
       chosen = options[Number(action.slice(7))];

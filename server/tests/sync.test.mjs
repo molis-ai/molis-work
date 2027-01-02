@@ -361,3 +361,92 @@ test('BL-mr21-personal-purge-finalize: real Rust Worker exposes server_purged_at
   assert.equal(devA.sync.status().error, null);
   assert.deepEqual(requestedPaths.slice(callsAfterSettled), ['/v1/round']);
 });
+
+test('a replacement starts its own deadline and restore checks the time inside the transaction', async t => {
+  const {openD1} = await import('../../scripts/bench-personal-sync/d1.mjs');
+  const {readFileSync} = await import('node:fs');
+  const {sql} = openD1();
+  t.after(() => sql.close());
+  const start = 1800000000, day = 86400;
+  let seconds = start;
+  sql.function('unixepoch', () => seconds);
+  const insert = sql.prepare(readFileSync(new URL('../src/sync/insert_event.sql', import.meta.url), 'utf8'));
+  const view = sql.prepare('SELECT value,deadline,pinned FROM sync_visible_versions WHERE revision=?');
+  const pages = '["94020ba8-1177-4976-a21a-f2ee58b702e2","documents"]';
+  const ppt = '["a1be8c16-c50b-45ea-9235-3bc9a4df9e89","presentations"]';
+  const library = '["system.artifacts","versions"]';
+  sql.prepare('INSERT INTO sync_policy VALUES (?,1,?,?,?)').run('s','{}',JSON.stringify([pages,ppt,library]),'[]');
+  sql.exec("INSERT INTO sync_quota VALUES ('s',1000000)");
+  let operation = 0;
+  const write = (ns,key,base,days,source=null,value='"draft"') => {
+    const id = String(++operation);
+    const values = ['s',ns,id,key,base,value,'[]',1,id,source?'restore':'write',source,days];
+    return insert.get(Object.fromEntries(values.map((v,i)=>['?'+(i+1),v]))).revision;
+  };
+  for (const ns of [pages,ppt]) for (const days of [30,90]) {
+    for (const elapsed of [15*day,31*day,91*day,days*day-1,days*day]) {
+      const key = JSON.stringify(['p',JSON.stringify(['p',ns===pages?'document':'presentation',String(operation)])]);
+      seconds = start - 60*day;
+      const old = write(ns,key,0,days);
+      seconds = start;
+      const head = write(ns,key,old,days);
+      assert.equal(view.get(old).deadline, (start+days*day)*1000);
+      seconds += elapsed;
+      if (elapsed<days*day) {
+        assert.ok(view.get(old));
+        assert.ok(write(ns,key,head,47,old)>head);
+        assert.equal(view.get(head).deadline,(seconds+47*day)*1000);
+      } else {
+        assert.equal(view.get(old),undefined);
+        assert.throws(()=>write(ns,key,head,90,old), /SYNC_RECOVERY_MISSING/);
+        assert.ok(view.get(head));
+        assert.ok(sql.prepare('SELECT 1 FROM sync_events WHERE revision=?').get(old));
+      }
+    }
+  }
+  seconds=start;
+  const key='["p","artifact","a"]';
+  const fixed=write(library,key,0,0);
+  sql.prepare('INSERT INTO sync_history_pins(space,namespace,key,revision) VALUES (?,?,?,?)').run('s',library,key,fixed);
+  write(library,key,fixed,0);
+  seconds+=91*day;
+  assert.equal(view.get(fixed).pinned,1);
+  assert.equal(view.get(fixed).value,'"draft"');
+  assert.equal(view.get(fixed).deadline,null);
+});
+
+test('change pages skip expired drafts before pagination and retain pins, heads and trash', async t => {
+  let days='30', seconds=1800000000;
+  const {call,sql}=await fixture(t,{billing:()=>Response.json({data:{active:true,seatAssigned:true,
+    entitlements:{syncEnabled:true,storageLimitBytes:'5368709120',historyRetentionDays:days}}})});
+  sql.function('unixepoch',()=>seconds);
+  const plugin_uuid='94020ba8-1177-4976-a21a-f2ee58b702e2', collection_id='documents';
+  const namespace=JSON.stringify([plugin_uuid,collection_id]);
+  assert.equal((await call('/v1/policy',{spaceId:space('alice'),revision:1,selections:[{plugin_uuid,collection_id}]},{method:'PUT'})).status,200);
+  const change=(id,base=0,value='first')=>({namespace,policyRevision:2,attachments:[],
+    mutation:{key:JSON.stringify(['p',JSON.stringify(['p','document',String(id)])]),operationId:id+'-'+base,base,value}});
+  const batch=async changes=>{
+    const res=await call('/v1/changes',{changes});
+    assert.equal(res.status,200);
+    return (await res.json()).receipts.map(r=>r.revision);
+  };
+  const initial=await batch(Array.from({length:20},(_,i)=>change(i)));
+  const pin={namespace,key:change(0).mutation.key,revision:initial[0],policyRevision:2};
+  assert.equal((await call('/v1/history/pin',pin)).status,200);
+  const heads=await batch(initial.map((base,i)=>change(i,base,'second')));
+  days='90';
+  const [later]=await batch([change(21)]);
+  const [revision]=await batch([change(21,later,'third')]);
+  seconds+=29*86400;
+  const [deleted]=await batch([change(21,revision,null)]);
+  seconds+=86400;
+  const pull=async after=>(await call('/v1/changes?'+new URLSearchParams({namespace,after}))).json();
+  const first=await pull(0);
+  assert.equal(first.more,true);
+  assert.deepEqual(first.events.map(e=>e.revision),[initial[0],...heads.slice(0,19)]);
+  const next=await pull(first.events.at(-1).revision);
+  assert.equal(next.more,false);
+  assert.deepEqual(next.events.map(e=>e.revision),[heads[19],later,revision,deleted]);
+  assert.equal(next.events.at(-1).value,null);
+  assert.deepEqual((await pull(initial[1])).events.map(e=>e.revision),heads);
+});

@@ -3,7 +3,7 @@ import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_PLUGIN_ID as id, RISK_WRITE, riskActions, riskReviewActions } from "@molis-ai/molis-work-plugin-risk";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { person } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openRiskDatabase } from "./fixtures/plugin-home-stores.js";
@@ -13,7 +13,7 @@ import { until } from "./fixtures/workbench-audit-browser.js";
 import { setTouchInput } from "./fixtures/touch-input.js";
 
 test("Risk opens a saved risk in the side panel, edits it there and expands the same record on the stage", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk"] });
+  const browser = await openProject(t, null, { projectPlugins: ["risk"] });
   assert.ok(browser);
   const { origin, projectId, navigate, command, sessionId } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
@@ -147,7 +147,7 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
 });
 
 test("91B-2 Risk: the list stands still and steps back, a row opens behind, and a review's day comes from the page's own calendar", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk", "schedule"] });
+  const browser = await openProject(t, null, { projectPlugins: ["risk", "schedule"] });
   assert.ok(browser);
   const { origin, projectId, navigate, command, sessionId, homeDirectory } = browser;
   const stage = await pluginFrameBrowser(t, browser, id);
@@ -320,7 +320,7 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
 
 test("RISK-06 a completed review whose reply stays private opens its actual conversation", { timeout: 120_000 }, async t => {
   const reply = "承运商已确认周五送达。";
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, {
+  const b = await openProject(t, null, {
     projectPlugins: ["risk", "schedule"],
     prepareHome: async home => { await recordingTextModel(t, home, () => reply); },
   });

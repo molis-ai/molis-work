@@ -91,7 +91,7 @@ export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRoutePro
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
 export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, errorCode, errorMessage, hasErrorCodePrefix, isAbortError, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
-export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
+export { resolveActionSubject, readSubjectContext, serviceSubject, subjectContextPage } from "./subject-pages.js";
 export { type Passage, passageOf, plainText, type Quoted, readPassage } from "./passages.js";
 export { readsInside } from "./action-reads.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -215,8 +215,8 @@ export function pollingSource({ manifest, createProvider, presentAccount, normal
             ...(result.details ? { details: result.details } : {}),
             cursor_after: structuredClone(result.cursor),
             ...(result.more ? { more: true } : {}),
-            events: result.items.map(({ material, version, ...item }, index) => ({
-              ...(material ? { material } : {}), ...(version ? { version } : {}),
+            events: result.items.map(({ material, version, message, ...item }, index) => ({
+              ...(material ? { material } : {}), ...(version ? { version } : {}), ...(message ? { message } : {}),
               raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
               provider_dedupe_id: item.externalId,
               occurred_at: normalizeDate(item.occurredAt) ?? normalizeDate(item.sourceUpdatedAt) ?? normalizeDate(item.sourceCreatedAt),

@@ -3,7 +3,7 @@ import type { AgentMemoryMeta, AgentMemoryPreviewMutation } from "@molis-ai/moli
 import {
   MEMORY_MERGED_REASON,
   type MemoryActor, type MemoryApplies, type MemoryChangeKind, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
-  type MemoryFormalKind, type MemoryLedgerPort, type MemoryRevision, type MemorySpaces, type MemoryUndoPlan,
+  type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord, type MemoryRevision, type MemorySpaces, type MemoryUndoPlan,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
@@ -98,6 +98,8 @@ export interface MemoryUpkeepPorts {
   startedAt?: string;
   now(): Date;
   newId(): string;
+  /** Whether the platform's own model may be shown this one: at night it is the Assistant, and what the person closed to that stays out of its questions. */
+  givenAtNight(actorId: string): (one: { readonly entry: MemoryBackendEntry; readonly meta: MemoryMetaRecord }) => boolean;
   /** `false` when nothing can be changed there now: it is deleted, or in the trash. */
   projectExists?(projectId: string): Promise<boolean | null>;
   disableMemory(caller: MemoryCaller, memoryId: string): Promise<unknown>;

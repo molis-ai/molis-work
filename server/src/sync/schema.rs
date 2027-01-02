@@ -26,7 +26,9 @@ pub(super) fn invalidate() {
 
 async fn validate(db: &D1Database) -> ApiResult<()> {
     let valid = db
-        .prepare("SELECT EXISTS(SELECT 1 FROM sync_schema WHERE version=1) AS valid")
+        .prepare("SELECT EXISTS(SELECT 1 FROM sync_schema WHERE version=1)
+                  AND NOT EXISTS(SELECT trash_revision FROM sync_heads LIMIT 0)
+                  AND NOT EXISTS(SELECT replacement_days,deadline FROM sync_visible_versions LIMIT 0) AS valid")
         .first::<i64>(Some("valid"))
         .await
         .map_err(|_| Failure(503, "SYNC_SCHEMA_MISMATCH"))?;

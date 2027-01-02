@@ -387,6 +387,7 @@ test("managed real transport retries explicit pre-header 429 twice with fresh re
   assert.ok(gateway.requests.every(request => request.url === "/v1/ai/local/chat/completions"));
   assert.ok(gateway.requests.every(request => request.headers.authorization === "Bearer token-alice-retry"));
   assert.ok(gateway.requests.every(request => request.headers["idempotency-key"] === undefined));
+  assert.ok(gateway.requests.every(r => r.headers["x-request-id"] === r.requestId));
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3, "every attempt presents a new requestId");
 });
 
@@ -406,6 +407,7 @@ test("system agent runtime managed model chain retries explicit retryable:true t
   const view = await run.ended;
   assert.equal(view.phase, "completed", JSON.stringify(view));
   assert.equal(gateway.requests.length, 3, "1 initial + 2 managed retries in the real agent runtime; the SDK adds none");
+  assert.ok(gateway.requests.every(r => r.headers["x-request-id"] === r.requestId));
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3, "every attempt uses a new requestId");
   assert.ok(gateway.requests.every(request => request.headers.authorization === "Bearer token-alice-system-agent"));
 });
@@ -424,6 +426,7 @@ test("system agent runtime retries explicit retryable 429 twice with fresh reque
   assert.deepEqual([...waits], ["rate-limited 1", "rate-limited 2"], "the person sees that it is tried again, as with a service of their own");
   assert.equal(view.phase, "completed", JSON.stringify(view));
   assert.equal(gateway.requests.length, 3, "1 initial + 2 managed retries on explicit retryable:true");
+  assert.ok(gateway.requests.every(r => r.headers["x-request-id"] === r.requestId));
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3, "every attempt presents a new requestId");
 });
 
@@ -536,6 +539,7 @@ test("managed real transport retries 503 retryable:true twice and reads effectiv
   assert.equal(result.value, "recovered");
   assert.equal(result.effective_max_output_tokens, "16384");
   assert.equal(gateway.requests.length, 3, "1 initial + 2 managed retries on explicit retryable:true");
+  assert.ok(gateway.requests.every(r => r.headers["x-request-id"] === r.requestId));
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3, "every attempt uses a new requestId");
   assert.ok(gateway.requests.every(request => request.headers["idempotency-key"] === undefined));
 });
@@ -737,7 +741,7 @@ test("managed low-balance downgrade refusal maps to its dictionary hint in every
 test("managed retry stops after two extra attempts and does not retry non-retryable 402", async t => {
   const exhausted = await startGateway(t, async (_request, response) => {
     response.writeHead(429, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: { code: "UPSTREAM_RATE_LIMITED", message: "UPSTREAM_RATE_LIMITED", retryable: true }, code: "UPSTREAM_RATE_LIMITED", retryable: true, requestId: "req_x" }));
+    response.end(JSON.stringify({ error: { code: "UPSTREAM_RATE_LIMITED", message: "UPSTREAM_RATE_LIMITED", retryable: true }, code: "UPSTREAM_RATE_LIMITED", retryable: true, billedUnits: "0", requestId: "req_x" }));
   });
   withLocalGatewayOrigin(t, exhausted.origin);
   const home = makeHome(t);
@@ -848,6 +852,38 @@ test("sending again is the runtime's: whoever carries the call, the Host itself 
   }
 });
 
+test("unknown fees and paid errors before the first token never trigger a second dispatch", async t => {
+  const gateway = await startGateway(t, async (_request, response, _body, _id) => {
+    if (gateway.requests.length === 3) {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write("event: error\ndata: {\"code\":\"UPSTREAM_");
+      response.end("CHARGED\",\"retryable\":false,\"error\":{\"code\":\"UPSTREAM_CHARGED\"}}\n\n");
+      return;
+    }
+    const paid = gateway.requests.length > 1;
+    response.writeHead(503, { "content-type": "application/json" });
+    response.end(JSON.stringify({ code: paid ? "UPSTREAM_CHARGED" : "UPSTREAM_RETRYABLE",
+      retryable: true, ...(paid ? { billedUnits: "230000" } : {}) }));
+  });
+  withLocalGatewayOrigin(t, gateway.origin);
+  const home = makeHome(t);
+  bindLease(home, t, "alice-fees");
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  const adapter = await createPrologueNodeAdapter({
+    permissions: testPermissionService(), boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"),
+    app: { appId: "molis.t12.fees", appVersion: "1.0.0" }, modelConfiguration: async () => null, resolveCredential: () => "offline",
+  });
+  t.after(() => adapter.close());
+  const complete = hostCompleteText({ homeDirectory: home, resolveInference: async () => adapter.inference });
+  assert.ok(complete);
+  await assert.rejects(complete("unknown"), { code: "model_provider.provider_failed" });
+  assert.equal(gateway.requests.length, 1);
+  await assert.rejects(complete("charged"), { text_key: "workbench.model-provider.interrupted-after-spend" });
+  assert.equal(gateway.requests.length, 2);
+  await assert.rejects(complete("charged stream"), { text_key: "workbench.model-provider.interrupted-after-spend" });
+  assert.equal(gateway.requests.length, 3);
+});
+
 test("a refused platform-points call may be sent again only by the gateway's own word, and by no fee that is not plainly zero", () => {
   const gateway = { id: "gateway" }, reader = gatewayAnswers(ref => ref.id === gateway.id), target = { protocol: "openai-compatible", endpoint: "https://sync.example.test/v1", model: "m" } as const;
   assert.equal(reader.fieldsFor(target), undefined);
@@ -856,7 +892,11 @@ test("a refused platform-points call may be sent again only by the gateway's own
   const again = (rejection: Record<string, string | number | boolean>, status = 503) => { const said = reader.read({ status, headers: {}, rejection, callId: "call", target }); return said && said.sendAgain; };
   for (const status of [400, 402, 403, 409, 429, 500, 502, 503]) assert.equal(again({}, status), false, `${status} alone says nothing`);
   assert.equal(again({ code: "UPSTREAM_RETRYABLE" }), false);
-  assert.deepEqual([again({ retryable: true }), again({ "error.retryable": true }), again({ retryable: false })], [true, true, false]);
+  assert.deepEqual([again({ retryable: true }), again({ "error.retryable": true }), again({ retryable: false })], [false, false, false]);
+  assert.equal(again({ retryable: true, "error.billedUnits": "0" }), true);
+  assert.equal(again({ retryable: true, billedUnits: "0", "error.retryable": false }), false);
+  assert.equal(again({ retryable: true, billedUnits: "0", code: "CLIENT_CANCELLED" }), false);
+  assert.equal(again({ retryable: true, billedUnits: "0", "error.fee": "1" }), false);
   assert.equal(again({ retryable: "true" }), false);
   for (const [fee, may] of [["0", true], [0, true], ["1", false], [1, false], ["unknown", false], ["00", false], [false, false]] as const) {
     assert.deepEqual([again({ retryable: true, fee }), again({ retryable: true, "error.settledCredits": fee })], [may, may], JSON.stringify(fee));
@@ -980,7 +1020,7 @@ function serveManaged({ failFirst, status, code }: { failFirst: number; status: 
       count += 1;
       if (count <= failFirst) {
         response.writeHead(status, { "content-type": "application/json" });
-        response.end(JSON.stringify({ error: { code, message: code, retryable: true }, code, message: code, retryable: true, requestId: `req_${count}` }));
+        response.end(JSON.stringify({ error: { code, message: code, retryable: true }, code, message: code, retryable: true, billedUnits: "0", requestId: `req_${count}` }));
         return;
       }
       response.writeHead(200, { "content-type": "text/event-stream", "X-Molis-Effective-Max-Output-Tokens": "16384" });

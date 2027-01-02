@@ -20,6 +20,9 @@ export const assistantErrors = defineErrorCodes("assistant", {
   pending_request: "check_result", needs_check: "check_result",
 });
 
+/** What an outside service is waited for with is refused in the words of its own actions. */
+export const serviceErrors = defineErrorCodes("service", { reauth_required: "forbidden", rate_limited: "rate_limited", upstream: "upstream" });
+
 export const reaskBusy = () => assistantErrors.state("An input or round is in progress", { key: "workbench.assistant.error.reask-later" });
 
 /** The control was handed to the owner. Only the original receipt can settle the request. */
@@ -126,6 +129,8 @@ export const handoffBlocked = (title: string, failure: SavedFailure, waited?: bo
 export const waitTakenBack = (title: string) => assistantWords("workbench.assistant-notice.waited-revoked", { title });
 /** What it waited for is not the conversation's to know of any more: no longer followed, out of the project, or not to be read by AI. */
 export const waitOutOfReach = (title: string) => assistantWords("workbench.assistant-notice.waited-out-of-reach", { title });
+/** What it waits for in that service is not heard of, or not shown, until the person connects the account again or grants what it lacks. The wait stands. */
+export const waitCutOff = (title: string, service: string) => assistantWords("workbench.assistant-notice.waited-cut-off", { title, service });
 /** What it waited for is here, and the person has said something since that nobody has read: that may be just what changes it. */
 export const unreadFirst = (title: string) => assistantWords("workbench.assistant-notice.waited-unread", { title });
 

@@ -57,6 +57,7 @@ import { assertNotInTheWay, assertPersonSaid } from "../relation-gate.js";
 import { registerKeptRounds, registerWorkAuthority } from "../agent-continuation-starts.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
+import { assistantServiceMessages } from "./assistant-service-messages.js";
 import { assistantWaitedThings } from "./assistant-waited-things.js";
 import { scheduledRoundReport, stillReadsBy } from "../agent-host-start-authority.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -211,7 +212,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
     surfaces: () => { const browser = browserSurfacesFor(ports.localHost); return [...(browser && !browser.off?.() ? ["browser" as const] : []), ...(computerSurfacesFor(ports.localHost)?.desktop() ? ["desktop" as const] : [])]; },
-    waitedThings: assistantWaitedThings(ports.localHost),
+    waitedThings: assistantWaitedThings(ports.localHost), serviceMessages: assistantServiceMessages(ports.homeDirectory, ports.localHost, accounts, store),
     pluginRuns: (project, plugin) => ports.localHost.projects().some(one => one.project_id === project && one.state === "ready") && (plugin.startsWith("system.") || existingPartitionPluginHost(ports.homeDirectory)?.platform(plugin, project) !== undefined),
     quietly: read => ports.localHost.quietly(read),
     onRevoked: listener => onHomePermissionRevoked(ports.homeDirectory, listener),

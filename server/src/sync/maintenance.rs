@@ -154,17 +154,13 @@ async fn enqueue(
     scope: Option<&str>,
     team: Option<&super::Team>,
 ) -> ApiResult<usize> {
-    // Replaced long-lived owner graphs remain protected for 30 days from replacement, while
-    // intermediate continuous edits expire after their 24-hour retention window.
-    // Pinned conflict branches and deleted heads keep their complete retained body for 30 days.
+    // The publishing transaction has already applied the plan and any edit folding.
     let expired = crate::team_access::batch(db,team,vec![db.prepare("DELETE FROM sync_events WHERE revision IN (
         SELECT r.revision FROM sync_version_retention r INDEXED BY sync_version_retention_deadline
         CROSS JOIN sync_events e ON e.revision=r.revision
         CROSS JOIN sync_heads h ON h.space=r.space AND h.namespace=r.namespace AND h.key=r.key
         WHERE r.retained_until<=unixepoch()*1000 AND (? IS NULL OR r.space=?)
-          AND h.deleted_at IS NULL AND e.revision<>h.revision
-          AND (e.created_at<unixepoch()*1000-2592000000 OR
-               (e.action='write' AND e.value<>'null' AND e.created_at<unixepoch()*1000-86400000))
+          AND e.revision<>h.revision AND e.revision IS NOT h.trash_revision
           AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=r.space AND p.namespace=r.namespace AND p.revision=r.revision)
         ORDER BY r.retained_until,r.revision LIMIT 20)")
       .bind(&[scope.map_or(JsValue::NULL,JsValue::from_str),scope.map_or(JsValue::NULL,JsValue::from_str)])?]).await?;

@@ -376,7 +376,8 @@ test("a plugin's AI gets its own namespace and the open one, and a project's fac
   const coding: AgentMemoryCaller = { ...task, current_scene: "coding", plugin_id: plugin };
   const texts = async (who: AgentMemoryCaller) => (await f.bound(who).recall({ ...STORE, text: "Convention" })).map(hit => hit.entry.text).sort();
   // BL-1073 (user 2026-11-12) and decision 139: a plugin's project default adds the project's facts and experiences.
-  assert.deepEqual(await texts(coding), ["Convention coding", "Convention experience", "Convention fact", "Convention own"]);
+  // Which AI noted one settles nothing: the Assistant's is there too, another plugin's own namespace is not.
+  assert.deepEqual(await texts(coding), ["Convention assistant", "Convention coding", "Convention experience", "Convention fact", "Convention own"]);
   assert.deepEqual(await texts({ ...coding, spaces: ["*"] }), [], "a round not bound to the project gets none of it");
   await assert.rejects(f.bound({ ...coding, spaces: ["b"] }).list(STORE.scope, STORE.owner), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.bound(coding).write({ ...STORE, text: "Cross-project fact", origin: "person", meta: { ...meta, kind: "fact", applies_when: { spaces: ["b"] } }, operation_id: "foreign-project" }), { code: "MEMORY_SCOPE_DENIED" });

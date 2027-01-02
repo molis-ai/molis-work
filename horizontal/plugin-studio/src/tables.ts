@@ -38,7 +38,7 @@ const BATCH = 200;
  */
 export const importIdOf = (file: string, { name, rows }: StudioTableSheet, take: string): string => sha256Json([file, name, rows, take]).slice(0, 32);
 
-/** Why an import did not end as it should, for the team to mend: the plugin's two actions do not keep to what is asked of them. */
+/** Why an import did not end as it should, for the team to mend: the plugin's three actions do not keep to what is asked of them. */
 export class ImportProblem extends Error {
   constructor(readonly reason: "answer" | "incomplete" | "repeats" | "removes", message: string) { super(message); }
 }
@@ -72,7 +72,10 @@ export async function takeOut(earlier: Asked, call: Call): Promise<void> {
  */
 export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, call: Call, options: { readonly tried?: boolean; readonly repeat?: boolean; readonly signal?: AbortSignal } = {}): Promise<StudioImported> {
   const { import_id } = item, last = sheet.rows.at(-1)?.row ?? 0;
-  const batchFrom = (row: number) => sheet.rows.filter(one => one.row >= row).slice(0, BATCH);
+  const batchFrom = (row: number) => {
+    const start = sheet.rows.findIndex(one => one.row >= row);
+    return start < 0 ? [] : sheet.rows.slice(start, start + BATCH);
+  };
   const hand = async (): Promise<Progress> => {
     let at = await progressOf(call, item, import_id);
     while (at.next_row <= last) {
@@ -85,6 +88,24 @@ export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, cal
     }
     return at;
   };
+  if (options.tried && !options.repeat && sheet.rows.length > BATCH) {
+    const startAt = await progressOf(call, item, import_id);
+    if (startAt.kept === 0 && startAt.next_row <= sheet.rows[0]!.row) {
+      // Probe progress, idempotency and remove on the first batch before importing all rows so large tables are not imported twice.
+      const firstBatch = sheet.rows.slice(0, BATCH), handed = firstBatch.at(-1)!.row;
+      options.signal?.throwIfAborted();
+      await call(item.take, { import_id, rows: firstBatch });
+      const first = await progressOf(call, item, import_id);
+      if (first.next_row <= handed) throw new ImportProblem("incomplete", `${item.take} was handed rows up to ${handed}, and ${item.progress} still answers next_row ${first.next_row}`);
+      options.signal?.throwIfAborted();
+      await call(item.take, { import_id, rows: firstBatch });
+      const again = await progressOf(call, item, import_id);
+      if (again.kept !== first.kept || again.next_row !== first.next_row) throw new ImportProblem("repeats", `Handed the same rows twice, the plugin kept ${again.kept} entries where it had ${first.kept}: tell a row it already has by import_id and row`);
+      await takeOut(item, call);
+      const at = await hand();
+      return { sheet: item.sheet, given: sheet.rows.length, kept: at.kept };
+    }
+  }
   // QA must observe the original import first. Completing a failed seed here would hide the failure.
   let at = options.repeat ? await progressOf(call, item, import_id) : await hand();
   if (options.repeat && at.next_row <= last) throw new ImportProblem("incomplete", "The original import has not finished");
@@ -214,7 +235,12 @@ export class StudioImports {
   /** Written before the first row is handed to the installed plugin: cut off from there on, something of it may be in. False when it is no longer what is put to use. */
   begin(buildUuid: string, item: StudioImport, assertCurrent: () => void): boolean {
     let stands = false;
-    this.#write(buildUuid, assertCurrent, all => all.map(one => { if (one.past || !sameImport(one, item)) return one; stands = true; return { ...one, begun: true }; }));
+    this.#write(buildUuid, assertCurrent, all => all.map(one => {
+      if (one.past || !sameImport(one, item)) return one;
+      stands = true;
+      const { moved: _moved, ...rest } = one;
+      return { ...rest, begun: true };
+    }));
     return stands;
   }
   /** All of it is in the installed plugin. */

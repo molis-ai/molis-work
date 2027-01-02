@@ -1,3 +1,4 @@
+import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   SpaceSyncPolicy,
@@ -97,8 +98,7 @@ export const showSyncError = (error: HTMLElement, failure: unknown) => {
 };
 
 export function dialogs(root: HTMLElement, error: HTMLElement, space: () => string | undefined) {
-  const actionButton = (label: string, run: () => unknown) => {
-    const el = node("button", "mw-btn mw-btn--secondary", label, { type: "button" });
+  const bindButton = (el: HTMLButtonElement, run: () => unknown) => {
     el.addEventListener("click", () => {
       if (!root.isConnected) return;
       try {
@@ -109,7 +109,14 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
     });
     return el;
   };
+  const actionButton = (label: string, run: () => unknown) =>
+    bindButton(node("button", "mw-btn mw-btn--secondary", label, { type: "button" }), run);
   const button = (key: string, run: () => unknown) => actionButton(readText(key), run);
+  const settingButton = (key: string, run: () => unknown) => {
+    const wrapper = node("div");
+    wrapper.innerHTML = renderButton({ label: readText(key), variant: "secondary" });
+    return bindButton(wrapper.querySelector("button")!, run);
+  };
   const sheet = (title: string, body: HTMLElement, actions: Action[], progress?: HTMLElement | null) => {
     const spaceId = space();
     const dialog = node("dialog", "mw-dialog mw-dialog--form");
@@ -178,7 +185,7 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
       body.append(expand);
     }
   };
-  return { sheet, button, appendVersion, confirmPermanent };
+  return { sheet, button, settingButton, appendVersion, confirmPermanent };
 }
 export type Dialogs = ReturnType<typeof dialogs>;
 

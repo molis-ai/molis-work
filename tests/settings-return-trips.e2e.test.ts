@@ -819,6 +819,8 @@ test("desktop runtime switches only use the standalone update document and retai
   await navigate(() => command("Page.navigate", { url: origin + "/settings/update?project=" + projectId }, sessionId));
   await browser.waitFor("document.querySelector('[data-running-open] button')?.checkVisibility()");
   assert.equal(await browser.evaluate("location.pathname"), "/projects/" + projectId + "/");
+  assert.equal(await browser.evaluate("document.querySelector('[data-running-open] [data-slot=setting-row] button')?.checkVisibility()"), true);
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-update-settings] :is(a[href^=\"/settings/sync\"], a[href^=\"/settings/storage\"])').length"), 0);
   await navigate(() => browser.click("[data-running-open] button"));
   assert.equal(await browser.evaluate("location.pathname"), "/settings/update");
   const ready = "document.querySelectorAll('[data-running-setting]:enabled').length === 2";

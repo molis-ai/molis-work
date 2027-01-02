@@ -8,6 +8,7 @@
  * What a code package asks for is what its Manifest declares, read by the install like any Manifest's (`declaredPermissions`); the
  * package itself adds nothing to it.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
@@ -157,18 +158,20 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
  * goes nowhere. Keyed by the place the installation comes off (a project, or the Home: null) and its id, which every place shares.
  * A replay of a finished uninstall collects nothing: what it kept was answered the first time.
  */
-const openRetained = new Map<string, PluginRetainedItem[]>();
+const openRetained = new AsyncLocalStorage<Map<string, PluginRetainedItem[]>>();
 const retainedKeyOf = (projectId: string | null, installId: string) => `${projectId ?? ""}\u0000${installId}`;
 
 export async function collectRetained(projectId: string | null, installId: string, run: () => Promise<void>): Promise<PluginRetainedItem[]> {
   const key = retainedKeyOf(projectId, installId), kept: PluginRetainedItem[] = [];
-  openRetained.set(key, kept);
-  try { await run(); return kept; } finally { if (openRetained.get(key) === kept) openRetained.delete(key); }
+  const next = new Map(openRetained.getStore());
+  next.set(key, kept);
+  await openRetained.run(next, run);
+  return kept;
 }
 
 /** One kind of thing kept, once per kind, reason and label. */
 export function noteRetained(projectId: string | null, installId: string, item: PluginRetainedItem): void {
-  const kept = openRetained.get(retainedKeyOf(projectId, installId));
+  const kept = openRetained.getStore()?.get(retainedKeyOf(projectId, installId));
   if (kept && !kept.some(other => other.kind === item.kind && other.reason === item.reason && other.label === item.label)) kept.push(item);
 }
 

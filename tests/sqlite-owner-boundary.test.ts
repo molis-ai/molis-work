@@ -71,7 +71,7 @@ test("what a later version left is reached by SQLite itself and by the platform'
     const run = boundary(left);
     run("DELETE FROM trips WHERE id = 'one'");
     assert.deepEqual([count('trips'), count('entries_2'), count('journal')], [2, 1, 1]);
-    for (const sql of ['SELECT count(*) FROM entries_2', 'SELECT * FROM "ENTRIES_2"', "DELETE FROM entries_2", "INSERT INTO entries_2 VALUES('c', 'two')", 'SELECT trips.id FROM trips JOIN [entries_2] ON trip = trips.id', "DELETE FROM trips WHERE id IN (SELECT trip FROM entries_2)", 'SELECT * FROM journal']) assert.throws(() => run(sql), refused, sql);
+    for (const sql of ['SELECT count(*) FROM entries_2', 'SELECT * FROM "ENTRIES_2"', "DELETE FROM entries_2", "INSERT INTO entries_2 VALUES('c', 'two')", 'SELECT trips.id FROM trips JOIN [entries_2] ON trip = trips.id', 'SELECT * FROM \uFEFFentries_2', 'DELETE FROM \uFEFFentries_2', "DELETE FROM trips WHERE id IN (SELECT trip FROM entries_2)", 'SELECT * FROM journal']) assert.throws(() => run(sql), refused, sql);
     assert.throws(() => run('WITH sync_later_track AS(SELECT 1) SELECT * FROM sync_later_track'), { code: "actions.forbidden" });
     // Another trigger by that name is nobody's.
     db.exec('DROP TRIGGER sync_later_track; CREATE TRIGGER sync_later_track AFTER DELETE ON trips BEGIN DELETE FROM journal; END;');

@@ -13,7 +13,7 @@ import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionCont
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, type PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, sha256Json, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
-import { assertSqliteBaselineTriggers, databaseStamp, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, type LeftInLibrary, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
+import { assertSqliteBaselineTriggers, databaseStamp, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "@molis-ai/molis-work-service-attention";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -450,10 +450,10 @@ function platformTriggers(declaration: PluginDatabaseDeclaration, manifest: Plug
   return new Map([...sqliteBaselineTriggers(declaration.schema, sectionsPlatformPrelude(manifest))].filter(([name]) => !business.has(name)));
 }
 
-/** What a version of a plugin has in its library, for another that runs there after it. */
-export function leftInLibrary(manifest: PluginManifest): LeftInLibrary | undefined {
+/** The triggers the platform set up in its library for a version of a plugin, for the one that runs there after the person went back from it. */
+export function platformTriggersOf(manifest: PluginManifest): ReadonlyMap<string, string> {
   const business = manifest.databases?.partition;
-  return business && { tables: [...pluginSyncBusinessTables(business).keys()], triggers: platformTriggers(pluginSyncDatabaseDeclaration(manifest, business), manifest, business.schema) };
+  return business ? platformTriggers(pluginSyncDatabaseDeclaration(manifest, business), manifest, business.schema) : new Map();
 }
 
 /** The project belongs to the open library, never to a plugin argument or incoming envelope. */

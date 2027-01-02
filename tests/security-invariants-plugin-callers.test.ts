@@ -979,6 +979,10 @@ test("S-15 running their AI is declared to call the Host's own actions; another 
   const serves = servicePermission(() => permits.service, project_id), own = (...grants: string[]) => ["workspace:read", "sessions:history", "materials:original", "model:invoke"].map(permission => serves({ plugin_id: A, grants }, permission));
   assert.deepEqual(own(), [false, false, false, false]);
   assert.deepEqual(own("workspace:read", "model:invoke"), [true, false, false, true]);
+  // An original is read by the plugin whose action names it, and is not handed to who calls that one: only a refusal of the caller's own stands in the way.
+  assert.equal(asked("materials:original", B), true);
+  await setServiceSwitch(permits.service, A, project_id, "materials:original", false);
+  assert.equal(asked("materials:original", B), false);
   // Taken back in this project it is refused there, also to a plugin that is served in the Home as well.
   await setServiceSwitch(permits.service, A, project_id, "workspace:read", false);
   assert.deepEqual([asked("workspace:read"), asked("agent:run")], [false, true]);

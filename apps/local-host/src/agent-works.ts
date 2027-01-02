@@ -2,7 +2,8 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { requireSynchronous, setOffByItself, type ActionCallContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { AGENT_WORK_KIND, type PluginAgentRole, type PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { queuedByPerson, type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -72,7 +73,7 @@ export interface AgentWorkPorts {
   /** The plugins that take work, called as the person; none for a Host that finds no project. */
   readonly takers?: DispatchTakers | undefined;
   readonly project?: ((projectId: string) => Promise<LocalHostProjectReference>) | undefined;
-  permissions(): UnifiedPermissionService;
+  permissions(): LocalPermissionService;
   /** Since when the person lets that plugin's work of this full name run with nobody there; null when they do not now. */
   unattended(whose: { readonly plugin_id: string; readonly project_id: string }, work: string): string | null;
   /** How the Host itself is. */

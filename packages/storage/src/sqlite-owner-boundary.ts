@@ -18,10 +18,10 @@ const fold = (value: string) => value.replace(/[A-Z]/gu, letter => letter.toLowe
 const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count date datetime format glob hex if ifnull iif instr julianday last_insert_rowid length like likelihood likely lower ltrim max min mod nullif octet_length printf quote random randomblob replace round rtrim sign soundex sqlite_version strftime substr substring sum time timediff total total_changes trim typeof unhex unicode unixepoch unlikely upper zeroblob group_concat string_agg avg ' +
   'json json_array json_array_length json_error_position json_extract json_insert json_object json_patch json_pretty json_quote json_remove json_replace json_set json_type json_valid json_group_array json_group_object jsonb jsonb_array jsonb_extract jsonb_insert jsonb_object jsonb_patch jsonb_remove jsonb_replace jsonb_set jsonb_group_array jsonb_group_object -> ->>').split(' '));
 
-/** Whether a statement names this table, in whatever quotes. Only of use for a name that is a plain identifier. */
-export const namesTable = (sql: string, table: string): boolean => new RegExp(`(?<![\\w$\\u{80}-\\u{10ffff}])${table.replaceAll("$", "\\$")}(?![\\w$\\u{80}-\\u{10ffff}])`, "iu").test(sql);
+/** Whether a statement names this table, in whatever quotes. Only of use for a name that is a plain identifier. SQLite passes over a byte order mark as over a space. */
+export const namesTable = (sql: string, table: string): boolean => new RegExp(`(?<![\\w$\\u{80}-\\u{fefe}\\u{ff00}-\\u{10ffff}])${table.replaceAll("$", "\\$")}(?![\\w$\\u{80}-\\u{fefe}\\u{ff00}-\\u{10ffff}])`, "iu").test(sql);
 
-/** What a later version of the plugin left in the library: its tables, and the triggers the platform set up for it. */
+/** What other versions of the plugin left in the library: their tables, and the triggers the platform set up for the one that was gone back from. */
 export interface LeftInLibrary { readonly tables: readonly string[]; readonly triggers: ReadonlyMap<string, string> }
 
 /**

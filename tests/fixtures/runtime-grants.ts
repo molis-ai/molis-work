@@ -28,6 +28,12 @@ export async function agreeToTheirOwn(service: Parameters<typeof recordInstallCo
   }
 }
 
+/** Nothing is stored any more about these, as in a space where nobody has been asked yet: no agreement, and no refusal either. */
+export function neverAsked(service: Pick<Parameters<typeof recordInstallConsent>[0], "listGrantsSync" | "revokeSync">, pluginUuid: string, projectId: string, permissions: readonly string[]): void {
+  const caller = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId }, names = permissions.map(capability.service);
+  for (const row of service.listGrantsSync({ subjectKey: `plugin:${pluginUuid}` })) if (names.includes(row.capability) && row.scope.kind === "partition" && row.scope.partitionId === projectId) service.revokeSync(caller, row.grantId);
+}
+
 /** Every permission the plugin declares switched as `granted` lists: on when listed, off when not (`setServiceSwitch`). */
 export async function switchServicesTo(service: Pick<UnifiedPermissionService, "patchToggle">, pluginUuid: string, projectId: string | null,
   declared: readonly string[], granted: readonly string[]): Promise<void> {

@@ -10,7 +10,7 @@ import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/plat
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { mcpServerEnabled } from "@molis-ai/molis-work-service-connectors";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp, declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THEIR_OWN_SERVICES, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp, declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { homeKey, resolveHomeDirectory, homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "./catalog-lookup.js";
@@ -457,15 +457,23 @@ function explicitlyDenied(permissions: ActionPermissionService, pluginUuid: stri
 /**
  * Whether the person turned `permission` off for this plugin: an explicit deny of `service:<permission>` in the space (a partition, or the
  * Home when `projectId` is null), or in the Home. For a plugin answered while it does not run (a dormant partition member read by passive
- * sync), whose enablement its membership answers instead (C-09); everything running asks `servicePermission`. A Host without a permission
- * service answers yes, so nothing passes on its absence.
+ * sync), whose enablement its membership answers instead (C-09); everything running asks `servicePermission`. What reads the person's own is off as well
+ * where nobody has agreed to it in this space (`THEIR_OWN_SERVICES`, S-closed-permissions). A Host without a permission service answers yes, so nothing
+ * passes on its absence.
  */
-export function serviceSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
+export function serviceSwitchedOff(service: () => LocalPermissionService | undefined, pluginUuid: string, projectId: string | null, permission: string): boolean {
   const permissions = service();
   if (!permissions) return true;
   const effect = hostServiceEffect(permission);
-  return explicitlyDeniedService(permissions, pluginUuid, projectId || null, permission, effect === undefined ? "read" : serviceEffectClass(effect));
+  return explicitlyDeniedService(permissions, pluginUuid, projectId || null, permission, effect === undefined ? "read" : serviceEffectClass(effect))
+    || THEIR_OWN_SERVICES.includes(permission) && !storedFor(permissions, pluginUuid, projectId || null, { effect: "allow" }).some(row => row.capability === capability.service(permission));
 }
+
+/** What is stored for this plugin where it counts in this space: there, and for the whole Home. */
+const storedFor = (service: Pick<LocalPermissionService, "listGrantsSync">, pluginUuid: string, projectId: string | null, query: { readonly effect?: "allow" | "deny" } = {}) => {
+  const at = [permissionScopeKey({ kind: "home" }), permissionScopeKey(consentScope(projectId))];
+  return service.listGrantsSync({ subjectKey: pluginSubjectKey(pluginUuid), ...query }).filter(row => at.includes(permissionScopeKey(row.scope)));
+};
 
 /** The same for one action of the platform's (`action:<capability_id>`), of a plugin that may be asleep. */
 export function actionSwitchedOff(service: () => UnifiedPermissionService | undefined, pluginUuid: string, projectId: string | null, action: string): boolean {
@@ -532,7 +540,8 @@ export function actionPermission(service: () => ActionPermissionService | undefi
         if (ASSET_MANAGE_PERMISSION_SET.has(permission) && askedOf.some(pluginUuid => explicitlyDeniedService(permissions, pluginUuid, space, permission))) return false;
         continue;
       }
-      if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
+      // An original is read by the plugin whose action this is, and that one answers for it: nothing of it is handed to who called.
+      if (personsOwnAct || THEIR_OWN_SERVICES.includes(permission) ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
     // What an action asks every plugin for by name (`explicit_plugin_permissions`: reading Feed) goes by the same rule as such a service.
@@ -636,8 +645,8 @@ const agreedPermissions = (manifest: ConsentManifest): ReadonlyMap<string, strin
 
 /** What of it nothing is decided about in this space, neither here nor, where that counts here, for the whole Home. */
 export function unagreedPluginPermissions(service: LocalPermissionService, manifest: ConsentManifest, projectId: string): readonly string[] {
-  const home = permissionScopeKey({ kind: "home" }), here = permissionScopeKey(consentScope(projectId)), decided = service.listGrantsSync({ subjectKey: pluginSubjectKey(manifest.plugin_uuid) });
-  return [...agreedPermissions(manifest)].flatMap(([permission, name]) => decided.some(row => row.capability === name && [home, here].includes(permissionScopeKey(row.scope))) ? [] : [permission]);
+  const decided = new Set(storedFor(service, manifest.plugin_uuid, projectId).map(row => row.capability));
+  return [...agreedPermissions(manifest)].flatMap(([permission, name]) => decided.has(name) ? [] : [permission]);
 }
 
 /** The person agrees to these in this space, and nowhere else. One that was decided about meanwhile stays as it was decided (C-09). Answers what is held by it. */

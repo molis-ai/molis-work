@@ -8,7 +8,7 @@ import {
   type FixedVersionsDatabase, type LibraryLease, type LibraryPool, type LibraryTransactionHooks,
   type PartitionLibrary, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
-import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, leftInLibrary, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
+import { isPlatformTable, pluginSyncLibraryManifest, pluginSyncBusinessRecord, platformTriggersOf, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-fixed-versions.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import type {
@@ -340,6 +340,12 @@ function earlierTables(steps: readonly RowMove[]) {
   };
 }
 
+/** The tables that other versions of this plugin left beside those of the one that runs: whatever is neither its own nor the platform's. */
+const leftTables = (db: PartitionLibrary["writer"], own: readonly string[]): string[] => {
+  const names = new Set(own.map(name => name.toLowerCase()));
+  return (db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map(({ name }) => name).filter(name => !names.has(name.toLowerCase()) && !isPlatformTable(name));
+};
+
 function libraryServices(options: {
   home: string | null; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: PartitionLibrary["writer"]; reader: PartitionLibrary["reader"];
@@ -358,7 +364,7 @@ function libraryServices(options: {
     const record = manifest && business ? pluginSyncBusinessRecord(manifest, business) : undefined;
     const businessTriggers = business ? sqliteBaselineTriggers(business.schema) : new Map<string,string>();
     const earlier = earlierTables(manifest?.databases?.partition?.moved ?? []);
-    const left = options.leftBy && leftInLibrary(options.leftBy);
+    const left = { tables: leftTables(writer, record?.objects ?? []), triggers: options.leftBy ? platformTriggersOf(options.leftBy) : new Map<string, string>() };
     const reads = record ? nativeSqliteOwnerBoundary(reader, new Set(record.objects), triggers, businessTriggers, earlier.closed, left) : undefined;
     const writes = record ? nativeSqliteOwnerBoundary(writer, new Set(record.objects), triggers, businessTriggers, earlier.closed, left) : undefined;
     const journal = manifest && options.partitionId !== undefined

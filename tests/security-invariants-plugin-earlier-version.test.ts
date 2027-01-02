@@ -277,6 +277,13 @@ test("S-plugin-earlier-version the version gone back to changes and deletes as i
   assert.deepEqual([h.rows("trips"), h.rows("entries"), h.rows("entries_2")], [["t2", "t3"], ALL.slice(2), ALL.slice(2)]);
   await assert.rejects(h.installed(h.id, "trips.peek", { id: "t3" }), (error: unknown) => error instanceof ActionError);
   assert.deepEqual([h.rows("trips"), h.rows("entries_2")], [["t2", "t3"], ALL.slice(2)]);
+  // So does another one that knows nothing of those tables, and the first again after that.
+  h.sql("UPDATE entries_2 SET trip = 't2' WHERE id = 'r3'; UPDATE entries_2 SET trip = 't3' WHERE id = 'r4'");
+  await h.replace({ schema: `${trips}; ${under("entries")}`, ...kept, size: 3 });
+  await h.installed(h.id, "trips.delete", { id: "t2" });
+  await h.back();
+  await h.installed(h.id, "trips.delete", { id: "t3" });
+  assert.deepEqual([h.rows("trips"), h.rows("entries_2")], [[], ["r5"]]);
 });
 
 /** The first version on trial, put in from the Studio's page, and a later one that goes in with nobody pressing. */

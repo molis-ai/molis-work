@@ -299,6 +299,8 @@ export interface AgentTurnView {
   steer?: import("./agent-inputs.js").AgentTurnSteer;
   /** Only on an answer to a question of an earlier round: what the person wrote of it themselves, none of it where they picked. `text` is the whole answer. */
   said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
+  /** Beside `said`: the options of it the person picked. */
+  picked?: readonly string[];
 }
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
@@ -410,6 +412,8 @@ export interface AgentToolActivity {
   answers?: readonly { question_id?: string; values: readonly string[] }[];
   /** Of those answers, what the person wrote themselves, where the Host heard it from them. */
   said?: readonly import("./agent-interaction.js").AgentSaidAnswer[];
+  /** And the options the person picked, where the Host heard those from them too. */
+  picked?: readonly string[];
   /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;

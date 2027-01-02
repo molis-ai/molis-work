@@ -47,7 +47,7 @@ async function world(t: Parameters<typeof conversation>[0], script: (id: () => s
     plugin: async (on: boolean) => { await f.web[on ? "post" : "delete"](`/api/settings/projects/${encodeURIComponent(c.project.project_id)}/plugins`, { plugin_id: TODO, expected_revision: await projectPluginRevision(f.web, c.project.project_id) }); },
     answers: (service: ReturnType<typeof homePermissionServiceFor>, name: string, answer: "deny" | "ask" | "allow" | null, subjectKey = "assistant") => { service.applySync(PERSON, [{ kind: "answer", input: { scope: { kind: "home" }, subjectKey, capability: name, answer } }]); },
     service: () => f.host.permissions!.service, lists: () => f.web.get(`${c.at}/works`),
-    quiet: () => runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + 120_000)) };
+    quiet: (minutes = 2) => runningPartitionPlatformServices(f.home)!.timer.fire(new Date(Date.now() + minutes * 60_000)) };
 }
 
 test("S-27 after the Host was started again a file is looked for in the folder that round was given, and the conversation goes on once it is there", { timeout: 300_000 }, async t => {
@@ -102,10 +102,11 @@ test("S-27 a plugin that is off is no permission taken back: what it keeps is no
   // The Assistant is there by the time it answers.
   await c.read();
   await c.quiet();
-  await new Promise(resolve => setTimeout(resolve, 400));
+  await until("it to be looked at while the plugin is off", () => c.store().changeWaits.of(c.id())[0]?.problem === "unreadable");
   assert.deepEqual([(await c.waits()).length, c.told()], [1, []]);
   await c.plugin(true);
-  await c.quiet();
+  // It is tried again ten minutes after that.
+  await c.quiet(11);
   assert.equal((await c.stands(2, "completed")).rounds[1]!.turns.at(-1)!.text, "可以通知大家了。");
 });
 

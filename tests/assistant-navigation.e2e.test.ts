@@ -1,18 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
-const chrome = sharedGoalChrome();
 const nav = "document.querySelector('[data-assistant-works]')";
 const field = "document.querySelector('[data-assistant-composer] textarea')";
 const about = "document.querySelector('[data-assistant-head-title]')?.parentElement.dataset.about";
 const list = async (page: SendBrowser) => { await page.click("[data-assistant-more]"); await page.click("[data-assistant-works-toggle]"); };
 
 test("the ＋ menu starts and switches conversations without mixing their drafts", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const { waitFor, click, evaluate } = page;
   const work = await seedWork(page, "你好"), add = "[data-assistant-composer] [data-composer-add]";
@@ -50,7 +48,7 @@ test("the ＋ menu starts and switches conversations without mixing their drafts
 });
 
 test("D-41: repeated genuine modifier and middle clicks open the chosen conversation without switching the original", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const { command, sessionId, waitFor, evaluate } = page;
   const first = await seedWork(page, "原来的工作"), second = await seedWork(page, "查看另一个项目的进展");
@@ -111,7 +109,7 @@ test("D-41: repeated genuine modifier and middle clicks open the chosen conversa
 });
 
 test("D-41: a failed list can be refreshed, focus survives a repeated read, only wide windows restore it", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const { waitFor, evaluate, click } = page;
   const first = await seedWork(page, "对照原件"), second = await seedWork(page, "核对回执");
@@ -144,7 +142,7 @@ test("D-41: a failed list can be refreshed, focus survives a repeated read, only
 });
 
 test("a page bringing a material to A cannot leave it on B when A's stream opens late", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const { evaluate, waitFor } = page;
   const a = await seedWork(page, "收材料的工作"), b = await seedWork(page, "另一件工作");
@@ -170,7 +168,7 @@ test("a page bringing a material to A cannot leave it on B when A's stream opens
 });
 
 test("D-41: the chooser and project dock pass through a click in their margin but still own the editor", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const { command, sessionId, evaluate, waitFor } = page;
   for (const place of ["chooser", "project"]) {
@@ -202,7 +200,7 @@ test("D-41: the chooser and project dock pass through a click in their margin bu
 });
 
 test("a page hands over only its materials while the person's separate draft and picks stay in the composer", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const id = await seedWork(page, "等我核对");
   await openWork(page, id);
@@ -246,7 +244,7 @@ test("a page hands over only its materials while the person's separate draft and
 });
 
 test("信息 names the role a conversation follows, and turning it off there holds for that conversation alone, from its next message on", { timeout: 90_000 }, async t => {
-  const page = await sendBrowser(t, true, [], {}, chrome);
+  const page = await sendBrowser(t, true, []);
   if (!page) return;
   const { command, sessionId, origin, projectId, evaluate, waitFor, click } = page;
   const records = openCharacters(page.homeDirectory, "web-user");

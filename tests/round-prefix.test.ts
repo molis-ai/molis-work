@@ -8,7 +8,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import { conversationRoot } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { at, board, conversation, finish, goesOn, holds, list, look, read, type Step } from "./fixtures/ai-conversation.js";
+import { at, board, conversation, finish, goesOn, holds, list, look, read, type Step, type Who } from "./fixtures/ai-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openCharacters } from "./fixtures/characters-store.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
@@ -17,6 +17,25 @@ import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 
+// The Assistant already holds its work's step and reports on the steps under it.
+const take = (who: Who, node: string): Step => who === "Coding" ? () => ({ name: "board-open", input: { node } }) : at(node, "running");
+const waitForExport = (who: Who, path = "ready.txt"): Step[] => [
+  look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), take(who, "one"),
+  () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path } }], reason: "The export" } }), () => "Waiting for the export.",
+];
+const thoughts = (text: string) => [...new Set(text.match(/THOUGHT_\d+/g) ?? [])];
+
+const checkPrefixAt = (requests: CodingProviderRequest[], start: number, about = "the next round") =>
+  goesOn(requests[start - 1]!, requests[start]!, about);
+
+function checkRoundPrefixes(requests: CodingProviderRequest[], ends: number[]) {
+  for (const [round, end] of ends.slice(0, -1).entries()) checkPrefixAt(requests, end, `round ${round + 2}`);
+}
+
+function enableWorkspaceAuto({ host, project: { project_id } }: Awaited<ReturnType<typeof conversation>>["f"]) {
+  return host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id }, project_id, "workspace-auto");
+}
+
 /**
  * A service reads a round's first request at its cached price, and takes back what the model thought, only as far as that request says, byte
  * for byte, what the last request of the round before said (decision 118). A conversation only grows until it is compacted, and what has to
@@ -24,26 +43,22 @@ import { roundSourceTexts } from "./fixtures/round-parts.js";
  */
 for (const who of ["Coding", "the Assistant"] as const) for (const chatCompletions of [undefined, true] as const) for (const thinking of [undefined, true] as const) {
   test(`every round of ${who} opens with all the last one sent, thinking ${thinking ? "on" : "off"} (${chatCompletions ? "Chat Completions" : "Messages"})`, { timeout: 120_000 }, async t => {
-    // The Assistant's round holds the step of its work already, and reports on what is under it.
-    const take = (node: string): Step => who === "Coding" ? () => ({ name: "board-open", input: { node } }) : at(node, "running");
     const { f, requests, script, say, ends } = await conversation(t, who, [
-      look, list, take("one"), read("a.txt"), read("b.txt"), at("one", "succeeded"), take("two"), at("two", "blocked"), () => "One is done. Two waits for you.",
+      look, list, take(who, "one"), read("a.txt"), read("b.txt"), at("one", "succeeded"), take(who, "two"), at("two", "blocked"), () => "One is done. Two waits for you.",
       read("c.txt"), () => "Looked at the third.", () => "Yes."], { ...(chatCompletions ? { chatCompletions } : {}), ...(thinking ? { thinking } : {}) });
     for (const name of ["a", "b", "c"]) await writeFile(join(f.directory, `${name}.txt`), `NOTE_${name}\n`.repeat(40));
     await say("Do the first."); await say("Look at the third."); await say("Is all done?");
     assert.equal(script.length, 0, "the rounds went as scripted");
-    for (const [round, end] of ends.slice(0, -1).entries()) goesOn(requests[end - 1]!, requests[end]!, `round ${round + 2}`);
-    const last = JSON.stringify(requests.at(-1)), thoughts = new Set([...last.matchAll(/THOUGHT_\d+/g)].map(([thought]) => thought));
-    assert.equal(thoughts.size, thinking ? requests.length - 1 : 0, "what the model thought at each step of every round is with it still");
+    checkRoundPrefixes(requests, ends);
+    const last = JSON.stringify(requests.at(-1));
+    assert.equal(thoughts(last).length, thinking ? requests.length - 1 : 0, "what the model thought at each step of every round is with it still");
     assert.equal(last.split("Task board as the Host read it").length, 2, "the board was read into the conversation once it held something, and not again unchanged");
   });
 }
 
 for (const who of ["Coding", "the Assistant"] as const) test(`a round ${who} goes on with by itself once a wait is over opens with all the last one sent`, { timeout: 120_000 }, async t => {
   const { f, requests, script, say, ends, settled } = await conversation(t, who, [
-    look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), who === "Coding" ? () => ({ name: "board-open", input: { node: "one" } }) : at("one", "running"),
-    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.",
-    read("ready.txt"), look, at("one", "succeeded"), () => "It is there.", () => "Yes."]);
+    ...waitForExport(who), read("ready.txt"), look, at("one", "succeeded"), () => "It is there.", () => "Yes."]);
   await say("Read the export once it is there.");
   await writeFile(join(f.directory, "ready.txt"), "EXPORT\n");
   await until(() => script.length <= 1, () => `the session goes on: ${script.length} left`);
@@ -51,8 +66,8 @@ for (const who of ["Coding", "the Assistant"] as const) test(`a round ${who} goe
   ends.push(requests.length);
   await say("Is all done?");
   assert.equal(JSON.stringify(requests.at(-1)!.messages).split("the wait on your step is over").length, 2, "what the wait brought is told once");
-  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the round it goes on with");
-  goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the person's next round");
+  checkPrefixAt(requests, ends[0]!, "the round it goes on with");
+  checkPrefixAt(requests, ends[1]!, "the person's next round");
 });
 
 async function until(done: () => unknown, about: () => string): Promise<void> {
@@ -92,9 +107,9 @@ for (const who of ["Coding", "the Assistant"] as const) for (const [what, long] 
   const { f, requests, say, ends } = await conversation(t, who, [read("a.txt"), long, read("a.txt"), () => "Done.", () => "Yes."], { thinking: true });
   await writeFile(join(f.directory, "a.txt"), "NOTE_a\n".repeat(400)); await writeFile(join(f.directory, "big.txt"), BIG);
   await say("Look at both."); await say("Is all done?");
-  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the next round");
+  checkPrefixAt(requests, ends[0]!);
   assert.ok(holds(requests.at(-1)!, "BIG line") && JSON.stringify(requests.at(-1)).length < BIG.length);
-  assert.equal(new Set([...JSON.stringify(requests.at(-1)).matchAll(/THOUGHT_\d+/g)].map(([thought]) => thought)).size, requests.length - 1);
+  assert.equal(thoughts(JSON.stringify(requests.at(-1))).length, requests.length - 1);
 });
 
 for (const idle of [false, true]) test(`a compaction ${idle ? "between two rounds" : "in the middle of a round"} has a long result to sum up, and the next rounds go on from the summary`, { timeout: 120_000 }, async t => {
@@ -109,7 +124,7 @@ for (const idle of [false, true]) test(`a compaction ${idle ? "between two round
   assert.ok(holds(summaries[0]!, "BIG line") && holds(summaries[1]!, idle ? "THE_SNAPSHOT" : "BIG line"));
   await say("Is all done?"); await say("Sure?");
   for (const end of ends.slice(0, -1)) assert.ok(holds(requests[end]!, "THE_SNAPSHOT"));
-  goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the round after");
+  checkPrefixAt(requests, ends[1]!, "the round after");
   assert.equal(summaries.length, 2, "nothing is summed up twice");
 });
 
@@ -119,7 +134,7 @@ test("what was read in a folder stands while the conversation works there, whate
   const other = join(f.home, "other"), folders = async (change: string, input: object) => { const { status, body } = await f.call<{ directories: { workspace_id: string; canonical_path: string }[] }>(project, "/api/project-settings/directories", { change, input }); assert.equal(status, 200, JSON.stringify(body)); return body.directories; };
   await mkdir(other); for (const folder of [f.directory, other]) { await writeFile(join(folder, "big.txt"), BIG); await writeFile(join(folder, "a.txt"), "NOTE_a\n".repeat(1500)); }
   const { workspace_id } = (await folders("add", { workspace_path: other, access: "read_write" })).find(one => one.canonical_path === other)!;
-  await f.host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "workspace-auto");
+  await enableWorkspaceAuto(f);
   const stands = () => holds(requests.at(-1)!, "BIG line");
   await say("Look at it.", { intent: "discuss" });
   await writeFile(join(f.directory, ".gitignore"), "big.txt\n");
@@ -168,7 +183,7 @@ test("a sub-task tried again after the person's next message changes a file it h
     () => ({ name: "delegate-work", input: { subagent: { instruction: "CHANGE_A of the notes", idempotencyKey: "change", tools: ["read", "write"], maxTurns: 1 } } }), at("notes", "blocked"), () => "It is not done.", () => "Two."],
     { part: { brief: "CHANGE_A", script: [read("a.txt"), () => ({ name: "write", input: { path: "a.txt", text: "NEW" } }), () => "Changed."] } });
   await writeFile(join(f.directory, "a.txt"), "OLD");
-  await f.host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "workspace-auto");
+  await enableWorkspaceAuto(f);
   const run = (await say("HAVE_IT_CHANGED"))!;
   await say("HAVE_IT_CHANGED, and what is one and one?");
   const [child] = await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").subagents!.list(run);
@@ -179,22 +194,22 @@ test("a sub-task tried again after the person's next message changes a file it h
 });
 
 test("a note of the platform's in the middle of a round stands where it was read, in the same words", { timeout: 120_000 }, async t => {
-  const { f, project, requests, script, say, ends } = await conversation(t, "Coding", [
+  const { f, requests, script, say, ends } = await conversation(t, "Coding", [
     () => ({ name: "write", input: { path: "package.json", text: JSON.stringify({ name: "sample", dependencies: { "left-pad": "1.0.0" } }) } }), read("package.json"),
     // The platform looks at what was written beside the round, and its note is read at the next step.
     async () => { await new Promise(resolve => setTimeout(resolve, 400)); return { name: "read", input: { path: "package.json" } }; }, () => "Written.", () => "Nothing was run on it.", () => "Yes."]);
-  await f.host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "workspace-auto");
+  await enableWorkspaceAuto(f);
   await say("Add the package."); await say("Is all done?");
   assert.equal(script.length, 0);
   assert.match(JSON.stringify(requests.at(-1)!.messages), /This turn changed the project's structure/);
-  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the next round");
+  checkPrefixAt(requests, ends[0]!);
 });
 
 test("what a round has nothing to say of any more is said to hold no longer, once, and nothing before it changes", { timeout: 120_000 }, async t => {
   const { requests, say, ends } = await conversation(t, "the Assistant", [() => "I see it.", () => "All right.", () => "Yes."]);
   await say("What am I looking at?", { context: { source: { surface: "files", title: "PRICE_LIST" }, captured_at: new Date().toISOString() } });
   await say("I closed it."); await say("Is it still open?");
-  for (const [round, end] of ends.slice(0, -1).entries()) goesOn(requests[end - 1]!, requests[end]!, `round ${round + 2}`);
+  checkRoundPrefixes(requests, ends);
   const now = (request: CodingProviderRequest) => roundSourceTexts(JSON.stringify(request)).filter(text => /"material_id":"page"|Nothing is given under this name now/.test(text)).length;
   assert.deepEqual(ends.map(end => now(requests[end - 1]!)), [1, 2, 2]);
 });
@@ -206,7 +221,7 @@ test("a goal that moved on is said again as it is now, and nothing before it cha
   assert.ok(holds(requests[0]!, "PRINT_IN_BLUE"));
   await printer.change("PRINT_IN_GREEN");
   await say("I changed it."); await say("Do you see it?");
-  for (const [round, end] of ends.slice(0, -1).entries()) goesOn(requests[end - 1]!, requests[end]!, `round ${round + 2}`);
+  checkRoundPrefixes(requests, ends);
   assert.equal(roundSourceTexts(JSON.stringify(requests.at(-1))).filter(text => text.includes("PRINT_IN_GREEN") && text.includes("goal_snapshot")).length, 1, "said once as it is now");
   assert.ok(!holds(requests.at(-1)!, "Nothing is given under this name now"), "in place of what it was: it is one thing");
 });
@@ -217,7 +232,7 @@ for (const who of ["Coding", "the Assistant"] as const) test(`what ${who} was gi
   await say("Keep to these terms.", { materials: [terms.pick] });
   await say("Do you still have them?");
   assert.ok(holds(requests[0]!, "THE_TERMS") && holds(requests.at(-1)!, "THE_TERMS"), "given once, it is there in the next round too");
-  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the next round");
+  checkPrefixAt(requests, ends[0]!);
   assert.ok(holds(requests.at(-1)!, "THOUGHT_"));
   await terms.exclude();
   await say("And now?");
@@ -226,7 +241,7 @@ for (const who of ["Coding", "the Assistant"] as const) test(`what ${who} was gi
   assert.ok(holds(requests.at(-1)!, "Do you still have them?"), "what was said is");
   await say("Anything else?");
   assert.ok(!holds(requests.at(-1)!, "THE_TERMS"));
-  goesOn(requests[ends[2]! - 1]!, requests[ends[2]!]!, "from there the conversation only grows again");
+  checkPrefixAt(requests, ends[2]!, "from there the conversation only grows again");
 });
 
 for (const [whose, skill_id, words] of [["Coding's own", "coding-review-change", "do not invent findings"], ["another plugin's", "work-report", "at most three next steps"]] as const) test(`${whose} Skill picked for a message is told there, once while it is picked, and holds no longer after`, { timeout: 120_000 }, async t => {
@@ -239,8 +254,8 @@ for (const [whose, skill_id, words] of [["Coding's own", "coding-review-change",
   await say("And this one.", pick.now); assert.deepEqual([told(), none()], [1, before], "picked again, it stands");
   await say("Now without it."); assert.deepEqual([told(), none()], [1, before + 1]);
   await say("Fine?"); assert.equal(none(), before + 1);
-  for (const [round, end] of ends.slice(0, -1).entries()) goesOn(requests[end - 1]!, requests[end]!, `round ${round + 2}`);
-  assert.equal(new Set([...JSON.stringify(requests.at(-1)).matchAll(/THOUGHT_\d+/g)].map(([thought]) => thought)).size, requests.length - 1);
+  checkRoundPrefixes(requests, ends);
+  assert.equal(thoughts(JSON.stringify(requests.at(-1))).length, requests.length - 1);
 });
 
 test("a Skill that still applies is told again after a compaction took it out; one that was for that message alone is not", { timeout: 180_000 }, async t => {
@@ -250,7 +265,7 @@ test("a Skill that still applies is told again after a compaction took it out; o
   await writeFile(join(f.directory, "a.txt"), "NOTE_a\n".repeat(1500));
   await say("Do it that way.", pick.now); await compact();
   await say("And this one.", pick.now); assert.ok(has(), "it applies here too");
-  await say("Read on.", pick.now); goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the next round"); await compact();
+  await say("Read on.", pick.now); checkPrefixAt(requests, ends[1]!); await compact();
   await say("Now without it."); assert.ok(!has());
 });
 
@@ -258,9 +273,7 @@ for (const [who, compacted] of [["Coding", false], ["Coding", true], ["the Assis
   // Coding chooses its session's Skills for the round that goes on too. The Assistant's is with the message it was picked for.
   const [skill_id, words] = who === "Coding" ? ["coding-review-change", "do not invent findings"] : ["work-report", "at most three next steps"];
   const { f, project, coding, requests, script, say, ends, open, skill, settled } = await conversation(t, who, [read("a.txt"), read("a.txt"),
-    look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), who === "Coding" ? () => ({ name: "board-open", input: { node: "one" } }) : at("one", "running"),
-    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.",
-    look, at("one", "succeeded"), () => "It is there.", () => "Yes."]), pick = await skill(skill_id);
+    ...waitForExport(who), look, at("one", "succeeded"), () => "It is there.", () => "Yes."]), pick = await skill(skill_id);
   await writeFile(join(f.directory, "a.txt"), "NOTE_a\n".repeat(1500));
   await say("Report on the export once it is there.", pick.now);
   if (compacted) assert.deepEqual((await f.call(project, `${coding}/${await open()}/compact`, {})).body, { status: "compacted" });
@@ -332,8 +345,7 @@ test("a round Coding goes on with goes by the Goal of the one that waited, read 
   const read = (length: number): Step => () => ({ name: "read-round-text", input: { id: "coding-goal", offset: 30_000, length } }), heard: string[] = [], ASKED = "Report on the export once it is there.";
   // The Host's own look at what is new in the project answers from beside the script.
   const own = (next: Step): Step => said => said.includes(ASKED) ? next(said) : (script.unshift(own(next)), "{}");
-  const { f, project, coding, requests, script, say, open, goal } = await conversation(t, "Coding", ([look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }),
-    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", read(8_000), said => { heard.push(said); return "It is there."; }] as Step[]).map(own), { plugins: ["coding", "goals"].map(builtinPluginUuid) });
+  const { f, project, coding, requests, script, say, open, goal } = await conversation(t, "Coding", ([...waitForExport("Coding"), read(8_000), said => { heard.push(said); return "It is there."; }] as Step[]).map(own), { plugins: ["coding", "goals"].map(builtinPluginUuid) });
   const kept = await goal("g1", "every endpoint keeps its shape. ".repeat(1_000) + "THE_LAST_OF_IT"), sent = () => requests.filter(request => holds(request, ASKED)).length;
   await say(ASKED);
   const page = `${coding}/${await open()}`, before = sent(), queued = async () => (await f.call<{ session: { queued: { wait_id: string; note?: string } | null } }>(project, page)).body.session.queued;
@@ -350,8 +362,7 @@ test("a round Coding goes on with goes by the Goal of the one that waited, read 
 });
 
 test("the list of the project's materials Coding was given leaves the conversation once the person turns listing off for its AI: a round that goes on is not given it either", { timeout: 120_000 }, async t => {
-  const { f, project, requests, script, say, shelved } = await conversation(t, "Coding", [look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }),
-    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "ready.txt" } }], reason: "The export" } }), () => "Waiting for the export.", () => "It is there."]);
+  const { f, project, requests, script, say, shelved } = await conversation(t, "Coding", [...waitForExport("Coding"), () => "It is there."]);
   await shelved("terms.txt", "Pay within a month.", "TERMS_OF_SALE");
   await say("Report on the export once it is there.");
   const lists = (request: CodingProviderRequest) => roundSourceTexts(JSON.stringify(request)).filter(text => text.includes("knowledge_catalog")).length;
@@ -365,8 +376,7 @@ test("the list of the project's materials Coding was given leaves the conversati
 test("a round the person has Coding go on with before its wait is over works by the Skill picked for the one that waited", { timeout: 120_000 }, async t => {
   const words = "do not invent findings";
   const { f, project, coding, requests, say, open, skill } = await conversation(t, "Coding", [
-    look, said => ({ name: "board-plan", input: { ...board(said), nodes: [{ id: "one", title: "Read the export", dependsOn: [] }] } }), () => ({ name: "board-open", input: { node: "one" } }),
-    () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "never.txt" } }], reason: "The export" } }), () => "Waiting for the export.", () => "Without it, then.", () => "Yes."]), pick = await skill("coding-review-change");
+    ...waitForExport("Coding", "never.txt"), () => "Without it, then.", () => "Yes."]), pick = await skill("coding-review-change");
   await say("Report on the export once it is there.", pick.now);
   const at = `${coding}/${await open()}`, before = requests.length;
   const { body: { session: { queued } } } = await f.call<{ session: { queued: { wait_id: string } } }>(project, at);
@@ -383,12 +393,12 @@ for (const who of ["Coding", "the Assistant"] as const) test(`a Skill ${who} was
   const { requests, say, ends, skill } = await conversation(t, who, [() => "So.", () => "Plain.", () => "Yes.", () => "No."], { thinking: true }), pick = await skill("work-report"), words = "at most three next steps";
   await say("Do it that way.", pick.now); await say("Now without it.");
   assert.ok(holds(requests[0]!, words) && holds(requests.at(-1)!, words) && holds(requests.at(-1)!, "THOUGHT_"));
-  goesOn(requests[ends[0]! - 1]!, requests[ends[0]!]!, "the next round");
+  checkPrefixAt(requests, ends[0]!);
   await pick.off();
   await say("And now?");
   assert.ok(!holds(requests.at(-1)!, words) && !holds(requests.at(-1)!, "THOUGHT_") && holds(requests.at(-1)!, "Now without it."));
   await say("Fine?");
-  goesOn(requests[ends[2]! - 1]!, requests[ends[2]!]!, "from there it only grows again");
+  checkPrefixAt(requests, ends[2]!, "from there it only grows again");
 });
 
 test("a piece of a plugin the person turned off goes from the conversation", { timeout: 120_000 }, async t => {
@@ -407,20 +417,19 @@ for (const who of ["Coding", "the Assistant"] as const) test(`a memory ${who} op
   const { f, project, requests, say, ends } = await conversation(t, who, [() => OPENS_UNFILED, () => "Noted.", () => "Still so.", () => "As before.", () => "Fine."], { thinking: true });
   const kept = await f.call<{ memory: { memory_id: string } }>(project, "/api/memory/items", { operation_id: randomUUID(), scope: "project", kind: "preference", text: "Release notes are written in SHORT_SENTENCES." });
   assert.equal(kept.status, 200, JSON.stringify(kept.body));
-  const thoughts = (request: CodingProviderRequest) => [...new Set([...JSON.stringify(request).matchAll(/THOUGHT_\d+/g)].map(([thought]) => thought))];
   await say("Write the release notes for this week.");
   assert.ok(!holds(requests[0]!, "SHORT_SENTENCES") && holds(requests[1]!, "SHORT_SENTENCES"), "opened in the round");
-  const before = thoughts(requests[1]!);
+  const before = thoughts(JSON.stringify(requests[1]));
   // The runtime brings what a round opens to that round alone, so the next one has it at its own opening, and what was thought in between is not taken back to a text that moved.
   await say("Write the release notes for last week too.");
-  assert.deepEqual(thoughts(requests.at(-1)!), before);
+  assert.deepEqual(thoughts(JSON.stringify(requests.at(-1))), before);
   await say("Write the release notes for the week before.");
-  goesOn(requests[ends[1]! - 1]!, requests[ends[1]!]!, "the round after that");
+  checkPrefixAt(requests, ends[1]!, "the round after that");
   assert.equal(JSON.stringify(requests.at(-1)).split("SHORT_SENTENCES").length, 2, "and said once");
-  assert.equal(thoughts(requests.at(-1)!).length, before.length + 1);
+  assert.equal(thoughts(JSON.stringify(requests.at(-1))).length, before.length + 1);
   const removed = await f.call(project, "/api/memory/change", { operation_id: randomUUID(), action: "remove", memory_id: kept.body.memory.memory_id });
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   await say("Write the release notes for next week.");
   assert.ok(!holds(requests.at(-1)!, "SHORT_SENTENCES"), "a deleted memory is gone from the next request");
-  assert.deepEqual(thoughts(requests.at(-1)!), [], "and so is what the model thought with it in sight");
+  assert.deepEqual(thoughts(JSON.stringify(requests.at(-1))), [], "and so is what the model thought with it in sight");
 });

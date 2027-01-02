@@ -3,11 +3,11 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pressSideTool } from "./fixtures/workbench-bar.js";
-import { act, assistantInput, backTo, browsers, colleague, connect, decided, discussion, highlighted, homes, loseAnswer, near, noteForm, noteSave, noteText, noticeButton, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, ready, reload, said, saveDrafts, seek, side, tap, view, wheel } from "./fixtures/discussion-page.js";
+import { act, assistantInput, backTo, browsers, colleague, connect, decided, discussion, highlighted, homes, loseAnswer, near, noteForm, noteSave, noteText, noticeButton, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, ready, reload, said, saveDrafts, seek, side, tap, view, wheel, wideDiscussionWithKim } from "./fixtures/discussion-page.js";
 import { untilPasses } from "./fixtures/until-passes.js";
 
 test("IM-13 switching languages keeps the same discussion, words and unsent draft at three widths and both themes", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const draft = "还没发出\nまだ送っていません", words = "移动端是否一起发？ / Mobile too? / モバイルも？";
   const [id] = kim.say([words]);
   await page.command("Page.enable");
@@ -120,7 +120,7 @@ test("CUI-11: switching to a file does not acknowledge messages the person could
 });
 
 test("IM-04 each conversation keeps its words, caret and quoted message through a restart, and reads the quote again with today's access", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   kim.say(["first question", "second question"]);
   const words = "一行中文\n  日本語の行\n\nthird  line ";
   const topic = await page.evaluate<string>("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Topic',body:'topic opener'}}).then(r => r.thread.id)");
@@ -552,8 +552,7 @@ test("IM-09 opening an object from the discussion and folding the discussion mea
 });
 
 test("IM-07 IM-08 a quote, a shared reply and a topic's source each lead to that very message and back, however alike they read", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const alike = kim.say(["same words", "same words"]);
   const [first, second, reply, shared, quoting] = await page.evaluate<string[]>(`(async () => {
     const post = (route, body) => imRequest(roomPath + route, {body:{client_id:crypto.randomUUID(),...body}});
@@ -678,7 +677,7 @@ test("IM-01 until a discussion has been read it says that it is being read, and 
 });
 
 test("IM-13 with a phone turned sideways the words of a conclusion stay in view, and what finishes it is at most a scroll away", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
+  const page = await discussion(t), kim = await colleague(page);
   const { asked, agreed, topic } = await decided(page, kim);
   await onPhone(page);
   await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
@@ -796,7 +795,7 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
 });
 
 test("IM-01 a message says the day it was written unless that is today, and does so once the day is over", { timeout: 90_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
+  const page = await discussion(t), kim = await colleague(page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
   const [old] = kim.say(["three days ago"], null, before), [today, again] = kim.say(["just now", "more from Kim"], null, now);
   await page.evaluate("openDiscussion()");
   const shown = (id: string) => `document.querySelector('${side} > [data-message="${id}"] .mw-disc-msg-time')?.textContent`;

@@ -243,7 +243,7 @@ test("S-studio-sandbox-contained: a space that is no more theirs to open, or is 
   ensureStorageSpace(account, personalStorageSpace("https://auth.example.test", "work", "alice"));
   type H = Awaited<ReturnType<typeof using>>;
   const ways: readonly (readonly [string, (h: H, project_id: string) => unknown])[] = [[member.home, (_h, project_id) => member.takenOut(project_id)], [account, ({ f }, project_id) =>
-    new ProjectDeletionService(pluginCatalogFor(f.home)!, { isPanelAlive: () => false, isProjectBusy: () => false, releaseProject: path => f.host.closeProject(path) }).changeRecycled(f.home, { project_id, recycled: true, actor_id: "alice", operation_id: `bin-${project_id}` }, () => {})]];
+    new ProjectDeletionService(pluginCatalogFor(f.home)!, { isPanelAlive: () => false, isProjectBusy: () => false, releaseProject: async path => { await f.host.closeProject(path); } }).changeRecycled(f.home, { project_id, recycled: true, actor_id: "alice", operation_id: `bin-${project_id}` }, () => {})]];
   for (const [home, goes] of ways) {
     const h = await using(t, {}, home), { build_uuid, plugin_uuid } = h.draft, trips = [await h.f.project("River night", [plugin_uuid]), await h.f.project("Night train", [plugin_uuid])], copied: string[] = [], start = SandboxSpace.prototype.start;
     for (const trip of trips) await h.installed(plugin_uuid, "money.add", { id: "p1", title: "Boat", amount: 9 }, trip);

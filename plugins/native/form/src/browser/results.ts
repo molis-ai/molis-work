@@ -318,11 +318,11 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
   const id = page.sel?.id, seq = page.resultsSeq;
   const stale = () => seq !== page.resultsSeq || page.sel?.id !== id || signal.aborted;
   // Keep the receipt for a completed submit/import on the editor line. Only the read needs to be retried.
-  const errorLine = page.one("[data-form-results-error]")!, retry = page.one("[data-form-results-retry]")!;
-  const failed = (error: unknown, message: string) => {
+  const errorLine = page.one("[data-form-results-error]")!;
+  const failed = (error: unknown) => {
     if (stale() || isAbort(error)) return;
-    errorLine.hidden = retry.hidden = false;
-    molisWorkRequest.show(errorLine, error, message);
+    errorLine.hidden = false;
+    molisWorkRequest.show(errorLine, error, undefined, { read_again: () => void loadResults(page).catch(() => {}) });
   };
   const read = page.resultRead.then(async () => {
     if (!id || stale() || (more && page.resultCursor === null)) return;
@@ -333,12 +333,12 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     } catch (error) {
       if (!stale()) {
         page.summaryEl.textContent = uiText.text("form.result.read-failed");
-        failed(error, uiText.text("form.error.request"));
+        failed(error);
       }
       return;
     }
     if (stale()) return;
-    errorLine.hidden = retry.hidden = true;
+    errorLine.hidden = true;
     const selected = page.statsEl.hidden ? page.submissions[page.resultIndex]?.id : undefined;
     if (more) {
       const rows = new Map(page.submissions.map(row => [row.id, row]));
@@ -358,7 +358,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     page.one("[data-form-result-empty]")!.hidden = count > 0;
     page.one("[data-form-result-each]")!.hidden = count === 0;
     page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv]").forEach(button => { button.hidden = count === 0; });
-    if (!more) void page.tables?.load(count, signal).catch(error => failed(error, uiText.text("form.table.read-failed")));
+    if (!more) void page.tables?.load(count, signal).catch(error => failed(error));
     renderStats(page, page.sel!.questions);
     showReport(page, !!selected);
     pane.scrollTop = top;
@@ -391,7 +391,7 @@ export const submitPreview = (page: FormPage) => {
         ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
       if (!current()) return;
       if (now && questionsDiffer(trial.questions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
-      else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
+      else showFailure(page, error);
       return;
     }
     if (!current()) return;
@@ -430,7 +430,7 @@ export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.w
     // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
     const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
     if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
-    else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
+    else showFailure(page, error);
     return;
   } finally { input.value = ""; }
   if (page.sel?.id !== sel.id) return;

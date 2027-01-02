@@ -23,17 +23,21 @@ export function clearListNote(page: PagesPage) {
   if (page.listNote) page.listNote.hidden = true;
 }
 
-/** Says a failure in its own words or the fallback: on the open document's note line, or on the list's while none is open. */
-export function noteFailure(page: PagesPage, error: unknown, fallback: string, steps?: UiFailureSteps) {
+/** Says a failure: on the open document's note line, or on the list's while none is open. */
+export function noteFailure(page: PagesPage, error: unknown, steps?: UiFailureSteps) {
   if (page.lifetime?.signal?.aborted || isAbort(error)) return;
   if (page.workspace.hidden && page.listNote) {
     page.listNote.hidden = false;
-    molisWorkRequest.show(page.listNote, error, fallback, steps);
+    molisWorkRequest.show(page.listNote, error, undefined, steps);
     return page.listNote;
   }
-  showNote(page, fallback, true);
-  if (page.note) molisWorkRequest.show(page.note, error, fallback, steps);
-  return page.note;
+  const { note } = page;
+  if (!note) return;
+  showNote(page, "");
+  note.hidden = false;
+  note.classList.add("is-error");
+  molisWorkRequest.show(note, error, undefined, steps);
+  return note;
 }
 
 /** The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there. */
@@ -59,7 +63,7 @@ export function askName(page: PagesPage, message: string, initial: string, save:
       event.preventDefault();
       if (busy) return;
       busy = true; bad.hidden = true; ok.setAttribute("data-loading", ""); ok.insertAdjacentHTML("afterbegin", '<span class="mw-spinner" aria-hidden="true"></span>');
-      try { await save(input.value); nameDialog.close("ok"); } catch (error) { if (isAbort(error)) return; molisWorkRequest.show(bad, error, uiText.text("pages.error.save")); bad.hidden = false; input.focus(); }
+      try { await save(input.value); nameDialog.close("ok"); } catch (error) { if (isAbort(error)) return; molisWorkRequest.show(bad, error); bad.hidden = false; input.focus(); }
       finally { busy = false; ok.removeAttribute("data-loading"); ok.querySelector(".mw-spinner")?.remove(); }
     };
     nameDialog.showModal(); input.focus(); input.select();

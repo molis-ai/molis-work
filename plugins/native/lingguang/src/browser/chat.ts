@@ -181,7 +181,7 @@ export function installChat(page: LingguangPage): void {
     } catch (error) {
       if (s.askTurn !== turn) return;
       page.showAsk(false);
-      page.showFailure(error, s.saveState === "failed" ? uiText.text("lingguang.save.failed") : undefined);
+      page.showFailure(error);
     } finally {
       if (pending === turn) pending = undefined;
       showActions();
@@ -211,7 +211,7 @@ export function installChat(page: LingguangPage): void {
       payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
     } catch (error) {
       if (!checking) throw error;
-      if (current() && el.note.firstChild === notice) page.showFailure(error, undefined, { retry: checkReply });
+      if (current() && el.note.firstChild === notice) page.showFailure(error, { retry: checkReply });
       return;
     }
     if (!current()) return;
@@ -337,7 +337,7 @@ export function installChat(page: LingguangPage): void {
       if (isAbort(error)) page.showNote(uiText.text("lingguang.chat.stopped"));
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words are in the box either way.
       // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
-      else page.showFailure(error, undefined, {
+      else page.showFailure(error, {
         check_result: checkReply,
         retry: () => el.chatForm.requestSubmit(),
       });

@@ -358,7 +358,7 @@ function showCommandFailure(page: DatasetPage, error: unknown): void {
   const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
   // Whether the write was done is not known: reading the table again shows it. Truncated AI replies already carry
   // common.error.model-output-truncated and diagnostic call_id, so route them through showFailure as well.
-  page.showFailure(error, undefined, truncated ? undefined : { check_result: () => {
+  page.showFailure(error, truncated ? undefined : { check_result: () => {
     // The person looks now: whatever the table shows, the next ask is a new one.
     s.columnAsks.clear();
     void page.work.inTurn(() => s.selected ? reload(page) : page.loadList()).catch((next: unknown) => page.showFailure(next));
@@ -375,7 +375,7 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
   if (button.matches("[data-dataset-import], [data-dataset-rollback]")) {
     const draft = s.preview;
     try { await page.work.press(button, () => page.work.inTurn(() => replacePreview(page, draft))); }
-    catch (error) { page.showFailure(error, draft?.csv !== undefined ? uiText.text("dataset.import.failed") : undefined); }
+    catch (error) { page.showFailure(error); }
     return;
   }
   const command = COMMANDS.find(({ selector, open }) => button.closest(selector) && (!open || s.selected));

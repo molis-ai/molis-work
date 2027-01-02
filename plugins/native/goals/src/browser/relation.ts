@@ -144,7 +144,6 @@ export function relationClient(host: RelationHost) {
           target_goal_id: values.get("target_goal_id"),
           reason: String(values.get("reason") || "").trim(),
         },
-        fallback: globalThis.t.text("goals.relation-client.create-failed"),
       });
       await refreshBoard(true);
       showFactorReceipt(
@@ -153,7 +152,7 @@ export function relationClient(host: RelationHost) {
         globalThis.t.text("goals.relation-client.created-relation-exact-direction-reason-saved-full-record", { relation: relationSummary }),
       );
     } catch (error) {
-      molisWorkRequest.show(errorBox, error, error instanceof TypeError ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.relation-client.could-not-create-relationship-check-goal-direction-reason"));
+      molisWorkRequest.show(errorBox, error);
       errorBox.hidden = false;
       submit.disabled = false;
       submit.textContent = submitLabel;
@@ -178,7 +177,6 @@ export function relationClient(host: RelationHost) {
       await molisWorkRequest(route(GOALS_PLUGIN_API + "/relations/" + encodeURIComponent(relationDeactivateForm.dataset.relationId || "") + "/deactivate"), {
         method: "POST",
         body: { reason, idempotency_key: relationDeactivateForm.dataset.idempotencyKey ||= crypto.randomUUID() },
-        fallback: globalThis.t.text("goals.relation-client.remove-failed"),
       });
       await refreshBoard(true);
       showFactorReceipt(
@@ -187,7 +185,7 @@ export function relationClient(host: RelationHost) {
         globalThis.t.text("goals.relation-client.relationship-goal-no-longer-active-its-original-direction", { goal: relatedGoal }),
       );
     } catch (error) {
-      molisWorkRequest.show(errorBox, error, error instanceof TypeError ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.relation-client.could-not-remove-relationship-check-reason-try-again"));
+      molisWorkRequest.show(errorBox, error);
       errorBox.hidden = false;
       if (submit) submit.disabled = false;
     } finally {

@@ -25,7 +25,6 @@ function datasetRequest(host: DatasetHost, scope: Scope): DatasetRequest {
     scope,
     readRefusal: true,
     project: { id: () => host.projectId(), missing: () => uiText.text("dataset.error.no-project"), includeInRequest: true },
-    fallback: () => uiText.text("dataset.error.request"),
     codes: {
       // A table over its route's bound: refused by the import before it is written, or by the Host when a save body is too large.
       "actions.input_too_large": () => uiText.text("dataset.error.too-large"),
@@ -80,12 +79,12 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
   const readText = uiText.text, el = elementsOf(bench), s = initialState();
   const page: DatasetPage = {
     host, scope, readText, el, s, work: createPageWork(bench), request: datasetRequest(host, scope), api: "/datasets",
-    showFailure(error, fallback = readText("dataset.error.request"), steps, reply) {
+    showFailure(error, steps, reply) {
       const note = el.workspace.hidden ? el.openError : el.note;
       if (!scope.alive || isAbort(error) || !note) return;
       s.saveNote = false;
       note.hidden = false;
-      molisWorkRequest.show(note, error, fallback, steps);
+      molisWorkRequest.show(note, error, undefined, steps);
       appendReply(note, reply);
       note.classList.add("is-error");
       note.scrollIntoView({ block: "nearest" });

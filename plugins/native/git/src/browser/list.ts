@@ -162,7 +162,7 @@ export async function moreChanges(page: GitPage): Promise<void> {
   } catch (error) {
     if (active(page, epoch)) {
       page.directoryItem = undefined;
-      sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed"), { retry: () => void moreChanges(page) }));
+      sayFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => void moreChanges(page) }));
     }
   } finally {
     more.disabled = false;
@@ -192,7 +192,7 @@ function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", fol
 }
 
 /** A list that could not be read again stays as it was read, with what is open and picked in it, and the failure is said beside it. */
-function unread(page: GitPage, error: unknown, fallback: string, help = ""): void {
+function unread(page: GitPage, error: unknown, fallback?: string, help = ""): void {
   const retry = () => void refresh(page);
   if (!page.view || page.viewFolder !== page.folder || accessLost(error)) {
     quiet(page, status => molisWorkRequest.show(status, error, fallback, { retry }), help);
@@ -259,7 +259,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   } catch (error) {
     if (active(page, epoch)) {
       const place = page.reopen;
-      unread(page, error, uiText.text("git.error.read-failed"));
+      unread(page, error);
       if (!page.view) page.workspace = "";
       page.reopen = place;
     }

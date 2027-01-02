@@ -35,11 +35,11 @@ export function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
       </div>
       ${nodes ? "" : `<div class="goal-canvas-empty mw-empty" role="status"><span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-target"></use></svg></span><strong>${uiText("goals.momentum-ui.no-goals-yet")}</strong><p>${uiText("goals.momentum-ui.goals-dependencies-will-appear-here-nodes")}</p></div>`}
       <footer class="goal-canvas-tools"><div role="group" aria-label="${uiText("goals.momentum-ui.canvas-zoom")}"><button type="button" data-graph-zoom="out" aria-label="${uiText("goals.momentum-ui.zoom-out")}">−</button><output data-graph-zoom-value>100%</output><button type="button" data-graph-zoom="in" aria-label="${uiText("goals.momentum-ui.zoom")}">+</button><button type="button" data-graph-zoom="fit" aria-label="${uiText("goals.momentum-ui.fit-all-goals")}">${icon("maximize")}</button></div></footer>
-      <p data-goal-momentum-status role="status" hidden></p><button class="mw-btn mw-btn--secondary" type="button" data-retry-goal-momentum hidden>${uiText("goals.momentum-ui.retry")}</button>
+      <p data-goal-momentum-status role="status" hidden></p>
     </section>`;
   }
   function renderMomentumPlaceholder(): string {
-    return `<section class="goal-momentum goal-canvas-map" id="goal-momentum-pane" data-goal-momentum data-loaded="false" aria-label="${uiText("goals.momentum-ui.goal-relationship-canvas")}"><p class="goal-canvas-loading mw-loading" data-goal-momentum-status role="status">${uiText("goals.momentum-ui.loading-goal-relationships")}</p><button class="mw-btn mw-btn--secondary" type="button" data-retry-goal-momentum hidden>${uiText("goals.momentum-ui.retry")}</button></section>`;
+    return `<section class="goal-momentum goal-canvas-map" id="goal-momentum-pane" data-goal-momentum data-loaded="false" aria-label="${uiText("goals.momentum-ui.goal-relationship-canvas")}"><p class="goal-canvas-loading mw-loading" data-goal-momentum-status role="status">${uiText("goals.momentum-ui.loading-goal-relationships")}</p></section>`;
   }
   const { renderGoalKanban } = createKanbanRenderer(primitives);
   return { renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban };

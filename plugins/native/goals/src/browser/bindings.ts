@@ -147,7 +147,6 @@ function handleGoalsDocumentClick(ports: GoalsBindingsPorts, clickState: ListCli
     }
   }
   if (tree.handleTreeDisclosureClick(target)) return;
-  if (momentum.handleMomentumNavigationClick(target)) return;
   if (momentum.handleMomentumSelectionClick(target, event)) return;
   if (momentum.handleMomentumZoomClick(target)) return;
   const surfaceLink = target.closest<HTMLElement>("[data-work-surface-link]");

@@ -715,9 +715,9 @@ test("P0-33 (Dec 91): real browser preserves multiline description and multiline
   assert.equal(read().submissions.length, 1);
   assert.equal(read().submissions[0]!.answers.notes, multilineAnswer, "submitted text answer preserves newlines");
   assert.equal(await child.evaluate("document.querySelector('[data-form-note]').textContent"), pageText("zh", "form")("form.result.submitted"));
-  assert.equal(await child.evaluate("document.querySelector('[data-form-results-retry]')?.checkVisibility()"), true);
+  assert.equal(await child.evaluate("document.querySelector('[data-form-results-error] [data-molis-failure-step=retry]')?.checkVisibility()"), true);
   await child.evaluate("window.restoreResults()");
-  await child.click("[data-form-results-retry]");
+  await child.click("[data-form-results-error] [data-molis-failure-step=retry]");
   await child.click("[data-form-report=each]");
   await child.waitFor("document.querySelector('[data-form-result-list] .form-result')");
   assert.equal(read().submissions.length, 1, "refresh repeats only the read");

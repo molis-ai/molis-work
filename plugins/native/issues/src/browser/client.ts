@@ -23,7 +23,7 @@ const WRITES = /(update|delete|capture|discard|run|name-draft)$/;
  * with no answer is said in the person's words; a refused read says why (`host.readRefusal`); leaving the page cancels it.
  */
 function issuesRequest(host: IssuesHost, scope: Scope) {
-  const request = pluginRequest(host, { fallback: () => t.text("issues.error.failed"), readRefusal: true, scope });
+  const request = pluginRequest(host, { readRefusal: true, scope });
   return async <T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
     const method = body === undefined ? "GET" : "POST";
     const target = path.startsWith("/api/") ? path : "/" + path;
@@ -85,7 +85,7 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
   const page = {
     host, scope, el, state, $, api, mac: /Mac|iP/.test(navigator.platform), drafts, composerDraft, toast, values, changed,
     read: (id: string, signal?: AbortSignal) => api<Issue>("read?id=" + encodeURIComponent(id), undefined, signal),
-    run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (scope.alive && !isAbort(error)) failureToast(error, t.text("issues.error.failed")); }); },
+    run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (scope.alive && !isAbort(error)) failureToast(error); }); },
     primary: (key: string, yes = true) => { $(key).className = "mw-btn mw-btn--sm mw-btn--" + (yes ? "primary" : "secondary"); },
     confirm: (title: string, text: string, label: string, run?: () => Promise<unknown>) => {
       const dialog = $<HTMLDialogElement>("dialog");

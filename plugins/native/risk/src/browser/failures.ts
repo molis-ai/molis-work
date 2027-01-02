@@ -2,9 +2,6 @@ import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui
 import { codeOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { RiskPage } from "./views.js";
 
-export const failureWords = (page: RiskPage, error: unknown, fallback: string) => {
-  return page.host.readRefusal(statusOf(error) ?? 0, codeOf(error)) || fallback;
-};
 const lostReply = (error: unknown) => statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown;
 
 /** A modal makes the rest of the frame inert, including its usual recovery button. */
@@ -22,6 +19,6 @@ export function showDialogFailure(page: RiskPage, dialog: HTMLDialogElement): vo
     // Checking here preserves the fields. The generic reload instruction would discard them.
     molisWorkRequest.show(alert, { recovery: "check_result" }, globalThis.t.text("risk.error.verify"), failure.steps);
   }
-  else molisWorkRequest.show(alert, failure.error, failureWords(page, failure.error, globalThis.t.text("risk.error.failed")), failure.steps);
+  else molisWorkRequest.show(alert, failure.error, undefined, failure.steps);
   alert.scrollIntoView({ block: "nearest" });
 }

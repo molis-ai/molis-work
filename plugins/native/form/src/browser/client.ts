@@ -195,7 +195,6 @@ const COMMANDS: readonly Command[] = [
   },
   { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
-  { find: on("[data-form-results-retry]"), run: page => loadResults(page) },
   { when: "here", find: on("[data-form-report]"), run(page, found) { showReport(page, found.dataset.formReport === "each"); } },
   { when: "here", find: on("[data-form-previous]"), run: page => moveResponse(page, -1) },
   { when: "here", find: on("[data-form-next]"), run: page => moveResponse(page, 1) },
@@ -330,7 +329,7 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
     if (isAbort(error) || !page.host.scope.alive) return;
     if (page.workspace.hidden) {
       directoryError.hidden = false;
-      molisWorkRequest.show(directoryError, error, uiText.text("form.error.request"));
+      molisWorkRequest.show(directoryError, error);
       directoryError.scrollIntoView({ block: "nearest" });
       return;
     }
@@ -445,7 +444,6 @@ function mountFormWorkbench(root: HTMLElement): void {
           <div class="form-facts">
             <strong data-form-result-summary></strong>
             <span data-form-sources></span>
-            <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-results-retry hidden>${uiText("form.result.retry")}</button>
           </div>
           <div class="form-facts" data-form-table-summary hidden>
             ${stageIcon("grid")}<span data-form-linked-table></span><span data-form-table-progress></span><span data-form-appending>${uiText("form.table.appending")}</span>

@@ -48,7 +48,7 @@ export async function takeHandover(page: GitPage): Promise<void> {
     const { handed } = await request<{ handed: CommitHandover | null }>(page, "/commits/taken", "POST", { workspace_id: folder });
     if (handed && page.workspace === folder) await fill(page, handed);
   } catch (error) {
-    if (page.lifetime.alive && page.workspace === folder) sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.handed.unread"), { retry: () => { page.handing = folder; void takeHandover(page); } }));
+    if (page.lifetime.alive && page.workspace === folder) sayFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => { page.handing = folder; void takeHandover(page); } }));
   } finally { end(); }
 }
 

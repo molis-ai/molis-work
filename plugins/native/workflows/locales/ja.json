@@ -168,7 +168,6 @@
     "workflows.error.action-absent": "「{action}」は現在、自動実行できません。このステップを手動で開始してください。",
     "workflows.error.not-connected": "このスペースで利用できる {service} アカウントがありません。「設定 › 外部接続」で接続するか、ほかのスペースのアカウントを使う場合は「スペース間の利用」を確認してください。",
     "workflows.error.not-found": "このワークフローが見つかりません。",
-    "workflows.error.request": "処理結果を確認できませんでした。自動再試行は行いません。先にワークフローと実行履歴を確認してから次の操作を決めてください。",
     "workflows.error.run-cancelled": "実行は停止しました。",
     "workflows.error.run-changed": "実行状態が更新されました。最新の進捗を確認してから操作してください。",
     "workflows.error.run-ended": "この実行はすでに終了しています。",

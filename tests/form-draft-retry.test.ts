@@ -93,7 +93,7 @@ test("a server object's message is not the editor's failure text", async () => {
   for (const locale of ["zh", "en", "ja"] as const) {
     const p = page([() => Promise.reject({ message: "internal detail" })], locale);
     await p.draft.start();
-    assert.deepEqual(p.line, { text: pageText(locale, "form")("form.error.request"), error: true });
+    assert.deepEqual(p.line, { text: pageText(locale, "form")("common.request-client.can-t-do-that-right-now-try-again"), error: true });
     assert.equal(p.editor.noteScope, "draft");
     assert.equal(p.prompt.value, PROMPT);
   }

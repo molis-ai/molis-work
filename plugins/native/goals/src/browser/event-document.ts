@@ -17,7 +17,7 @@ export interface EventDocumentHost {
   readonly documentPane: HTMLElement;
   readonly route: Route;
   readonly isAbortError?: (error: unknown) => boolean;
-  readonly showError?: (fallback: string, error?: unknown) => void;
+  readonly showError?: (error: unknown) => void;
   readonly showStatus?: (message: string) => void;
   readonly surfaceFor?: (kind: string) => string | null;
   readonly pluginTitle?: (surface: string) => string | undefined;
@@ -196,7 +196,7 @@ function createTimelineReader(
   goalPath: (goal: string, path: string) => string,
   reading: EventDocumentReading,
   isAbortError: (error: unknown) => boolean,
-  showError: ((fallback: string, error?: unknown) => void) | undefined,
+  showError: ((error: unknown) => void) | undefined,
   showDetail: (showing: boolean) => void,
   hidePanels: () => void,
   renderEventHtml: (html: string) => void,
@@ -229,14 +229,14 @@ function createTimelineReader(
     renderEventHtml('<p class="no-results">' + escapeHtml(globalThis.t.text("goals.event-document-client.loading-original-text")) + "</p>");
     const stale = () => requestId !== selectedRequest || goalId() !== currentGoal || reading.goal !== currentGoal || (!explicit && Boolean(reading.form || reading.reader));
     try {
-      const body = await molisWorkRequest<GoalHistoryReadResult>(goalPath(currentGoal, "/history/" + encodeURIComponent(itemId)), { fallback: globalThis.t.text("goals.event-document-client.could-not-read-event") });
+      const body = await molisWorkRequest<GoalHistoryReadResult>(goalPath(currentGoal, "/history/" + encodeURIComponent(itemId)));
       if (stale()) return;
       renderEventHtml(renderGoalHistory(body));
     } catch (error) {
       if (isAbortError(error) || stale()) return;
       renderEventHtml('<p class="no-results" role="alert"></p>');
       const problem = root()?.querySelector<HTMLElement>("[data-event-sheet] [role=alert]");
-      if (problem) molisWorkRequest.show(problem, error, globalThis.t.text("goals.event-document-client.could-not-read-event"), {
+      if (problem) molisWorkRequest.show(problem, error, undefined, {
         retry: () => { if (!stale()) void locateHistory(itemId); },
       });
     }
@@ -259,14 +259,14 @@ function createTimelineReader(
     const requestId = ++moreRequest, currentGoal = goalId();
     more.disabled = true;
     try {
-      const body = await molisWorkRequest<{ items?: TimelineItem[]; next_cursor?: unknown } | null>(goalPath(currentGoal, "/event-timeline?before_cursor=" + encodeURIComponent(more.dataset.nextCursor || "") + "&limit=40"), { fallback: globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry") }) ?? {};
+      const body = await molisWorkRequest<{ items?: TimelineItem[]; next_cursor?: unknown } | null>(goalPath(currentGoal, "/event-timeline?before_cursor=" + encodeURIComponent(more.dataset.nextCursor || "") + "&limit=40")) ?? {};
       if (requestId !== moreRequest || goalId() !== currentGoal) return;
       const nav = root()?.querySelector<HTMLElement>("[data-event-timeline]");
       if (nav) appendTimelineItems(nav, body.items || [], reading);
       if (!body.next_cursor) { more.hidden = true; more.dataset.nextCursor = ""; }
       else more.dataset.nextCursor = String(body.next_cursor);
     } catch (error) {
-      if (requestId === moreRequest && goalId() === currentGoal) showError?.(globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry"), error);
+      if (requestId === moreRequest && goalId() === currentGoal) showError?.(error);
     } finally { more.disabled = false; }
   };
 

@@ -87,7 +87,7 @@ function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): Brie
     },
     // The workbench's one toast queue (UXP-02): its timing, its place clear of the input, and a failure kept as an alert.
     toast(message: string, failed = false) { host.showToast(message, { tone: failed ? "error" : "success" }); },
-    failure(error: unknown, steps?: UiFailureSteps) { showFailureToast(error, uiText.text("work-brief.error.failed"), steps); },
+    failure(error: unknown, steps?: UiFailureSteps) { showFailureToast(error, undefined, steps); },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
         if (scope.signal.aborted || isAbort(error)) return;
@@ -301,7 +301,7 @@ function draw(page: BriefPage, drawn: Drawn, issues: IssuesPart): void {
     const words = document.createElement("p");
     failure.append(words);
     const retry = () => { if (state.mode === "issues") page.run(() => issues.load()); else if (!state.loading) page.run(() => loadHead(page)); };
-    molisWorkRequest.show(words, failed, uiText.text("work-brief.error.failed"), { retry });
+    molisWorkRequest.show(words, failed, undefined, { retry });
   }
   const references = new Set(body.querySelectorAll<HTMLElement>("[data-wb-slot]"));
   for (const [element, slot] of placed) if (!references.has(element)) { drawn.rows?.remove(element); placed.delete(element); slot.dispose(); }

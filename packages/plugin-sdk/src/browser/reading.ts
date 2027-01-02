@@ -127,7 +127,7 @@ export interface ReadingChanges {
   /** The markup of what changed, from the owner that keeps it: the platform's comparison, already escaped. `button` is the one that was pressed. */
   read(id: string, signal: AbortSignal, button: HTMLElement): Promise<string>;
   /** What the button says is its row's own (`changes.label`, `changes.closeLabel`). */
-  readonly words: { readonly loading: string; readonly failed: (error: unknown) => string;
+  readonly words: { readonly loading: string;
     /** Its owner has nothing to show for it. */
     readonly empty: string };
   /** The person is about to read something here: the page lets go of the end of the conversation. */
@@ -136,7 +136,7 @@ export interface ReadingChanges {
 
 /**
  * What is behind a row or a word of a turn (`data-made-changes`) opens under it and leaves the focus on what was pressed. Read once; a read that failed
- * says so there, and the next press asks again. Of the words of one line only one stands open. Without `changes` everything is there already.
+ * says so there with a way to read it again, as the next press does. Of the words of one line only one stands open. Without `changes` everything is there already.
  */
 export function bindReadingChanges(root: HTMLElement, changes?: ReadingChanges): { dispose(): void } {
   const lifetime = new AbortController(), reads = new Map<Element, AbortController>();
@@ -166,7 +166,7 @@ export function bindReadingChanges(root: HTMLElement, changes?: ReadingChanges):
     region.replaceChildren(line);
     const done = (write: () => void) => { if (signal.aborted) return; reads.delete(region); region.removeAttribute("aria-busy"); write(); };
     void changes.read(button.dataset.madeChanges!, signal, button).then(html => done(() => { if (html.trim()) region.innerHTML = html; else line.textContent = changes.words.empty; }),
-      (error: unknown) => done(() => { region.dataset.failed = ""; line.textContent = changes.words.failed(error); show(false); }));
+      (error: unknown) => done(() => { region.dataset.failed = ""; show(false); molisWorkRequest.show(line, error, undefined, { read_again() { button.focus({ preventScroll: true }); button.click(); } }); }));
     signal.addEventListener("abort", () => { if (region.getAttribute("aria-busy")) { region.removeAttribute("aria-busy"); region.replaceChildren(); } }, { once: true });
   }, { signal: lifetime.signal });
   return { dispose() { lifetime.abort(); reads.clear(); } };

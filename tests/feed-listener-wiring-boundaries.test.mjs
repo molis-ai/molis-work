@@ -117,30 +117,19 @@ const unrelated = { connector: createConnectorSourcePort({registry: () => homeIn
   assert.deepEqual(feedListenerWiringProblems(none), ["the source-pull port `createSourcePullPort` returns has no `connector: createConnectorSourcePort({ … })`"], "the wiring site's connector is another port");
 });
 
-test("RAC-1709 the Feed's three wiring lines count only as code: each one kept only in a comment is a problem", () => {
-  for (const [key, needle, stand, owner] of [
-    ["service", "this.ports.createListener", "this.ports.openListener", "the Feed service"],
-    ["runtime", "services.connector.open(", "services.connector.start(", "the Runtime Feed"],
-    ["plugin", "connector = sourcePull?.connector", "connector = sourcePull?.other", "the Feed plugin"],
-  ]) {
-    assert.ok(wiring[key].includes(needle), `${key} still has ${needle}; update the test with it`);
-    for (const comment of [`// ${needle}`, `/* ${needle} */`, `/**\n * ${needle}\n */`]) {
-      const source = `${comment}\n${wiring[key].replaceAll(needle, stand)}`;
-      assert.deepEqual(feedListenerWiringProblems({ ...wiring, [key]: source }), [missing(owner, needle)], `${key} ${comment}`);
-    }
-  }
-});
-
 const lines = [
   ["service", "this.ports.createListener", "this.ports.openListener", "the Feed service", "this.ports.createListener(source)"],
   ["runtime", "services.connector.open(", "services.connector.start(", "the Runtime Feed", "services.connector.open(slot)"],
   ["plugin", "connector = sourcePull?.connector", "connector = sourcePull?.other", "the Feed plugin", "connector = sourcePull?.connector"],
 ];
 
-test("RAC-2125 the Feed's three wiring lines count only as code: each one kept only in a string, a regular expression or a template's text is a problem", () => {
+test("RAC-1709 RAC-2125 neither comments nor literals can stand in for the Feed wiring", () => {
   for (const [key, needle, stand, owner] of lines) {
     assert.ok(wiring[key].includes(needle), `${key} still has ${needle}; update the test with it`);
     for (const standIn of [
+      "// NEEDLE",
+      "/* NEEDLE */",
+      "/**\n * NEEDLE\n */",
       "const note = \"NEEDLE\";",
       "const note = 'NEEDLE';",
       "const note = `NEEDLE`;",

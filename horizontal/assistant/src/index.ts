@@ -9,6 +9,7 @@ export {
 } from "./assistant-errors.js";
 export { assertPersonDecisionProject, type AssistantPersonDecision, type ExecutorHanded, type PersonActions } from "./assistant-executor.js";
 export { SESSIONS_SURFACE_ID, type HandedSession, type ReadMaterial } from "./assistant-external-sessions.js";
+export type { ChangeWait } from "./assistant-change-waits.js";
 export { ASSISTANT_DUE_OWNER, AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant-followups.js";
 export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, nobodyAsked, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
 export { checkDelivery } from "./assistant-inputs.js";
@@ -37,8 +38,8 @@ export { assistantRunningActions, assistantRunningRegistration } from "./assista
 export { assistantScheduledRegistration, scheduledWorksOf, type RoundReadsBy, type SetBy } from "./assistant-scheduled.js";
 export { assistantSearchAction, assistantSearchRegistration } from "./assistant-search.js";
 export type { AssistantWorkTitler } from "./assistant-send.js";
-export { callingWork,
-  ASSISTANT_WORK_KIND, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
+export { callingWork, CHANGE_WAITS_DUE_OWNER, conversationWork,
+  ASSISTANT_WORK_KIND, mayWait, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
   sessionRef, workPartition, workReference, type AssistantHostParts, type AssistantSendCaller,
 } from "./assistant-service-shared.js";
 export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";
@@ -56,7 +57,7 @@ export {
   assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, type WorkAccounts,
 } from "./assistant-work-connections.js";
 export { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration, matterEvidence, onlyOpenHolder, readPersonPath } from "./assistant-work-line.js";
-export { assistantPermissionCaller, assistantAgentWork, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-lifetimes.js";
+export { assistantAnswerCaller, assistantPermissionCaller, assistantAgentWork, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-lifetimes.js";
 export { readChildList, type AssistantRunSource } from "./assistant-work-reads.js";
 export { checkAssistantOwner } from "./assistant-work-subtasks.js";
 export {

@@ -84,7 +84,7 @@ export interface Journey {
   wish?: string;
   /** `answer`: what they said to the one thing the scene asks; null once they left it, absent while it is still to be asked. */
   pick?: { scene_id: string; answer?: AgentQuestionAnswer | null; title?: string; first_task?: string; personal?: boolean };
-  arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: { change_id: string } };
+  arrangement?: { target: ArrangementTargetKind; work_id?: string; wish?: string; proposal: ArrangementProposal | null; replaced?: { change_id: string } };
   /** The folder the person chose for the code. */
   code_folder?: string;
   existing?: boolean;

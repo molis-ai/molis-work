@@ -2,7 +2,7 @@
 
 状态：提前合同已随 [#1995](https://github.com/molis-ai/molis-work/pull/1995) 合入 `6e44827749`，供第 20 批消费。角色服务、持久化与执行生效随 [#2111](https://github.com/molis-ai/molis-work/pull/2111) 合入 `bdfcc36454`。本文保留提前片的设计记录，现行调用与持久化见[角色服务设计稿](role-service-design.md)，本人实物验收仍见 [BL-b36-roles-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md)。
 
-本片依据 [Onboarding §3.9、§3.11、§3.12 和 §10](spec.md#10-决策记录)、[角色作用范围原型](../../docs/design/archive/role-scope/README.md)及[第 36 批第 1 项](../post-anticorruption-roadmap/reference/batches/36.md#batch-36-item-1)。用户已选方案 C。第 20 批 P-2b 依赖本片的项目成员、版本、来源和回读形状。P-2a 模板内容、P-3b 场景包静态校验可独立进行。第 36 批后续角色服务的第 13 批前置照原安排，主线事项照自己的前置推进。
+本片依据 [Onboarding §3.9、§3.11、§3.12 和 §10](../../onboarding-coverage/spec.md#10-决策记录)、[角色作用范围原型](../../../docs/design/archive/role-scope/README.md)及[第 36 批第 1 项](../../post-anticorruption-roadmap/reference/batches/36.md#batch-36-item-1)。用户已选方案 C。第 20 批 P-2b 依赖本片的项目成员、版本、来源和回读形状。P-2a 模板内容、P-3b 场景包静态校验可独立进行。第 36 批后续角色服务的第 13 批前置照原安排，主线事项照自己的前置推进。
 
 ## 1. 角色、成员和固定版本
 
@@ -61,7 +61,7 @@ type EffectiveCharacterSelection =
 | 恢复某个历史版本 | 指定同一角色的固定版本引用。原件按所见 `draft_revision`、项目按所见成员 `revision` 与原件版本核对。把用户看到的历史内容保存成选定作用域的新版本。若历史上跟随的节如今从原件取不到当时内容，在项目内覆盖该节以还原内容。冲突先回读当前值并给出差异，用户决定后再提交。已有任务不换版。 |
 | 场景撤销／移除 | 按 Characters 回读的成员身份、采用来源和成员 `revision` 判断。只有这次采用新建、revision 仍与创建回执相同的成员可解除。另一个请求复用时，Characters 原子更新成员 revision，使原创建者的解除凭据失效，规则见第 3 节。复用结果本身没有解除权，个人原件始终保留。 |
 
-[选择器与项目设置原型](../../docs/design/archive/role-scope/app.js)原先显示退到个人默认。按上述决定校正这一个停用状态的取值、来源、提示和影响说明。
+[选择器与项目设置原型](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/role-scope/app.js)原先显示退到个人默认。按上述决定校正这一个停用状态的取值、来源、提示和影响说明。
 
 ## 3. 模板采用与主人回读
 
@@ -95,7 +95,7 @@ type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 
 主人未来以本人和所选层的作用域约束 `<adoption_id>:<part_id>`。项目分支还使用可信项目。角色和回执在同一提交内生效，同键同请求重放原结果，同键异内容冲突。撤权或取消时经 `beforeEffect()` 拒绝写入。场景服务已知身份时按角色读。写成功而返回丢失时按请求读回执和当前角色，回执与已解除角色可同时表达。读失败按待核对处理，不能视作缺失后补写。当前角色回读用于确认身份、来源及撤销的 revision 观察值，原回执用于确认先前提交。这里的角色 DTO 没有正文，不能单独完成升级三方内容比较；内容读取由后续角色服务提供按固定版本取正文的公开入口，20／45 接升级路径时再验证，不能把本片 schema 当成该证据。
 
-第 20 批交接时校正原表的回读引用。[现行声明](../../modules/characters/src/actions.ts#L68)和 Host 动作快照（`tooling/gates/actions/host-actions.tsv`）（已随第 113 批 `113-2` 退役）均为 `characters.subject.read@1`。它走通用对象正文协议，固定 `subject_id` 输入。角色采用需要同 owner 的类型化回读接口，具体动作登记和版本留在实际接入片，本提前片交 schema 与类型。
+第 20 批交接时校正原表的回读引用。[现行声明](../../../modules/characters/src/actions.ts#L68)和 Host 动作快照（`tooling/gates/actions/host-actions.tsv`）（已随第 113 批 `113-2` 退役）均为 `characters.subject.read@1`。它走通用对象正文协议，固定 `subject_id` 输入。角色采用需要同 owner 的类型化回读接口，具体动作登记和版本留在实际接入片，本提前片交 schema 与类型。
 
 ## 4. Schema、允许路径与验证
 
@@ -142,6 +142,6 @@ type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 
 ## 6. 本提前片验证与保留边界
 
-实现 `53af297097` 的整体构建、定向 TypeScript 检查、[公开合同测试](../../tests/character-role-scope-contract.test.ts) 6/6、API 快照和健康门禁通过。RSC-C01～03 验形状及闭合字段拒绝；保序等长、原子回执、复用与解除的并发裁决、权限和重启恢复仍需真实 owner 接入验证。RSC-C04 使用独立测试浏览器检查 1440／1024／390 × 中英 × 浅深共 12 组停用状态，并实际切换本次另选及改项目默认入口：新任务交助理、个人默认保留、进行中任务仍显示原固定版本。浏览器和资料目录已清理。最终相关回归、CI 和合入以本提前 PR 及 #1743 的确切头记录为准。
+实现 `53af297097` 的整体构建、定向 TypeScript 检查、[公开合同测试](../../../tests/character-role-scope-contract.test.ts) 6/6、API 快照和健康门禁通过。RSC-C01～03 验形状及闭合字段拒绝；保序等长、原子回执、复用与解除的并发裁决、权限和重启恢复仍需真实 owner 接入验证。RSC-C04 使用独立测试浏览器检查 1440／1024／390 × 中英 × 浅深共 12 组停用状态，并实际切换本次另选及改项目默认入口：新任务交助理、个人默认保留、进行中任务仍显示原固定版本。浏览器和资料目录已清理。最终相关回归、CI 和合入以本提前 PR 及 #1743 的确切头记录为准。
 
 已知原型原有的显式「助理自己」与「沿用」共用 null，以及重新启用使用切回审稿人的演示，留给第 36 批完整角色界面实现；本片不将整个原型或产品角色功能记为已验收。

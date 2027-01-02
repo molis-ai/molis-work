@@ -86,7 +86,7 @@ test("124-5 new mail is kept with its files and mail from before is only listed;
   const file = { kind: "feed_attachment", id: old.attachments[0]!.subject_id };
   const asked = { material_id: `kn-${randomUUID()}`, kind: "object", title: "plan.pdf", explicit: true, reference: { subject: file }, object: { ...file, title: "plan.pdf" } };
   await assert.rejects(f.web.post(`/projects/${project.project_id}/api/assistant/send`, { text: "What does it say?", request_id: randomUUID(), materials: [asked] }), {
-    status: 400, code: "assistant.invalid", message: /无法读取「plan\.pdf」：暂时无法读取该附件。.*「提问」或「打开」进行下载/u,
+    status: 400, code: "assistant.invalid", message: /无法读取「plan\.pdf」：暂时无法读取这个附件。.*「提问」或「打开」进行下载/u,
   }, "a question about a missing file points to the available download actions");
   await assert.rejects(client.invoke(agent, feedAttachmentActions.save, { item_id: old.item.item_id, attachment_id: "1" }), { code: "actions.forbidden" }, "only the person fetches one by hand");
   assert.deepEqual(downloads, ["new/A1", "new/A2"], "neither the question nor the denied save fetched old mail");

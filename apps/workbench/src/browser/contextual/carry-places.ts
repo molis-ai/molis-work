@@ -1,6 +1,6 @@
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workItemTargets } from "../work-item-targets.js";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
@@ -59,19 +59,9 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
   const text = globalThis.t.text, subjects = objectsOf(focus)!.map(({ kind, id }) => ({ kind, id }));
   const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), { body });
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
-  /** Every open one, a page after another: one that is left out could not be chosen, and would be said to hold it already. */
-  const candidates = async (subject: (typeof subjects)[number]) => {
-    const all: { readonly subject: { readonly id: string }; readonly current: boolean }[] = [];
-    for (let cursor: string | null | undefined; cursor !== null;) {
-      const page: Page<(typeof all)[number]> = await post("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) });
-      all.push(...page.items);
-      cursor = page.next_cursor;
-    }
-    return all;
-  };
   const release = async (those: typeof subjects, id: string) => { for (const subject of those) await post("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
-    const [found, view] = await Promise.all([Promise.all(subjects.map(candidates)), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
+    const [found, view] = await Promise.all([Promise.all(subjects.map(subject => workItemTargets(post, subject))), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
     // One it is already in is not offered, and of several only what is new to one goes in: putting it back out again would undo what the person did before.
     const news = (id: string) => subjects.filter((_, index) => !found[index]!.some(item => item.current && item.subject.id === id));
     const hold = async (id: string) => {
@@ -132,7 +122,10 @@ interface FilePlace { readonly action: { readonly capability_id: string; readonl
 export const filePlaces = (ports: CarryPorts, boxes: readonly LightPlace[]): LightPlace[] => [...boxes, ...onShelf(async (_at, given = []) => {
   const { done, failed } = await each(given.map(named), one => shelved(one));
   if (done.length) { fly("shelf"); ports.said(globalThis.t.text("workbench.carry.on-shelf"), () => void Promise.all(done.map(takeBack)).catch(ports.failed), "[data-assistant-island]"); }
-  if (failed.length) ports.refused(failed.map(one => one.name).join(" · "), failed[0]!.error);
+  if (failed.length) {
+    const names = failed.map(one => one.name);
+    ports.refused(globalThis.format?.list ? globalThis.format.list.text(names) : names.join(" · "), failed[0]!.error);
+  }
 })];
 
 const entriesOf = (folder: FileSystemDirectoryEntry) => new Promise<FileSystemEntry[]>((resolve, reject) => {
@@ -206,7 +199,10 @@ export const pluginFilePlaces = async (ports: CarryPorts, lying?: readonly { rea
       });
       if (done.length) ports.said([text("workbench.carry.files-in", { place: title }), ...notices].join(" "), () => void Promise.all(done.map(undo => undo())).catch(ports.failed), "[data-assistant-island]");
       // What the plugin would not take is still on the Shelf; what could not be read is nowhere.
-      const here = lying ? [] : failed.filter(({ one }) => kept.includes(one)), nowhere = failed.filter(one => !here.includes(one)), names = (those: typeof failed) => those.map(one => one.name).join(" · ");
+      const here = lying ? [] : failed.filter(({ one }) => kept.includes(one)), nowhere = failed.filter(one => !here.includes(one)), names = (those: typeof failed) => {
+        const items = those.map(one => one.name);
+        return globalThis.format?.list ? globalThis.format.list.text(items) : items.join(" · ");
+      };
       if (here.length) ports.refused(text("workbench.carry.files-kept", { place: title, files: names(here) }), here[0]!.error);
       if (nowhere.length) ports.refused(text("workbench.carry.files-out", { place: title, files: names(nowhere) }), nowhere[0]!.error);
     },

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { assertMarkedRejections } from "./contract-types.js";
 
 import {
   LOCALE_TAG,
@@ -30,34 +28,9 @@ import { BROWSER_SNAPSHOT, FONT_SCHEME, LOCALE_EN, LOCALE_ZH, MINIMAL_SKIN, REGI
 // property names, oversized files, CSS text, selectors, functions, external URLs and a wrong `format_version`, each with its file, path and next
 // step. A type cannot see any of those in a JSON file, so no test here claims them; what is below says only what compiling and the constants prove.
 
-const FIXTURE = fileURLToPath(new URL("./fixtures/ui-files-types.ts", import.meta.url));
-const REJECTS = /\/\/ rejects: (.+)$/u;
-
-/** The errors of the fixture, compiled the way packages are (strict, NodeNext), against the built `.d.ts` a plugin author would get. */
-function compile(file: string): Map<number, string[]> {
-  const program = ts.createProgram([file], { noEmit: true, strict: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, lib: ["lib.es2022.d.ts"], types: ["node"], skipLibCheck: true });
-  const errors = new Map<number, string[]>();
-  for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
-    assert.equal(diagnostic.file?.fileName, file, `an error outside the fixture: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
-    const line = diagnostic.file!.getLineAndCharacterOfPosition(diagnostic.start!).line;
-    errors.set(line, [...(errors.get(line) ?? []), ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")]);
-  }
-  return errors;
-}
-
 test("FSS-46 (types): the samples compile as an author's package, and every marked line is refused for the reason it names", { timeout: 120_000 }, () => {
-  const lines = readFileSync(FIXTURE, "utf8").split("\n");
-  const errors = compile(FIXTURE);
-  const expected = lines.flatMap((text, line) => {
-    const reason = REJECTS.exec(text)?.[1];
-    return reason ? [{ line, reason }] : [];
-  });
-  // A rejection that compiles is a let-through; an error on another line means a valid sample is refused.
-  assert.deepEqual([...errors.keys()].filter(line => !expected.some(item => item.line === line)).map(line => `${line + 1}: ${errors.get(line)!.join(" | ")}`), [], "lines refused that should compile");
-  const wrong = expected.filter(({ line, reason }) => !errors.get(line)?.some(message => message.includes(reason)))
-    .map(({ line, reason }) => `${line + 1}: wanted "${reason}", got ${JSON.stringify(errors.get(line) ?? "no error")}`);
-  assert.deepEqual(wrong, [], "lines that should be refused for the named reason");
-  assert.ok(expected.length >= 37, `the fixture keeps its refusals, found ${expected.length}`);
+  const reasons = assertMarkedRejections("ui-files-types.ts");
+  assert.ok(reasons.length >= 37, `the fixture keeps its refusals, found ${reasons.length}`);
 });
 
 test("FSS-46 (types): each file has a current format version and JSON depth floor (L5-07), with no per-file byte caps (decision 70)", () => {

@@ -13,6 +13,7 @@ import type {
   PluginInstanceRecord,
   PluginManifest,
   PluginPackageBundle,
+  PluginEarlierVersion,
   PluginTrial,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -202,13 +203,24 @@ export function withoutTrial(record: PluginInstanceRecord): PluginInstanceRecord
   return kept;
 }
 
+/** The same installation with no version before it to go back to. That the person once did so is still told by its data. */
+export function withoutPrevious(record: PluginInstanceRecord): PluginInstanceRecord {
+  const { previous: _previous, ...kept } = record;
+  return kept;
+}
+/** Nor is it told any more that they did. */
+export function withoutEarlier(record: PluginInstanceRecord): PluginInstanceRecord {
+  const { went_back: _wentBack, ...kept } = withoutPrevious(record);
+  return kept;
+}
+
 /** The record a confirmed replacement saves: the same installation, now running `target`. */
 export function replacementRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
-  deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string; trial?: PluginTrial | null;
+  deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string; trial?: PluginTrial | null; earlier?: PluginEarlierVersion;
 }): PluginInstanceRecord {
-  const trial = options.trial === undefined ? stopped.trial : options.trial;
+  const trial = options.trial === undefined ? stopped.trial : options.trial, { previous, went_back } = options.earlier ?? stopped;
   return {
-    ...withoutTrial(withoutPendingConsents(stopped)), ...(trial ? { trial } : {}), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...withoutEarlier(withoutTrial(withoutPendingConsents(stopped))), ...(trial ? { trial } : {}), ...(previous ? { previous } : {}), ...(went_back ? { went_back } : {}), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }
@@ -453,10 +465,12 @@ export async function loadDevelopmentPlugin(directory: string): Promise<PluginDe
   const entryPath = await realpath(join(root, file));
   assertInsideProject(root, entryPath, "Development entrypoint");
   const imported = await import(pathToFileURL(entryPath).href) as { default?: PluginDefinition };
-  const definition = imported.default;
-  if (!definition || typeof definition.start !== "function" || !isDeepStrictEqual(definition.manifest, manifest)) {
+  const written = imported.default;
+  // The entrypoint brings `manifest.json` in as it was written; both are compared, and run, as the platform reads them.
+  if (!written || typeof written.start !== "function" || !isDeepStrictEqual(parsePluginManifest(written.manifest), manifest)) {
     throw pluginErrors.package_invalid("Development entrypoint must default-export a definition matching its manifest", { key: "common.error.invalid" });
   }
+  const definition: PluginDefinition = isDeepStrictEqual(written.manifest, manifest) ? written : { ...written, manifest };
   if (!manifest.prompts?.length) return definition;
   const files = new Map<string, Uint8Array>();
   for (const { prompt_id } of manifest.prompts) {

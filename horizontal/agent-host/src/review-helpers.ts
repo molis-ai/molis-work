@@ -57,6 +57,11 @@ export interface DecisionBoundary {
   /** A source can check that it still offers the pending decision when it is about to be saved. */
   beforeSave?(): Promise<void>;
   assertCurrent?(request: AgentReviewRequest): void;
+  /**
+   * What must still hold when a later step answered on the same card has its turn (`S-answered-together`). The call that carried the answer has
+   * returned by then, so its own lifetime is no part of this; the person's session, account and rights are. Absent: the two checks above.
+   */
+  readonly laterSteps?: Pick<DecisionBoundary, "beforeSave" | "assertCurrent">;
 }
 
 export function returnedChoice(review_id: string, error: unknown): AgentReviewBatchResult {

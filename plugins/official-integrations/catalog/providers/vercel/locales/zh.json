@@ -14,7 +14,7 @@
     "vercel.connection.summary": "部署与预览。",
     "vercel.connection.token-label": "Vercel 令牌",
     "vercel.guide.cli-link": "查看 Vercel CLI",
-    "vercel.guide.mcp-connected-note": "官方 MCP 处于 Beta，客户端可能需获准。",
+    "vercel.guide.mcp-connected-note": "官方 MCP 目前处于 Beta 阶段，客户端可能需要先获准。",
     "vercel.guide.mcp-link": "查看 Vercel 官方 MCP",
     "vercel.guide.oauth-link": "查看 Vercel OAuth 集成",
     "vercel.oauth.integration-slug": "集成标识（Integration slug）",

@@ -1,8 +1,9 @@
 /// <reference lib="dom" />
-import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderMenu, renderMenuItem } from "./feedback.js";
 import { isCraftStill, motionCurve, motionDuration } from "../browser/floating-and-ime.js";
 import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
+import { briefCommand, renderEndList } from "./reading.js";
 import { icon, renderButton } from "./state-ring.js";
 import { format, t } from "#ui-text";
 
@@ -17,6 +18,8 @@ export interface BoardHand {
   at?: string;
   /** The words being written there, kept for when their form is drawn anew: a step that turned out to have begun, a connection cut meanwhile. */
   words?: string;
+  /** A rename can arrive before the board shows the replacement row. */
+  renamed?: string;
   said?: { readonly text: string; readonly problem?: true };
   /** The step the last change was about: what came of it, and the way to go on, stand right under it. `NEW_STEP`, or one that is over by now: after the last step. */
   on?: string;
@@ -39,11 +42,11 @@ const NEW_STEP = "+";
 const ENDED: ReadonlySet<AgentBoardTask["state"]> = /* @__PURE__ */ new Set(["done", "failed", "skipped"]);
 
 /**
- * The field of a step's words: a plain writing surface (`data-plain-field`) in the line's own type, with no box. What sends the words is an
+ * One line to write in (a step's words, what is wrong with one): a plain writing surface (`data-plain-field`) in the line's own type, with no box. What sends the words is an
  * icon action of the shared size whose glyph is the key that does the same; it is shown while the words are written.
  */
 const FIELD = ".mw-step-words textarea";
-const words = (value: string, label: string, ok: string, attrs: Record<string, AttrValue>) =>
+export const renderLineField = ({ value, label, ok, attrs }: { readonly value: string; readonly label: string; readonly ok: string; readonly attrs: Record<string, AttrValue> }): string =>
   `<form class="mw-step-words"${renderAttrs(attrs)}><textarea rows="1" data-fit data-plain-field name="words" required aria-label="${escapeHtml(label)}" placeholder="${escapeHtml(label)}">${escapeHtml(value)}</textarea>`
   + `<button type="submit" class="mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only mw-step-words__send" data-slot="button" aria-label="${escapeHtml(ok)}" title="${escapeHtml(ok)}"><kbd class="mw-btn__key" aria-hidden="true">↵</kbd></button></form>`;
 
@@ -67,7 +70,7 @@ const choice = (id: string, part: "order" | "who", label: string, now: string, c
  */
 export function renderStepWords(task: AgentBoardTask, writing = task.title): string {
   const close = t.text("common.board.change-of", { title: task.title });
-  return words(writing, t.text("common.board.words"), t.text("common.board.words-ok"), { "data-step-words": "" })
+  return renderLineField({ value: writing, label: t.text("common.board.words"), ok: t.text("common.board.words-ok"), attrs: { "data-step-words": "" } })
     + renderButton({ label: close, variant: "ghost", size: "sm", icon: "more", iconOnly: true, className: "mw-task-line__close", attrs: { "data-step-close": "", "aria-expanded": "true", title: close } });
 }
 
@@ -128,7 +131,7 @@ export function renderBoardSaid(hand: BoardHand, tasks: readonly AgentBoardTask[
 /** The end of the list: where a new step is written, and what became of a change that stands under no step. */
 export function renderBoardFoot(hand: BoardHand, tasks: readonly AgentBoardTask[]): string {
   const add = hand.at === NEW_STEP
-    ? `<div class="mw-step-add" data-task="${NEW_STEP}" data-step-writing>${words(hand.words ?? "", t.text("common.board.add-words"), t.text("common.board.add-ok"), { "data-step-new": "" })}</div>`
+    ? `<div class="mw-step-add" data-task="${NEW_STEP}" data-step-writing>${renderLineField({ value: hand.words ?? "", label: t.text("common.board.add-words"), ok: t.text("common.board.add-ok"), attrs: { "data-step-new": "" } })}</div>`
     : `<button type="button" class="mw-step-add" data-task="${NEW_STEP}" data-step-add>${escapeHtml(t.text("common.board.add"))}</button>`;
   return add + (saidUnder(hand, tasks) === undefined ? renderBoardSaid(hand, tasks) : "");
 }
@@ -142,19 +145,48 @@ const toNewStep = (place: HTMLElement) => toEnd(place.querySelector<HTMLTextArea
 const toWords = (place: HTMLElement) => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches
   ? place.querySelector<HTMLElement>("[data-step-close]")?.focus({ preventScroll: true }) : toEnd(place.querySelector<HTMLTextAreaElement>("[data-step-words] textarea"));
 
+// Several conversations can take turns in the same pane. Only read back the one that owns this field.
+const displayed = new WeakMap<HTMLElement, { hand: BoardHand; pending?: ReturnType<typeof selectionOf> }>();
+const selectionOf = (area: HTMLTextAreaElement) => [area.selectionStart, area.selectionEnd, area.selectionDirection] as const;
+function keepSelection(place: HTMLElement, hand: BoardHand, area: HTMLTextAreaElement | null | undefined) {
+  const shown = displayed.get(place);
+  if (shown?.hand !== hand) return;
+  const selection = area ? area === document.activeElement && selectionOf(area) : shown.pending;
+  delete shown.pending;
+  if (!selection || hand.words === undefined) return;
+  queueMicrotask(() => {
+    const next = place.querySelector<HTMLTextAreaElement>(FIELD);
+    if (!next || next === area || displayed.get(place) !== shown || (document.activeElement !== document.body && document.activeElement !== next)) return;
+    next.focus({ preventScroll: true });
+    next.setSelectionRange(...selection);
+  });
+}
+
 /**
  * Called before the board is drawn again. While the person writes other words for a step, the step may begin, or the connection may be cut
  * and its form go: the words are kept. For a step that can no longer be changed they go where a new one is written, and why is said.
  * `tasks`: the board as it is now, left out while it takes no changes. Any other round under way than the one that is over took the change along.
  */
 export function keepHand(place: HTMLElement, hand: BoardHand, tasks: readonly AgentBoardTask[] | undefined, now: BoardNow): void {
+  const shown = displayed.get(place), same = shown?.hand === hand;
+  if (!same) displayed.set(place, { hand });
   hand.now = now;
   if (now.round !== undefined && now.round !== hand.over) delete hand.over;
-  if (hand.at === undefined || hand.busy || tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
-  const area = place.querySelector<HTMLTextAreaElement>(FIELD);
-  if (area && (hand.at === NEW_STEP || (area.value.trim() && area.value !== area.defaultValue))) hand.words = area.value;
-  if (!tasks) return;
+  if (hand.at === undefined) return;
+  if (!hand.busy && hand.renamed && tasks?.some(task => task.id === hand.renamed)) {
+    const area = same && place.querySelector<HTMLTextAreaElement>(FIELD);
+    if (area) { hand.words = area.value; keepSelection(place, hand, area); }
+    hand.at = hand.renamed;
+    delete hand.renamed;
+  }
+  if (tasks && (hand.at === NEW_STEP || tasks.find(task => task.id === hand.at)?.changeable)) return;
+  const area = same && place.querySelector<HTMLTextAreaElement>(FIELD);
+  // The board can replace a row before its rename reply arrives. Its focused field is about to disappear.
+  if (area && hand.busy && area === document.activeElement) shown.pending = selectionOf(area);
+  if (area && (hand.words !== undefined || hand.at === NEW_STEP || (area.value !== area.defaultValue && (hand.busy || area.value.trim())))) hand.words = area.value;
+  if (!tasks || hand.busy) return;
   if (hand.words === undefined) { delete hand.at; return; }
+  delete hand.renamed;
   hand.at = hand.on = NEW_STEP;
   hand.said = { text: t.text("common.board.overtaken"), problem: true };
   if (area === document.activeElement) queueMicrotask(() => toNewStep(place));
@@ -206,9 +238,12 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
   /** `field`: the words the person sent. One that writes a new step is there again for the next. A choice is drawn from the board, so one that was not taken shows what holds. */
   const send = async (change: AgentBoardChange, field?: HTMLFormElement) => {
     if (hand.busy) return;
-    const held = place.contains(document.activeElement), left = change.kind === "remove" ? above(change.node) : undefined;
+    const left = change.kind === "remove" ? above(change.node) : undefined;
     // As the person made it: another round may be under way by the time the answer is here.
-    const shown = hand.now?.round ?? "";
+    const shown = hand.now?.round ?? "", at = hand.at;
+    // On closing the pane keepHand took the latest words. The form that sent the request can be an older one.
+    const current = () => field && ((displayed.get(place)?.hand === hand && place.querySelector<HTMLTextAreaElement>(FIELD))
+      || (field.isConnected || hand.words === undefined ? field.querySelector("textarea") : null));
     hand.busy = true;
     delete hand.said;
     about(change.kind === "add" ? NEW_STEP : change.node);
@@ -216,29 +251,41 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       const { node, told } = await does.change(change);
       // Other words make it another step, in the same place.
       if (change.kind !== "add") about(change.kind === "remove" ? left : node);
-      if (field) {
-        const area = field.querySelector("textarea")!;
-        area.value = "";
-        globalThis.window?.molisFit?.(area);
+      if (hand.at === at && change.kind !== "order" && change.kind !== "assign") {
+        const area = current(), draft = area?.value ?? hand.words;
+        // A rename returns the replacement step. Subsequent edits belong to it.
+        if (draft !== undefined && "title" in change && draft !== change.title) {
+          hand.words = draft;
+          if (change.kind === "rename") hand.renamed = node;
+        } else {
+          if (area) { area.value = ""; globalThis.window?.molisFit?.(area); }
+          if (change.kind !== "add") delete hand.at;
+          delete hand.words;
+          delete hand.renamed;
+        }
       }
-      // A step whose order or hand changed stays open for the next change; the line for a new step stays for the next one.
-      if (change.kind !== "add" && change.kind !== "order" && change.kind !== "assign") delete hand.at;
-      delete hand.words;
       hand.said = { text: t.text(told ? "common.board.told" : "common.board.saved") };
       if (told) delete hand.over; else hand.over = shown;
     } catch (error) {
       refuse(error);
       // What the person wrote is kept, whatever went wrong. Where the step had begun meanwhile it can still be asked for as a new one.
-      if (change.kind === "rename") hand.words = change.title;
-      if ((error as { code?: unknown }).code === "agent.board_step_started") { hand.at = NEW_STEP; about(NEW_STEP); }
+      if (hand.at !== at) return;
+      const area = current();
+      if (area) hand.words = area.value;
+      if ((error as { code?: unknown }).code === "agent.board_step_started") { delete hand.renamed; hand.at = NEW_STEP; about(NEW_STEP); }
     } finally {
       delete hand.busy;
-      const was = stood();
+      const held = displayed.get(place)?.hand === hand && place.contains(document.activeElement);
+      const was = stood(), area = current(), editing = area && area === document.activeElement && hand.words !== undefined;
+      keepSelection(place, hand, area);
       does.redraw();
       carry(was);
-      if (hand.at === NEW_STEP) toNewStep(place); else if (held && hand.at === undefined) land();
-      // The choice was drawn anew with what holds now: the keyboard stays on it.
-      else if (held && (change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
+      if (held && !editing && displayed.get(place)?.hand === hand) {
+        if (hand.at === NEW_STEP && (at === NEW_STEP || hand.words !== undefined)) toNewStep(place);
+        else if (hand.at === undefined) land();
+        // The choice was drawn anew with what holds now: the keyboard stays on it.
+        else if ((change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
+      }
     }
   };
   /** The way on stays until a round runs: one that could not start is asked for again. */
@@ -255,6 +302,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     const left = hand.at, held = place.contains(document.activeElement);
     if (at === undefined) delete hand.at; else hand.at = at;
     delete hand.words;
+    delete hand.renamed;
     delete hand.said;
     const was = stood();
     does.redraw();
@@ -290,7 +338,7 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       const form = part(event, "[data-step-words], [data-step-new]") as HTMLFormElement | null, title = form?.querySelector("textarea")?.value ?? "";
       if (!form) return;
       event.preventDefault();
-      if (title.trim()) void send(form.hasAttribute("data-step-new") ? { kind: "add", title } : { kind: "rename", node: stepOf(form), title }, form);
+      if (title.trim()) void send(form.hasAttribute("data-step-new") ? { kind: "add", title } : { kind: "rename", node: hand.renamed ?? stepOf(form), title }, form);
     },
     /** Enter sends the words, Shift+Enter breaks the line, Escape puts the changes away. */
     keydown(event: KeyboardEvent): boolean {
@@ -305,24 +353,48 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
   };
 }
 
+/** `Work`: with what a page keeps beside it. */
+export interface StepWorkRead<Work extends AgentBoardStepWork = AgentBoardStepWork> {
+  readonly step: string;
+  revision?: string;
+  work?: Work;
+  failed?: true;
+}
+
+/** Keep earlier receipts visible only while refreshing the same step. Task IDs are local to a board. */
+export function stepWorkRead<Work extends AgentBoardStepWork>(previous: StepWorkRead<Work> | null, owner: string, board: AgentConversationBoardView, task: AgentBoardTask): StepWorkRead<Work> {
+  const step = JSON.stringify([owner, board.session_id, task.id]);
+  const revision = JSON.stringify([task.generation, task.state, task.state === "running" ? board.version : 0]);
+  if (previous?.step !== step) return { step, revision };
+  return previous.revision === revision ? previous : { step, revision, work: previous.work };
+}
+
 /**
- * What was done at a step, at the head of its record: who did it, the files changed with their lines, and the commands run with how each
- * ended. `file` gives a changed file its way to the page's own comparison, where the page has one. What could not be read (`failure`) can be
- * read again: the page listens for `[data-step-work-again]`. `there`: the plugin that did it, by the name on the way to its page, which is drawn
- * here where the page has it nowhere else (`open`). Without it, what was done elsewhere is only said to be there.
+ * The record of a step (115-7): its words, who did it, then in one column what it changed, what it ran with how each ended, and what whoever did it says
+ * of it. Receipts and words stand apart: where it is called done and a command of it did not pass, that is said first. `acceptance`: what it was to
+ * come to, where that was written down. `file` gives a changed file its way to the page's own comparison, where the page has one. `verdict`: trusted
+ * markup of the page's own, in which the person says what they make of it. What could not be read (`failure`) can be read again: the page listens for
+ * `[data-step-work-again]`, and opens what a command printed (`bindReadingChanges`). `there`: the plugin that did it, by the name on the way to its
+ * page, which is drawn here where the page has it nowhere else (`open`). Without it, what was done elsewhere is only said to be there.
  */
-export function renderStepWork(options: { readonly who: string; readonly work?: AgentBoardStepWork; readonly failure?: string; readonly file?: (path: string) => Record<string, AttrValue>;
+export function renderStepWork(options: { readonly title: string; readonly who: string; readonly acceptance?: string; readonly work?: AgentBoardStepWork; readonly failure?: string; readonly file?: (path: string) => Record<string, AttrValue>; readonly verdict?: string;
   readonly there?: { readonly plugin: string; readonly open?: { readonly label: string; readonly attrs: Record<string, AttrValue> } } }): string {
-  const { work } = options, end = (value: AgentBoardStepWork["commands"][number]["end"]) => value === undefined ? t.text("common.board.work.running") : value === 0 ? t.text("common.board.work.ok")
+  const { title, who, acceptance, work, failure, verdict } = options;
+  const end = (value: AgentBoardStepWork["commands"][number]["end"]) => value === undefined ? t.text("common.board.work.running") : value === 0 ? t.text("common.board.work.ok")
     : value === "cancelled" ? t.text("common.board.work.stopped") : value === "timed-out" ? t.text("common.board.work.timed-out") : value === "signal" ? t.text("common.board.work.broken-off") : t.text("common.board.work.exit", { code: value });
-  const files = work?.files.map(({ path, added_lines, removed_lines }) => {
-    const body = `<code>${escapeHtml(path)}</code><span><ins>+${added_lines}</ins> <del>−${removed_lines}</del></span>`;
-    return `<li>${options.file ? `<button type="button" title="${escapeHtml(path)}"${renderAttrs(options.file(path))}>${body}</button>` : `<span title="${escapeHtml(path)}">${body}</span>`}</li>`;
-  }) ?? [];
-  const commands = work?.commands.map(({ command, end: value }) => `<li><span title="${escapeHtml(command)}"><code>${escapeHtml(command)}</code><span${value === undefined || value === 0 ? "" : ' data-tone="error"'}>${escapeHtml(end(value))}</span></span></li>`) ?? [];
-  const list = (label: string, rows: readonly string[]) => rows.length ? `<details${rows.length > 6 ? "" : " open"}><summary>${escapeHtml(label)}</summary><ul>${rows.join("")}</ul></details>` : "";
-  const rest = options.failure ?? (work?.unreadable ? t.text("common.board.work.unreadable", { count: work.unreadable }) : work && !work.elsewhere && !files.length && !commands.length ? t.text("common.board.work.none") : "");
+  const { files = [], commands = [] } = work ?? {}, left = commands.filter(one => one.unpassed);
+  // Whose each is, is said only where it was not all one's.
+  const mixed = new Set([...files, ...commands].map(one => Boolean(one.helper))).size > 1, by = (one: { readonly helper?: true }, words: string) => mixed && one.helper ? { note: words } : {};
+  const row = (label: string, html: string) => html ? `<div><dt>${escapeHtml(label)}</dt><dd>${html}</dd></div>` : "";
+  const changed = files.length ? renderEndList(files.map(one => ({ name: one.path, counts: { added: one.added_lines, removed: one.removed_lines }, ...by(one, t.text("common.board.work.helper-wrote")), ...(options.file ? { open: { title: one.path, ...options.file(one.path) } } : {}) }))) : "";
+  const ran = commands.length ? renderEndList(commands.map((one, at) => ({ name: one.command, code: true, value: end(one.end), ...(one.unpassed ? { failed: true } : {}), ...by(one, t.text("common.board.work.helper-ran")),
+    ...(one.output ? { behind: { id: `step-output:${work!.run_id ?? ""}:${work!.generation}:${at}`, html: `<pre class="mw-process__tail" translate="no" tabindex="0">${escapeHtml(one.output)}</pre>`, ...(one.unpassed && left.length === 1 ? { along: true as const } : {}) } } : {}) }))) : "";
   const { plugin, open } = work?.elsewhere && options.there || {};
   const there = !work?.elsewhere ? "" : `<p class="mw-step-work__there"><span>${escapeHtml(plugin === undefined ? t.text("common.board.work.elsewhere-unseen") : t.text("common.board.work.elsewhere", { plugin }))}</span>${open ? renderButton({ label: open.label, variant: "secondary", size: "sm", attrs: open.attrs }) : ""}</p>`;
-  return `<section class="mw-step-work" aria-label="${escapeHtml(t.text("common.board.work.label"))}"><p>${escapeHtml(t.text("common.board.work.who", { who: options.who }))}</p>${list(t.text("common.board.work.files", { count: files.length }), files)}${list(t.text("common.board.work.commands", { count: commands.length }), commands)}${rest ? `<p role="status">${escapeHtml(rest)}${options.failure ? ` ${renderButton({ label: t.text("common.board.work.again"), variant: "link", size: "sm", attrs: { "data-step-work-again": "" } })}` : ""}</p>` : ""}${there}</section>`;
+  const rest = failure ? `<p role="status">${escapeHtml(failure)} ${renderButton({ label: t.text("common.board.work.again"), variant: "link", size: "sm", attrs: { "data-step-work-again": "" } })}</p>`
+    : work?.unreadable ? `<p role="status">${escapeHtml(t.text("common.board.work.unreadable", { count: work.unreadable }))}</p>` : "";
+  const none = work && !work.elsewhere && !work.unreadable && !changed && !ran ? `<p>${escapeHtml(t.text("common.board.work.none"))}</p>` : "";
+  const warn = work?.ended === "succeeded" && left.length ? `<p class="mw-step-work__warn">${escapeHtml(t.text("common.board.work.done-but", { commands: format.list.text(left.map(one => briefCommand(one.command))) }))}</p>` : "";
+  return `<section class="mw-step-work" aria-label="${escapeHtml(t.text("common.board.work.label"))}"><header><h2>${escapeHtml(title)}</h2><span>${escapeHtml(who)}</span></header>${acceptance ? `<p class="mw-step-work__goal">${escapeHtml(acceptance)}</p>` : ""}${warn}`
+    + `<dl>${row(t.text("common.board.work.files"), changed)}${row(t.text("common.board.work.commands"), ran)}${row(t.text("common.board.work.did"), none + there + rest)}${row(t.text("common.board.work.said"), work?.said ? `<p class="mw-step-work__said">${escapeHtml(work.said)}</p>` : "")}${row(t.text("common.board.work.yours"), verdict ?? "")}</dl></section>`;
 }

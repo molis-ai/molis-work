@@ -246,7 +246,7 @@ push: {
 
 ### 7.2 记在哪里
 
-发布的表都在各分区的主库里，归 `horizontal/placement`，插件的 SQL 碰不到。表结构见 [publishing-store.ts](../../horizontal/placement/src/publishing-store.ts)。
+发布的表都在各分区的主库里，归 `horizontal/placement`，插件的 SQL 碰不到。表结构见 [publishing.ts](../../horizontal/placement/src/publishing.ts)。
 
 | 表 | 写在哪 | 记什么 |
 | --- | --- | --- |

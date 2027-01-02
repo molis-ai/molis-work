@@ -125,12 +125,12 @@ export function listProjectDatabasePaths(db: Pick<ProjectsSqliteDatabase, "prepa
   return rows.map(row => projectDatabasePath(projectsDirectory, row.project_id));
 }
 
-/** Every partition the catalog lists and whether it is in the recycle bin, read without initializing anything. */
-export function listCatalogPartitions(db: Pick<ProjectsSqliteDatabase, "prepare">): Array<{ project_id: string; recycled: boolean }> {
+/** Every partition the catalog lists, its name and whether it is in the recycle bin, read without initializing anything. */
+export function listCatalogPartitions(db: Pick<ProjectsSqliteDatabase, "prepare">): Array<{ project_id: string; display_name: string; recycled: boolean }> {
   const rows = db.prepare(`
-    SELECT project_id, project_id IN (SELECT project_id FROM project_recycle WHERE recycled = 1) AS recycled FROM projects
-  `).all() as Array<{ project_id: unknown; recycled: unknown }>;
-  return rows.map(row => ({ project_id: String(row.project_id), recycled: Number(row.recycled) === 1 }));
+    SELECT project_id, display_name, project_id IN (SELECT project_id FROM project_recycle WHERE recycled = 1) AS recycled FROM projects
+  `).all() as Array<{ project_id: unknown; display_name: unknown; recycled: unknown }>;
+  return rows.map(row => ({ project_id: String(row.project_id), display_name: String(row.display_name), recycled: Number(row.recycled) === 1 }));
 }
 
 /**

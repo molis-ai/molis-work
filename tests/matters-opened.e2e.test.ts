@@ -28,19 +28,19 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     const times = await evaluate<string[][]>(`[...document.querySelectorAll('${SCENE} .mt-scene-times')].map(one => [...one.children].map(time => time.textContent))`);
     assert.deepEqual(times.map(each => each.map(time => time.slice(-5))), [["09:00", "09:00", "09:00"], ["09:12", "09:12", "09:12"]]);
     assert.deepEqual([await said(`${SCENE} .mt-scene-side > p`), await said(`${SCENE} .mt-scene-says > [data-on] p`), await said(`${SCENE} .mt-scene-acts button`)],
-      [["最近 30 天有 3 天，你在 30 分钟内先后打开过这两项内容"], ["「设备清单」会加到这个事项，同时保留在「联系设备租赁」中。"], ["加到「准备周六放映」", "不再提示"]]);
+      [["最近 30 天有 3 天，你在 30 分钟内先后打开过这两项内容"], ["「设备清单」会添加到此事项，同时保留在「联系设备租赁」中。"], ["添加到「准备周六放映」", "不再提示"]]);
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("opened-2-front");
     await key("ArrowDown", 40);
-    await waitFor(`document.querySelector('${SCENE} .mt-scene-acts button').textContent === '加到「联系设备租赁」'`);
+    await waitFor(`document.querySelector('${SCENE} .mt-scene-acts button').textContent === '添加到「联系设备租赁」'`);
     await key("ArrowUp", 38);
-    await waitFor(`document.querySelector('${SCENE} .mt-scene-acts button').textContent === '加到「准备周六放映」'`);
+    await waitFor(`document.querySelector('${SCENE} .mt-scene-acts button').textContent === '添加到「准备周六放映」'`);
   });
 
   await t.test("put into the matter, it says where the thing is now, and can be taken back there", async () => {
     await waitFor(stands);
     await click(`${SCENE} [data-mt-scene=join]`);
-    await waitFor(`document.querySelector('${SCENE} .mt-scene-title')?.textContent === '已加到「准备周六放映」'`);
+    await waitFor(`document.querySelector('${SCENE} .mt-scene-title')?.textContent === '已添加到「准备周六放映」'`);
     assert.deepEqual([await held(hall), await held(rent)], [[plan.id, list.id].sort(), [list.id]]);
     assert.deepEqual(await said(`${SCENE} .mt-scene-says p`), ["「设备清单」同时保留在「联系设备租赁」中。"]);
     await waitFor(`!document.querySelector('${SCENE}[data-calm]')`);

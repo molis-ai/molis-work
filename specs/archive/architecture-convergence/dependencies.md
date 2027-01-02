@@ -4,11 +4,11 @@
 
 | 调用方 | 直接依赖 |
 | --- | --- |
-| [apps/cli](../../../apps/cli/package.json) | `packages/contracts` |
+| [apps/cli](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/cli/package.json) | `packages/contracts` |
 | [apps/desktop](../../../apps/desktop/package.json) | `apps/local-host`、`horizontal/runtime-host`、`packages/contracts`、`packages/design-system`、`packages/plugin-sdk`、`packages/storage` |
 | [apps/local-host](../../../apps/local-host/package.json) | `apps/cli`、`apps/mcp`、`apps/workbench`、`horizontal/account`、`horizontal/agent-host`、`horizontal/appearance`、`horizontal/automation-recommender`、`horizontal/blueprints`、`horizontal/connector-host`、`horizontal/evaluation`、`horizontal/evidence`、`horizontal/home`、`horizontal/kit`、`horizontal/knowledge`、`horizontal/mainline`、`horizontal/memory`、`horizontal/observation`、`horizontal/person-settings`、`horizontal/placement`、`horizontal/plugin-studio`、`horizontal/project-approvals`、`horizontal/runtime-host`、`horizontal/scheduler`、`horizontal/search`、`horizontal/sessions`、`horizontal/surfaces`、`modules/acceptance`、`modules/artifacts`、`modules/attention-resumption`、`modules/characters`、`modules/context-ledger`、`modules/judgment-rules`、`modules/private-work-context`、`modules/projects`、`modules/shelf`、`modules/sync-replication`、`packages/contracts`、`packages/design-system`、`packages/im-ui`、`packages/kernel`、`packages/plugin-runtime`、`packages/plugin-sandbox`、`packages/plugin-sdk`、`packages/storage`、`packages/ui-host`、`plugins/native/coding`、`plugins/native/cognia`、`plugins/native/dataset`、`plugins/native/diff`、`plugins/native/feed`、`plugins/native/form`、`plugins/native/git`、`plugins/native/goals`、`plugins/native/images`、`plugins/native/inbox`、`plugins/native/issues`、`plugins/native/jelly`、`plugins/native/lingguang`、`plugins/native/pages`、`plugins/native/ppt`、`plugins/native/risk`、`plugins/native/schedule`、`plugins/native/todo`、`plugins/native/work-brief`、`plugins/native/workflows`、`plugins/official-integrations/catalog`、`server` |
 | [apps/mcp](../../../apps/mcp/package.json) | `packages/contracts`、`packages/plugin-sdk` |
-| [apps/server](../../../apps/server/package.json) | `packages/contracts`、`packages/im-ui`、`server` |
+| [apps/server](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/server/package.json) | `packages/contracts`、`packages/im-ui`、`server` |
 | [apps/workbench](../../../apps/workbench/package.json) | `horizontal/plugin-studio`、`modules/artifacts`、`modules/shelf`、`packages/contracts`、`packages/design-system`、`packages/im-ui`、`packages/plugin-sdk`、`packages/ui-host`、`plugins/native/coding`、`plugins/native/cognia`、`plugins/native/dataset`、`plugins/native/diff`、`plugins/native/feed`、`plugins/native/form`、`plugins/native/git`、`plugins/native/goals`、`plugins/native/images`、`plugins/native/inbox`、`plugins/native/issues`、`plugins/native/jelly`、`plugins/native/lingguang`、`plugins/native/pages`、`plugins/native/ppt`、`plugins/native/risk`、`plugins/native/schedule`、`plugins/native/todo`、`plugins/native/work-brief`、`plugins/native/workflows` |
 | [horizontal/account](../../../horizontal/account/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [horizontal/agent-host](../../../horizontal/agent-host/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
@@ -19,7 +19,7 @@
 | [horizontal/evaluation](../../../horizontal/evaluation/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | horizontal/evidence（已移除路径 `horizontal/evidence/package.json`） | `packages/contracts`、`packages/storage` |
 | horizontal/home（已移除路径 `horizontal/home/package.json`） | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
-| [horizontal/kit](../../../horizontal/kit/package.json) | `packages/contracts` |
+| [horizontal/kit](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/kit/package.json) | `packages/contracts` |
 | [horizontal/knowledge](../../../horizontal/knowledge/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [horizontal/mainline](../../../horizontal/mainline/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [horizontal/memory](../../../horizontal/memory/package.json) | `packages/contracts`、`packages/plugin-sdk` |
@@ -35,11 +35,11 @@
 | [horizontal/surfaces](../../../horizontal/surfaces/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [modules/acceptance](../../../modules/acceptance/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [modules/artifacts](../../../modules/artifacts/package.json) | `packages/contracts`、`packages/plugin-sdk` |
-| [modules/attention-resumption](../../../modules/attention-resumption/package.json) | `packages/contracts`、`packages/plugin-sdk` |
+| [modules/attention-resumption](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/modules/attention-resumption/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [modules/characters](../../../modules/characters/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [modules/context-ledger](../../../modules/context-ledger/package.json) | `packages/contracts` |
 | [modules/judgment-rules](../../../modules/judgment-rules/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
-| [modules/private-work-context](../../../modules/private-work-context/package.json) | `packages/contracts`、`packages/storage` |
+| [modules/private-work-context](https://github.com/molis-ai/molis-work/blob/9559afc7c27dd44ef797e36b2abcfc984b0bc68f/modules/private-work-context/package.json) | `packages/contracts`、`packages/storage` |
 | [modules/projects](../../../modules/projects/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [modules/shelf](../../../modules/shelf/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [modules/sync-replication](../../../modules/sync-replication/package.json) | `packages/contracts`、`packages/storage` |
@@ -93,24 +93,24 @@
 
 | 分量中的模块数 | 可从这里沿边核对 |
 | ---: | --- |
-| 156 | [apps/local-host/src/acceptance-actions.ts](../../../apps/local-host/src/acceptance-actions.ts) |
+| 156 | [apps/local-host/src/acceptance-actions.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/acceptance-actions.ts) |
 | 15 | [plugins/native/coding/src/browser/main/click-round.ts](../../../plugins/native/coding/src/browser/main/click-round.ts) |
 | 8 | `horizontal/plugin-studio/src/agent-state.ts`（已删） |
 | 7 | `apps/local-host/src/builtin-integrations.ts` |
-| 6 | [plugins/native/workflows/src/browser/flow.ts](../../../plugins/native/workflows/src/browser/flow.ts) |
-| 5 | [apps/local-host/src/cli-home.ts](../../../apps/local-host/src/cli-home.ts) |
-| 5 | [plugins/native/coding/src/change-html.ts](../../../plugins/native/coding/src/change-html.ts) |
+| 6 | [plugins/native/workflows/src/browser/flow.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/workflows/src/browser/flow.ts) |
+| 5 | [apps/local-host/src/cli-home.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/cli-home.ts) |
+| 5 | [plugins/native/coding/src/change-html.ts](https://github.com/molis-ai/molis-work/blob/bc5be0cdab58a064fb4c8e6463c2ec265ea0572a/plugins/native/coding/src/change-html.ts) |
 | 5 | [plugins/native/coding/src/route-activation.ts](../../../plugins/native/coding/src/route-activation.ts) |
-| 5 | [plugins/native/git/src/browser/conflicts.ts](../../../plugins/native/git/src/browser/conflicts.ts) |
+| 5 | [plugins/native/git/src/browser/conflicts.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/git/src/browser/conflicts.ts) |
 | 5 | `plugins/native/pages/src/browser/blank.ts` |
-| 4 | [apps/local-host/src/placement-surface-call.ts](../../../apps/local-host/src/placement-surface-call.ts) |
+| 4 | [apps/local-host/src/placement-surface-call.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/placement-surface-call.ts) |
 | 4 | [plugins/native/schedule/src/manifest.ts](../../../plugins/native/schedule/src/manifest.ts) |
 | 3 | `apps/local-host/src/plugin-database-entries.ts` |
-| 3 | [horizontal/sessions/src/discovery-runner.ts](../../../horizontal/sessions/src/discovery-runner.ts) |
-| 3 | [packages/plugin-sdk/src/sync-document-recovery.ts](../../../packages/plugin-sdk/src/sync-document-recovery.ts) |
-| 3 | [plugins/native/images/src/copy.ts](../../../plugins/native/images/src/copy.ts) |
+| 3 | [horizontal/sessions/src/discovery-runner.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/horizontal/sessions/src/discovery-runner.ts) |
+| 3 | [packages/plugin-sdk/src/sync-document-recovery.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/plugin-sdk/src/sync-document-recovery.ts) |
+| 3 | [plugins/native/images/src/copy.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/images/src/copy.ts) |
 | 2 | [apps/workbench/src/browser/project-home.ts](../../../apps/workbench/src/browser/project-home.ts) |
-| 2 | [modules/shelf/src/surface/browser/edit.ts](../../../modules/shelf/src/surface/browser/edit.ts) |
+| 2 | [modules/shelf/src/surface/browser/edit.ts](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/modules/shelf/src/surface/browser/edit.ts) |
 | 2 | [modules/shelf/src/surface/index.ts](../../../modules/shelf/src/surface/index.ts) |
 | 2 | [packages/kernel/src/action-service.ts](../../../packages/kernel/src/action-service.ts) |
 | 2 | `packages/plugin-runtime/src/private-replication-journal.ts`（已删） |
@@ -151,14 +151,14 @@ ARCV-20 移除置物架登记与公开出口的回边。ARCV-21 后实际扫描 
 
 | 文件数与复核入口 | 所有权、阻碍和下一步 |
 | --- | --- |
-| 156 · [本机宿主装配](../../../apps/local-host/src/acceptance-actions.ts) | 该组有 69 个文件在其他工作树另有修改。项目引用的构造和 Home／项目宿主的装配交织。等第 109 批分区装配落定后，先复量只移出项目引用构造的实际效果，再分别验证打开、撤权及关停。 |
+| 156 · [本机宿主装配](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/apps/local-host/src/acceptance-actions.ts) | 该组有 69 个文件在其他工作树另有修改。项目引用的构造和 Home／项目宿主的装配交织。等第 109 批分区装配落定后，先复量只移出项目引用构造的实际效果，再分别验证打开、撤权及关停。 |
 | 3 · 插件数据库条目（已移除路径 `apps/local-host/src/plugin-database-entries.ts`） | 插件声明、分区库文件和项目行的校验相互引用。第 109 批也在修改这条装配链。合入后沿有效声明、签名包及未声明文件的拒绝路径复核。 |
 | 4 · 创作台同步合同（已删） | 同步字段和数据形状共同校验记录。其他工作树正在修改同步形状；在其新基线上分清字段级检查和整条记录拒绝的责任。 |
 | 2 · SDK 沙箱动作（`packages/plugin-sdk/src/sandbox-actions.ts`，已删） | 动作从清单取得权限，清单根据动作重建签名声明。沙箱文件在并行改动中。复核需要用同一个签名包同时验证声明重建与调用权限。 |
 | 7 · 集成登记与账号（已移除路径 `apps/local-host/src/builtin-integrations.ts`） | 静态 Manifest 声明、每个 Home 的运行登记、当前账号凭据和刷新共享这条加载链。后续方案须分别决定静态声明与运行端口的装配位置，验证重复启动共用一次加载、失败重试和撤权后停止；这涉及账号与宿主边界，留待架构决定。 |
 | 15 · [Coding 任务面板](../../../plugins/native/coding/src/browser/main/click-round.ts) | 面板的选择、执行命令和刷新互相触发。下一次改变任务板状态时先确定谁写当前选择，再按真实点击和刷新检查。 |
-| 6 · [工作流](../../../plugins/native/workflows/src/browser/flow.ts) | 编辑器共同管理步骤选择与重绘。改变编辑状态时一起验证当前选择和未提交编辑。 |
-| 5 · [Git](../../../plugins/native/git/src/browser/conflicts.ts) | 草稿、冲突和页面刷新使用同一交互状态。重划时需验证解决冲突后草稿与当前选择。 |
+| 6 · [工作流](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/workflows/src/browser/flow.ts) | 编辑器共同管理步骤选择与重绘。改变编辑状态时一起验证当前选择和未提交编辑。 |
+| 5 · [Git](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/git/src/browser/conflicts.ts) | 草稿、冲突和页面刷新使用同一交互状态。重划时需验证解决冲突后草稿与当前选择。 |
 | 5 · Pages（已移除路径 `plugins/native/pages/src/browser/blank.ts`） | 文档选择、编辑与页面刷新相互依赖。重划时需验证切换文档、修改与恢复焦点。 |
 
 ### 延迟加载补查
@@ -166,4 +166,4 @@ ARCV-20 移除置物架登记与公开出口的回边。ARCV-21 后实际扫描 
 另在 ARCV-24 的同一批源码中用 TypeScript AST 查找调用形式的动态 import 和直接 require，再核对调用方绑定。有 11 个动态 import 和 1 个真正的 require。Goals 表单的三个同名 require 调用是设置输入框必填属性的局部函数。
 
 - 仓内相对路径共 5 次调用、4 对不同文件。demo-seed 延迟加载 project-host，项目 SQL worker 延迟加载升级、语句引擎及已安装库读取。把这 4 条边并入静态图重新计算，9 组含环分量的成员均相同。
-- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](../../../packages/plugin-runtime/src/development-loader.ts)、发行物加载（`apps/local-host/src/native-plugin-release-artifact.ts`，已不再打包发行物，现为 [`host-code-registration.ts`](../../../apps/local-host/src/host-code-registration.ts)）与沙箱 worker（`packages/plugin-sandbox/src/worker.ts`，已删）。
+- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/plugin-runtime/src/development-loader.ts)、发行物加载（`apps/local-host/src/native-plugin-release-artifact.ts`，已不再打包发行物，现为 [`host-code-registration.ts`](https://github.com/molis-ai/molis-work/blob/bc5be0cdab58a064fb4c8e6463c2ec265ea0572a/apps/local-host/src/host-code-registration.ts)）与沙箱 worker（`packages/plugin-sandbox/src/worker.ts`，已删）。

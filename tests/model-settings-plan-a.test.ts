@@ -91,7 +91,7 @@ test("making pictures is a line of its own: the image model in use, the first of
 test("ASC-60 a draft asks for one key and says where to get it; what its template fills in folds into 高级", () => {
   const filled = draft("alpha");
   assert.match(before(filled), /<label for="model-api-key">Alpha 的 API 密钥<\/label>/, "the key is asked by the provider's name");
-  assert.match(before(filled), /在 Alpha 控制台的 API Keys 里新建一把。加密存在这台电脑，保存后不再显示。/, "where to get the key, and where it is kept");
+  assert.match(before(filled), /在 Alpha 控制台的 API Keys 里新建一把。密钥将加密保存在本机，保存后不再显示。/, "where to get the key, and where it is kept");
   assert.match(before(filled), /data-model-rows/, "the models stay on the default path (§13.2)");
   assert.doesNotMatch(before(filled), /data-model-base-url|data-model-api-format|data-model-prompt-cache|data-model-thinking|data-model-name/, "nothing technical before 高级");
   for (const hook of ["data-model-base-url", "data-model-api-format", "data-model-prompt-cache", "data-model-thinking", "data-model-name"]) {
@@ -143,7 +143,7 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   assert.match(facts, /data-mw-state="idle"[\s\S]*?未检查/, "direct save does not claim a connectivity check");
   assert.match(facts, /已启用 a、b 等 3 个模型/);
   assert.match(facts, /默认模型：未单独指定模型时默认使用此模型/, "the first provider that can run is the default");
-  assert.match(facts, /同一把密钥也给 Alpha 备用 用/, "a key two providers share says so");
+  assert.match(facts, /这个密钥同时用于 Alpha 备用/, "a key two providers share says so");
   assert.match(page(undefined, "alpha-2"), /仅在显式选择的场景中使用/);
   assert.match(never, /data-model-saved/, "a provider with a key is told apart from a first connection");
   assert.doesNotMatch(never, /data-connection-progress/, "a saved provider has no first-key steps");
@@ -280,7 +280,7 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   const html = await (await fetch(`${origin}/settings/models?provider=stand-in`)).text();
   assert.match(html, /class="mw-card model-facts"/, "the saved provider reads as its four rows");
   assert.match(html, /连接正常 · \d{1,2}月\d{1,2}日 \d\d:\d\d 检查/, "with the check the save just ran, and when");
-  assert.match(html, /在你用的服务的控制台里找 API 密钥|data-model-connection/, "the key field says where to get a key, or offers the saved one");
+  assert.match(html, /在所用服务的控制台中获取 API 密钥|data-model-connection/, "the key field says where to get a key, or offers the saved one");
   assert.equal(html.includes(good), false, "the key is nowhere in the page");
   assert.doesNotMatch(html, /模板已经填好/, "the stand-in's address is no template's, so the page does not say a template filled it");
 });

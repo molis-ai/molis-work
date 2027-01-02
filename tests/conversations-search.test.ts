@@ -49,7 +49,7 @@ function ports(count: number, { says = () => ["幕布用白色"], outside, talks
       return { runs: [{ runtime_id: "prologue", session_id, run_id: "r0" }], ...(damaged.includes("before-" + session_id) ? { continues: { runtime_id: "prologue", session_id: "before-" + session_id } } : {}) };
     },
     read: async (ref: { session_id: string; run_id: string }) => ({ ref, started_at: day(50), frozen: {}, original_input: { ref: { session_id: ref.session_id, input_id: "in-0", version: 1 }, text: "幕布多大", written_by: "person", occurred_at: day(50) },
-      turns: [{ kind: "assistant", text: "三米宽。" }, { kind: "user", text: "音箱放哪", steer: { id: "in-1", state: "read", source: "person", accepted_at_ms: Date.parse(day(49)) } }, { kind: "assistant", text: "音箱放门口。" }] }),
+      turns: [{ kind: "assistant", text: "三米宽。" }, { kind: "user", text: "音箱放哪", steer: { id: "in-1", state: "read", source: "person", accepted_at_ms: Date.parse(day(49)) } }, { kind: "assistant", text: "音箱放门口。" }], activity: [] }),
     searchSession: async (_owner: unknown, { text, session_id, stop }: { text: string; session_id: string; stop: () => boolean }) => {
       looked.push(session_id);
       const answer = looking?.(nth(session_id), stop), said = says(nth(session_id));
@@ -183,7 +183,7 @@ test("outside tools are gone through page by page, by their own cursor, and what
   assert.deepEqual([among.conversations.map(one => one.conversation), among.next_cursor, asked], [["s000", "k3"], null, [null, "2"]]);
   const cut = ports(1, { outside: () => { throw new DOMException("over", "TimeoutError"); } }), late = AbortSignal.timeout;
   AbortSignal.timeout = () => AbortSignal.abort();
-  try { assert.deepEqual((await cut.find({ query: "幕布", from: "outside" })).sources, [{ name: "Outside tools", looked: "not", reason: "time" }]); } finally { AbortSignal.timeout = late; }
+  try { assert.deepEqual((await cut.find({ query: "幕布", from: "outside" })).sources, [{ name: "External tools", looked: "not", reason: "time" }]); } finally { AbortSignal.timeout = late; }
 });
 
 test("a discussion with a server of its own is looked through as far as it is here, and that is said", async () => {

@@ -4,9 +4,9 @@
 
 日期：2026-09-27。状态：需求稿，已汇总本轮全部讨论；用户明确要求与分析补充分别标注，不把补充建议记为用户已逐条确认。
 
-本次交付是需求文档与 [Goal Prompt](./goal-prompt.md)。产品目标沿用“内部完整”：真实输入、首次使用、主要工作路径、异常恢复和交互细节能够顺畅试用。文档完成、工程检查通过、真实场景通过、用户本人验收是不同状态。
+本次交付是需求文档与 [Goal Prompt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/system-assistant/goal-prompt.md)。产品目标沿用“内部完整”：真实输入、首次使用、主要工作路径、异常恢复和交互细节能够顺畅试用。文档完成、工程检查通过、真实场景通过、用户本人验收是不同状态。
 
-本文是全局 Assistant 后续工作的总需求来源。[原启发式个人工作助理需求](../bp-delivery-parallel/work-items/personal-assistant/spec.md)保留原切片的实施历史；其 Home 建议入口、有限来源、有限记忆等边界，不再代表最终 Assistant 的范围。
+本文是全局 Assistant 后续工作的总需求来源。[原启发式个人工作助理需求](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/bp-delivery-parallel/work-items/personal-assistant/spec.md)保留原切片的实施历史；其 Home 建议入口、有限来源、有限记忆等边界，不再代表最终 Assistant 的范围。
 
 ## 1. 目标与判断标准
 
@@ -758,7 +758,7 @@ flowchart TB
 
 ## 18. 依据与交付关系
 
-需求来源为本任务完整讨论，覆盖映射见第 1.1 节；分析补充见第 15 节。配套 [Goal Prompt](./goal-prompt.md)是可独立使用的目标描述，包含预期结果与验收边界，不规定实现步骤。
+需求来源为本任务完整讨论，覆盖映射见第 1.1 节；分析补充见第 15 节。配套 [Goal Prompt](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/system-assistant/goal-prompt.md)是可独立使用的目标描述，包含预期结果与验收边界，不规定实现步骤。
 
 二次核对（2026-09-27）：此前讨论的主要方向均已有对应，但五处行为要求过于概括，现已补全：发送前的场景帮助、用户回答与手动操作后的接续、插件信息的用途区别、显式角色与受委托角色的责任、分维度记忆控制。补充位于第 4.2、5.3、8.3、9、12.4 节，对应 AC29—AC34，并同步到 Goal Prompt；这些是原诉求的行为细化，不另增一套架构或实施流程。
 
@@ -772,12 +772,12 @@ flowchart TB
 | --- | --- |
 | [系统架构](../../../docs/system/ARCHITECTURE.md) | 原模块、横向能力、插件与应用的职责边界 |
 | [主界面](../../../apps/workbench/src/immersive-shell.ts)、[Assistant 交互](../../../apps/workbench/src/scripts/client/assistant-island.ts)、[现有处理](../../../apps/local-host/src/assistant/assistant-http.ts) | 底部入口及当前有限处理范围 |
-| [共享动作](../../../packages/contracts/src/platform/actions.ts)、[对象读取](../../../packages/contracts/src/platform/action-subjects.ts)、[插件事件](../../../packages/contracts/src/platform/plugin-events.ts) | 统一能力、来源、权限及上下文的现有基础 |
-| [动作建议](../../../packages/contracts/src/platform/action-offers.ts) | 已有动作引用与完整参数的表达基础；不等同完整动态交互体验已实现 |
+| [共享动作](../../../packages/contracts/src/platform/actions.ts)、[对象读取](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/contracts/src/platform/action-subjects.ts)、[插件事件](../../../packages/contracts/src/platform/plugin-events.ts) | 统一能力、来源、权限及上下文的现有基础 |
+| [动作建议](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/packages/contracts/src/platform/action-offers.ts) | 已有动作引用与完整参数的表达基础；不等同完整动态交互体验已实现 |
 | [上下文引用](../../../packages/contracts/src/modules/context-ledger.ts) | 资料引用、范围与原对象的关系 |
 | [Agent Host 契约](../../../packages/contracts/src/services/agent-host.ts)、[当前 Host](../../../horizontal/agent-host/src/index.ts) | 会话、运行、角色、权限及无工作目录边界 |
-| [TaskBoard 接入](../../../horizontal/agent-host/src/adapters/prologue-taskboard.ts)、[子代理接入](../../../horizontal/agent-host/src/adapters/prologue-subagents.ts) | 已有运行事实与尚需完善的产品接入 |
-| [定时运行](../../../apps/local-host/src/schedule-runtime.ts) | 已有时间意图和运行关系，避免重复调度 |
+| [TaskBoard 接入](https://github.com/molis-ai/molis-work/blob/66a8234cbd28130eec53947bdf304f8fc531f96a/horizontal/agent-host/src/adapters/prologue-taskboard.ts)、[子代理接入](../../../horizontal/agent-host/src/adapters/prologue-subagents.ts) | 已有运行事实与尚需完善的产品接入 |
+| [定时运行](https://github.com/molis-ai/molis-work/blob/6d2361652bd167d07815d930cd04f802967292a3/apps/local-host/src/schedule-runtime.ts) | 已有时间意图和运行关系，避免重复调度 |
 | [SDK 版本来源](../../../vendor/prologue-sdk/README.md)、公共导出（`../../../horizontal/agent-host/node_modules/@prologue/sdk/dist/index.d.ts`）、Runtime（`../../../horizontal/agent-host/node_modules/@prologue/sdk/dist/composition/core/runtime.d.ts`）、Memory（`../../../horizontal/agent-host/node_modules/@prologue/sdk/dist/memory/core/memory.d.ts`） | Prologue 实际能力与限制，不将 SDK 支持等同产品完成 |
 
 用户 2026-09-28 第三次补充：同一件工作在助手、插件页面和用户手动操作之间连续进行，恢复不依赖聊天记录或页面内存；事实继续由现有模块拥有，优先复用 Context Ledger、现有工作记录与公开查询/事件，只补必要的关联、变更感知与恢复协议；区分“正在看哪里”和“正在处理哪件事”；尽可能覆盖官方插件并纳入开发手册。作为 U18 纳入第 10.4 节、第 13.2 节与 AC46—AC51。

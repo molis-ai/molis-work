@@ -677,14 +677,27 @@ export async function gitPinnedRemote(
     if (index === 0) configuration.push([`remote.${alias}.pushurl`, marker]);
   });
   for (const rule of await gitConfigured(core, call, place, `remote.${remote}.fetch`)) configuration.push([`remote.${alias}.fetch`, rule]);
-  for (const setting of ["proxy", "proxyAuthMethod", "receivepack", "vcs", "pushOption"]) {
+  for (const setting of ["proxy", "proxyAuthMethod", "pushOption"]) {
     for (const value of await gitConfigured(core, call, place, `remote.${remote}.${setting}`)) configuration.push([`remote.${alias}.${setting}`, value]);
   }
   return { alias, configuration };
 }
 
+/** Whether `remote.<remote>.vcs` is configured (or unreadable — fail closed): such a remote runs a helper program, not a repository address (S-push-standing). */
+export async function remoteUsesVcsHelper(directory: string, remote: string, ceiling = ""): Promise<boolean> {
+  const done = await spawnVcsProcess({
+    program: GIT,
+    argv: [...VCS_GIT_PREFIX, "config", "--get-all", `remote.${remote}.vcs`],
+    cwd: directory,
+    env: vcsEnvironment(process.env, { ceiling, configuration: [...NO_HOOKS, ...NO_SIGNATURES] }),
+    timeout_ms: 10_000,
+    purpose: "probe",
+  }).catch(() => undefined);
+  return !done || done.exit_code !== 1;
+}
+
 /** Settings that name a program Git starts, or a way to reach one, while it talks to a remote. */
-const REMOTE_PROGRAMS = "^(core\\.(sshcommand|gitproxy|askpass)|credential\\.(.*\\.)?helper|remote\\..*\\.(vcs|uploadpack))$";
+const REMOTE_PROGRAMS = "^(core\\.(sshcommand|gitproxy|askpass)|credential\\.(.*\\.)?helper|remote\\..*\\.(vcs|uploadpack|receivepack))$";
 /** An address Git reaches by itself: https, http, ssh or git, a folder, or `host:path`. `<helper>::…` and any other scheme start a program. */
 const ownTransport = (url: string): boolean => { const scheme = /^([A-Za-z0-9+.-]+):(:|\/\/)/u.exec(url); return !scheme || scheme[2] === "//" && ["https", "http", "ssh", "git", "file"].includes(scheme[1]!.toLowerCase()); };
 /**

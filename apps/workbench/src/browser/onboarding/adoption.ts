@@ -112,7 +112,7 @@ function createLandingActions(
     if (stands) keepOpening(target.project_id, stands);
   };
   const putFirstTask = () => {
-    const task = page.tidy ? "" : readState().firstTask().trim();
+    const task = page.tidy || journeyOf().adoption?.blank ? "" : readState().firstTask().trim();
     if (handedOver()) forgetFirstTask();
     else if (task) keepFirstTask(landing(), task);
   };

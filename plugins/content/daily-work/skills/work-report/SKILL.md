@@ -1,7 +1,7 @@
 ---
 name: work-report
 summary: "Write a daily, weekly or other periodic report from what actually changed, with sources, open matters and at most three next steps."
-description: "Turn what really changed over a period into a short report the reader can act on: results, decisions, what is still open or waiting, and next steps. Covers daily, weekly, monthly, stage and rolling reviews of one project or of the personal space. Use it when the person or a schedule asks what happened, what changed or how work went over a period."
+description: "Turn what really changed over a period into a short report the reader can act on: results, decisions, what is still open or waiting, and next steps. Covers daily, weekly, monthly, stage and rolling reviews of one project or of Personal Space. Use it when the person or a schedule asks what happened, what changed or how work went over a period."
 when_to_use: "A daily or weekly report, a brief, a recap of the last hours or days, a stage review, or a comparison with an earlier period."
 when_not_to_use: "The status of one known item, meeting minutes, a plan for new work, or choosing what to work on now."
 applies_to: assistant

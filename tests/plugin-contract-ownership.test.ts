@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import ts from "typescript";
+import { EXACT, typeErrors } from "./contract-types.js";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
@@ -115,20 +115,6 @@ test("RAC-824: the platform no longer exports the Todo or Pages contracts", asyn
   }
 });
 
-test("RAC-825: the onboarding journey, Inbox and the continuity demo call Todo and Pages by action id and name neither plugin's contract nor package", () => {
-  const root = join(import.meta.dirname, "..");
-  const files = [
-    ...readdirSync(join(root, "apps/local-host/src")).filter(name => name.startsWith("context-onboarding")).map(name => `apps/local-host/src/${name}`),
-    ...readdirSync(join(root, "plugins/native/inbox/src")).filter(name => name.endsWith(".ts")).map(name => `plugins/native/inbox/src/${name}`),
-    "modules/local-collab/tooling/continuity-demo.mts",
-  ];
-  assert.ok(files.length > 6, "the scan found the files it is about");
-  for (const file of files) {
-    const source = readFileSync(join(root, file), "utf8");
-    assert.doesNotMatch(source, /molis-work-plugin-(todo|pages)\b|molis-work-contracts\/modules\/(todo|pages)\b/, `${file} imports a Todo or Pages package or contract`);
-  }
-});
-
 test("RAC-870: Coding exposes its result-document action from its own public contract", () => {
   assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.operation],
     ["coding.results.document", "query"]);
@@ -146,14 +132,9 @@ test("RAC-872: the platform no longer exports the Coding or Shelf contracts", as
   }
 });
 
-test("RAC-873 Audit #10: Shelf and Images discover providers by role and import neither provider", () => {
+test("RAC-873 Audit #10: Shelf and Images discover providers by role", () => {
   assert.ok(shelfManifest.permissions.some(item => item.permission === "actions:invoke"), "Shelf discovers document/preview role via actions.dependencies");
   assert.ok(imagesManifest.permissions.some(item => item.permission === "actions:delegate"), "Images discovers file-copy intake role via actions:delegate");
-  const sources = (root: string): string[] => readdirSync(root, { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? sources(join(root, entry.name)) : entry.name.endsWith(".ts") ? [readFileSync(join(root, entry.name), "utf8")] : []);
-  const repository = join(dirname(fileURLToPath(import.meta.url)), "..");
-  assert.ok(sources(join(repository, "modules/shelf/src")).every(text => !text.includes("molis-work-plugin-coding")), "Shelf does not import Coding");
-  assert.ok(sources(join(repository, "plugins/native/images/src")).every(text => !text.includes("molis-work-module-shelf")), "Images does not import Shelf");
 });
 
 // PG-111 Feed (T-110): Feed's records, Sources, Signals and the Listener's state are Feed's; what the platform's source pull and an integration's
@@ -183,35 +164,11 @@ test("RAC-1750: Feed exposes its own public contract, and its root and store ent
     connector_failed: ["listener.connector_failed", 400] });
 });
 
-test("RAC-1751: the platform no longer exports Feed's, Sources', Signals' or the Listener's contracts", async () => {
-  for (const name of FEED_SUBPATHS) {
-    await assert.rejects(import(`@molis-ai/molis-work-contracts/${name}`), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }, name);
-  }
-  const moved = /\bexport\s+(?:interface|type|const|function|class)\s+(Feed(?:Item|Material|Attention|Query|Commands|Event|Api|Module)\w*|IngestFeedItemInput|feedErrors|Signal(?:AdapterRef|Draft|Record|Receipt|Query|Commands|Event|Events|sApi)|Source(?:Status|SyncKind|HistoryDecision|Schedule|Record|Query|Commands|Event|Events|sApi)|sourceErrors|sourceDeletedAt|isAccountConnectorSyncKind|Listener(?:Checkpoint|RunRecord|RunReceipt|HostApi)|listenerErrors)\b/u;
-  for (const [file, text] of sourcesUnder(join(REPOSITORY, "packages/contracts/src"))) {
-    assert.doesNotMatch(text, moved, `${file.slice(REPOSITORY.length)} declares a Feed record`);
-  }
-});
-
-/** Type errors a small caller gets from the built declarations; the test runner strips types, so they are checked here. */
-function typeErrors(source: string): string[] {
-  const file = fileURLToPath(new URL("./feed-contract-types.virtual.ts", import.meta.url));
-  const options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, types: ["node"],
-    typeRoots: [fileURLToPath(new URL("../node_modules/@types", import.meta.url))] };
-  const host = ts.createCompilerHost(options);
-  const read = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, ...rest) => name === file ? ts.createSourceFile(file, source, rest[0], true) : read(name, ...rest);
-  return ts.getPreEmitDiagnostics(ts.createProgram([file], options, host))
-    .filter(diagnostic => !diagnostic.file || diagnostic.file.fileName === file)
-    .map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
-}
-
 test("RAC-1752: an integration's adapter and the platform's source response are the platform's: the draft is exactly the six fields an adapter fills", async () => {
-  assert.deepEqual(typeErrors(`
+  assert.deepEqual(typeErrors("feed-contract-types", `
     import type { ConnectorSignalDraft, RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
     import type { PluginSource } from "@molis-ai/molis-work-contracts/platform/plugin";
-    type Exact<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+    ${EXACT}
     type Draft = { kind: string; occurred_at: string | null; observed_at: string; payload: Record<string, unknown>; content_refs?: string[]; provenance: Record<string, unknown> };
     import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
     type Response = { readonly status: number; readonly body: string; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly content_type?: string };

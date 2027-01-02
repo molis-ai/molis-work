@@ -569,7 +569,7 @@ test("S-42/D-28 catchUp without a working sandbox never auto-approves processes,
   const roundChecks = createRoundChecks({
     runtime: () => runtime,
     node: { runCommand: async () => { spawned += 1; return { exitCode: 0, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: false }; }, cancelCommand: async () => false },
-    state: { activeRuns: new Map(), runRoots: new Map(), checkListeners: new Set(), askedSteps: new Set() },
+    state: { activeRuns: new Map(), runRoots: new Map(), checkListeners: new Set(), askedSteps: new Set(), landedLooks: new Map() },
     index: {
       read: async () => saved as never,
       update: async (_session, change) => { change(saved as never); return saved as never; },
@@ -628,7 +628,7 @@ test("BL221-REFUSAL-03 malformed molis-folder-checks record throws check_unreada
   const roundChecks = createRoundChecks({
     runtime: () => runtime,
     node: { runCommand: async () => ({ exitCode: 0, stdout: "", stderr: "", truncated: false, timedOut: false, cancelled: false }), cancelCommand: async () => false },
-    state: { activeRuns: new Map(), runRoots: new Map(), checkListeners: new Set(), askedSteps: new Set() },
+    state: { activeRuns: new Map(), runRoots: new Map(), checkListeners: new Set(), askedSteps: new Set(), landedLooks: new Map() },
     index: {
       read: async () => ({ owner: { project_id: "healthy" }, attempts: [{ run_id: "r1", frozen: { directory: { canonical_path: healthyDir, realpath_verified: true } } }] }) as never,
       update: async () => ({}) as never,

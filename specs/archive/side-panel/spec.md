@@ -1,6 +1,6 @@
 # 平台侧栏：讨论、浏览器、文件与助理操作
 
-状态：已验收（2026-09-30）。经 #118 合入 main（d38e6099）；工程与真实场景通过，浏览器全量回归对基线没有新增失败。用户本人验收的结论是接受，依据是 7.1、7.2 的验证：用户暂不亲自实操，说「如果你验证过，视作我accept」。所以 7.3 的清单没有逐步走，用户亲自登录真实网站等步骤没有用户本人的实测记录（见 7.3、7.4）。目标原文见 [goal-prompt.md](goal-prompt.md)；用户授权按推荐方式持续推进，取舍记在第 2 节。分支 `feature/side-panel`，工作树 `.claude/worktrees/side-panel`，基于 `feature/system-assistant` 2e837e8f（已含 main #101，等于 #98 合入后的 main）。
+状态：已验收（2026-09-30）。经 #118 合入 main（d38e6099）；工程与真实场景通过，浏览器全量回归对基线没有新增失败。用户本人验收的结论是接受，依据是 7.1、7.2 的验证：用户暂不亲自实操，说「如果你验证过，视作我accept」。所以 7.3 的清单没有逐步走，用户亲自登录真实网站等步骤没有用户本人的实测记录（见 7.3、7.4）。目标原文见 [goal-prompt.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/side-panel/goal-prompt.md)；用户授权按推荐方式持续推进，取舍记在第 2 节。分支 `feature/side-panel`，工作树 `.claude/worktrees/side-panel`，基于 `feature/system-assistant` 2e837e8f（已含 main #101，等于 #98 合入后的 main）。
 
 ## 1. 要解决的事
 

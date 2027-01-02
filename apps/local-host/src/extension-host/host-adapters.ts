@@ -9,12 +9,13 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, type ActionCallContext, ActionError, isActionErrorKind, isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { currentPluginInvocation, isActivePluginRouteControl, isPluginRaised, platformRefusal, pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, insideOpenPluginCall, isActivePluginRouteControl, isPluginRaised, platformRefusal, pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { isRoutedControl } from "../plugin-actions-client.js";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
@@ -95,10 +96,16 @@ function blobWithin(call: HostCall, blob: BlobSource): BlobSource {
     }]))) as unknown as BlobSource;
 }
 
-/** From now on, a plugin database, a routed execution control or a file's handle crosses the ExtensionHost as its bridged form. */
+const watched = new WeakMap<object, (name: string) => void>();
+/** `missed` hears of each service the plugin looks for in these and does not find, by its name, and of a look at which there are (`""`). */
+export function watchServices(services: object, missed: (name: string) => void): void { watched.set(services, missed); }
+
+/** From now on, a plugin database, a routed execution control, a file's handle or services that are watched cross the ExtensionHost as their bridged form. */
 export function sendDatabaseBridges(): void {
   sendBridgesAs((value, binding, onDrop) => {
     const channel = (binding as { readonly channel?: string } | undefined)?.channel ?? "";
+    const missed = watched.get(value);
+    if (missed) return { tag: "services", form: { members: { ...value }, missed } };
     const writes = pluginDatabaseWrites(value);
     if (writes) return { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) };
     if (channel && (isRoutedControl(value) || isActivePluginRouteControl(value))) {
@@ -239,8 +246,24 @@ export const asHostLook = <T>(read: () => Promise<T>): Promise<T> => looking.run
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
 export class HostCall {
   readonly token = randomBytes(16).toString("base64url");
-  readonly invocation: { readonly signal?: AbortSignal } | undefined = currentPluginInvocation();
+  readonly invocation: { readonly signal?: AbortSignal; readonly caller: Pick<ActionCallContext, "principal" | "project_id" | "runtime_session_id"> } | undefined = currentPluginInvocation();
+  /** Begun inside a page's own request, which has no caller of its own. */
+  readonly routed = insideOpenPluginCall();
   readonly looks = looking.getStore() === true;
+  /** Who waits for it, as the person is told. */
+  get by(): PluginInUseBy {
+    const caller = this.invocation?.caller, project_id = caller?.project_id ?? null;
+    if (!caller) return { by: this.routed ? "person" : "background", project_id };
+    const { principal, runtime_session_id: session_id } = caller, whose = { project_id, ...(session_id ? { session_id } : {}) };
+    switch (principal.kind) {
+      case "human": return { by: "person", ...whose };
+      case "assistant": return { by: "assistant", ...whose };
+      case "workflow": case "scheduled_task": return { by: "workflow", ...whose };
+      case "mcp_client": return { by: "outside_tool", ...whose };
+      case "plugin": return principal.plugin_uuid === this.owner.about.plugin_uuid ? { by: "background", ...whose } : { by: "plugin", plugin_id: principal.plugin_uuid, ...whose };
+      case "system": return { by: "background", ...whose };
+    }
+  }
   readonly channel: string;
   readonly #parent = calling.getStore();
   #context = AsyncLocalStorage.snapshot();
@@ -337,8 +360,8 @@ export class PluginChannel {
     };
   }
 
-  /** Whether something of it is being waited for; what it keeps running in the background is not, nor is what the Host reads for itself. */
-  calling(): boolean { return [...this.calls.values()].some(call => call !== this.activation && !call.looks); }
+  /** Who waits for something of it; what it keeps running in the background is not, nor is what the Host reads for itself. */
+  calling(): PluginInUseBy[] { return [...this.calls.values()].flatMap(call => call === this.activation || call.looks ? [] : [call.by]); }
 
   tellCallEnded(): void { const told = [...this.callEnded]; this.callEnded.clear(); for (const tell of told) tell(); }
 

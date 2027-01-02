@@ -142,6 +142,8 @@ export interface GoalsApplicationPorts {
   readonly clock: () => Date;
   /** Where the requirements a new Goal hung go once its write has committed (`GoalEventApplicationPorts.requirementsHung`). */
   readonly requirementsHung?: GoalEventApplicationPorts["requirementsHung"];
+  /** Runs a body whose writes are undone when it is over (`GoalChanges.undone`). */
+  readonly undone?: <T>(body: () => T) => T;
 }
 
 /**
@@ -170,7 +172,8 @@ export function createGoalsApplication(ports: GoalsApplicationPorts) {
   const transactions = {
     previewMaterialization<T>(operation: () => T): T {
       previewDepth += 1;
-      try { return governance.decisions.previewMaterialization(operation); }
+      const preview = () => governance.decisions.previewMaterialization(operation);
+      try { return ports.undone ? ports.undone(preview) : preview(); }
       finally { previewDepth -= 1; }
     },
     previewMaterializationItem: governance.decisions.previewMaterializationItem.bind(governance.decisions),

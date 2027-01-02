@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, actionErrorFromAvailability, type ActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase, PLUGIN_RUN_PICTURE_PATH } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -15,6 +15,7 @@ import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.
 import { isPluginPageUrl, pageContextReader, type PageActionRequest } from "./plugin-actions-client.js";
 import { projectWorkspaceContext } from "./mcp-authority.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
+import { DISABLED_IN_PROJECT, pluginOffHere } from "./plugin-install-records.js";
 import { pageLetter } from "./plugin-letter-http.js";
 import { pageGrantCard } from "./plugin-grant-card-http.js";
 import { pageSendCard } from "./plugin-send-card-http.js";
@@ -480,7 +481,7 @@ async function handlePluginPageOpen(
   const settingsMount = isRecord(body.mount) && body.mount.target_slot_id === "workbench.settings";
   const assertScope = async (readShown = shown) => {
     if (readShown && !hostSurfaceByManifestId(pluginId) && !(await readShown()).includes(pluginId))
-      throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
+      throw actionErrorFromAvailability(project ? pluginOffHere(homeDirectory, project.project_id, pluginId) : DISABLED_IN_PROJECT);
   };
   if (settingsMount && project) {
     await assertScope();

@@ -19,6 +19,7 @@ import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ASSISTANT_FOLD_KEY } from "./fixtures/assistant-fold.js";
 
 /** What the page looks like, kept only when the run is told to. */
 async function shot(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, name: string) {
@@ -122,7 +123,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/assets/molis-work-assistant-subtasks.js", requestStage: "Request" }] }, browser.sessionId);
     await browser.click(entry);
     const request = await held.promise;
-    await browser.click("[data-assistant-panel-close]");
+    await browser.click(await browser.evaluate<string>(ASSISTANT_FOLD_KEY));
     await browser.command("Fetch.failRequest", { requestId: request.requestId, errorReason: "ConnectionFailed" }, request.session);
     await browser.command("Fetch.disable", {}, browser.sessionId); off();
     await browser.waitFor("!document.querySelector('script[data-page-part=assistant-subtasks]')");
@@ -233,7 +234,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.waitFor(childInput);
   await browser.click(".assistant-records [data-current] [data-record-close]");
   await browser.waitFor("!document.querySelector('[data-child-record]')");
-  await browser.click("[data-assistant-panel-close]");
+  await browser.click(await browser.evaluate<string>(ASSISTANT_FOLD_KEY));
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-panel]').hidden"), true, "minimize closes the parent before the reply arrives");
   followUp.resolve();
   let updates: PersonNotifications["items"] = [];

@@ -29,7 +29,7 @@
 
 | 同名标题不重复 | 完成后撤销，重开核对出处 |
 | --- | --- |
-| ![Inbox 转待办回执](todo-receipt.png) | ![待办保留来源及修改记录](todo-source.png) |
+| [Inbox 转待办回执](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/todo-receipt.png) | [待办保留来源及修改记录](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26/todo-source.png) |
 
 两张图均为隔离测试浏览器，使用自建样本。
 

@@ -13,11 +13,11 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { deskAction, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
 // S-partition-wake-scope, what the platform itself waits for (120-4), on a real Host with real plugins. The register's own rules are tests/scheduler.test.ts.
-const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), FORM = builtinPluginUuid("form"), DATASET = builtinPluginUuid("dataset"), RISK = builtinPluginUuid("risk"), LINGGUANG = builtinPluginUuid("lingguang"), SCHEDULE = builtinPluginUuid("schedule"), PPT = builtinPluginUuid("ppt");
+const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages"), FORM = builtinPluginUuid("form"), DATASET = builtinPluginUuid("dataset"), RISK = builtinPluginUuid("risk"), LINGGUANG = builtinPluginUuid("lingguang"), SCHEDULE = builtinPluginUuid("schedule"), PPT = builtinPluginUuid("ppt"), GOALS = builtinPluginUuid("goals");
 const LOOKER = "system.looker", TIMES = { quiet_ms: 60_000, most_ms: 60_000 };
 
 async function world(t: TestContext) {
-  const s = await openTestHome(t, { catalogPolicy: false }), project = await s.createProject("等着的", [TODO, PAGES, FORM, DATASET, RISK, LINGGUANG, SCHEDULE, PPT]), project_id = project.project_id;
+  const s = await openTestHome(t, { catalogPolicy: false }), project = await s.createProject("等着的", [TODO, PAGES, FORM, DATASET, RISK, LINGGUANG, SCHEDULE, PPT, GOALS]), project_id = project.project_id;
   const call = async <T>(provider_id: string, capability_id: string, input: object, at = project) => await s.host.actionClient(at.reference).invoke(await s.host.localPersonContext(at.reference), { capability_id, provider_id }, input) as T;
   const handed: DueEntryRecord[] = [], waits = platformDueEntries(s.home, LOOKER);
   t.after(attachPlatformDue(s.home, LOOKER, { due: async entry => { handed.push(entry); }, missed: () => undefined }));
@@ -82,6 +82,47 @@ test("S-partition-wake-scope what is put back after it was deleted is new again,
   await became("changed", () => s.call(PPT, "ppt.outline", { id: presentation.id, text: "# 一\n- 二" }), () => presentation.id, true);
 });
 
+test("S-partition-wake-scope every write of a goal says which goal it was, with its work status, and a link that begins or ends says both its ends", { timeout: 120_000 }, async t => {
+  const s = await world(t), goal = async (title: string) => (await s.call<{ goal: { goal_id: string } }>(GOALS, "goals.create", { title, idempotency_key: title })).goal.goal_id;
+  let keys = 0;
+  // Pressed by the person on the page: only they may link two goals directly.
+  const pressed = { ...await s.host.localPersonContext(s.project.reference), user_action: { source: "web" as const, conversation_ref: "web:goals", message_ref: "web:press" } };
+  const act = async <T = unknown>(action: string, input: object) => await s.host.actionClient(s.project.reference).invoke(pressed, { capability_id: `goals.${action}`, provider_id: GOALS }, { ...input, idempotency_key: `k${keys += 1}` }) as T;
+  s.subscribe("goals", { to: { plugin_uuid: GOALS, kind: "goal" } });
+  /** What is told of each goal once `write` is done, by its title. */
+  const names = new Map<string, string>(), heard = async (write: () => Promise<unknown>) => { await write(); return Object.fromEntries(((await s.told()).goals ?? []).map(([id, ...was]) => [names.get(id!) ?? "new", was.join(" ")])); };
+  assert.deepEqual(await heard(async () => { names.set(await goal("发布"), "发布"); names.set(await goal("测试"), "测试"); }), { "发布": "made open", "测试": "made open" });
+  const [release, testing] = [...names.keys()] as [string, string];
+  assert.deepEqual(await heard(() => act("note", { goal_id: release, body: "先看看" })), { "发布": "changed open" });
+  assert.deepEqual(await heard(() => act("agreement.set", { goal_id: release, outcome: "周五能用" })), { "发布": "changed open" });
+  assert.deepEqual(await heard(() => act("active.set", { goal_id: release })), {}, "which goal the project points at is not the goal's");
+  let relation_id = "";
+  assert.deepEqual(await heard(async () => { ({ relation_id } = await act<{ relation_id: string }>("relations.add", { from_goal_id: release, to_goal_id: testing, type: "depends_on" })); }), { "发布": "changed open", "测试": "changed open" });
+  assert.deepEqual(await heard(() => act("closure.submit", { goal_id: testing, kind: "cancel", reason: "不做了" })), { "测试": "changed cancelled" });
+  assert.deepEqual(await heard(() => act("work.resume", { goal_id: testing })), { "测试": "changed open" });
+  assert.deepEqual(await heard(() => act("archive.set", { goal_id: testing, archived: true })), { "测试": "changed open" });
+  assert.deepEqual(await heard(() => act("trash.set", { goal_id: testing, trashed: true })), { "测试": "gone", "发布": "changed open" });
+  assert.deepEqual(await heard(() => act("trash.set", { goal_id: testing, trashed: false })), { "测试": "made open", "发布": "changed open" });
+  assert.deepEqual(await heard(() => act("relations.deactivate", { relation_id })), { "发布": "changed open", "测试": "changed open" });
+  // What a goal takes and delivers is part of it, and a goal that is done says so with whatever is written of it after.
+  const { document } = await s.call<{ document: { id: string } }>(PAGES, "pages.create", { title: "说明" }), version_uuid = (await s.call<{ artifact: { version_uuid: string } }>(PAGES, "pages.artifacts.pin", { subject_id: document.id })).artifact.version_uuid;
+  let binding_id = "";
+  await act("archive.set", { goal_id: testing, archived: false }); await s.told();
+  assert.deepEqual(await heard(async () => { binding_id = (await s.call<{ binding: { binding_id: string } }>(GOALS, "goals.inputs.bind", { goal_id: testing, subject: { kind: "pages_document", id: document.id }, title: "说明" })).binding.binding_id; }), { "测试": "changed open" });
+  assert.deepEqual(await heard(async () => { await act("closure.submit", { goal_id: testing, kind: "complete" }); await s.call(GOALS, "goals.deliverables.add", { goal_id: testing, reference: { version_uuid } }); }), { "测试": "changed completed" });
+  await act("trash.set", { goal_id: testing, trashed: true }); await s.told();
+  assert.deepEqual(await heard(() => s.call(GOALS, "goals.inputs.release", { goal_id: testing, binding_id })), {}, "what is written of a goal in the trash does not bring it back");
+  // A proposal is tried out as it is checked, and all of that is undone: no goal was made and no link begun.
+  const item = (item_id: string, kind: string, payload: object) => ({ item_id, kind, operation: "create", payload, source_refs: ["conversation://tree"], reason: "要分开做", confidence: 1 });
+  const third = await goal("海报"); await s.told();
+  for (const [key, items] of [["new", [item("made", "goal", { goal_id: "made", title: "现场", outcome: "布置好" })]], ["link", [item("link", "relation", { from_goal_id: third, to_goal_id: release, type: "part_of", reason: "一起上线" })]]] as const) {
+    const { proposal } = await act<{ proposal: { proposal_id: string } }>("tree.submit", { summary: key, items });
+    assert.deepEqual(await heard(async () => assert.deepEqual((await act<{ conflict_item_ids: string[] }>("tree.check", { proposal_id: proposal.proposal_id })).conflict_item_ids, [])), {}, key);
+  }
+  // A write that is refused changed nothing, and says so.
+  assert.deepEqual(await heard(() => assert.rejects(act("relations.deactivate", { relation_id }), { code: "goals.relation.not_active" })), {});
+});
+
 test("S-partition-wake-scope a workflow that was deleted stays gone though its run goes on, and one thing that cannot be named loses none of the others", { timeout: 120_000 }, async t => {
   const slow = deskAction("slow", []), gate = Promise.withResolvers<void>(), s = await openWorkflowsHome(t, { targets: [slow], handle: async () => { await gate.promise; return { note: "好了" }; } });
   const rows = () => (runningPartitionPlatformServices(s.home)!.due as unknown as { db: { prepare(sql: string): { all(): Record<string, unknown>[] } } }).db.prepare("SELECT * FROM due_changes ORDER BY seq").all();
@@ -89,7 +130,7 @@ test("S-partition-wake-scope a workflow that was deleted stays gone though its r
   await s.client.invoke(await s.host.localPersonContext(s.project.reference), { capability_id: w.delete.capability_id, provider_id: WORKFLOWS_PLUGIN_ID }, { id: workflow_id });
   gate.resolve(); await s.settled(run_id); await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(rows().filter(row => row.subject_id === workflow_id).at(-1)?.what, "gone");
-  partitionObjectsChanged(s.home, s.projectId, TODO, [{ kind: "todo_item", id: "x".repeat(1_025) }, { kind: "todo_item", id: "named" }]);
+  partitionObjectsChanged(s.home, s.projectId, TODO, [{ kind: "todo_item", id: "x".repeat(1_025) }, { kind: "todo_item", id: "named" }], undefined, { state: "in review" });
   assert.deepEqual(rows().filter(row => row.subject_plugin === TODO).map(row => row.subject_id), ["named"]);
 });
 

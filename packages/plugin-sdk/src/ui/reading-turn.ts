@@ -70,8 +70,8 @@ export interface ReadingStep {
   readonly checked?: "checking" | "no-word" | { readonly happened: boolean; readonly text: string };
 }
 
-/** What a check came to. `own`: a check of the person's, which the model answers to and tells of; not a command the model ran to back its own words. */
-export interface ReadingCheck extends MwMadeRow { readonly own?: true }
+/** What a check came to. `told`: the model was told of it and answers to it, as of a check of the person's; not a command it only ran to back its own words. */
+export interface ReadingCheck extends MwMadeRow { readonly told?: true }
 
 export interface ReadingTurn {
   /** Ends a turn's keys, so two turns on one page never share one. Of a turn whose steps have `undos`, its round's id. */
@@ -201,8 +201,8 @@ export function readTurn(given: ReadingTurn): ReadingParts {
     return { state: "open", text: t.text(step.checked === "no-word" ? "common.reading.no-word" : "common.reading.unsure", { what }), ...(step.action ? { action: step.action } : {}), ...at };
   });
   // Only receipts decide this. A failed lookup may have a recovery button, and a way on may need attention even when the outcome is unknown.
-  // What the person's own checks found or held back is said by its row, and the reply tells what the model made of it.
-  const incomplete = failures.some(step => step.matters && !step.held) || turn.checks?.some(row => row.mark === "failed" && !row.own)
+  // What the model was told of is said by its row, and the reply tells what it made of it.
+  const incomplete = failures.some(step => step.matters && !step.held) || turn.checks?.some(row => row.mark === "failed" && !row.told)
     || unsettled.some(one => one.state === "settled" && one.happened === false);
   return { process, made: [...turn.made ?? [], ...undos], results: [...turn.checks ?? [], ...failed], unsettled,
     ...(incomplete ? { originalReply: t.text("common.reading.original-reply") } : {}) };

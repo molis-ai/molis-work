@@ -651,7 +651,15 @@ export const COMPOSER_STYLES = /* @__PURE__ */ (() => `${COMPOSER_PATTERN_STYLES
   .mw-composer .mw-compose__anchor { position: static; }
   .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px + var(--mw-composer-menu-lift, 0px)); left: auto; width: min(340px, 100%); }
   .mw-composer__start .mw-compose__menu { right: auto; left: 0; }
-  .mw-composer .mw-compose__menu .mw-menu { width: 100%; min-width: 0; max-height: min(440px, 60vh, var(--mw-composer-menu-room, 60vh)); overflow-y: auto; animation-name: craft-rise-from-bar; }
+  /* Over the input a menu grows up out of the key it belongs to, and goes back into it (its motion is with the menus', motion-finish.ts). */
+  .mw-composer .mw-compose__menu .mw-menu { width: 100%; min-width: 0; max-height: min(440px, 60vh, var(--mw-composer-menu-room, 60vh)); overflow-y: auto; transform-origin: bottom right; }
+  .mw-composer__start .mw-compose__menu .mw-menu { transform-origin: bottom left; }
+  .mw-composer .mw-compose__menu[data-leaving] { pointer-events: none; }
+  @keyframes mw-compose-leave { to { opacity: 0; transform: translateY(4px) scale(.97); } }
+  /* Many rows, each with a sentence about itself: the sentence keeps to one line so the list can be looked down, and no line is drawn
+     between its groups. What says why a row cannot be chosen is always whole. */
+  .mw-composer .mw-compose__menu .mw-menu__item:not(:disabled) .mw-menu__desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-wrap: nowrap; }
+  .mw-composer .mw-compose__menu .mw-menu__group + .mw-menu__group::before { margin: 3px 0; border-top: 0; }
   /* A refusal still explains itself: only the disabled name and icon are faint, never the reason beneath. */
   .mw-composer .mw-menu__item:disabled:has(.mw-menu__desc) { opacity: 1; }
   .mw-composer__query { padding: 4px 4px 6px; }

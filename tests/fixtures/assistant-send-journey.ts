@@ -1,27 +1,52 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
-import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openGoalBrowser, type SharedGoalChrome } from "./goal-browser.js";
+import type { AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { openGoalBrowser, sharedGoalHome, type SharedGoalChrome, type SharedGoalHome } from "./goal-browser.js";
 import { issueModel, type IssueModelBehavior } from "./issue-model.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./assistant-current-work.js";
+import { untilPasses } from "./until-passes.js";
 
 export type SendBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
+type Model = Awaited<ReturnType<typeof issueModel>>;
+export interface SharedSendHome { readonly home: SharedGoalHome; model?: Model }
+/** One Home with one model for the plain cases of a file (`sharedGoalHome`): each case has its own project, browser context and count of model
+ * requests. A case that scripts or holds the model, or has none, takes a Home of its own. Call it at the top level of the file. */
+export const sharedSendHome = (): SharedSendHome => ({ home: sharedGoalHome() });
+
 /** `behavior`: the model's script, kept by reference, so a test may hold later Assistant calls (`behavior.held`) after its setup has run. */
-export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}, chrome?: SharedGoalChrome) {
-  let model!: Awaited<ReturnType<typeof issueModel>> | null;
+export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}, chrome?: SharedGoalChrome | SharedSendHome) {
+  let model: Model | null = null;
+  const replyText = behavior.replyText ?? "收到本次发送。";
+  const shared = chrome && "home" in chrome ? chrome : undefined;
+  if (shared) assert.ok(modelAvailable && !Object.keys(behavior).length, "a case with a model script of its own needs a Home of its own");
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
-    prepareHome: async homeDirectory => { model = modelAvailable ? await issueModel(t, homeDirectory, Object.assign(behavior, { replyText: behavior.replyText ?? "收到本次发送。" })) : null; },
+    prepareHome: async homeDirectory => {
+      if (!modelAvailable) return;
+      // The shared model ends with the file, not with the case that started it.
+      model = await issueModel(shared ? { after: (done: () => unknown) => { shared.home.also.push(done); } } as unknown as TestContext : t, homeDirectory, Object.assign(behavior, { replyText }));
+      if (shared) shared.model = model;
+    },
     // Results here are Pages documents; since batch 107 a project shows Pages only when it turned it on (and Todo, since batch 108).
     projectPlugins,
-    ...(chrome ? { chrome } : {}),
+    ...(shared ? { home: shared.home } : chrome ? { chrome: chrome as SharedGoalChrome } : {}),
   });
   if (!browser) return null;
+  if (shared) {
+    model = shared.model!;
+    model.requests.length = model.namings.length = 0;
+    // A round still under way would spend its model call in the next case.
+    t.after(async () => {
+      const running = async () => (await allWorks(browser)).filter(work => work.state === "running" || work.state === "queued").map(work => work.title);
+      await untilPasses(async () => assert.deepEqual(await running(), [], "every round of this case has ended"), { timeout: 15_000 });
+    });
+  }
+  const worksBefore: ReadonlySet<string> = new Set((await allWorks(browser)).map(work => work.work_id));
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/" }, browser.sessionId));
   await browser.waitFor(`document.querySelector('.chooser')?.dataset.selected === ${JSON.stringify(browser.projectId)}`);
-  return { ...browser, model };
+  return { ...browser, model, worksBefore };
 }
 
 export async function seedWork(browser: SendBrowser, text: string, kind: "project" | "personal" = "project") {
@@ -36,6 +61,9 @@ export async function seedWork(browser: SendBrowser, text: string, kind: "projec
   return work.work_id;
 }
 
+const allWorks = (browser: Pick<SendBrowser, "web">) => browser.web.get<{ items: AssistantWork[] }>("/api/assistant/works").then(list => list.items);
+/** The conversations that came into being in this case, in any space: a shared Home's list holds other cases' too. */
+export const newWorks = async (browser: Pick<SendBrowser, "web"> & { readonly worksBefore: ReadonlySet<string> }) => (await allWorks(browser)).filter(work => !browser.worksBefore.has(work.work_id));
 export const readWork = (browser: SendBrowser, id: string) => browser.evaluate<AssistantWorkView>(`fetch('/api/assistant/works/${id}').then(r => r.json())`);
 export async function waitWork(browser: SendBrowser, id: string, ready: (view: AssistantWorkView) => boolean) {
   for (let attempt = 0; attempt < 150; attempt++) {

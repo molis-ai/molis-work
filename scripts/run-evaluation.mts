@@ -38,7 +38,7 @@ const USAGE = [
   "usage:",
   "  pnpm eval:run [--mode stand-in|live] [--verify-reproducible] [--home <scratch-dir>] [--keep-home]",
   `                [--model <id>] [--base-url <url>] [--api-format openai-chat-completions|anthropic-messages]`,
-  `                [--require-live] [--json <file>] [--questions all|${EVALUATION_SETS.join("|")}|<sample-id>,<sample-id>...] [--times <n>] [--memory on|off|by-day]`,
+  `                [--require-live] [--json <file>] [--questions all|${EVALUATION_SETS.join("|")}|<sample-id>,<sample-id>...] [--times <n>] [--memory on|off|by-day] [--thinking on|off]`,
   "                [--judge-model <id> --judge-base-url <url> [--judge-api-format <format>]]   (with --mode live --questions; key in MOLIS_EVAL_JUDGE_API_KEY)",
   `defaults: --mode stand-in, --model ${DEFAULT_GEMINI_MODEL_ID}, --base-url ${DEFAULT_GEMINI_BASE_URL}, --api-format ${DEFAULT_GEMINI_API_FORMAT}`,
   "exit codes: 0 passed (or live skipped without key), 1 evaluation expectation or reproducibility mismatch, 2 invalid usage / refused Home.",
@@ -59,11 +59,13 @@ interface ParsedCliOptions {
   readonly memory: QuestionsMemory;
   readonly questions?: EvaluationRoundScope;
   readonly times: number;
+  /** Whether the model thinks before it answers. Judging is asked without. */
+  readonly thinking: boolean;
   /** A model that judges apart from the one that answers; its key is read from MOLIS_EVAL_JUDGE_API_KEY. */
   readonly judge?: { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: ModelApiFormat };
 }
 
-const VALUE_FLAGS = new Set(["mode", "home", "model", "base-url", "api-format", "json", "questions", "times", "memory", "judge-model", "judge-base-url", "judge-api-format"]);
+const VALUE_FLAGS = new Set(["mode", "home", "model", "base-url", "api-format", "json", "questions", "times", "memory", "thinking", "judge-model", "judge-base-url", "judge-api-format"]);
 const BOOLEAN_FLAGS = new Set(["verify-reproducible", "keep-home", "require-live", "help"]);
 
 function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
@@ -109,6 +111,8 @@ function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   if (named !== undefined && !questions) throw new EvaluationCliUsageError(`--questions 只接受 all、${EVALUATION_SETS.join("、")}，或用逗号隔开的自带题目编号（收到：${named}）`);
   const memory = values.get("memory") ?? "on";
   if (memory !== "on" && memory !== "off" && memory !== "by-day" || memory !== "on" && !questions) throw new EvaluationCliUsageError(`--memory 只接受 on、off 或 by-day，后两种只用于 --questions（收到：${memory}）`);
+  const thinking = values.get("thinking") ?? "off";
+  if (thinking !== "on" && thinking !== "off" || thinking === "on" && !questions) throw new EvaluationCliUsageError(`--thinking 只接受 on 或 off，on 只用于 --questions（收到：${thinking}）`);
   if (!Number.isInteger(times) || times < 1) throw new EvaluationCliUsageError(`--times 要是正整数（收到：${values.get("times")}）`);
   const judgeModel = values.get("judge-model")?.trim(), judgeUrl = values.get("judge-base-url")?.trim(), judgeFormat = values.get("judge-api-format") ?? formatRaw;
   if ((judgeModel || judgeUrl || values.has("judge-api-format")) && (!judgeModel || !judgeUrl || modeRaw !== "live" || questions === undefined)) {
@@ -134,6 +138,7 @@ function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     help: flags.has("help"),
     ...(questions ? { questions } : {}),
     times,
+    thinking: thinking === "on",
     memory,
     ...(judgeModel && judgeUrl ? { judge: { modelId: judgeModel, baseUrl: judgeUrl, apiFormat: judgeFormat } } : {}),
   };
@@ -198,6 +203,7 @@ async function executeCli(argv: readonly string[]): Promise<number> {
     baseUrl: options.baseUrl,
     apiFormat: options.apiFormat,
     ...(inlineApiKey ? { apiKey: inlineApiKey } : {}),
+    ...(options.thinking ? { thinking: true } : {}),
   } as const;
 
   const judgeKey = process.env.MOLIS_EVAL_JUDGE_API_KEY?.trim() ?? "";

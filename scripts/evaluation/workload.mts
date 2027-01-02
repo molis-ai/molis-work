@@ -33,6 +33,8 @@ export interface WorkloadModelConfig {
   readonly baseUrl: string;
   readonly apiFormat: ModelApiFormat;
   readonly apiKey?: string;
+  /** The model thinks before it answers (`--thinking on`). */
+  readonly thinking?: boolean;
 }
 
 export interface BootedEvaluationEnvironment {

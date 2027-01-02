@@ -107,8 +107,10 @@ export const feedSync: PluginSyncDeclaration = {
   protocol_version: 1,
   collections: [
     { id: "capture_rules", adapter: { projection: "owner", conflict: "keep-both", location: { surface: FEED_PLUGIN_ID, project: true, record: 2 } }, tracking: feedRuleTracking, title: "消息捕捉规则", schema_version: 1, requires: [] },
-    { id: "source_descriptions", adapter: { projection: "owner", conflict: "keep-both" }, title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking },
-    { id: "messages", adapter: { projection: "owner", conflict: "keep-both" }, title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking },
+    { id: "source_descriptions", adapter: { projection: "owner", conflict: "keep-both" }, title: "来源描述与历史", schema_version: 1, requires: [], sections: sourceSectionsDeclaration, tracking: sourceSectionsTracking,
+      subjects: [{ kind: "source", table: "feed_sources", id: "source_id" }] },
+    { id: "messages", adapter: { projection: "owner", conflict: "keep-both" }, title: "消息、材料与固定历史", schema_version: 1, requires: ["source_descriptions"], sections: messageSectionsDeclaration, tracking: messageSectionsTracking,
+      subjects: [{ kind: "feed_item", table: "feed_items", id: "item_id", record: ["signal_id", "item_id"], parts: [{ table: "feed_materials", of: "item_id" }] }] },
     ATTENTION_SYNC_COLLECTION,
   ],
 };

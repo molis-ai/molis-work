@@ -145,6 +145,7 @@ const lingguangSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: LINGGUANG_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(lingguangAggregates),
+    subjects: [{ kind: "lingguang_spark", table: "sparks", id: "id", revision: "updated_at" }],
   }],
 };
 

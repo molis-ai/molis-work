@@ -14,6 +14,7 @@ import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type R
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { keptVersionHeld, withPartitionLibrary } from "./publishing-record.js";
+import { partitionObjectsSynced } from "./partition-platform-services.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { gateFor } from "./plugin-attention-service.js";
@@ -432,7 +433,7 @@ export function pluginSyncForVerifiedLibrary(options: {
     if (!bound) throw new ActionError('actions.forbidden', 'Sync library has no verified space', { text_key: 'common.error.forbidden' });
     return bound;
   };
-  return pluginSyncLibrary({home, manifest, databasePath: options.databasePath, ...(options.approvalDb ? { approvalDb: options.approvalDb } : {}), inTransaction, tables: pluginSyncBusinessTables(declaration), assertActive, authorize: options.authorize, readPermission: declaration.read_permission, writePermission: declaration.write_permission,
+  return pluginSyncLibrary({home, manifest, ...(options.projectId === undefined ? {} : { cameIn: changes => partitionObjectsSynced(home, options.projectId!, manifest.plugin_uuid, changes) }), databasePath: options.databasePath, ...(options.approvalDb ? { approvalDb: options.approvalDb } : {}), inTransaction, tables: pluginSyncBusinessTables(declaration), assertActive, authorize: options.authorize, readPermission: declaration.read_permission, writePermission: declaration.write_permission,
     actorId: () => space().ownerUserId ?? '',
     projectId: () => {
       assertActive();

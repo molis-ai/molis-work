@@ -26,6 +26,7 @@ import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
+import type { SyncedChange } from "./synced-subjects.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -175,6 +176,8 @@ export interface PartitionPlatformServicesOptions {
 }
 
 // Its partition host closes it first; one left running when the Home is let go is closed here, not lost.
+/** What comes in within this long of the first is noted in one write. */
+const SYNCED_TOGETHER_MS = 500;
 const running = homeBinding<PartitionPlatformServices>("partition-platform-services", { release: services => services.close() });
 
 /** The services the Host runs for this Home now, if it runs them: a plugin's own due entry then arms the timer at once. */
@@ -198,6 +201,11 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
 export function partitionObjectsChanged(home: string, partitionId: string, ownerId: string, subjects: readonly ActionSubject[], caller?: Pick<ActionCallContext, "pieces_of_work">, what: Omit<ReportedChange, "subject"> = {}): void {
   runningPartitionPlatformServices(home)?.objectsChanged(partitionId, ownerId, subjects, caller?.pieces_of_work ?? [], what);
   if (what?.gone) for (const { kind, id } of subjects) namedThingGone(home, { by: ownerId, project_id: partitionId, kind, id });
+}
+
+/** As `partitionObjectsChanged`, for what another device did, as it came in: only the platform's own subscriptions hear of it. Nobody here did it, and nothing else follows from it. */
+export function partitionObjectsSynced(home: string, partitionId: string, ownerId: string, changes: readonly SyncedChange[]): void {
+  runningPartitionPlatformServices(home)?.objectsSynced(partitionId, ownerId, changes);
 }
 
 /** As `registerPartitionDue`, for an entry that waits for an object to change. */
@@ -299,6 +307,9 @@ export class PartitionPlatformServices {
   private readonly resolveLibraries?: PartitionPlatformServicesOptions["libraries"];
   private readonly home: string;
   private unwatchWake?: () => void;
+  /** What came in by sync and is not in the register yet, by partition. */
+  private readonly synced = new Map<string, ReportedChange[]>();
+  private syncedTimer?: ReturnType<typeof setTimeout>;
 
   constructor(options: PartitionPlatformServicesOptions) {
     this.home = homeTablesKey(options.home);
@@ -398,6 +409,25 @@ export class PartitionPlatformServices {
     catch (error) { hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId, plugin_id: ownerId }); }
   }
 
+  /** Records come in one by one, and by the thousand as a device is first synced: they are noted together, a moment later. */
+  objectsSynced(partitionId: string, ownerId: string, changes: readonly SyncedChange[]): void {
+    const told = changes.map(({ kind, id, ...what }) => ({ ...what, subject: { plugin_uuid: ownerId, kind, id } })).filter(({ subject }) => isSubject(subject));
+    if (!told.length) return;
+    this.synced.set(partitionId, [...this.synced.get(partitionId) ?? [], ...told]);
+    this.syncedTimer ??= setTimeout(() => this.noteSynced(), SYNCED_TOGETHER_MS);
+    this.syncedTimer.unref();
+  }
+  private noteSynced(): void {
+    clearTimeout(this.syncedTimer);
+    this.syncedTimer = undefined;
+    const all = [...this.synced];
+    this.synced.clear();
+    for (const [partitionId, changes] of all) {
+      try { if (this.due.report(partitionId, changes, [], { synced: true })) this.timer.arm(); }
+      catch (error) { hostLog.warn("due", "change_not_noted", error, { partition_id: partitionId }); }
+    }
+  }
+
   /** One of the platform's own subscriptions; what it is to hear of already falls due at once. */
   subscribeDue(owner: DueEntryOwner, entryKey: string, subscription: DueSubscription): void {
     this.due.subscribe(owner, entryKey, subscription);
@@ -488,6 +518,7 @@ export class PartitionPlatformServices {
   }
 
   close(): void {
+    this.noteSynced();
     this.unwatchWake?.();
     this.unwatchWake = undefined;
     running.drop(this.home, this);
@@ -498,6 +529,7 @@ export class PartitionPlatformServices {
   }
 
   async closeAsync(): Promise<void> {
+    this.noteSynced();
     this.unwatchWake?.();
     this.unwatchWake = undefined;
     running.drop(this.home, this);

@@ -299,5 +299,6 @@ export const todoSync: PluginSyncDeclaration = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "todo_items",
     adapter: { projection: "owner", conflict: "keep-both", location: { surface: TODO_PLUGIN_ID, project: true, record: 2 } },
-    title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
+    title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking,
+    subjects: [{ kind: "todo_item", table: "todo_items", id: "id", revision: "revision", state: "status" }] }],
 };

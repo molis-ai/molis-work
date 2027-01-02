@@ -480,7 +480,8 @@ export const jellySync: PluginSyncDeclaration = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   collections: [{ id: "entries",
     adapter: { projection: "owner", conflict: "keep-both", location: { surface: JELLY_PLUGIN_ID, project: false } },
-    title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking }],
+    title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking,
+    subjects: [...["jelly_items", "jelly_series"].map(table => ({ kind: "jelly_item", table, id: "id", revision: "revision" })), { kind: "jelly_note", table: "jelly_notes", id: "id", revision: "revision" }] }],
 };
 
 function noteSnapshot({ title, body, day }: JellyNote) {

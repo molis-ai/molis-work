@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS due_changes (
   what TEXT NOT NULL CHECK (what IN ('made', 'changed', 'gone')),
   state TEXT,
   revision TEXT,
+  synced INTEGER NOT NULL DEFAULT 0,
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS due_changes_subject ON due_changes (partition_id, subject_plugin, subject_kind, subject_id, seq);
@@ -158,15 +159,15 @@ export const isSubject = (subject: Subject): boolean => (["plugin_uuid", "kind",
 /** An owner may point at any text of its answer as the version. One that is no plain token is kept as its digest: equal where the version is, and nothing else. */
 const versionToken = (revision: string): string => /^[A-Za-z0-9_.:+/=-]{1,200}$/u.test(revision) ? revision : `sha256:${createHash("sha256").update(revision).digest("hex")}`;
 const ONE_OBJECT = "partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?";
-/** Whether a watch is of a change, both rows at hand. */
-const OF_CHANGE = `(w.subject_plugin IS NULL OR w.subject_plugin = c.subject_plugin AND w.subject_kind = c.subject_kind AND (w.subject_id IS NULL OR w.subject_id = c.subject_id))
+/** Whether a watch is of a change, both rows at hand. What another device did is the platform's own to hear of (S-partition-wake-scope). */
+const OF_CHANGE = `(c.synced = 0 OR substr(w.plugin_id, 1, 7) = 'system.') AND (w.subject_plugin IS NULL OR w.subject_plugin = c.subject_plugin AND w.subject_kind = c.subject_kind AND (w.subject_id IS NULL OR w.subject_id = c.subject_id))
   AND NOT EXISTS (SELECT 1 FROM due_waits_not_of AS n JOIN due_change_works AS p ON p.seq = c.seq AND p.plugin_uuid = w.plugin_id AND p.work = n.work AND p.led = 0
     WHERE n.install_id = w.install_id AND n.partition_id = w.partition_id AND n.entry_key = w.entry_key)`;
 /** The changes a watch has not heard of yet. */
 function unheard(watch: WatchRow): { readonly where: string; readonly values: readonly (string | number)[] } {
   const named = ([["subject_plugin", watch.subject_plugin], ["subject_kind", watch.subject_kind], ["subject_id", watch.subject_id]] as const).filter(([, value]) => value !== null);
   const own = watch.not_of === null ? [] : ["NOT EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.work = ? AND own.led = 0)"];
-  return { where: ["c.partition_id = ?", ...named.map(([column]) => `c.${column} = ?`), "c.seq > ?", ...own].join(" AND "), values: [watch.partition_id, ...named.map(([, value]) => value!), watch.heard, ...watch.not_of === null ? [] : [watch.plugin_id, watch.not_of]] };
+  return { where: ["c.partition_id = ?", ...isPlatformPart(watch.plugin_id) ? [] : ["c.synced = 0"], ...named.map(([column]) => `c.${column} = ?`), "c.seq > ?", ...own].join(" AND "), values: [watch.partition_id, ...named.map(([, value]) => value!), watch.heard, ...watch.not_of === null ? [] : [watch.plugin_id, watch.not_of]] };
 }
 /** Each object once, as it last changed. One made since is new, whatever was done to it after. */
 function eachOnce(rows: readonly ChangeRow[]): ObjectChange[] {
@@ -373,8 +374,8 @@ export class DueRegistry {
   changed(partitionId: string, subject: Subject, by: readonly PieceOfWork[] = [], became: Omit<ReportedChange, "subject"> = {}): boolean {
     return this.report(partitionId, [{ subject, ...became }], by);
   }
-  /** As `changed`, for all that one write did. */
-  report(partitionId: string, changes: readonly ReportedChange[], by: readonly PieceOfWork[] = []): boolean {
+  /** As `changed`, for all that one write did. `synced`: another device did it, and it came in: a plugin's watch does not hear of it. */
+  report(partitionId: string, changes: readonly ReportedChange[], by: readonly PieceOfWork[] = [], { synced = false }: { readonly synced?: boolean } = {}): boolean {
     if (!partitionId || !changes.every(({ subject }) => isSubject(subject))) throw new ActionError("actions.input_invalid", "A change names its object", { text_key: "common.error.invalid" });
     return this.write(() => {
       const at = this.now().toISOString(), waiting = new Map<number, WatchRow>();
@@ -387,8 +388,8 @@ export class DueRegistry {
           if (last.state === null && state !== null) this.db.prepare("UPDATE due_changes SET state = ? WHERE seq = ?").run(state, last.seq);
           continue;
         }
-        const { lastInsertRowid: seq } = this.db.prepare("INSERT INTO due_changes (partition_id, subject_plugin, subject_kind, subject_id, what, state, revision, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(...key, gone ? "gone" : made || last?.what === "gone" ? "made" : "changed", state, revision, at);
+        const { lastInsertRowid: seq } = this.db.prepare("INSERT INTO due_changes (partition_id, subject_plugin, subject_kind, subject_id, what, state, revision, synced, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(...key, gone ? "gone" : made || last?.what === "gone" ? "made" : "changed", state, revision, synced ? 1 : 0, at);
         // Of each plugin's pieces the first that is worked for is whose change it is. A part of the platform has it done by all of its own that are worked for: a
         // conversation that handed something out, and the one that does it (`DueSubscription.not_of`).
         const makers = new Map<string, string>();

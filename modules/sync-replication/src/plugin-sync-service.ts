@@ -279,6 +279,10 @@ export function assertPluginSyncDeclarations(manifest: PluginManifest, tables: R
     if (collection.aggregates) validateSyncAggregates(collection.aggregates.map(row => ({ ...row, validate() {} })), tables);
     if (collection.sections) validateSyncSections(manifest, collection.sections, tables);
     if (collection.aggregates && (collection.tracking || collection.sections)) declarationDenied();
+    for (const { table, id, record, state, revision, parts = [] } of collection.subjects ?? []) {
+      assertTableColumns(tables, table, [id, ...Array.isArray(record) ? record as readonly string[] : [], ...[state, revision].filter(column => column !== undefined)], declarationDenied);
+      for (const part of parts) assertTableColumns(tables, part.table, [part.of], declarationDenied);
+    }
   }
 }
 

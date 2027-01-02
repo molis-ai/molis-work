@@ -348,7 +348,8 @@ export const scheduleManifest: PluginManifest = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: "conversation_tasks",
       adapter: { projection: "owner", conflict: "keep-both", location: { surface: SCHEDULE_PLUGIN_ID, project: true, record: 2 } },
-      tracking: scheduleTracking, title: "定时", schema_version: 1, requires: [] }] },
+      tracking: scheduleTracking, title: "定时", schema_version: 1, requires: [],
+      subjects: [{ kind: "schedule_task", table: "schedule_tasks", id: "task_id", revision: "updated_at" }] }] },
   databases: { partition: SCHEDULE_DATABASE },
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   notifications: { channels: [

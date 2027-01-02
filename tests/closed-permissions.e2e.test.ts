@@ -75,7 +75,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   assert.deepEqual((await git()).closed_permissions?.map(row => row.permission).sort(), ["connections:use", "sources:pull_connector", "vcs:run"]);
   assert.match(await browser.evaluate<string>(`document.querySelector('${ROW}').innerText`), /3 项权限已关闭/u);
 
-  // Its page cannot be used: the shell says why over it, and one press there turns both on and brings the page back in its place.
+  // Its page cannot be used: the shell says why over it, and one press there turns them all on and brings the page back in its place.
   await go("/?openPlugin=" + GIT);
   await seen();
   await observe();

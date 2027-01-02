@@ -61,7 +61,12 @@ test("120-4 what a service told of is no change of the project's: however much o
   const messages = Array.from({ length: 30 }, (_, at) => `account:D1/${at}`);
   told(slack, "slack_message", messages);
   assert.equal(changedSince(home, project_id, since), null);
-  told("todo", "todo_item", ["hall"]); told(slack, "slack_message", messages.map(id => `${id}.again`));
+  told("todo", "todo_item", ["hall"]);
+  const begun = changedSince(home, project_id, since)!.first_at;
+  await new Promise(resolve => setTimeout(resolve, 5));
+  told(slack, "slack_message", messages.map(id => `${id}.again`)); told("todo", "todo_item", ["hall"]);
+  // What is still being written is looked at in the end: it counts from when it began, whatever came from outside in between.
   const found = changedSince(home, project_id, since)!, [hall] = found.changed;
-  assert.deepEqual([found.changed.map(({ subject }) => subject.id), found.first_at, found.last_at], [["hall"], hall!.at, hall!.at]);
+  assert.deepEqual([found.changed.map(({ subject }) => subject.id), found.first_at, found.last_at], [["hall"], begun, hall!.at]);
+  assert.ok(begun < hall!.at);
 });

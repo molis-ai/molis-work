@@ -290,8 +290,8 @@ export function platformDueEntries(home: string, ownerId: string) {
     report: (partitionId: string, { subject, ...what }: ReportedChange): void => { runningPartitionPlatformServices(home)?.objectsChanged(partitionId, subject.plugin_uuid, [{ kind: subject.kind, id: subject.id }], [], what); },
     /** What was told last of one object there, whoever did that (`DueRegistry.lastOf`); `work`: a piece of this owner's own. */
     last: (partitionId: string, subject: ObjectChange["subject"], work: string) => read(due => due.lastOf(partitionId, subject, { plugin_uuid: ownerId, work })),
-    /** What changed there since, without what this owner did itself (`DueRegistry.changesSince`). */
-    since: (partitionId: string, at: string) => read(due => due.changesSince(partitionId, at, ownerId)),
+    /** What changed there since, without what this owner did itself, and of what `counts` only (`DueRegistry.changesSince`). */
+    since: (partitionId: string, at: string, counts?: (subject: ObjectChange["subject"]) => boolean) => read(due => due.changesSince(partitionId, at, ownerId, counts)),
     /** What changed there since by this owner alone (`DueRegistry.ownSince`). */
     ownSince: (partitionId: string, at: string) => read(due => due.ownSince(partitionId, at, ownerId)),
     cancel(partitionId: string, entryKey: string): void {

@@ -437,11 +437,11 @@ export class DueRegistry {
   }
   /**
    * What changed in a project after `at`, for a part of the platform that looks by itself and keeps nothing waiting; null where nothing did. Left out is what
-   * pieces of `but` did or had done: one that looks at what changed is not to be set off by its own.
+   * pieces of `but` did or had done: one that looks at what changed is not to be set off by its own; and whatever `counts` says no to.
    */
-  changesSince(partitionId: string, at: string, but: string): ChangesSince | null {
-    const rows = this.db.prepare(`SELECT * FROM due_changes AS c WHERE partition_id = ? AND at > ?
-      AND NOT EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.led = 0) ORDER BY seq`).all(partitionId, iso(at), but) as unknown as ChangeRow[];
+  changesSince(partitionId: string, at: string, but: string, counts: (subject: Subject) => boolean = () => true): ChangesSince | null {
+    const rows = (this.db.prepare(`SELECT * FROM due_changes AS c WHERE partition_id = ? AND at > ?
+      AND NOT EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.led = 0) ORDER BY seq`).all(partitionId, iso(at), but) as unknown as ChangeRow[]).filter(({ subject_plugin: plugin_uuid, subject_kind: kind, subject_id: id }) => counts({ plugin_uuid, kind, id }));
     return rows.length ? { changes: eachOnce(rows), first_at: rows[0]!.at, last_at: rows.at(-1)!.at } : null;
   }
   /** What changed in a project after `at` by nobody but `of`: for a part of the platform that hears of the change from elsewhere, where it does not say whose it is. */

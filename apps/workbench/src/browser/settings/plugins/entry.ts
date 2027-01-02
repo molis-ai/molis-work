@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { INSTALL_REVIEW_STYLES } from "../../../styles/install-details.js";
+import { dataOut } from "../../data-out.js";
 import type {
   PluginPendingDefaultSource,
   PluginUninstallResult,
@@ -10,7 +11,7 @@ import { closedPermissions, unagreedPermissions } from "../../closed-permissions
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { bindInstall } from "./install.js";
-import { changeIt, usedBy, versionBefore } from "./version.js";
+import { changeIt, putBack, usedBy, versionBefore } from "./version.js";
 import { pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
 interface Outcome {
   name: string;
@@ -279,7 +280,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   const { projectApi, $, el, button, error, fail, homeApi, permissions, jobs, artifactReads } = ctx.page;
   const readText = globalThis.t.text;
   const plugin = installed.manifest_available ? installed : {
-    ...installed, name: readText("workbench.settings-plugins.name-unavailable", { id: installed.plugin_id }),
+    ...installed, name: installed.puts_back?.name ?? readText("workbench.settings-plugins.name-unavailable", { id: installed.plugin_id }),
   };
   const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
   const compact = isServiceOnly(plugin), status = el("span", compact ? "settings-muted" : ""), state = serviceStatusOf(plugin);
@@ -344,6 +345,7 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
       ),
     );
   }
+  if (plugin.puts_back && plugin.uninstall_target && !pending && act !== homeApi) body.append(putBack(ctx.page, plugin, host.changed));
   if (plugin.manifest_available) body.append(permissions(plugin.permissions, plugin.closed_permissions, "workbench.closed-permissions.off"), artifactReads(plugin.artifact_reads), jobs(plugin.jobs));
   else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
   body.append(buildConsentsGroup(ctx, plugin, plugin.consents));
@@ -360,10 +362,18 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, installed: Plugin, act?: t
   }
   if (plugin.uninstall_target && act !== homeApi) {
     if (!pending) {
-      const before = versionBefore(ctx.page, plugin, host), change = changeIt(ctx.page, plugin);
+      // Of a package that cannot be read nobody can say what came along from the one before.
+      const before = plugin.manifest_available ? versionBefore(ctx.page, plugin, host) : null, change = changeIt(ctx.page, plugin);
       if (change) { const own = el("div", "plugin-trust-actions"); own.append(change); body.prepend(own); }
       if (before) body.append(before);
       body.append(usedBy(ctx.page, plugin));
+      // One that may keep nothing has nothing to take out; of one that cannot be read nobody knows.
+      if (!plugin.manifest_available || plugin.permissions.some(({ permission }) => permission === "storage:private")) {
+        const out = dataOut({ route: host.route, plugin_id: plugin.plugin_id });
+        // What is under way there stays in sight; what came of it is there for them to close.
+        if (out.querySelector(".data-out__busy, .data-out__ask")) box.open = true;
+        body.append(out);
+      }
     }
     body.append(buildPluginControls(ctx, plugin));
   }
@@ -471,7 +481,7 @@ export function mount(root: HTMLElement) {
         const data = await (home ? homeApi("list") : api<PluginList>("/overview"));
         if (revision !== ctx.loading[name]) return;
         plugins = data.plugins;
-        if (!home) ctx.showRestorable(data.restorable);
+        if (!home) ctx.showRestorable(data.restorable, data.kept);
         let installedRow: HTMLElement | undefined;
         drawPluginList(ctx, target, readText(home ? "workbench.settings-plugins.no-plugins-personal-space" : "workbench.settings-plugins.no-plugins-installed-project"), plugins, (plugin) => {
           const row = buildInstalledPluginRow(ctx, plugin, home ? homeApi : undefined);

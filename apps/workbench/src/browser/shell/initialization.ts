@@ -37,7 +37,7 @@ import { bindNavigation, bindPluginNotifications, sideFrameFrom } from "./pane-m
 import { createPlacement } from "./placement.js";
 import { createDeferredClients } from "./plugin-clients.js";
 import { workRecordsFactory } from "./plugin-event-recovery.js";
-import { bindPluginGoBack, bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
+import { bindPluginDataOut, bindPluginGoBack, bindPluginRestart, createMembership, createOpenObject } from "./plugin-membership.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
 import { changedElsewhere, subscribeShellEvents } from "../shell-event-stream.js";
 import { installVoicePort } from "../voice-port.js";
@@ -147,6 +147,8 @@ function mountWorkLineAndSearch(
       openObject,
       openWork: (id) => ai()?.openWork(id),
       toast: showToast,
+      // The personal space is looked over for the projects joined to it as well.
+      ...(project.project_id === PERSONAL_SPACE_PROJECT_ID ? { heardElsewhere: (run: () => void) => void subscribeShellEvents({ frame(frame) { if (changedElsewhere(frame, project.project_id)) run(); } }) } : {}),
     }),
     openObject,
     openEvent: (event, quiet) => ai()?.openEvent(event, quiet),
@@ -801,5 +803,6 @@ export function mountShell(ui: ShellUi) {
   bindProjectReferenceDialog(route, pageLifetime);
   bindPluginRestart(route, pluginMembership);
   bindPluginGoBack(route, pluginMembership);
+  bindPluginDataOut(route);
   bindPluginRepair(route);
 }

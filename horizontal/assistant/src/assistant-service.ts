@@ -645,6 +645,7 @@ function wireAssistantCollaborators(
   gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changes: async (project, since) => await ports.proactive?.changes(project, since) ?? null, byHand: async (project, since) => await ports.proactive?.byHand(project, since) ?? [],
+    ownChanges: (projectId, since) => ports.proactive?.ownChanges(projectId, since) ?? [], keptFromAi: (work, subject) => ports.keptFromAi?.(workPartition(work), subject) ?? false,
     settleUse: () => usage.today(),
     reads: work => onlyReads(work), judge: work => ports.judge?.(work), stop: async work => { await stop(work); },
     erase: async work => { if (work.session_id) await (await ports.host()).adapter(RUNTIME).sessionLifecycle!.erase(sessionRef(work)); },

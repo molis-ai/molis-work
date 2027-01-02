@@ -125,16 +125,16 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     projects.at(-1).resolve({ plugins: [], restorable: [candidate, second, { ...candidate, name: "Broken", damaged: true }] });
     homes.at(-1).resolve({ plugins: [] });
     await Promise.resolve();
-    const restoreAction = section.querySelector("button");
-    state.restoreOffers = [!section.hidden, section.querySelectorAll("li").length, section.querySelectorAll("button").length,
+    const restoreAction = section.querySelector("[data-restore-plugin]");
+    state.restoreOffers = [!section.hidden, section.querySelectorAll("li").length, section.querySelectorAll("[data-restore-plugin]").length,
       section.textContent.includes(globalThis.t.text("workbench.installed.error.reinstall-app"))];
     restoreAction.click(); restoreAction.click();
     state.restoreBusy = [requests.length, restoreAction.disabled, requests[0].target.installation_generation, requests[0].package_digest === candidate.package_digest];
-    section.querySelectorAll("button")[1].click();
+    section.querySelectorAll("[data-restore-plugin]")[1].click();
     restores[1].resolve({ plugin_id: second.plugin_id }); await Promise.resolve();
     projects.at(-1).resolve({ plugins: [{ ...row, plugin_id: second.plugin_id }], restorable: [candidate] });
     homes.at(-1).resolve({ plugins: [] }); await Promise.resolve();
-    state.concurrentRestore = [section.querySelector("button") === restoreAction, restoreAction.disabled, requests.length];
+    state.concurrentRestore = [section.querySelector("[data-restore-plugin]") === restoreAction, restoreAction.disabled, requests.length];
     restores[0].reject(new Error("Cannot start")); await Promise.resolve();
     state.restoreFailed = [restoreAction.disabled, error(section), restoreAction.textContent === globalThis.t.text("common.control.retry")];
     restoreAction.click();
@@ -156,5 +156,90 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
     removed: [1, false, false, false],
     restoreOffers: [true, 3, 2, true], restoreBusy: [1, true, "removed", true],
     concurrentRestore: [true, true, 2], restoreFailed: [false, "Cannot start", true], reconciled: [3, 1], restored: [true, true],
+  });
+});
+
+test("114-4 taking data out goes on where the settings redraw its row, calls nobody back from elsewhere on the page, and is told for what it came to", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user");
+  if (!browser) return;
+  const url = browser.origin + "/projects/" + browser.projectId + "/settings/plugins";
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-trust-settings]')?.dataset.pluginTrustBound === '1'");
+  const observed = await browser.evaluate(`(async () => {
+    let root = document.querySelector("[data-plugin-trust-settings]");
+    const previous = globalThis.molisWorkRequest, lists = [], places = [], exports = [], state = {};
+    const defer = (queue, more = {}) => { const call = { ...Promise.withResolvers(), ...more }; queue.push(call); return call.promise; };
+    globalThis.molisWorkRequest = Object.assign((path, options) => {
+      if (path.endsWith("/bundled/list")) return Promise.resolve({ plugins: [], refused: [] });
+      if (path.endsWith("/overview")) return defer(lists);
+      if (path === "/api/settings/plugin-permissions/list") return Promise.resolve({ plugins: [] });
+      if (path.endsWith("/data/places")) return defer(places);
+      return previous(path, options);
+    }, previous, { stream: (path, options) => {
+      const going = defer(exports, options);
+      options.signal.addEventListener("abort", () => exports.at(-1).reject(options.signal.reason));
+      return going;
+    } });
+    const settled = () => new Promise(resolve => setTimeout(resolve, 0));
+    // The settings as they are drawn again, with the plugin whose data they kept in them.
+    const redraw = async () => {
+      const next = root.cloneNode(true);
+      delete next.dataset.pluginTrustBound;
+      for (const name of ["list", "home", "kept-list"]) next.querySelector("[data-plugin-trust-" + name + "]").replaceChildren();
+      root.replaceWith(next); root = next;
+      globalThis.molisWorkBindPluginTrustSettings(root);
+      lists.at(-1).resolve({ plugins: [], kept: [{ plugin_id: "money", name: "Money" }] });
+      await settled();
+    };
+    const box = () => root.querySelector("[data-data-out]"), word = (key, args) => globalThis.t.text("workbench.plugin-data." + key, args), press = key => [...box().querySelectorAll("button")].find(button => button.textContent === word(key));
+    const place = (project_id, more) => ({ project_id, name: project_id, rows: 3, files: 0, bytes: 10, ...more });
+    await redraw();
+    press("export").click();
+    places[0].resolve({ plugin_id: "money", places: [place("Trip"), place("Linked", { rows: 0, refused: true }), place("Old", { recycled: true })] });
+    await settled();
+    state.asked = [...box().querySelectorAll("input")].map(({ checked, disabled }) => [checked, disabled]);
+    state.why = box().textContent.includes(word("place-refused"));
+    box().querySelectorAll("input")[2].click();
+    await redraw();
+    state.stillPicked = [...box().querySelectorAll("input")].map(({ checked }) => checked);
+    box().querySelectorAll("input")[2].click();
+    press("start").click();
+    state.spaces = exports[0].body.spaces;
+    exports[0].onProgress({ type: "progress", stage: "rows", progress: 0.4 });
+    const words = box().textContent;
+    await redraw();
+    state.goesOn = [box().textContent === words, Boolean(press("cancel")), exports.length];
+    exports[0].onProgress({ type: "progress", stage: "shelf", progress: 1 });
+    state.putAway = Boolean(press("cancel"));
+    const elsewhere = document.createElement("input");
+    document.body.append(elsewhere); elsewhere.focus();
+    exports[0].resolve({ filename: "Money.zip", size_bytes: 2048, places: 1, rows: 3, files: 0, unread: [{ place: "Trip", kind: "values", read: 0 }], left_out: 0, shelf_item_id: "item" });
+    await settled();
+    state.done = [Boolean(box().querySelector("a[href*=item]")), box().textContent.includes(word("unread-values", { place: "Trip" })), document.activeElement === elsewhere];
+    elsewhere.remove();
+    await redraw();
+    press("again").click();
+    places[1].resolve({ plugin_id: "money", places: [place("Trip")] });
+    await settled();
+    press("cancel").click();
+    await settled();
+    state.cancelled = [exports[1].signal.aborted, box().textContent.includes(word("cancelled")), document.activeElement === press("export")];
+    press("export").click();
+    places[2].resolve({ plugin_id: "money", places: [] });
+    await settled();
+    state.none = box().textContent.includes(word("none"));
+    press("export").click();
+    places[3].reject(new Error("No answer"));
+    await settled();
+    const retry = box().querySelectorAll("[data-molis-failure-step=retry]");
+    state.failed = [retry.length, box().querySelectorAll("button").length];
+    retry[0].click();
+    state.readAgain = places.length;
+    globalThis.molisWorkRequest = previous;
+    return state;
+  })()`);
+  assert.deepEqual(observed, {
+    asked: [[true, false], [false, true], [false, false]], why: true, stillPicked: [true, false, true], spaces: ["Trip"], goesOn: [true, true, 1], putAway: false,
+    done: [true, true, true], cancelled: [true, true, true], none: true, failed: [1, 2], readAgain: 5,
   });
 });

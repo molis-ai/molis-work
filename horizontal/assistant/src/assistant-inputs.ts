@@ -68,8 +68,8 @@ export interface LookEvent { source: "look"; readonly looked_before: string | nu
   readonly elsewhere?: readonly { readonly space: string; readonly kind: string; readonly title: string; readonly at: string }[];
   /** `came_of`: how the conversation stands that the person started from it; only one that is not finished has an `id` to remind them by. */
   readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "later" | "withdrawn" | "lapsed" | "none"; readonly id?: string; readonly came_of?: CameOf; readonly since?: string }[] }
-/** What became of a suggestion the person started: read from its conversation each time, never kept beside it. */
-export type CameOf = "finished" | "under_way" | "waiting" | "open" | "gone";
+/** What became of a suggestion the person started: read from its conversation each time, never kept beside it. `put_away`: archived by the person before it was finished. */
+export type CameOf = "finished" | "under_way" | "waiting" | "open" | "put_away" | "gone";
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
 export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */

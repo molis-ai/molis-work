@@ -444,6 +444,11 @@ export class DueRegistry {
       AND NOT EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.led = 0) ORDER BY seq`).all(partitionId, iso(at), but) as unknown as ChangeRow[];
     return rows.length ? { changes: eachOnce(rows), first_at: rows[0]!.at, last_at: rows.at(-1)!.at } : null;
   }
+  /** What changed in a project after `at` by nobody but `of`: for a part of the platform that hears of the change from elsewhere, where it does not say whose it is. */
+  ownSince(partitionId: string, at: string, of: string): Subject[] {
+    return this.db.prepare(`SELECT subject_plugin AS plugin_uuid, subject_kind AS kind, subject_id AS id FROM due_changes AS c WHERE partition_id = ? AND at > ? GROUP BY subject_plugin, subject_kind, subject_id
+      HAVING MIN(EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.led = 0)) = 1`).all(partitionId, iso(at), of) as unknown as Subject[];
+  }
   private watchOf({ install_id, partition_id, entry_key }: Pick<DueEntryRecord, "install_id" | "partition_id" | "entry_key">) {
     return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way,
       (SELECT n.work FROM due_waits_not_of AS n WHERE n.install_id = w.install_id AND n.partition_id = w.partition_id AND n.entry_key = w.entry_key) AS not_of

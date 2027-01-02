@@ -37,5 +37,5 @@ pnpm --filter @molis-ai/molis-work-service-code-intelligence build
   - Nothing is downloaded unless the person set `downloads` to `"allow"` and named a registry; a download never runs package scripts and never writes into the project.
   - A server never receives the platform's own `MOLIS_WORK_*` environment.
   - A check that could not run says "not checked" with its reason, never "no errors".
-- Run after a change: `node scripts/run-tests.mjs tests/code-intelligence.test.ts tests/code-intelligence-download.test.ts tests/code-intelligence-readiness.test.ts tests/code-intelligence-write-check.test.ts tests/security-invariants-code-intelligence.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/code-intelligence.test.ts tests/code-intelligence-download.test.ts tests/code-intelligence-readiness.test.ts tests/code-intelligence-write-check.test.ts tests/landed-look.test.ts tests/security-invariants-code-intelligence.test.ts`
 - Related handbooks: [docs/platform/PROLOGUE-AI.md](../../docs/platform/PROLOGUE-AI.md) section 13; for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

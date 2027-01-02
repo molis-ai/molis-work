@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "proactive-help.directory.name": "主动帮手的技能",
-    "proactive-help.directory.summary": "打开项目后自动巡检进行中的工作，只提示真正值得关注的事项：临近日程的缺漏、过久的等待、前后不一致的信息，以及可交由工具自动处理的重复步骤。每条提示都附带来源依据。",
+    "proactive-help.directory.summary": "打开项目时和项目有变化后，自动巡检进行中的工作，只提示真正值得关注的事项：临近日程的缺漏、过久的等待、前后不一致的信息，以及可交由工具自动处理的重复步骤。每条提示都附带来源依据。",
     "proactive-help.skill.prepare-ahead.name": "提前准备",
     "proactive-help.skill.prepare-ahead.description": "对照临近的会议、行程、截止日期或交接事项，指出还缺少且来得及补齐的关键准备。",
     "proactive-help.skill.prepare-ahead.when-to-use": "近几天有重要日程或截止时间，而所需的材料、人员或决定还未就绪时。",

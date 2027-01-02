@@ -159,7 +159,7 @@ class Unready extends Error {
 }
 
 /** Starts a round for the composer's words, with these materials and pictures and the page's other choices as they stand; false when it was called off. */
-async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined): Promise<boolean> {
+async function newRound(page: Page, id: string, task: string, materials: RoundSelection["materials"], images: RoundSelection["images"], commandPrompt: true | undefined, mends = false): Promise<boolean> {
   const { refs, s } = page;
   if (!s.stateLoaded) {
     await refreshState(page);
@@ -167,7 +167,7 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
     if (reason) throw new Unready(reason);
   }
   const selection: RoundSelection = { ...currentSelection(page, id), materials, ...(images?.length ? { images } : {}) };
-  const intent = s.intent, model = refs.composerModels.value();
+  const intent = mends && s.writes ? "execute" : s.intent, model = refs.composerModels.value();
   rememberConfiguration(page);
   // The start reads the session's saved choices, so they are saved first.
   await refs.draft.flush();
@@ -287,10 +287,11 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
 
 /**
  * Words written elsewhere on the page (a remark under a changed line) go where the box's would: into the round under way, else as a
- * new round with the choices the box shows. What the box holds is not touched. A send whose answer was lost goes again under the same
+ * new round with the choices the box shows; `mends`: they ask for something to be put right, which a round that only looks could not do, so it may change
+ * files wherever the folder allows it, whatever the box is set to. What the box holds is not touched. A send whose answer was lost goes again under the same
  * identity when the same words are sent once more; `landed` is told when a read shows they had arrived.
  */
-export async function sendBeside(page: Page, id: string, text: string, landed: () => void): Promise<void> {
+export async function sendBeside(page: Page, id: string, text: string, landed: () => void, mends = false): Promise<void> {
   const { readText, refs, s } = page, reason = missing(page);
   if (s.current !== id || sessionSending(page, id)) throw new Error(readText("coding.composer.busy"));
   if (reason) throw new Unready(reason);
@@ -302,7 +303,7 @@ export async function sendBeside(page: Page, id: string, text: string, landed: (
       await refs.inputReceipts.steer(id, run.ref.run_id, text, "next-boundary", [], landed);
     } else {
       s.follow.resume();
-      if (!await refs.inputReceipts.open(id, text, landed, () => newRound(page, id, text, structuredClone(s.materialSelections.get(id) ?? []), undefined, undefined))) throw new Error(readText("coding.composer.cancelled"));
+      if (!await refs.inputReceipts.open(id, text, landed, () => newRound(page, id, text, structuredClone(s.materialSelections.get(id) ?? []), undefined, undefined, mends))) throw new Error(readText("coding.composer.cancelled"));
     }
     if (s.current === id) s.freshSentText?.add(text);
     void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, { error }));

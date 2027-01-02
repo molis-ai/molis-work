@@ -216,6 +216,7 @@
     "git.cap.pulls-check.title": "Read check result",
     "git.cap.pulls-check.description": "Read the result and failure details of a pull request check.",
     "git.permission.connections-use.reason": "Read this repository’s pull requests with your chosen GitHub account",
+    "git.permission.sources-pull-connector.reason": "When you enable PR comment automation, have the platform watch this repository’s pull requests for activity with your chosen GitHub account",
     "git.permission.actions-invoke.reason": "Call the GitHub plugin to read pull requests, checks, and comments",
     "git.error.pulls.not-github": "This folder’s remote isn’t hosted on GitHub, so pull requests can’t be loaded.",
     "git.error.pulls.moved": "This pull request was just updated and its file list changed. Refresh to view the latest.",

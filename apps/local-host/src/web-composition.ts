@@ -37,6 +37,7 @@ import { createLocalWebAssets } from "./web-assets.js";
 import { LOCAL_PAGE_CSP } from "./web-http.js";
 import type { WebLocale } from "./web-locale.js";
 import { createLocalOnboardingHttp, createLocalProjectPagesHttp } from "./web-project-pages.js";
+import { hearForPlugins } from "./plugin-service-watches.js";
 import { createLocalProjectSettingsHttp, projectDeletionLabels, type LocalWebCatalogRunner } from "./web-project-settings.js";
 import { installationDiagnostics, type MolisWorkWebViewCache, type ResolvedWebBoardOptions, type WebServerOptions } from "./web-routing.js";
 import { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
@@ -249,6 +250,12 @@ export function createWebStorageResources(options: {
 }
 
 // --- Background assistant & leftover deletion sweeps ---
+
+/** What plugins wait for in outside services (S-97): none is asked while no plugin waits. */
+export function attachServiceWatches(home: string, permissions: Parameters<typeof hearForPlugins>[1], lastLocale: () => WebLocale, periodic: PeriodicTasks): void {
+  periodic.every({ id: "plugins.service-watches", title: { key: "workbench.periodic-tasks.plugins-service-watches" }, owner: "plugins", intervalMs: 120_000,
+    run: async signal => { await outsideCaller(() => runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), () => hearForPlugins(home, permissions, signal))))); } });
+}
 
 /** Assistant background activity belongs to the serving Host, never to an open page or the request that started it. */
 export function attachWebAssistant(closed: AbortSignal, home: string, assistant: () => AssistantService,

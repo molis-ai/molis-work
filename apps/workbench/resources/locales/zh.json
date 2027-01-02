@@ -10249,6 +10249,7 @@
     "workbench.periodic-tasks.computer-records": "清理过期的桌面截图",
     "workbench.periodic-tasks.connector-device-authorization": "完成设备登录授权",
     "workbench.periodic-tasks.onboarding-staging-cleanup": "清理超过 30 天未继续的初始设置草稿",
+    "workbench.periodic-tasks.plugins-service-watches": "查看插件在等的外部服务有没有变化",
     "workbench.periodic-tasks.project-deletions": "继续完成上次未完成的项目删除",
     "workbench.periodic-tasks.project-schedules": "自动休眠闲置项目",
     "workbench.periodic-tasks.project-lines": "保存已打开项目的事项，供项目列表显示",

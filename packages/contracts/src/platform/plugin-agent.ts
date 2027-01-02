@@ -216,7 +216,7 @@ export interface AgentConversationDeclaration {
 
 /** How the second look is made. `{}` is enough: the platform has its own way of looking, and the plugin writes nothing else for it. */
 export interface AgentSecondLookDeclaration {
-  /** One of `roles`, whose prompts and Skills the look works with, and whose tools it is held to. Of those it has none that changes a file, asks the person or hands work out. */
+  /** One of `roles`, whose prompts the look works with and whose tools it is held to. Of those it has none that edits a file, asks the person or hands work out. */
   role_id?: string;
 }
 

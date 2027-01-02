@@ -1,5 +1,5 @@
 import {
-  CONVERSATION_FULL_AT, HELPER_ROLE_ID, SUBMIT_RESULT_TOOL, hostToolWithin, isAgentHostTool,
+  CONVERSATION_FULL_AT, HELPER_ROLE_ID, SECOND_LOOK_ROLE_ID, SUBMIT_RESULT_TOOL, hostToolWithin, isAgentHostTool,
   type AgentConversationDeclaration, type AgentManifest, type AgentSecondLookDeclaration, type AgentTakesWork, type AgentRoleDeclaration, type AgentRoleExecution, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { errorMessage, TAKEN_WORK_ACTION_PREFIX, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -163,6 +163,10 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
   for (const role of agent.roles ?? []) {
     if (!validToken(role.role_id)) {
       problems.push("An Agent role's role_id must be lower-case letters, digits, dots and dashes");
+      continue;
+    }
+    if (role.role_id === SECOND_LOOK_ROLE_ID) {
+      problems.push(`An Agent role's role_id cannot be ${SECOND_LOOK_ROLE_ID}: the platform's own second look has that name`);
       continue;
     }
     if (ids.has(role.role_id)) {

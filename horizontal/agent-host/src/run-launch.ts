@@ -425,10 +425,9 @@ export async function launchAgentRun(
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("Imported skill selection requires a character with imported skills", { key: "workbench.agent-host.error.import-required" });
     const prompts = composeRoundPrompts(ctx.prompts, request, role, character, authority, prep, caps);
     const images = await attachedImages(request, authority);
-    // What a role was handed is looked over as part of the work of the conversation that handed it out, and a round of one call is no conversation's.
-    const looks = !part && !authority.one_call && hostTools.some(changesFiles) ? lookRole(authority.manifest, { host_tools: hostTools, execution }) : undefined;
-    const secondLook = looks && secondLooker(ctx.host, runtimeId, session.owner, session.session, given, looks, { ...(request.directory ? { directory: request.directory } : {}),
-      ...(request.model_selection ? { model_selection: request.model_selection } : {}), ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}) }, askingNobody(setOffByItself(pieces_of_work)));
+    // Each conversation's own work, a part it was handed included: whoever handed it out does not see what it changed. A round of one call is no conversation's.
+    const looks = !authority.one_call && hostTools.some(changesFiles) ? lookRole(authority.manifest, { host_tools: hostTools, execution }) : undefined;
+    const secondLook = looks && secondLooker(ctx.host, runtimeId, session.owner, session.session, given, authority.manifest, looks, askingNobody(setOffByItself(pieces_of_work)));
     const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(source, request, rules.done.done_action);
     // Whoever the round needs is up until it is over, and one that is off lets no round of its part begin (C-09).
     if (ctx.parts) kept = await keptFor(adapter.collaboration?.boards, ctx.parts.keepUp, session_id, { space: request.project_id, plugin_id: request.plugin_id, part });

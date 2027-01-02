@@ -624,6 +624,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
   done_when?: string;
   /** The conversation whose AI asked for the work it is opened for: what the person chose for that one holds here as for a branch of it (`AgentHandoutsPort.answersTo`). */
   asked_in?: string | undefined;
+  /** It is made only for another AI to look over the work of this conversation (`AgentSecondLook`): no conversation of anybody's. */
+  looks_over?: string | undefined;
 };
 
 /**

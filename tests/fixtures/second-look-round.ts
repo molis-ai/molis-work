@@ -44,6 +44,7 @@ function reply(turn: Turn, number: number): Response {
 
 export async function lookedOver(t: TestContext, setup: { /** What the AI that does the work answers, and what the one that looks over it does. */ readonly does: readonly Next[]; readonly looks?: readonly Next[];
   readonly files?: Readonly<Record<string, string>>; readonly tier?: "cautious" | "efficient";
+  /** Asked before a round of the plugin's may start, as the workbench asks whether it may still run Agents here. */ readonly mayStart?: () => void;
   /** What the plugin writes of it; `null`: nothing. Left out: the one line that is enough. */
   readonly declares?: AgentConversationDeclaration["second_look"] | null; readonly roles?: readonly AgentRoleDeclaration[];
   /** A real model answers instead (`scripts/evaluation/second-look.mts`): the service's own answer to what was sent, or nothing where the script still does. */
@@ -71,7 +72,7 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
   host.register(adapter);
   const folder = { workspace_id: "app", canonical_path: project };
   const roles = setup.roles ?? [{ role_id: "builder", name: "Builder", execution: "operate" as const, prompts: [], host_tools: ["read-file", "write", "run-command"] }];
-  const authority = { manifest: { roles: [...roles], conversation: { role_id: "builder", ...(setup.declares === null ? {} : { second_look: setup.declares ?? {} }) } }, prompts: setup.live?.prompts ?? [], ...(setup.live?.reply_language ? { reply_language: setup.live.reply_language } : {}), authorizedDirectories: [project],
+  const authority = { manifest: { roles: [...roles], conversation: { role_id: "builder", ...(setup.declares === null ? {} : { second_look: setup.declares ?? {} }) } }, prompts: setup.live?.prompts ?? [], ...(setup.live?.reply_language ? { reply_language: setup.live.reply_language } : {}), authorizedDirectories: [project], ...(setup.mayStart ? { assertMayStart: setup.mayStart } : {}),
     directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true } };
   const session: AgentSessionRef = await host.createSession("prologue", { ...OWNER, title: "Notes" }, authority);
   const until = async <T>(read: () => T | Promise<T>, what: string, tries = 400): Promise<NonNullable<T>> => {

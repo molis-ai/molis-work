@@ -65,8 +65,8 @@ async function readSessionView(deps: SessionsPortDeps, ref: AgentSessionRef) {
 
 /** What a session is called, where it is a conversation of its own that is still kept. */
 async function talkIn({ runtime }: Pick<SessionsPortDeps, "runtime">, index: SessionIndex): Promise<{ title: string; archived?: true } | undefined> {
-  // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
-  if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return undefined;
+  // A look at a conversation's work is that one's, as a sub-task's is its conversation's business; a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
+  if (index.looks_over || index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return undefined;
   // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
   if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return undefined;
   const state = (await runtime.sessions.open(index.ref))?.state;
@@ -280,11 +280,14 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       const index = await deps.index.read(ref.session_id);
       if (!index) return;
       if (index.continues || index.continued_by) throw agentErrors.session_busy("Conversation spans several sessions", { key: "workbench.handoff.closed" });
-      const its = [index];
+      const its = [index], looks = (await deps.index.ownedBy(index.owner.project_id)).filter(one => one.looks_over !== undefined);
       // Its sub-tasks, and what another AI said of its work as it looked that over.
-      for (const one of its) for (const id of one.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(({ session }) => session.id), ...(attempt.second_look?.session_id ? [attempt.second_look.session_id] : [])])) {
-        const child = its.some(known => known.ref.id === id) ? undefined : await deps.index.read(id);
-        if (child) its.push(child);
+      for (const one of its) {
+        for (const id of one.attempts.flatMap(attempt => (attempt.child_openings ?? []).map(({ session }) => session.id))) {
+          const child = its.some(known => known.ref.id === id) ? undefined : await deps.index.read(id);
+          if (child) its.push(child);
+        }
+        its.push(...looks.filter(look => look.looks_over === one.ref.id));
       }
       // As in `remove`: what another plugin took of it goes on, and stays offline where this one was.
       const state = (await deps.runtime.sessions.open(index.ref))?.state;
@@ -308,7 +311,7 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
       try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
         owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [],
         ...(input.role_id === undefined && input.directory === undefined ? {} : { next: { after: null, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...(input.directory === undefined ? {} : { directory: input.directory }) } }),
-        ...(input.session_item === undefined ? {} : { item_id: input.session_item }), ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(input.asked_in === undefined ? {} : { branch_of: answersTo(deps.index, deps.conversationBoards.conversationOf, input.asked_in).flat() }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
+        ...(input.session_item === undefined ? {} : { item_id: input.session_item }), ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(input.asked_in === undefined ? {} : { branch_of: answersTo(deps.index, deps.conversationBoards.conversationOf, input.asked_in).flat() }), ...(input.looks_over === undefined ? {} : { looks_over: input.looks_over }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
       catch (error) {
         try {
           // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.

@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { isAbsolute, join, relative } from "node:path";
+import { readFile, realpath } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import type { DiffOp } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSupplement, stepsInOrder, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookMissing, AgentLookResult, AgentLookedFile, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
+import { insideOf } from "./command-line.js";
 import { pieceFrom, readPiece, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
 
 /**
@@ -18,8 +20,8 @@ export interface LookPorts {
   /** The record kept with a round, and a change to it. */
   kept(run: AgentRunRef): Promise<AgentSecondLook | undefined>;
   keep(run: AgentRunRef, look: AgentSecondLook): Promise<void>;
-  /** A file's text before these rounds first wrote it: null where it was not there. Undefined: not on record. */
-  textBefore(runs: readonly AgentRunRef[], path: string): string | null | undefined;
+  /** What these rounds wrote, oldest first, by the records of the writes: each file by its whole path, with its text before (null: it was not there). */
+  written(runs: readonly AgentRunRef[]): readonly { readonly path: string; readonly before: string | null }[];
   now(): string;
 }
 
@@ -28,14 +30,15 @@ const AROUND = 3;
 /** A text longer than this is named and not compared: the look reads it itself. */
 const COMPARED_CHARS = 1_000_000;
 
-export interface FileChange { readonly path: string; readonly text: string; /** The lines of the file as it is now that were changed or stand beside one. Undefined: not known, so any is taken. */ readonly lines?: ReadonlySet<number> }
+export interface FileChange { readonly path: string; readonly text: string; /** The lines of the file as it is now that were changed or stand beside one. Undefined: not known, so any is taken. */ readonly lines?: ReadonlySet<number>; /** It is as it was before. */ readonly same?: true }
 
 /** Where a line of the comparison is in the file as it is now; nowhere for one that went. */
 const lineNow = (op: DiffOp) => op.kind === "delete" ? undefined : op.after;
 
-/** What became of a file, as a patch is written, and which of its lines may be pointed at. */
-export function fileChange(path: string, before: string | null | undefined, after: string | undefined): FileChange {
-  if (after === undefined) return { path, text: `--- ${path}\n(it is not there now, or cannot be read as text)` };
+/** What became of a file, as a patch is written, and which of its lines may be pointed at. `null`: it was, or is, not there; undefined: there is no text of it to give. */
+export function fileChange(path: string, before: string | null | undefined, after: string | null | undefined): FileChange {
+  if (before !== undefined && before === after) return { path, text: `--- ${path}\n(as it was before the work)`, same: true };
+  if (after === null || after === undefined) return { path, text: `--- ${path}\n(${after === null ? "it is not there any more" : "it cannot be given as text"})` };
   if (before === undefined || (before?.length ?? 0) + after.length > COMPARED_CHARS) return { path, text: `--- ${path}\n(${before === undefined ? "its text before the change is not on record" : "too long to compare here"}: read the file)` };
   const { ops } = compareTexts(before ?? "", after), near = new Set<number>(), lines = new Set<number>();
   ops.forEach((op, at) => { if (op.kind !== "equal") for (let one = at - AROUND; one <= at + AROUND; one++) near.add(one); });
@@ -54,18 +57,35 @@ export function fileChange(path: string, before: string | null | undefined, afte
   return { path, text: shown.join("\n"), lines };
 }
 
-const inside = (folder: string, path: string) => { const at = isAbsolute(path) ? relative(folder, path) : path; return at !== "" && !at.startsWith("..") && !isAbsolute(at) ? at : undefined; };
-const textOf = (folder: string, path: string) => readFile(join(folder, path)).then(bytes => bytes.includes(0) ? undefined : bytes.toString("utf8"), () => undefined);
-const digestOf = async (folder: string, path: string): Promise<AgentLookedFile> =>
-  readFile(join(folder, path)).then(bytes => ({ path, digest: createHash("sha256").update(bytes).digest("hex") }), () => ({ path }));
+const inFolder = (folder: string, path: string) => isAbsolute(path) ? insideOf(folder, path) : insideOf(folder, join(folder, path));
+/**
+ * A changed file's bytes, for what is sent to a model: read by the Host itself, so held to what the round's own tools may read. A link that leads out of
+ * the folder, or to what is kept from AI, is not followed. `null`: nothing is there.
+ */
+async function bytesOf(folder: string, path: string): Promise<Buffer | null | undefined> {
+  try {
+    const real = await realpath(join(folder, path)), at = insideOf(await realpath(folder), real);
+    return at === undefined || isProtectedWorkspacePath(at) || isProtectedWorkspacePath(path) ? undefined : await readFile(real);
+  } catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined; }
+}
+const textOf = async (folder: string, path: string) => { const bytes = await bytesOf(folder, path); return !bytes ? bytes : bytes.includes(0) ? undefined : bytes.toString("utf8"); };
+const digestOf = async (folder: string, path: string): Promise<AgentLookedFile> => { const bytes = await bytesOf(folder, path); return { path, ...(bytes ? { digest: createHash("sha256").update(bytes).digest("hex") } : {}) }; };
 const changedSince = (then: readonly AgentLookedFile[], now: readonly AgentLookedFile[]) =>
   now.filter(one => { const was = then.find(({ path }) => path === one.path); return !was || was.digest !== one.digest; }).map(({ path }) => path);
 
-/** What the person asked for, in their own words, oldest first: `now` is what this piece of work answers. */
-const asked = (earlier: readonly AgentRunView[], piece: readonly ReadRound[]) => {
-  const words = (run: AgentRunView) => [...run.original_input?.written_by === "person" ? [run.original_input.text] : [], ...run.turns.flatMap(turn => { const said = personalSupplement(turn); return said === undefined ? [] : [said]; })];
-  return [...earlier.flatMap(run => words(run).map(text => ({ text }))), ...piece.flatMap(({ run }) => words(run).map(text => ({ text, now: true as const })))];
-};
+interface Said { readonly text: string; readonly question?: string }
+/** What the person said in a round, in the order they said it: what opened it, what they added, and what they answered. */
+function saidIn(run: AgentRunView): Said[] {
+  const later = [...run.turns.flatMap((turn, at) => { const text = turn.said ? turn.text : personalSupplement(turn); return text === undefined ? [] : [{ at: turn.sequence ?? at, said: { text } }]; }),
+    ...run.activity.flatMap((item, at) => item.answers?.length && !item.answered_by_parent ? [{ at: item.sequence ?? at, said: { question: item.target, text: item.answers.flatMap(({ values }) => values).join("\n") } }] : [])];
+  return [...run.original_input?.written_by === "person" ? [{ text: run.original_input.text }] : [], ...later.sort((a, b) => a.at - b.at).map(({ said }) => said)];
+}
+/** What was asked for, oldest first: `now` is what this piece of work answers. Work nobody typed (a plugin's, or what another conversation handed over) is given as its task, which is not the person's words. */
+function asked(earlier: readonly AgentRunView[], piece: readonly ReadRound[]) {
+  const now = piece.flatMap(({ run }) => saidIn(run)), task = piece[0]?.run.turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
+  const mark = (said: Said, more: object = {}) => ({ from: "person" as const, ...said, ...more });
+  return [...earlier.flatMap(run => saidIn(run).map(said => mark(said))), ...(!now.length && task ? [{ from: "handed-over" as const, text: task, now: true as const }] : []), ...now.map(said => mark(said, { now: true }))];
+}
 
 /** How each command of the piece ended when it last ran, and whether a file changed after that; and what the person's checks came to. */
 function ranSoFar(piece: readonly ReadRound[]) {
@@ -83,7 +103,7 @@ const structure = (piece: readonly ReadRound[]) => piece.flatMap(({ run }) => ru
 const EARLIER_ROUNDS = 6;
 
 const spaced = (command: string) => command.replace(/\s+/gu, " ").trim();
-/** A command line as the look names it, by how it begins, against how the record has it: that one may be cut, or carry the shell it ran in. */
+/** A command line as the look names it, by a part of it, against how the record has it: that one may be cut, and carries the shell it ran in. */
 const sameCommand = (said: string, kept: string) => { const one = spaced(said), other = spaced(kept); return other.includes(one) || other.endsWith("…") && one.startsWith(other.slice(0, -1)); };
 const ranBy = (command: string, activity: readonly TrailActivity[]) => activity.find(item => item.activity_kind === "command" && item.command_end !== undefined && sameCommand(command, item.target));
 
@@ -110,63 +130,87 @@ const keptFinding = ({ earlier: _earlier, command, ...finding }: AgentLookResult
 /** What the round is told of the findings. */
 export const toldFindings = (findings: readonly AgentLookFinding[]) => findings.map(({ stands: _stands, ...finding }, at) => ({ number: at + 1, ...finding }));
 
+const leftAsItIs = (look: AgentSecondLook): AgentSecondLook => ({ ...look, findings: look.findings.map(one => one.stands === "open" ? { ...one, stands: "left" } : one) });
 /** A look that came to nothing. What was found before stands: nobody has looked at the answer to it. */
 const cameToNothing = (look: AgentSecondLook, missing: AgentLookMissing, ended_at?: string): AgentSecondLook =>
-  ({ ...look, state: look.findings.length ? "done" : "not-done", missing, ...(ended_at === undefined ? {} : { ended_at }), findings: look.findings.map(one => one.stands === "open" ? { ...one, stands: "left" } : one) });
-export const cutOff = (look: AgentSecondLook) => cameToNothing(look, "stopped");
+  ({ ...leftAsItIs(look), state: look.findings.length ? "done" : "not-done", missing, ...(ended_at === undefined ? {} : { ended_at }) });
+/** As it reads once the work it is about is over, or the Host was gone meanwhile: what was going on then is not any more. */
+export const settledLook = (look: AgentSecondLook): AgentSecondLook => look.state === "looking" ? cameToNothing(look, "stopped") : leftAsItIs(look);
 
 const material = (material_id: string, title: string, text: string): AgentTextMaterial => ({ material_id, title, text, told_once: true });
 
+/** What the round is to be told. `untold`: it could not be, so what was found is left for the person as it is. */
+export interface LookToTell { readonly findings: readonly AgentLookFinding[]; untold(): Promise<void> }
+
+/** The notice of what was found in this piece of work, as the round stands to it: read once a reply was made with it. */
+const noticeIn = (piece: readonly ReadRound[]) => piece.flatMap(({ run }) => run.turns.filter(turn => turn.reminder?.kind === "second-look")).at(-1)?.steer?.state;
+/** Whether the person added something to the work after this time: what that brought about is work of its own. */
+const addedSince = (piece: readonly ReadRound[], then: string) => piece.some(({ run }) => run.turns.some(turn => personalSupplement(turn) !== undefined && turn.at !== null && Date.parse(turn.at) > Date.parse(then)));
+
 /**
- * Looks at the piece of work this round is about to end, where that is still to be done. Answers the findings the round is to be told of; undefined: it
- * may end. `look`: asks the other AI.
+ * Looks at the piece of work this round is about to end, where that is still to be done. `look`: asks the other AI. Answers what the round is to be told;
+ * `"waits"`: it was told and has not read it yet, so it goes on; undefined: it may end. Nothing is written once `signal` is aborted (C-09): a record left in
+ * the middle reads as one that was stopped (`settledLook`).
  */
-export async function secondLook(ports: LookPorts, { session_id, run_id }: AgentRunRef, look: (asked: AgentLookAsked) => Promise<AgentLookAnswer>, signal: AbortSignal): Promise<readonly AgentLookFinding[] | undefined> {
-  const rounds: readonly ListedRound[] = (await ports.rounds.rounds(session_id)).filter(one => !one.refused), at = rounds.findIndex(one => one.run_id === run_id);
+export async function secondLook(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLookAsked) => Promise<AgentLookAnswer>, signal: AbortSignal): Promise<LookToTell | "waits" | undefined> {
+  const { session_id, run_id } = of, rounds: readonly ListedRound[] = (await ports.rounds.rounds(session_id)).filter(one => !one.refused), at = rounds.findIndex(one => one.run_id === run_id);
   if (at < 0) return undefined;
   const from = pieceFrom(rounds, at), piece = await readPiece(ports.rounds, session_id, rounds.slice(from, at + 1)), folder = piece.at(-1)?.run.frozen.directory?.canonical_path;
   // What the person stopped is theirs: nobody looks over what it left.
   if (!folder || piece.some(one => one.stopped)) return undefined;
-  const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inside(folder, step.path) ?? [] : [])))];
+  const runs = piece.flatMap(({ run, children = [] }) => [run.ref, ...(children.length ? run.activity.flatMap(item => item.child_run ? [item.child_run] : []) : [])]);
+  const written = ports.written(runs).flatMap(({ path, before }) => { const within = inFolder(folder, path); return within === undefined ? [] : [{ path: within, before }]; });
+  /** A sub-task's step names a long path cut short; the record of the write has all of it. */
+  const whole = (path: string) => path.endsWith("…") ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
+  const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
   if (!paths.length) return undefined;
+  const keep = async (run: AgentRunRef, kept: AgentSecondLook) => { if (!signal.aborted) await ports.keep(run, kept); };
   let held: { readonly run: AgentRunRef; readonly look: AgentSecondLook } | undefined;
   for (const { run } of piece) { const kept = await ports.kept(run.ref); if (kept) held = { run: run.ref, look: kept }; }
-  const files = await Promise.all(paths.map(path => digestOf(folder, path)));
-  const before = held?.look, open = before?.findings.filter(one => one.stands === "open") ?? [];
-  // Once for a piece of work, and once more for what was put right.
-  if (before && (before.state !== "done" || !open.length || before.run_ids.length > 1)) return undefined;
-  const run = held?.run ?? { session_id, run_id };
-  if (before && !changedSince(before.files, files).length) {
-    await ports.keep(run, { ...before, findings: before.findings.map(one => ({ ...one, stands: "left" })) });
-    return undefined;
+  const files = await Promise.all(paths.map(path => digestOf(folder, path))), moved = held ? changedSince(held.look.files, files) : [];
+  // One that reads as going on was cut off with the Host: this round is the only one of the conversation that looks.
+  const anew = !held || held.look.state === "looking" || moved.length > 0 && addedSince(piece, held.look.started_at), before = anew ? undefined : held?.look, open = before?.findings.filter(one => one.stands === "open") ?? [];
+  // Once for what was asked, and once more for what was put right.
+  if (held && before) {
+    if (before.state !== "done") return undefined;
+    if (!open.length || before.again) {
+      if (moved.length && JSON.stringify(moved) !== JSON.stringify(before.changed_since)) await keep(held.run, { ...before, changed_since: moved });
+      return undefined;
+    }
+    const notice = noticeIn(piece);
+    if (notice === "received" || notice === "applied") return "waits";
+    if (notice !== "read" || !moved.length) { await keep(held.run, leftAsItIs(before)); return undefined; }
   }
+  const run = before ? held!.run : of;
 
-  const runs = piece.flatMap(({ run, children = [] }) => [run.ref, ...(children.length ? run.activity.flatMap(item => item.child_run ? [item.child_run] : []) : [])]);
-  const changes = await Promise.all(paths.map(async path => fileChange(path, ports.textBefore(runs, path), await textOf(folder, path))));
+  const changes = (await Promise.all(paths.map(async path => fileChange(path, written.find(one => one.path === path)?.before, await textOf(folder, path))))).filter(change => before || !change.same);
+  // All of it was put back as it was.
+  if (!changes.length) return undefined;
   const shape = structure(piece), earlier = before ? [] : await Promise.all(rounds.slice(Math.max(0, from - EARLIER_ROUNDS), from).flatMap(one => one.run_id ? [ports.rounds.read({ session_id, run_id: one.run_id })] : []));
   const materials = [
-    ...(before ? [material("findings", "Your findings", JSON.stringify(toldFindings(open)))] : [material("asked", "What the person asked for", JSON.stringify(asked(earlier, piece)))]),
+    ...(before ? [material("findings", "Your findings", JSON.stringify(toldFindings(open)))] : [material("asked", "What was asked for", JSON.stringify(asked(earlier, piece)))]),
     material("changes", "The changes", changes.map(change => change.text).join("\n\n")),
     material("ran", "What was run", JSON.stringify(ranSoFar(piece))),
     ...(shape.length && !before ? [material("structure", "Packages and dependencies the changes added", JSON.stringify(shape))] : []),
   ];
 
-  let record: AgentSecondLook = before ? { ...before, state: "looking", files } : { state: "looking", run_ids: [], started_at: ports.now(), files, findings: [], unverified: [] };
-  await ports.keep(run, record);
-  const answer = await look({ ...(before?.session_id ? { again: before.session_id } : {}), materials, signal, refuse: (result, activity) => lookProblem(result, changes, activity, open.length),
-    began: async ref => { record = { ...record, session_id: ref.session_id, run_ids: [...record.run_ids, ref.run_id] }; await ports.keep(run, record); } });
+  // What was asked for since is looked at in the same place: it has seen the rest.
+  const there = held?.look.session_id, { missing: _missing, changed_since: _changed, ...was }: AgentSecondLook = before ? { ...before, again: true }
+    : { state: "looking", files, run_ids: held?.look.run_ids ?? [], findings: [], unverified: [], started_at: ports.now(), ...(there ? { session_id: there } : {}) };
+  let record: AgentSecondLook = { ...was, state: "looking", files };
+  await keep(run, record);
+  const answer = await look({ of, ...(there ? { session_id: there } : {}), again: before !== undefined, materials, signal, refuse: (result, activity) => lookProblem(result, changes, activity, open.length),
+    opened: async id => { record = { ...record, session_id: id }; await keep(run, record); },
+    began: async ref => { record = { ...record, run_ids: [...record.run_ids, ref.run_id] }; await keep(run, record); } });
   const ended_at = ports.now();
-  if ("missing" in answer) {
-    await ports.keep(run, cameToNothing(record, answer.missing, ended_at));
-    return undefined;
-  }
+  if ("missing" in answer) { await keep(run, cameToNothing(record, answer.missing, ended_at)); return undefined; }
   const { result, activity } = answer, meanwhile = changedSince(files, await Promise.all(paths.map(path => digestOf(folder, path))));
   const still = new Map(result.findings.flatMap(one => one.earlier === undefined ? [] : [[one.earlier, one] as const]));
   const findings = before
     ? [...open.map((one, n): AgentLookFinding => { const now = still.get(n + 1); return now ? keptFinding(now, "left", activity) : { ...one, stands: "fixed" }; }),
       ...result.findings.filter(one => one.earlier === undefined).map(one => keptFinding(one, "left", activity))]
     : result.findings.map(one => keptFinding(one, "open", activity));
-  const { missing: _missing, changed_meanwhile: _changed, ...rest } = record;
-  await ports.keep(run, { ...rest, state: "done", ended_at, findings, covered: result.covered, unverified: result.unverified, ...(meanwhile.length ? { changed_meanwhile: meanwhile } : {}) });
-  return before || !findings.length ? undefined : findings;
+  const done: AgentSecondLook = { ...record, state: "done", ended_at, findings, covered: result.covered, unverified: result.unverified, ...(meanwhile.length ? { changed_since: meanwhile } : {}) };
+  await keep(run, done);
+  return before || !findings.length || signal.aborted ? undefined : { findings, untold: () => keep(run, leftAsItIs(done)) };
 }

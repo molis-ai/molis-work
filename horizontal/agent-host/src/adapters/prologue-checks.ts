@@ -768,7 +768,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     async roundStarted(session: string, run: string) {
       // Known before anything is waited for, so nothing of its stream goes unheard.
       memory(run);
-      const saved = await index.read(session), first = saved?.attempts.length === 1 && !saved.parent_run && !saved.continues && !saved.forked_from;
+      const saved = await index.read(session), first = saved?.attempts.length === 1 && !saved.looks_over && !saved.parent_run && !saved.continues && !saved.forked_from;
       const place = await placeOf(session, run);
       if (!place) return;
       known = undefined;

@@ -61,6 +61,8 @@ export interface SessionIndex {
   forked_from?: { session: string; run?: string; inherited: string[]; /** What those rounds were told as they opened. */ told?: ToldOpening[] };
   /** What that conversation, or the one whose AI asked for the work this was opened for, answered to then, by the ids of `AgentHandoutsPort.answersTo`: what was chosen for it holds here until this one is chosen for. */
   branch_of?: string[];
+  /** It is made only for another AI to look over the work of this conversation (115-8): it is listed nowhere, and goes with that one. */
+  looks_over?: string;
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
   /** What the person typed for the round they queued last here, as the Host heard it. */

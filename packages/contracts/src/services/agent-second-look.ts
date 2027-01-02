@@ -23,7 +23,7 @@ export interface AgentLookFinding {
   readonly evidence: string;
   /** The smallest way to put it right, where the look has one. */
   readonly direction?: string;
-  /** `open`: told to the AI that did the work. `fixed`, `left`: what the look at its answer came to; left as well where it changed nothing. */
+  /** `open`: the AI that did the work is being told, and has not answered yet. `fixed`, `left`: what the look at its answer came to; left as well where it changed nothing, or never heard of it. */
   readonly stands: "open" | "fixed" | "left";
 }
 
@@ -37,15 +37,17 @@ export type AgentLookMissing = "stopped" | "failed" | "no-result";
 export interface AgentSecondLook {
   readonly state: "looking" | "done" | "not-done";
   readonly missing?: AgentLookMissing;
-  /** The conversation it was made in, and its rounds there: the look itself, then the one at what was put right. */
+  /** The conversation it was made in, and its rounds there so far. */
   readonly session_id?: string;
   readonly run_ids: readonly string[];
+  /** What was changed for the findings has been looked at, or is being. */
+  readonly again?: true;
   readonly started_at: string;
   readonly ended_at?: string;
   /** The version it is about: the files as they were when it last began. */
   readonly files: readonly AgentLookedFile[];
-  /** Of those, the ones that changed while it looked. */
-  readonly changed_meanwhile?: readonly string[];
+  /** What changed after it had begun, and it did not see: it says nothing of these as they are now. */
+  readonly changed_since?: readonly string[];
   readonly findings: readonly AgentLookFinding[];
   /** What it covered, and what matters and could not be established, in its own words. */
   readonly covered?: string;
@@ -67,7 +69,7 @@ export const AGENT_LOOK_RESULT_SCHEMA: ObjectSchema = {
         problem: { ...words, description: "One sentence: what goes wrong, and when." },
         effect: { ...words, description: "One sentence: what the person or their users meet if it stays." },
         evidence: { ...words, description: "What in the code, or in the command's output, shows it." },
-        command: { ...words, description: "Where the output of a command you ran in this look shows it: how its command line begins, long enough to tell it from the others." },
+        command: { ...words, description: "Where the output of a command you ran in this look shows it: a part of its command line, long enough to tell it from the others." },
         direction: { ...words, description: "The smallest way to put it right." },
         earlier: { type: "integer", minimum: 1, description: "Only when you look at the answer to your findings: the number of the finding this still is." },
       },
@@ -84,15 +86,21 @@ export interface AgentLookResult {
   readonly unverified: readonly string[];
 }
 
-/** A look as the Host asks the other AI for it. `again`: the conversation it was made in before, for the look at the answer to what it found. */
+/** A look as the Host asks the other AI for it. */
 export interface AgentLookAsked {
-  readonly again?: string | undefined;
+  /** The round whose work it is. */
+  readonly of: AgentRunRef;
+  /** The conversation an earlier look at this work was made in: this one goes on there. */
+  readonly session_id?: string | undefined;
+  /** It is the look at the answer to what was found. */
+  readonly again: boolean;
   readonly materials: readonly AgentTextMaterial[];
   /** Why a result does not stand, in words for the model, given what the look did so far; undefined when it does. */
   refuse(result: AgentLookResult, activity: readonly TrailActivity[]): string | undefined;
   /** Ends the look with the round it is made for. */
   readonly signal: AbortSignal;
-  /** It began there. */
+  /** Its conversation is there, before anything runs in it; then its round is. */
+  opened(session_id: string): Promise<void>;
   began(run: AgentRunRef): Promise<void>;
 }
 export type AgentLookAnswer = { readonly result: AgentLookResult; readonly activity: readonly TrailActivity[] } | { readonly missing: AgentLookMissing };

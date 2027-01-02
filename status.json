@@ -1,9 +1,9 @@
 {
-  "revision": "079b0db5a903193ca9929210bb958f496553320c",
-  "generatedAt": "2027-01-02T11:30:45Z",
+  "revision": "6ac0a296b467cae7cae7ace37e937dbb69fd1c94",
+  "generatedAt": "2027-01-02T11:39:10Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 2,
     "ready": 3,
     "design": 0,
@@ -12,7 +12,6 @@
   },
   "groups": {
     "active": [
-      "116-5",
       "117-7",
       "118-6",
       "120-4"
@@ -7022,10 +7021,10 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4852",
         "4954",
@@ -7034,12 +7033,10 @@
         "5125",
         "5154"
       ],
-      "openPrs": [
-        "5154"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#5154 lane/116-5-final。此前评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。；问题卡片里自己写的回答也学进记忆；116-5 还差本人试用签认。；整体复审的整改，评测加 LoCoMo；116-5 还差本人试用签认。；LoCoMo 对比后的改进；116-5 还差本人试用签认。",
+      "who": "",
+      "note": "最终审阅的整改合入后，一骏定为通过；没有单独试用，桌面版没看。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9276,7 +9273,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/079b0db5a903193ca9929210bb958f496553320c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6ac0a296b467cae7cae7ace37e937dbb69fd1c94/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9355,7 +9352,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-5、117-7 等 5 项",
+      "condition": "等 117-7、117-8 等 4 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9363,7 +9360,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "116-5",
         "117-7",
         "117-8",
         "120-4",
@@ -9553,7 +9549,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、115-15 等 8 项",
+      "condition": "等 114-4、115-15 等 7 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9563,7 +9559,6 @@
       "waiting": [
         "114-4",
         "115-15",
-        "116-5",
         "117-9",
         "118-7",
         "119-8",
@@ -9581,7 +9576,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 32 项",
+      "condition": "等 57、73-B 等 31 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9605,7 +9600,6 @@
         "115-13",
         "115-14",
         "115-15",
-        "116-5",
         "117-7",
         "117-8",
         "117-9",

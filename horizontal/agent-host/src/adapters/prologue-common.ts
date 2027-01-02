@@ -1,5 +1,5 @@
-import type { AgentCommandOutput, AgentToolActivity, AgentReasoningEffort, AgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { type Run, isPrologueError, type PrologueErrorCode, DEFAULT_CONTEXT_WINDOW_TOKENS, listBuiltInProtocols, redactText, screenInbound, createConservativeCounter, createPrologueError, type DynamicTool } from "@prologue/sdk";
+import type { AgentCommandOutput, AgentToolActivity, AgentReasoningEffort, AgentRunBudget, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type BackgroundTask, type Run, type Runtime, isPrologueError, type PrologueErrorCode, DEFAULT_CONTEXT_WINDOW_TOKENS, listBuiltInProtocols, redactText, screenInbound, createConservativeCounter, createPrologueError, type DynamicTool } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, borrowStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
@@ -19,6 +19,18 @@ export function commandEndOf(receipt: Pick<AgentCommandOutput, "exit_code" | "ti
   if (receipt.cancelled) return "cancelled";
   if (receipt.timed_out) return "timed-out";
   return receipt.exit_code === null ? "signal" : receipt.exit_code;
+}
+
+/** The same of a command left in the background, which the runtime follows to its end. None: it still runs, or a restart cut it off and how it ended is not known. */
+export function backgroundEndOf({ state, exitCode }: Pick<BackgroundTask, "state" | "exitCode">): AgentToolActivity["command_end"] {
+  if (state === "running" || state === "interrupted") return undefined;
+  return state === "stopped" ? "cancelled" : exitCode ?? (state === "succeeded" ? 0 : "signal");
+}
+
+/** How the commands a run started in the background ended, by the calls that started them: what a start returned names the handle the runtime knows it by. */
+export function backgroundEnds(runtime: Pick<Runtime, "background">, { session_id, run_id }: AgentRunRef, starts: readonly { readonly call_id: string; readonly name: string; readonly output?: string }[]): Record<string, NonNullable<AgentToolActivity["command_end"]>> {
+  const begun = starts.filter(one => one.name === "start-command" && one.output), tasks = begun.length ? runtime.background.list({ session: session_id }).filter(task => task.run?.id === run_id) : [];
+  return Object.fromEntries(begun.flatMap(({ call_id, output }) => { const task = tasks.find(one => output!.includes(one.id)), end = task && backgroundEndOf(task); return end === undefined ? [] : [[call_id, end]]; }));
 }
 
 /** A command as the person reads it: its whole argv, a word quoted only where a shell would need it. */

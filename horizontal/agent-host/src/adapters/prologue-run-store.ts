@@ -8,7 +8,7 @@ import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
 import { applyRunEvent, runStreamState, ACTIVITY_PREVIEW_CHARS, POST_TERMINAL_EVENTS, prologuePhaseOf, withRunFacts, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-values.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
-import { commandEndOf } from "./prologue-common.js";
+import { backgroundEnds, commandEndOf } from "./prologue-common.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import type { RunDeps } from "./prologue-node-port.js";
@@ -198,6 +198,8 @@ export class PrologueRunStore {
       if (waiting) record.state.surface_wait = waiting; else delete record.state.surface_wait;
       this.publish(run);
     });
+    // Its end comes when it will, also once the round is over: who follows the round hears it as they hear of a command it waited for.
+    runtime.listenBackgroundEnds?.(run => { const record = this.#runs.get(run); if (record && this.#backgroundEnded(record)) this.publish(run); });
     runtime.listenChecks?.((run, checks) => {
       const record = this.#runs.get(run);
       if (!record) { if (this.#restoring.size) this.#heardChecks.set(run, checks); return; }
@@ -428,6 +430,8 @@ export class PrologueRunStore {
         }
         sanitizedTurns = record.state.turns.length;
       }
+      // One that was quick is over before its start has been told of.
+      if (event.type === "tool-result" && event.name === "start-command") this.#backgroundEnded(record);
       // An effect the Run is stopped on goes in front of the user before
       // anything else happens. Failing to mirror it must not look like the
       // effect was allowed, so the failure is recorded on the run instead.
@@ -456,6 +460,13 @@ export class PrologueRunStore {
       this.#requests.delete(ref.run_id);
     };
     releaseIfSettled();
+  }
+
+  /** Takes in how what the round left in the background ended. Whether there was anything new. */
+  #backgroundEnded({ view: { ref }, state: { activity } }: RunRecord): boolean {
+    const ends = this.#runtime.backgroundEnds?.(ref, activity) ?? {}, over = activity.filter(item => item.command_end === undefined && Object.hasOwn(ends, item.call_id));
+    for (const item of over) replaceActivity(activity, item, { command_end: ends[item.call_id]! });
+    return over.length > 0;
   }
 
   /** How a command ended comes from its receipt, as a read of the round adds it: who follows the round hears it too. One that cannot be read stays unknown. */
@@ -694,14 +705,18 @@ export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDe
   return found;
 }
 
-/** How each of these commands ended, by its own receipt; one whose receipt cannot be read is left out, never taken for a success. */
+/** How each of these commands ended, by its own receipt or, left in the background, as the runtime followed it; one that is not known is left out, never taken for a success. */
 export async function readCommandEnds(deps: Pick<RunDeps, "runtime" | "index" | "state">, run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>> {
   const ends: Record<string, CommandEnd> = {}, receipts = ids.size ? await matchCommandReceipts(deps, run.session_id, run.run_id, ids).catch(() => undefined) : undefined;
   for (const [id, match] of receipts ?? []) {
     const receipt = match && await readCommandReceipt(deps.runtime, run.run_id, match).catch(() => undefined);
     if (receipt) ends[id] = commandEndOf(receipt);
   }
-  return ends;
+  // A start in the background has no receipt of its own: what it returned names what the runtime followed.
+  if (![...ids].some(id => !Object.hasOwn(ends, id)) || !deps.runtime.background.list({ session: run.session_id }).some(task => task.run?.id === run.run_id)) return ends;
+  const saved = await deps.index.read(run.session_id), session = saved && await deps.runtime.sessions.open(saved.ref).catch(() => undefined), events = session && await readSdkRunEvents(session, run.run_id, await session.terminalRuns()).catch(() => undefined);
+  const starts = (events ?? []).flatMap(event => event.type === "tool-result" && event.outcome === "returned" && ids.has(event.callId) && !Object.hasOwn(ends, event.callId) ? [{ call_id: event.callId, name: event.name, output: event.text }] : []);
+  return { ...ends, ...backgroundEnds(deps.runtime, run, starts) };
 }
 
 /** A single read and a batch verify exactly the same resource, authorized root, command and effect. */

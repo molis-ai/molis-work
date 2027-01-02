@@ -194,20 +194,51 @@ test("a confirmed plan's steps are changed the same way, and the plan keeps coun
 
 test("a command that failed and was run again only to be stopped still says what it came to, as its round does", async () => {
   const owner = { project_id: "p", plugin_id: "coding", install_id: "i", actor_id: "user" };
-  const patch = new TextEncoder().encode(JSON.stringify({ kind: "workspace-patch", path: "a.ts", baseExists: false, nextText: "1\n" }));
+  type End = number | "stopped" | "running";
+  const endOf = (end: End) => typeof end === "number" ? { command_end: end } : end === "stopped" ? { command_end: "cancelled" as const } : {};
   let reports: object[] = [];
-  const read = (...ends: (number | "stopped" | "running")[]) => stepWorkReader({
-    runtime: { effects: { get: () => ({ proposal: { reviewRef: { id: "patch" } } }) }, resources: { inspect: (ref: unknown) => ({ ref, byteLength: patch.byteLength }), readChunk: async () => ({ offset: 0, bytes: patch, done: true }) },
-      background: { get: (id: string) => { const end = ends[Number(id)]!; return { summary: "pnpm test", ...(typeof end === "number" ? { state: "exited", exitCode: end } : { state: end }) }; } } },
-    index: { read: async () => ({ owner }) },
-    boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports, attempts: [{ session: { id: "s" }, receipts: [{ kind: "file" }, ...ends.map((_, id) => ({ kind: "command", commandId: String(id) }))] }] }] }) },
-  } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix"), work = async (...ends: Parameters<typeof read>) => (await read(...ends)).commands;
+  const read = (...ends: End[]) => {
+    const kept = (id: string) => new TextEncoder().encode(JSON.stringify(id === "patch" ? { kind: "workspace-patch", path: "a.ts", baseExists: false, nextText: "1\n" }
+      : { kind: "workspace-command-receipt", executable: "pnpm", argv: ["test"], receipt: { commandId: id, ...(typeof ends[Number(id)] === "number" ? { exitCode: ends[Number(id)] } : { cancelled: true }) } }));
+    const activity = [{ call_id: "w", name: "write", activity_kind: "file-change", target: "a.ts", state: "completed" }, ...ends.map((end, id) => ({ call_id: `c${id}`, name: end === "running" ? "start-command" : "run-command", activity_kind: "command", target: "pnpm test", state: "completed", output: `started bg-${id}`, ...endOf(end) }))];
+    return stepWorkReader({
+      runtime: { effects: { get: () => ({ proposal: { reviewRef: { id: "patch" } } }) }, resources: { inspect: (ref: { id: string }) => ({ ref, byteLength: kept(ref.id).byteLength }), readChunk: async (ref: { id: string }) => ({ offset: 0, bytes: kept(ref.id), done: true }) },
+        background: { list: () => ends.flatMap((end, id) => end === "running" ? [{ id: `bg-${id}`, run: { id: "r" }, startedAtMs: 1 }] : []) } },
+      index: { read: async () => ({ owner }) }, rounds: { rounds: async () => [{ run_id: "r" }], read: async () => ({ ref: { session_id: "s", run_id: "r" }, frozen: {}, activity, turns: [] }), children: async () => [], stopped: async () => false, ends: async () => ({}) },
+      boards: { read: async () => ({ nodes: [{ id: "fix", generation: 1, state: "succeeded", reports, attempts: [{ session: { id: "s" }, run: { id: "r" }, startedAtMs: 0, receipts: [{ kind: "file" }, ...ends.flatMap((end, id) => end === "running" ? [] : [{ kind: "command", commandId: String(id), receiptRef: { id: String(id) } }])] }] }] }) },
+    } as unknown as Parameters<typeof stepWorkReader>[0])("s", "fix");
+  }, work = async (...ends: End[]) => (await read(...ends)).commands;
   const test = { command: "pnpm test" };
   assert.deepEqual([await work(1, "stopped"), await work(1, 0), await work("stopped"), await work(1, "running")], [[{ ...test, end: 1, unpassed: true }], [{ ...test, end: 0 }], [{ ...test, end: "cancelled" }], [test]]);
   // What the Host writes to close a step for somebody is not what they said of it.
   const own = { note: "改好了。", madeIn: { run: "r" } }, hosts = { note: "This turn ended: completed", session: { id: "c" } };
   const said = async (...all: object[]) => { reports = all; return (await read()).said; };
   assert.deepEqual([await said(own, hosts), await said(hosts), await said()], ["改好了。", undefined, undefined]);
+});
+
+test("a step that only ran the tests answers for what the steps before it changed, and is clear once a later one has put it right", { timeout: 60_000 }, async t => {
+  const tests = ["test ! -f broken", "true"].map(line => ({ name: "run-command", input: { executable: "bash", argv: ["-c", line] } })), started = { name: "start-command", input: { executable: "bash", argv: ["-c", "exit 4"] } };
+  const steps = [{ name: "board-plan", input: { nodes: ["change", "check", "mend"].map(id => ({ id, title: id })) } },
+    { name: "board-open", input: { node: "change" } }, { name: "write", input: { path: "broken", text: "1\n" } }, "change",
+    { name: "board-open", input: { node: "check" } }, tests[0]!, started, "wait", "check",
+    { name: "board-open", input: { node: "mend" } }, { name: "run-command", input: { executable: "rm", argv: ["broken"] } }, tests[0]!, "mend"] as const;
+  const halfway = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+  const place = await conversation(t, async (turn, request, board) => {
+    const step = steps[turn - 1];
+    if (turn === 10) { halfway.resolve(); await go.promise; }
+    return step === undefined ? cogniaModelResponse("Done.") : step === "wait" ? cogniaScriptedResponse({ name: "await-commands", input: { handles: [/started (\S+) in the background/u.exec(request)![1]!] } })
+      : typeof step === "string" ? report(request, step, "succeeded", board.version) : cogniaScriptedResponse(step);
+  });
+  const ref = await place.start("Change it, check it and mend it."), stepOf = async (id: string) => (await place.adapter.conversationBoard!.step(place.session, id)).commands.map(({ command, end, unpassed }) => [command, end, unpassed ?? false]);
+  const allow = async () => { for (const review of place.reviewQueue.list("board").filter(one => place.reviewQueue.receipt(one.review_id)?.status === "pending"))
+    await place.reviewQueue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); };
+  let half = false; void halfway.promise.then(() => { half = true; });
+  await until(async () => { await allow(); return half || undefined; });
+  assert.deepEqual(await stepOf("check"), [["bash -c 'test ! -f broken'", 1, true], ["bash -c 'exit 4'", 4, true]], "what it left in the background is among what it ran");
+  go.resolve();
+  await until(async () => { await allow(); return ENDED.includes((await place.adapter.read(ref)).phase) || undefined; });
+  assert.deepEqual(await stepOf("check"), [["bash -c 'test ! -f broken'", 1, false], ["bash -c 'exit 4'", 4, true]], "the last run of that one passed");
+  assert.deepEqual(await stepOf("mend"), [["rm broken", 0, false], ["bash -c 'test ! -f broken'", 0, false]]);
 });
 
 test("opening a step shows the files it changed with their lines and the commands it ran with how each ended", { timeout: 60_000 }, async t => {

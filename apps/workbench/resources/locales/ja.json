@@ -3667,6 +3667,7 @@
     "common.agent.note.unsettled": "完了する前に未対応の点が残っていたため、対応するよう AI に伝えました：",
     "common.agent.note.unsettled-unchecked": "変更後、コマンドの実行もチェックも行われていません",
     "common.agent.note.unsettled-command": "「{command}」は成功しませんでした",
+    "common.agent.note.unsettled-more": "ほかに {count} 件のコマンドが成功しませんでした",
     "common.agent.note.unsettled-check-failed": "「{name}」は失敗しました",
     "common.agent.note.unsettled-check-not-run": "「{name}」を実行できませんでした",
     "common.agent.note.unsettled-check-stale": "「{name}」の通過後にファイルが変更されました",

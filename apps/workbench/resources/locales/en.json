@@ -3993,6 +3993,13 @@
     "common.agent.note.unsettled": "Something was still unsettled as the AI was about to finish, so it was asked to deal with it:",
     "common.agent.note.unsettled-unchecked": "Nothing has been run or checked since the last change",
     "common.agent.note.unsettled-command": "“{command}” did not succeed",
+    "common.agent.note.unsettled-more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more command did not succeed",
+        "other": "{count} more commands did not succeed"
+      }
+    },
     "common.agent.note.unsettled-check-failed": "“{name}” did not pass",
     "common.agent.note.unsettled-check-not-run": "“{name}” couldn’t run",
     "common.agent.note.unsettled-check-stale": "Files changed after “{name}” passed",

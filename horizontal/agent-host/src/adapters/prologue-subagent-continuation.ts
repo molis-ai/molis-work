@@ -413,6 +413,8 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
       stopping: run => sayStopping(run),
+      // A record of it that cannot be read keeps none of the other sub-tasks from being told of.
+      checksOf: async ({ session_id, run_id }) => (await deps.index.read(session_id).catch(() => undefined))?.attempts.find(attempt => attempt.run_id === run_id)?.checks,
       // The round at work where it was sent from hears of it now, which may be a later one than sent it; with none, the next one as it opens.
       stoppedByPerson: async ({ ref, key, session, run, parentSession, parentRun }) => {
         // Who stopped it is not in what the runtime keeps of it, and what it left behind is read by that.

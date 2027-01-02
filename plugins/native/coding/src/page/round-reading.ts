@@ -56,6 +56,8 @@ export interface ReadContext {
   readonly answers: ReadonlyMap<string, StepAnswer>;
   /** What its sub-tasks did in the same folder, as far as their records are at hand. */
   readonly helpers?: WorkRound["children"];
+  /** The conversation's rounds before it, oldest first, as far as they are at hand without a gap. */
+  readonly earlier?: readonly WorkRound[];
   /** What its checks came to, where the page has judged that already: by the round's own record, which its steps as drawn here are filled in from. */
   readonly checks?: ReturnType<typeof roundChecks>;
   readonly lines: { readonly added: number; readonly removed: number; readonly files?: readonly { readonly path: string; readonly added: number; readonly removed: number }[] } | null;
@@ -115,7 +117,8 @@ const showOutput = (text: string, item: RoundStep) => {
 
 /** A command's own recorded output, with the same disclosure and truncation in either reader. */
 export function checkOutput(step: RoundStep | undefined): string {
-  const text = step && step.state !== "failed" ? step.output?.trim() : "";
+  // What a start in the background returned only says that it was started; what it wrote is read where it was looked at.
+  const text = step && step.state !== "failed" && step.name !== "start-command" ? step.output?.trim() : "";
   return step && text ? showOutput(text, step) : "";
 }
 
@@ -293,11 +296,12 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   };
 
   const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): RoundRow[] => {
-    const { failed, passed, helped: theirs, rerun, own, broke, clear, none } = checks, acts = !context.passive, told = new Set((run.turns ?? []).flatMap(({ reminder }) => reminder?.kind === "unsettled" ? reminder.items.flatMap(item => item.what === "command" ? [item.command] : []) : []));
+    const { failed, passed, helped: theirs, rerun, own, broke, clear, none, running } = checks, acts = !context.passive, told = new Set((run.turns ?? []).flatMap(({ reminder }) => reminder?.kind === "unsettled" ? reminder.items.flatMap(item => item.what === "command" ? [item.command] : []) : []));
     const note = (text: string) => `<p>${escapeHtml(text)}</p>`;
     const row = (check: CommandCheck, more: Partial<RoundRow>): RoundRow => {
-      const output = acts ? checkOutput(run.activity[check.activityIndex]) : "";
-      return { name: check.command || uiText.text("coding.round.command"), meta: checkWords(check), ...(output ? { behind: output } : {}), ...more, ...rowKey(run, `check:${check.activityIndex}`) };
+      // One the round goes on with from before stands in the record of the round that ran it.
+      const output = acts ? checkOutput((check.run_id === undefined ? run : context.earlier?.find(one => one.run.ref?.run_id === check.run_id)?.run)?.activity[check.activityIndex] as RoundStep | undefined) : "";
+      return { name: check.command || uiText.text("coding.round.command"), meta: checkWords(check), ...(output ? { behind: output } : {}), ...more, ...rowKey(run, `check:${check.run_id === undefined ? "" : `${check.run_id}:`}${check.activityIndex}`) };
     };
     // Going to the setting is by the check itself, where it can be changed or turned off.
     const settings = (id?: string) => acts ? { foot: [settingOf(context, id)] } : {};
@@ -322,6 +326,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true, ...(told.has(check.command) ? { told: true as const } : {}),
       ...(check.failed_before ? { brief: { name: briefCommand(check.command) || uiText.text("coding.round.command"), value: uiText.text("coding.reading.check-failed-before") } } : { missed: true as const, left: { name: failedName(check), meta: [endWords(check.end), check.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ") } }) })),
       ...helped.filter(row => row.attention), ...mine.filter(row => row.attention), ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true, ...offer } : {}), brief: { name: briefCommand(passed.command) || uiText.text("coding.round.command"), value: checkWords(passed) } })] : []), ...helped.filter(row => !row.attention), ...mine.filter(row => !row.attention), ...unlooked,
+      ...(running === undefined ? [] : [{ name: briefCommand(running) || uiText.text("coding.round.command"), meta: uiText.text("coding.outcome.in-background"), mark: "idle" as const, ...rowKey(run, "check:running") }]),
       ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn ? offer : {}), ...rowKey(run, "check:none") }] : []),
       ...(inspected ? [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle" as const, ...rowKey(run, "read-only-check") }] : [])];
   };
@@ -360,7 +365,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const facts = [...made.filter(row => !isUndo(row)), ...rows.filter(row => !asks.includes(row))].map((row: RoundRow): MwEndFact => { const behind = behindOf(row), value = row.brief ? row.brief.value : row.behind ? undefined : row.meta;
       return { name: row.brief?.name ?? row.name, ...(row.counts ? { counts: row.counts } : {}), ...(value ? { value } : {}), ...(row.open ? { open: row.open } : behind ? { behind } : {}), ...key(row) }; });
     const before = missed.length ? [{ name: uiText.text("coding.outcome.left", { count: missed.length }), behind: { id: `behind:left:${run.ref.run_id}`, html: renderEndList(missed.map(row => { const { name, meta } = words(row), behind = behindOf(row, row.actions); return { name, ...(meta ? { note: meta } : {}), ...(behind ? { behind } : {}), ...key(row) }; })) }, ...rowKey(run, "left") }] : [];
-    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && fixWords(checks, run.checks?.runs ?? []) !== undefined;
+    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && fixWords(checks) !== undefined;
     return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts], left: left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }),
       ...(fix ? { act: { label: uiText.text("coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}) });
   };
@@ -374,7 +379,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
 
   const turnOf = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): ReadingTurn => {
     const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
-    const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => run.activity[check.activityIndex]!)), thinking = thinkingStep(run, over, !tools.length);
+    const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].flatMap(check => check.run_id === undefined ? [run.activity[check.activityIndex]!] : [])), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
     const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
     const memories = [...new Set([...own, ...given?.answered ?? []].map(one => one.memory_id))];
@@ -392,7 +397,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return matched ? { title: matched.title, hint: matched.hint } : null;
   }
 
-  const checksOf = (run: ReadRun, { checks, helpers }: ReadContext) => checks ?? roundChecks(run, helpers);
+  const checksOf = (run: ReadRun, { checks, helpers, earlier }: ReadContext) => checks ?? roundChecks(run, helpers, earlier);
 
   /** The round's parts, before they are markup: its line, what it changed, what its checks and failures came to, and what is not known. */
   function read(run: ReadRun, context: ReadContext): RoundParts {

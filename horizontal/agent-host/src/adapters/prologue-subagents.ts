@@ -1,5 +1,5 @@
 import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
-import { commandEndOf, stopSdkRun } from "./prologue-common.js";
+import { backgroundEnds, commandEndOf, stopSdkRun } from "./prologue-common.js";
 import { originalRunEvents } from "./prologue-model-switch.js";
 import { canonicalCallerOpening, childGeneration, type ChildAttemptOpening, type ChildOpeningFact, type SessionIndexStore } from "./prologue-session-index.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
@@ -309,6 +309,8 @@ export interface PrologueSubagentHooks {
   unconfirmedQueues?: WeakSet<SubagentHandle>;
   /** Said right before the runtime is asked to stop this attempt. */
   stopping?(run: string): void;
+  /** What the person's checks came to in this attempt of a child. */
+  checksOf?(run: AgentRunRef): Promise<AgentSubagentView["checks"]>;
   /** The person themselves stops this child, which has not ended yet. */
   stoppedByPerson?(child: SubagentHandle): Promise<void>;
   waitingForSlot?(session: string): boolean;
@@ -396,6 +398,8 @@ function childView(
   defaultMaxTurns: number,
   { attempts, latest, opening }: ChildLedgerFacts,
   hooks: PrologueSubagentHooks,
+  /** The runtime it ran in, and what the person's checks came to there. */
+  { runtime, checks }: { readonly runtime: Runtime; readonly checks: AgentSubagentView["checks"] },
 ): AgentSubagentView {
   const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.filter(({ ref }) => ref.id !== child.unstartedRun).map(({ ref, terminal, usage, stop_reason }, idx, admitted) => {
     // An earlier attempt that left no terminal event did not finish: a retry replaced it.
@@ -429,6 +433,9 @@ function childView(
   const rawNode = provenance.nodes?.[child.session.id];
   const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
   const nodeId = rawNode && prefix && rawNode.startsWith(prefix) ? rawNode.slice(prefix.length) : rawNode;
+  // Each view gets its own copies: the facts behind it may be shared by every later list. What was left in the background may have ended since those were read.
+  const activity = structuredClone(latest.activity), ended = backgroundEnds(runtime, { session_id: child.session.id, run_id: latestRunId }, activity);
+  for (const item of activity) if (item.command_end === undefined && Object.hasOwn(ended, item.call_id)) item.command_end = ended[item.call_id]!;
 
   return {
     continuation_task: task === undefined ? { status: "unavailable" } : { status: "available", text: task },
@@ -445,8 +452,8 @@ function childView(
     ...(blocked && { queue_unconfirmed: true as const }),
     result: latest.result,
     workspace_path: provenance.path,
-    // Each view gets its own copies: the facts behind it may be shared by every later list.
-    activity: structuredClone(latest.activity),
+    activity,
+    ...(checks ? { checks: structuredClone(checks) } : {}),
     usage: latest.usage && structuredClone(latest.usage),
     host_tools: [...role.host_tools],
     budget: {
@@ -490,13 +497,16 @@ export function createPrologueSubagents(
     if (facts.attempts.every(attempt => attempt.sealed)) { await readEnds(runtime, facts, attempts.at(-1)!.events); settled.set(child, facts); }
     return facts;
   };
+  // Only an attempt that changed something can have had them look at it. They may run on once it is over, so they are no part of what is kept of it.
+  const own = async (child: SubagentHandle, { latest }: ChildLedgerFacts) => ({ runtime, checks: latest.activity.some(item => item.activity_kind === "file-change" || item.activity_kind === "command")
+    ? await hooks.checksOf?.({ session_id: child.session.id, run_id: child.run.id }) : undefined });
   // Reading the parent and the ledger can span either side of reconciliation. Refresh the same attempt only.
   const currentAttempt = (child: SubagentHandle, current: SubagentHandle | undefined) =>
     current?.run.id === child.run.id && current.session.id === child.session.id ? current : child;
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
     const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
     const current = currentAttempt(child, childOf(run, child.ref.id));
-    const view = childView(run, current, provenance, new Map(provenance.roles), defaultMaxTurns, await remember(child, attempts), hooks);
+    const facts = await remember(child, attempts), view = childView(run, current, provenance, new Map(provenance.roles), defaultMaxTurns, facts, hooks, await own(child, facts));
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
   const projectChildren = async (groups: Iterable<{ parent: AgentRunRef; children: readonly SubagentHandle[] }>) => {
@@ -507,14 +517,14 @@ export function createPrologueSubagents(
       const provenance = await provenanceOf(parent), roles = new Map(provenance.roles);
       for (const child of children) {
         const facts = settled.get(child) ?? await remember(child, (await readChildLedger(runtime, child)).attempts);
-        rows.push({ parent, child, provenance, roles, facts });
+        rows.push({ parent, child, provenance, roles, facts, own: await own(child, facts) });
       }
     }
     if (!rows.length) return [];
     // The SDK computes holds across the whole tree. Refresh once for all parents after the final ledger read.
     const current = new Map(runtime.subagents.list().map(child => [child.ref.id, child]));
-    return rows.map(({ parent, child, provenance, roles, facts }) =>
-      childView(parent, currentAttempt(child, current.get(child.ref.id)), provenance, roles, defaultMaxTurns, facts, hooks));
+    return rows.map(({ parent, child, provenance, roles, facts, own }) =>
+      childView(parent, currentAttempt(child, current.get(child.ref.id)), provenance, roles, defaultMaxTurns, facts, hooks, own));
   };
 
   return {

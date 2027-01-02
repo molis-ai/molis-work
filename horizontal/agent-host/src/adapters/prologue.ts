@@ -320,6 +320,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
     const view = structuredClone(record.view);
     await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
+    const ended = this.#runtime.backgroundEnds?.(run, view.activity) ?? {};
+    for (const item of [...view.activity]) if (item.command_end === undefined && Object.hasOwn(ended, item.call_id)) replaceActivity(view.activity, item, { command_end: ended[item.call_id]! });
     if (this.#runtime.readToolFailures) {
       const records = await this.#runtime.readToolFailures(run).catch(() => undefined);
       if (records) applyToolFailures(view.activity, records);

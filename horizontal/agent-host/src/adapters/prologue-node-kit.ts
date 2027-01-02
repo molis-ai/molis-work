@@ -597,6 +597,10 @@ export interface PrologueRuntimePort {
   /** Hears what a round waits for before it can look at the page or the computer; null once it goes on. */
   listenSurfaceWaits?(listen: SurfaceWaitListener): () => void;
   listenChecks?(listen: CheckListener): () => void;
+  /** Hears that a command a run left in the background ended. */
+  listenBackgroundEnds?(listen: (run: string) => void): () => void;
+  /** How the commands a run left in the background ended, by the calls that started them (`backgroundEnds`). */
+  backgroundEnds?(run: AgentRunRef, activity: readonly import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity[]): Readonly<Record<string, import("./prologue-run-store.js").CommandEnd>>;
   /** One of a round's pictures, for the person. */
   readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
   /** Hears that the person said what became of a run's write nobody knew the outcome of. */

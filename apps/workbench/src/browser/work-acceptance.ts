@@ -75,12 +75,12 @@ function createAcceptanceReader(route: (path: string) => string, request: UiRequ
 
 function drawAcceptanceColumn(
   column: HTMLElement, request: UiRequest, now: KnownAcceptance | undefined, ui: AcceptanceUi,
-  nextForm: string, prevDrawn: string, prevForm: string,
+  nextForm: string, prevDrawn: string, prevForm: string, words: Map<string, string>,
 ): [string, string] {
   if (now?.view.review_reference) { column.dataset.reviewReference = now.view.review_reference.id; column.dataset.reviewVersion = now.view.review_reference.version; }
   else { delete column.dataset.reviewReference; delete column.dataset.reviewVersion; }
   const html = now ? staleNote(now) + renderRequirementColumn(now.view, ui) : "";
-  if (html === prevDrawn) return [prevDrawn, prevForm];
+  if (html === prevDrawn && nextForm === prevForm) return [prevDrawn, prevForm];
   const prevField = nextForm && nextForm === prevForm ? column.querySelector<HTMLTextAreaElement>("textarea") : null;
   const draft = prevField ? { value: prevField.value, focus: document.activeElement === prevField, start: prevField.selectionStart, end: prevField.selectionEnd } : null;
   const view = column.closest<HTMLElement>(".mw-side-block__body"), at = view?.scrollTop ?? 0;
@@ -92,7 +92,11 @@ function drawAcceptanceColumn(
     if (draft) {
       nextField.value = draft.value;
       if (draft.focus && !nextField.disabled) { nextField.focus(); nextField.setSelectionRange(draft.start, draft.end); }
-    } else if (!nextField.disabled) nextField.focus();
+    } else {
+      const written = words.get(nextForm);
+      if (written !== undefined) { nextField.value = written; words.delete(nextForm); }
+      if (!nextField.disabled) nextField.focus();
+    }
   }
   return [html, nextForm];
 }
@@ -198,29 +202,33 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
   const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
   let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
-  // Each deliverable keeps its own open form, and the words in it while another one is shown.
+  // Keep edits in the page while another requirement or deliverable is shown.
   const forms = new Map<string, AcceptanceUi>(), words = new Map<string, string>();
   const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
-  const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
   const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
+  const remember = () => {
+    const left = column.querySelector<HTMLTextAreaElement>("textarea");
+    if (left && left.value !== left.defaultValue) words.set(drawnForm, left.value);
+  };
+  const setUi = (next: AcceptanceUi) => {
+    if (!open) return;
+    if ((next.adding || next.editing || next.returning) && formKey(next) !== drawnForm) remember();
+    forms.set(open, next);
+  };
   // Overview cards may already know of a newer delivery. Form changes stay on the one in the column.
   let displayed: KnownAcceptance | undefined;
-  const redraw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), formKey(), drawn, drawnForm); };
+  const redraw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), formKey(), drawn, drawnForm, words); };
   const draw = () => { displayed = open ? known.get(open) : undefined; redraw(); };
   const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
-  const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
   /** Opens the block on a deliverable already read. */
   const show = (key: string) => {
     if (open !== key) {
-      const left = field();
-      if (left) words.set(formKey(), left.value);
+      remember();
       // What was let go here and not attached yet is held once for the whole block: it does not wait behind another deliverable.
       if (open && uiOf(open).attaching) forms.set(open, { ...uiOf(open), attaching: null });
-      openSeq++; open = key; draw();
-      const written = words.get(formKey()), back = field();
-      words.delete(formKey());
-      if (back && written !== undefined) back.value = written;
-    } else draw();
+      openSeq++; open = key;
+    }
+    draw();
     reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
     (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-switch]"))?.focus();
@@ -246,12 +254,13 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
   const act: Act = async (work, after = none) => {
-    const targetKey = open, now = displayed;
+    const targetKey = open, now = displayed, submitted = drawnForm;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
     forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); redraw();
     try {
       const updated = await work(now, known.get(targetKey)!.view);
       written(targetKey, now.target, updated);
+      if (after === none) words.delete(submitted);
       forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
     } catch (error) {
       await read(now.target).catch(() => undefined);

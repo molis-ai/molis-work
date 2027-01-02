@@ -166,7 +166,7 @@ const flush = async (turns = 6) => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
 
-test("returning one item keeps the note through accepting another and seeing a new delivery", async t => {
+test("review notes stay with each requirement through switching, accepting another and seeing a new delivery", async t => {
   const db = openSqliteConnection(":memory:");
   t.after(() => db.close());
   db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p1')");
@@ -200,9 +200,19 @@ test("returning one item keeps the note through accepting another and seeing a n
   const card = review.overview(document.createElement("div"), () => [subject]);
   document.dispatchEvent(new FakeEvent("molis:acceptance-review-requested", { detail: { subject } }));
   await settled();
-  column.querySelector("[data-acceptance-return]")!.click();
+  const reviewItem = (id: string) => {
+    const row = '[data-requirement="' + id + '"] ';
+    column.querySelector(row + "[data-acceptance-return]")!.click();
+    return column.querySelector(row + "textarea")!;
+  };
   const note = "Keep the north gate\nAdd the west gate";
-  column.querySelector("textarea")!.value = note;
+  reviewItem("map").value = note;
+  reviewItem("hours").value = "Add Saturday";
+  assert.equal(reviewItem("map").value, note);
+  assert.equal(reviewItem("hours").value, "Add Saturday");
+  column.querySelector("[data-acceptance-cancel]")!.click();
+  assert.equal(reviewItem("hours").value, "");
+  reviewItem("map");
   column.querySelector("[data-acceptance-accept]")!.click();
   await settled();
   assert.deepEqual(sent.shift(), { subject, version: "map-1", accepts: [{ id: "hours", version: 1 }], returns: [] });

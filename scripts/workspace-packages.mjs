@@ -647,7 +647,8 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-notifications",
       "@molis-ai/molis-work-service-permissions",
       "@molis-ai/molis-work-service-prompts",
-      "@molis-ai/molis-work-storage"
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
     ],
     // Reads what the person's own terminal shows.
     extraDependencies: { "@xterm/xterm": "^6.0.0" }

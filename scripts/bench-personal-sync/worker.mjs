@@ -39,7 +39,15 @@ export async function openWorker(auth, origin, application, { signed = false, su
       await afterObject?.('head', sql);
       return bytes ? { key, size: bytes.byteLength } : null;
     }
-    async delete(key) { this.objects.delete(key); }
+    async list({ prefix = '', limit = 1000, cursor = '' } = {}) {
+      const keys = [...this.objects.keys()].filter(key => key.startsWith(prefix) && key > cursor).sort();
+      const objects = keys.slice(0, limit).map(key => ({ key, size: this.objects.get(key).byteLength }));
+      return { objects, truncated: keys.length > limit, cursor: objects.at(-1)?.key };
+    }
+    async delete(key) {
+      await afterObject?.('delete', sql);
+      for (const name of Array.isArray(key) ? key : [key]) this.objects.delete(name);
+    }
     async get(key) {
       trace.getStore().r2Gets++;
       const bytes = this.objects.get(key);

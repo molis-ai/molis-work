@@ -4,7 +4,7 @@ import { pluginNameWords, projectDirectoryWords } from "@molis-ai/molis-work-ui-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, fixedUiText, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTabTitles, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import { createWorkbenchSettingsNavigation } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { islandEntries, pluginDirectoryFor, pluginMarketCards, railEntries, renderPickerExtend, renderPluginDirectoryData, renderPluginMarket } from "@molis-ai/molis-work-app-workbench/testing";
@@ -142,7 +142,7 @@ test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through 
       assert.ok(messages[name] && messages[summary], id);
       const shown = runWithLocale(locale, () => pagePluginDirectory().find(item => item.plugin_id === roundTrip.plugin_uuid));
       assert.equal(shown?.name, messages[name], id);
-      assert.equal(shown?.summary, messages[summary], id);
+      assert.equal(shown?.summary, fixedUiText(messages[summary], locale), id);
     }
   }
 });

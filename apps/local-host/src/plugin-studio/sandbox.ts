@@ -430,7 +430,7 @@ class StudioSandbox implements StudioSandboxPort {
   readonly #told = new Map<string, Rehearsed>();
   #space: SpaceHeld | undefined;
   /** Who still waits for a copy of a space that has not been begun: leaving or deleting the draft takes it out. */
-  readonly #asked = new Set<{ readonly buildUuid: string }>();
+  readonly #asked = new Set<{ readonly buildUuid: string; readonly partitionId: string }>();
   /** The copies of spaces that are on their way out. */
   #leaving: Promise<void> = Promise.resolve();
   readonly #stopLooking: () => void;
@@ -618,8 +618,9 @@ class StudioSandbox implements StudioSandboxPort {
 
   /** The spaces the person may pick, and in which of them each of the plugins the draft declares it works with is used. */
   async spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]> {
-    const parsed = parseDraftBuildManifest(draft), beside = parsed.ok ? this.#declared(parsed.manifest).map(({ manifest }) => manifest) : [];
-    return (await openSpaces(this.#home, draft.locale, beside)).map(({ partition_id, name, uses }) => ({ space: partition_id, name, uses: beside.map(manifest => ({ name: nameOf(this.#home, manifest, draft.locale), used: uses.has(manifest.plugin_uuid) })) }));
+    const parsed = parseDraftBuildManifest(draft), beside = parsed.ok ? this.#declared(parsed.manifest).map(({ manifest }) => manifest) : [], own = parsed.ok ? [parsed.manifest] : [];
+    return (await openSpaces(this.#home, draft.locale, [...own, ...beside])).map(({ partition_id, name, uses }) => ({ space: partition_id, name, uses: beside.map(manifest => ({ name: nameOf(this.#home, manifest, draft.locale), used: uses.has(manifest.plugin_uuid) })),
+      ...(uses.has(draft.plugin_uuid) ? { has: true as const } : {}), ...(this.#space?.buildUuid === draft.build_uuid && this.#space.space.partition_id === partition_id ? { stands: true as const } : {}) }));
   }
 
   /** What is installed of the plugins the draft's Manifest declares it calls. A plan is no declaration: what the team only thought of gets nothing of the person's. */
@@ -633,7 +634,9 @@ class StudioSandbox implements StudioSandboxPort {
    */
   trySpace(draft: SandboxDraftRef, partitionId: string, again: boolean, signal?: AbortSignal): Promise<StudioSpacePreview> {
     checkSandboxBuildUuid(draft.build_uuid);
-    const same = () => this.#space?.buildUuid === draft.build_uuid && this.#space.space.partition_id === partitionId, asked = { buildUuid: draft.build_uuid };
+    const same = () => this.#space?.buildUuid === draft.build_uuid && this.#space.space.partition_id === partitionId, asked = { buildUuid: draft.build_uuid, partitionId };
+    // One stands at a time: what was asked for before it is not begun any more.
+    for (const other of this.#asked) if (other.buildUuid !== asked.buildUuid || other.partitionId !== partitionId) this.#asked.delete(other);
     this.#asked.add(asked);
     if (again || !same()) void this.#dropSpace();
     return raced(this.#onQueue(SPACE, async () => {
@@ -649,9 +652,11 @@ class StudioSandbox implements StudioSandboxPort {
     }).finally(() => { this.#asked.delete(asked); }), signal);
   }
 
-  async leaveSpace(buildUuid: string): Promise<void> {
-    for (const asked of this.#asked) if (asked.buildUuid === buildUuid) this.#asked.delete(asked);
-    if (this.#space?.buildUuid === buildUuid) await this.#dropSpace();
+  /** `partitionId`: the draft's copy of that space alone; without it, whichever it has. */
+  async leaveSpace(buildUuid: string, partitionId?: string): Promise<void> {
+    const left = (build: string, space: string) => build === buildUuid && (partitionId === undefined || space === partitionId), held = this.#space;
+    for (const asked of this.#asked) if (left(asked.buildUuid, asked.partitionId)) this.#asked.delete(asked);
+    if (held && left(held.buildUuid, held.space.partition_id)) await this.#dropSpace();
   }
 
   /** From here on it is gone for whoever asks; its files and its processes go as soon as what runs on it has stopped. */

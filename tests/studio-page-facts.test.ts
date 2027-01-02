@@ -260,6 +260,11 @@ test("however a draft stands: a version is said to be made better only when it i
     if (goesOn !== presses.includes("go-on")) fail("offers to go on where it should not, or does not where it should");
     if (presses.filter(act => act === "go-on").length > 1) fail("offers to go on twice");
   }
+  // Into the project they tried it on it goes once it is kept for good, and no sooner; what is in it by then is no longer offered.
+  for (const { name, given } of stands) {
+    const stage = stageOf(given), drawn = (joined: boolean) => acts(headView(given, { ...shown, stage, join: { name: "Trip", joined } })).filter(act => act === "join").length;
+    if (drawn(false) !== (stage === "kept" ? 1 : 0) || drawn(true)) wrong.push(`offers the project where it should not, or does not where it should: ${name}`);
+  }
   assert.deepEqual(wrong, []);
   // The round that is followed is over before the record says so: for that moment nothing is known of how far the version is, and then it is.
   const on = { ...stands.find(({ name }) => name === "at work, picked, unseen, built, tried, an earlier one")!.given }, ended = round("completed") as never;

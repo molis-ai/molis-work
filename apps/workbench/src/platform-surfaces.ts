@@ -1,5 +1,5 @@
 import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fixedUiText, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { workbenchPlatformText } from "./language-resource.js";
 
@@ -9,8 +9,7 @@ export function workbenchNavigationLabel(key: string, read: () => string): strin
     return read();
   } catch (error) {
     if (errorCode(error) === "ui.text_no_context") {
-      const value = workbenchPlatformText.pack(workbenchPlatformText.default)?.messages[key];
-      return typeof value === "string" ? value : key;
+      return fixedUiText(workbenchPlatformText.pack(workbenchPlatformText.default)?.messages[key], workbenchPlatformText.default) ?? key;
     }
     throw error;
   }

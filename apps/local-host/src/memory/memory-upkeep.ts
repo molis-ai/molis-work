@@ -1,3 +1,5 @@
+import { introductionNotes } from "../assistant/assistant-introduction.js";
+import { ABOUT_YOU_CARD } from "./memory-cards.js";
 import { actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -197,6 +199,9 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   // One upkeep pass checks many objects; the reads of one project share that project's person context (N42), and every read
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
+  if (generate) try {
+    await service.sortIntroduction(caller, ABOUT_YOU_CARD, async introduction => { await input.beforeDispatch?.(); return introductionNotes(input.homeDirectory, introduction, signal ?? new AbortController().signal, () => generate); });
+  } catch (error) { signal?.throwIfAborted(); hostLog.warn("memory", "introduction_unsorted", error); }
   return service.upkeep(caller, {
     ...(input.asked ? { asked: true as const } : {}),
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),

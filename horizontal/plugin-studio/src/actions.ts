@@ -50,6 +50,8 @@ export const PLUGIN_STUDIO_PERMISSIONS = [
 export interface StudioSandboxProblem {
   readonly code: string;
   readonly text: string;
+  /** The entry `text` was read from: one of the plugin's own says what it refused, any other only that it did. */
+  readonly text_key?: string;
   readonly stack?: string;
   /** What exactly, for the team: names out of the plugin's own code. */
   readonly detail?: string;
@@ -112,7 +114,7 @@ export interface StudioSandboxPreview {
 }
 
 /** One of the person's spaces that a draft can be tried on a copy of, and whether each of the plugins the draft declares it works with is used there. */
-export interface StudioSpace { readonly space: string; readonly name: string; readonly uses: readonly { readonly name: string; readonly used: boolean }[] }
+export interface StudioSpace { readonly space: string; readonly name: string; readonly uses: readonly { readonly name: string; readonly used: boolean }[]; /** The draft's own plugin is on there. */ readonly has?: true; /** The draft stands on a copy of it now. */ readonly stands?: true }
 
 /** The draft on a copy of one of the person's spaces. It is for their own page alone: its address is in it, and what runs on the copy. */
 export interface StudioSpacePreview extends StudioSandboxPreview {
@@ -170,8 +172,8 @@ export interface StudioSandboxPort {
   spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]>;
   /** The draft's build on a copy of one of them: the copy that stands, unless it is another one's or is to be made `again`. One stands at a time. */
   trySpace(draft: SandboxDraftRef, space: string, again: boolean, signal?: AbortSignal): Promise<StudioSpacePreview>;
-  /** The draft's copy of a space goes. */
-  leaveSpace(buildUuid: string): Promise<void>;
+  /** The draft's copy of that space goes, and not the one that took its place. */
+  leaveSpace(buildUuid: string, space: string): Promise<void>;
   /** Every sandbox of a draft that is deleted. */
   clear(buildUuid: string): Promise<void>;
 }
@@ -238,7 +240,7 @@ const warning = {
     type: "object", properties: { ...message.properties, path: { type: "string" }, message: OWNED_TEXT_REF_SCHEMA }, required: ["code", "file", "path", "message"],
   }],
 } as const;
-const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, stack: { type: "string" }, detail: { type: "string" },
+const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, text_key: { type: "string" }, stack: { type: "string" }, detail: { type: "string" },
   refused_by: { enum: ["plugin", "declaration", "beside"] }, fields: { type: "array", items: { type: "object", properties: { path: { type: "string" }, rule: { type: "string" } }, required: ["path", "rule"] } } }, required: ["code", "text"] } as const;
 const kept = { type: "array", items: { type: "object", properties: { kind: { enum: ["send", "notice", "due"] }, plugin_uuid: { type: "string" }, capability_id: { type: "string" }, input: {}, title: { type: "string" }, body: { type: "string" }, entry_key: { type: "string" }, due_at: { type: "string" } }, required: ["kind", "plugin_uuid"] } } as const;
 const imported = { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" } }, required: ["sheet", "given", "kept"] } as const;
@@ -451,16 +453,20 @@ export const pluginStudioActions = {
     "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
     buildUuid, { type: "object", properties: preview, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
   spacesList: define<{ spaces: readonly StudioSpace[] }>(PERSON_ONLY, STUDIO_READ, ON_THEIR_COPY)("plugin_builder.spaces.list", "query", "See where a draft can be tried",
-    "List the person's spaces that a draft can be tried on a copy of, the one they were in last first, each with whether the plugins the draft declares it works with are used there.",
+    "List the person's spaces that a draft can be tried on a copy of, the one they were in last first, each with whether the plugins the draft declares it works with are used there. has: the draft's own plugin is on there. stands: a copy of it is what the draft is tried on now.",
     buildUuid, { type: "object", properties: { spaces: { type: "array", items: { type: "object", required: ["space", "name", "uses"], properties: { space: { type: "string" }, name: { type: "string" },
-      uses: { type: "array", items: { type: "object", required: ["name", "used"], properties: { name: { type: "string" }, used: { type: "boolean" } } } } } } } }, required: ["spaces"] }),
+      uses: { type: "array", items: { type: "object", required: ["name", "used"], properties: { name: { type: "string" }, used: { type: "boolean" } } } }, has: { const: true }, stands: { const: true } } } } }, required: ["spaces"] }),
   spacesTry: define<StudioSpacePreview>(PERSON_ONLY, STUDIO_RUN, { ...ON_THEIR_COPY, scheduling: "concurrent" })("plugin_builder.spaces.try", "local_write", "Try a draft on a copy of a space",
     "Run the draft's latest working build on a copy of what its plugin, and those it declares it works with, keep in one of the person's spaces. The space itself is not changed and nothing done on the copy is carried back. Called again for the same space, a newer build takes its place on the same copy, with what was tried on it. again makes the copy anew. One copy stands at a time. Only the person's own page may ask for it.",
     { type: "object", properties: { build_uuid: idString, space: idString, again: { type: "boolean" } }, required: ["build_uuid", "space"] },
     { type: "object", properties: { ...preview, space_name: { type: "string" }, beside: { type: "array", items: { type: "object", required: ["name", "state"], properties: { name: { type: "string" }, state: { enum: ["brought", "empty", "stopped"] }, problem } } },
       placed: placedSheets, short: { type: "integer" }, stands: { const: true } }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views", "beside"] }),
   spacesLeave: define<{ ok: true }>(PERSON_ONLY, STUDIO_RUN, ON_THEIR_COPY)("plugin_builder.spaces.leave", "local_write", "Stop trying a draft on a copy",
-    "Remove the copy of a space that this draft is tried on, with all that was done on it.", buildUuid, okOutput),
+    "Remove the copy of this space that the draft is tried on, with all that was done on it. A copy of another space stays.",
+    { type: "object", properties: { build_uuid: idString, space: idString }, required: ["build_uuid", "space"] }, okOutput),
+  spacesJoin: define<{ ok: true }>(PERSON_ONLY, STUDIO_WRITE, ON_THEIR_COPY)("plugin_builder.spaces.join", "local_write", "Add a draft's plugin to a space",
+    "Turn on this draft's plugin, which the person has installed for good, in one of their projects, where it works with what is really there. Nothing done on a copy is carried over. Only the person's own page may ask for it.",
+    { type: "object", properties: { build_uuid: idString, space: idString }, required: ["build_uuid", "space"] }, okOutput),
   sandboxReset: define<{ ok: true }>(EVERY_CALLER, STUDIO_RUN)("plugin_builder.sandbox.reset", "local_write", "Reset the sandbox",
     "Stop this draft's sandbox and clear its database and files. The next start begins empty.", buildUuid, okOutput),
 } as const;
@@ -475,8 +481,8 @@ export interface StudioSettingsView {
 export interface PluginStudioPorts {
   agent?(): StudioAgentPort | undefined;
   sandbox?(): StudioSandboxPort | undefined;
-  /** The draft's installed copy in the personal space, called as `caller`. */
-  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown> } | undefined;
+  /** As the person who calls: `call` an action of the draft's installed copy in the personal space, or have it turned on in another space (`join`). */
+  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown>; join(caller: ActionExecutionContext, pluginUuid: string, space: string): Promise<void> } | undefined;
   browser?(): StudioQaBrowserPort | undefined;
   catalog?(): StudioCatalogPort | undefined;
   attachments?(): StudioAttachmentPort | undefined;
@@ -1284,7 +1290,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       atTheirPage(caller);
       const { build_uuid } = drafts.get(input.build_uuid);
       await caller.beforeEffect();
-      await sandbox().leaveSpace(build_uuid);
+      await sandbox().leaveSpace(build_uuid, input.space);
+      return { ok: true as const };
+    }),
+    defineAction(pluginStudioActions.spacesJoin, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
+      if (!catalog().installed(plugin_uuid)) throw studioErrors.not_installed("The draft is not installed yet", { key: "workbench.plugin-studio.error.not-installed" }, { build_uuid });
+      await caller.beforeEffect();
+      await port.join(caller, plugin_uuid, input.space);
       return { ok: true as const };
     }),
     defineAction(pluginStudioActions.sandboxReset, async (caller, input) => {

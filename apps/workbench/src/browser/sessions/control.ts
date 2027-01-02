@@ -24,7 +24,7 @@ const STATES = {
 } as const satisfies Record<ExternalSessionControlView["state"], readonly [Label, Tone]>;
 /** Why a run ended without doing its work, in words. */
 export const FAILURES = {
-  tool_missing: "workbench.sessions.error.control-tool-missing", folder_missing: "workbench.sessions.error.control-folder-missing",
+  tool_missing: "workbench.sessions.error.control-tool-missing", tool_unusable: "workbench.sessions.error.control-tool-unusable", folder_missing: "workbench.sessions.error.control-folder-missing",
   needs_login: "workbench.sessions.error.control-needs-login", tool_failed: "workbench.sessions.error.control-tool-failed",
 } as const;
 

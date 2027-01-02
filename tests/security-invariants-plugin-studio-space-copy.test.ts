@@ -138,7 +138,7 @@ test("S-studio-sandbox-contained: only the person at their own page makes a copy
     "another plugin": { audience: "plugin", principal: simulatedPrincipal("plugin") }, "another plugin in their name": { delegated_by: TODO }, "another plugin's page": { calling_plugin_uuid: TODO }, "a judgment": { judgment_use: "x" },
     "a program in their name": { principal: { kind: "human", entry: "cli" } },
   };
-  const calls = { "spaces.list": {}, "spaces.try": { space: h.trip.project_id }, "spaces.leave": {} };
+  const calls = { "spaces.list": {}, "spaces.try": { space: h.trip.project_id }, "spaces.leave": { space: h.trip.project_id }, "spaces.join": { space: h.trip.project_id } };
   const refusedTo = async () => {
     for (const [who, change] of Object.entries(others)) for (const [name, input] of Object.entries(calls)) {
       const asked = h.f.host.homeActionClient().invoke({ ...person(null), user_action: undefined, permissions: [...PLUGIN_STUDIO_PERMISSIONS], ...change } as never, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, { build_uuid, ...input });
@@ -180,7 +180,7 @@ test("S-studio-sandbox-contained: the work records, which outlast a copy and its
   await h.rebuilt({ start: `const [, second] = db.all("SELECT text FROM notes"); if (second) throw new Error("cannot read " + second.text);` });
   const failed = await h.attempt();
   assert.ok(failed.problems[0]!.stack!.includes(tried), "their own page is told");
-  await h.studio("spaces.leave", { build_uuid });
+  await h.studio("spaces.leave", { build_uuid, space: h.trip.project_id });
 
   const as = { ...person(null), permissions: [] }, client = h.f.host.homeActionClient();
   const records = async () => (await client.invoke(as, observationActions.recordsQuery, { project_id: null, fact: "action.call", limit: 200 }) as ObservationQueryOutput).records;
@@ -209,7 +209,7 @@ test("S-studio-sandbox-contained: on a copy the person's own model answers what 
     h.model.answers = (_prompt, options) => new Promise((_answer, refuse) => { options!.signal!.addEventListener("abort", () => { off = true; refuse(new Error("called off")); }); });
     const under = one.call(asks.capability_id, asks.input);
     await until(() => h.asked.length === 4 + at);
-    await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
+    await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid, space: h.trip.project_id });
     await until(() => off);
     assert.equal((await under).ok, false);
     assert.equal((await one.ask(asks)).status, 404);
@@ -233,7 +233,7 @@ test("S-studio-sandbox-contained: on a copy a model answers what the draft's pag
 
   assert.deepEqual((await call(late.capability_id)).output, { late: "Two people came." });
   const asked = h.asked.length, under = ask(late);
-  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
+  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid, space: h.trip.project_id });
   assert.notEqual((await (await under).json() as { ok?: boolean }).ok, true);
   await new Promise(done => setTimeout(done, 200));
   assert.equal(h.asked.length, asked, "a copy that is gone asks nothing");
@@ -282,7 +282,7 @@ test("S-studio-sandbox-contained: on a copy the draft and what is beside it have
   for (const one of there) assert.ok(used.every(({ began }) => Math.abs(began - one.began) > 5), JSON.stringify([there, used]));
   const own = children().filter(pid => !before.includes(pid));
   assert.equal(own.length, 2, "one for the draft and one for what is beside it");
-  await h.studio("spaces.leave", { build_uuid: draft.build_uuid });
+  await h.studio("spaces.leave", { build_uuid: draft.build_uuid, space: fair.project_id });
   await until(() => own.every(pid => !children().includes(pid)));
   assert.ok((await h.real<Said>(beside.plugin_uuid, "peer.try", input, fair)).tried, "those at work go on in theirs");
 });
@@ -329,7 +329,7 @@ export default { async stop() { const first = kept; if (first && "${prefix}" ===
   const failed = await attempt();
   assert.deepEqual([failed.ok, failed.stands, failed.problems[0]?.code], [false, true, "start-failed"]);
   assert.ok(failed.problems[0]!.stack!.includes(theirs.draft), "their own page says what the build met");
-  await h.studio("spaces.leave", { build_uuid: draft.build_uuid });
+  await h.studio("spaces.leave", { build_uuid: draft.build_uuid, space: fair.project_id });
   const first = await attempt();
   assert.deepEqual([first.ok, first.stands], [false, undefined]);
   // One of them fails as it stops as well: where that was is written, and not what was thrown.
@@ -401,6 +401,12 @@ test("S-studio-sandbox-contained: one copy stands at a time, and it goes when ot
   const mine = await h.on("personal");
   assert.deepEqual([mine.shown.space_name, (await mine.call("weekly.notes")).output, await status(trip.shown)], ["我的工作台", { notes: [] }, 404]);
   await until(() => withText(filesOf(h.f.home, h.draft.build_uuid), "Boats at nine").length === 0);
+  const leaves = () => h.studio("spaces.leave", { build_uuid: h.draft.build_uuid, space: h.trip.project_id });
+  await leaves();
+  assert.equal(await status(mine.shown), 200, "whoever is done with the one before does not take this one away");
+  // Straight from one to the next and back: only the last is made, whenever it is heard that they left the one before.
+  const all = await Promise.allSettled([h.attempt(), h.attempt("personal"), leaves(), h.attempt(), h.attempt("personal"), leaves()]);
+  assert.deepEqual(all.map(one => one.status), ["rejected", "rejected", "fulfilled", "rejected", "fulfilled", "fulfilled"], JSON.stringify(all));
   // Two at once: the one asked for last is the one that stands.
   const [one, other] = await Promise.allSettled([h.attempt(), h.attempt("personal", { again: true })]);
   assert.ok(other.status === "fulfilled" && other.value.ok, JSON.stringify(other));
@@ -412,14 +418,14 @@ test("S-studio-sandbox-contained: one copy stands at a time, and it goes when ot
   const theirs = await h.studio<StudioSpacePreview>("spaces.try", { build_uuid: draft.build_uuid, space: h.trip.project_id });
   assert.deepEqual([theirs.ok, await status(theirs), await status(other.value)], [true, 200, 404], JSON.stringify(theirs.problems));
   await until(() => filesOf(h.f.home, h.draft.build_uuid).length === 0);
-  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid });
+  await h.studio("spaces.leave", { build_uuid: h.draft.build_uuid, space: h.trip.project_id });
   assert.equal(await status(theirs), 200, "leaving one draft is not leaving the other");
-  await h.studio("spaces.leave", { build_uuid: draft.build_uuid });
+  await h.studio("spaces.leave", { build_uuid: draft.build_uuid, space: h.trip.project_id });
   assert.equal(await status(theirs), 404);
   await until(() => children().every(pid => before.includes(pid)));
 
   // They leave before it is begun: none is.
-  const ask = h.sandbox.trySpace.bind(h.sandbox), early = t.mock.method(h.sandbox, "trySpace", (...given: Parameters<typeof ask>) => { const asked = ask(...given); void h.sandbox.leaveSpace(h.draft.build_uuid); return asked; });
+  const ask = h.sandbox.trySpace.bind(h.sandbox), early = t.mock.method(h.sandbox, "trySpace", (...given: Parameters<typeof ask>) => { const asked = ask(...given); void h.sandbox.leaveSpace(h.draft.build_uuid, h.trip.project_id); return asked; });
   await assert.rejects(h.attempt(), { code: "plugin.state_invalid" });
   assert.deepEqual(filesOf(h.f.home, h.draft.build_uuid), []);
   early.mock.restore();

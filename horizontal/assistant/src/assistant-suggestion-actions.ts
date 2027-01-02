@@ -1,0 +1,49 @@
+import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONVERSATIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/conversations";
+import { createActionDefinition, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { assistantErrors } from "./assistant-errors.js";
+import type { CameOf } from "./assistant-inputs.js";
+import type { ProactiveGate } from "./assistant-proactive.js";
+import type { KeptSuggestion, ProactiveLooks } from "./assistant-proactive-looks.js";
+
+const time = { type: "string", minLength: 1, description: "An ISO 8601 date and time" } as const;
+const input = { type: "object", properties: { since: time, until: time } } as const;
+/** What the Assistant suggested by itself, for whoever reports on a period (decision 159 ④). */
+export interface SuggestionListed {
+  readonly suggestion_id: string; readonly said_at: string; readonly words: string;
+  readonly answer: "started" | "dismissed" | "tomorrow" | "unanswered";
+  /** Only of one the person started. */
+  readonly came_of?: CameOf; readonly last_moved_at?: string; readonly conversation?: string;
+}
+
+/**
+ * It tells of the person's conversations with the Assistant, so it asks for what reading those does: a round that writes for another plugin is
+ * not given it (decision 137 ⑧), and no plugin calls it.
+ */
+export const suggestionListAction = withResultItems({ ...createActionDefinition<InferActionInput<typeof input>, { suggestions: SuggestionListed[] }>("assistant.suggestions.list", "query", {
+  title: "List suggestions and what came of them",
+  title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-suggestions-list.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-suggestions-list.description" },
+  description: "What the Assistant pointed out by itself in this project in a period, what the person answered, and for those they started how that conversation stands now: finished, under_way, waiting, open (stopped or with more to do) or gone. Only a started one that is finished is a result; one that was not started is none. Without since it lists all that is kept.",
+  audiences: ["agent"], plugin: false, permissions: [CONVERSATIONS_READ_PERMISSION], subject_kinds: [], input_schema: input,
+  output_schema: { type: "object", required: ["suggestions"], properties: { suggestions: { type: "array", items: { type: "object", required: ["suggestion_id", "said_at", "words", "answer"], properties: {
+    suggestion_id: { type: "string" }, said_at: { type: "string" }, words: { type: "string" }, answer: { enum: ["started", "dismissed", "tomorrow", "unanswered"] },
+    came_of: { enum: ["finished", "under_way", "waiting", "open", "gone"] }, last_moved_at: { type: "string" }, conversation: { type: "string" } } } } } },
+}), provider_id: "system.assistant.rules" }, { list: "suggestions", id: "suggestion_id", title: "words" });
+
+const ANSWERED = { started: "started", declined: "dismissed", later: "tomorrow" } as const;
+
+export function suggestionListRegistration(of: () => { readonly gate: Pick<ProactiveGate, "suggestions">; readonly looks: Pick<ProactiveLooks, "cameOf"> }): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
+  return { definitions: [suggestionListAction], handlers: [bindActionHandler(suggestionListAction, async ({ since, until }, caller) => {
+    if (caller.project_id === null) throw assistantErrors.scope("Suggestions are read in a project", { key: "common.error.project-required" });
+    const from = since === undefined ? -Infinity : Date.parse(since), to = until === undefined ? Infinity : Date.parse(until);
+    if (Number.isNaN(from) || Number.isNaN(to)) throw assistantErrors.invalid("since and until are ISO 8601 times", { key: "common.error.invalid" });
+    const { gate, looks } = of();
+    // A reminder of one that was started is no suggestion of its own, and one whose source is gone took its words along.
+    const said = gate.suggestions<KeptSuggestion>(caller.project_id, false).filter(one => one.answer !== "withdrawn" && !one.body.unfinished && Date.parse(one.said_at) >= from && Date.parse(one.said_at) <= to);
+    return { suggestions: await Promise.all(said.map(async (one): Promise<SuggestionListed> => {
+      const came = await looks.cameOf(one);
+      return { suggestion_id: one.suggestion_id, said_at: one.said_at, words: one.body.words, answer: came ? "started" : one.answer === null || one.answer === "withdrawn" ? "unanswered" : ANSWERED[one.answer],
+        ...(came ? { came_of: came.state, ...(came.work ? { last_moved_at: came.work.updated_at, conversation: came.work.title } : {}) } : {}) };
+    })) };
+  })] };
+}

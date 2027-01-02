@@ -1,5 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ProactiveChange, ProactiveProjectOffer, ProactiveStanding, ProactiveStart, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import type { ProactiveArrival, ProactiveChange, ProactiveHold, ProactiveProjectOffer, ProactiveStanding, ProactiveStart, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { settingsPath } from "../settings/assets.js";
 import { renderStackItem } from "../../work-line-parts.js";
@@ -12,6 +12,10 @@ export const SUGGESTION = "proactive-suggestion";
 const AFTER_OPEN_MS = 1500;
 /** The page hears of every change in the project; these are read again no more often than this. */
 const READ_GAP_MS = 4000;
+/** What changes in the project is asked about this much after the Host was last asked; it waits for the change to settle longer than that anyway. */
+const CHANGED_GAP_MS = 5 * 60_000;
+/** Where the Host holds it back whatever changes, a change is no reason to ask for this long. Coming back, or the settings, is. */
+const RESTS: ReadonlySet<ProactiveHold> = new Set(["off", "no_skill", "paused", "held", "left_out", "said_enough", "used_enough", "use_unknown"]), REST_MS = 3_600_000;
 /** In a quiet time nothing is said; whether it is over is asked this much later, when the page next has a reason to look. */
 const QUIET_AGAIN_MS = 10 * 60_000;
 
@@ -43,7 +47,7 @@ export interface Suggestions {
 /** What is said of one above the input. */
 export interface SpokenLine { readonly id: string; readonly words: string }
 const projectWords = ({ things }: ProactiveProjectOffer) => t.text("workbench.suggestions.project-n", { n: things.length });
-interface Settled { readonly words: string; readonly undo?: ProactiveChange }
+interface Settled { readonly words: string; readonly undo?: ProactiveChange; /** Dismissed, it may still be asked for tomorrow. */ readonly later?: ProactiveSuggestion }
 
 /**
  * What the Assistant says by itself (decision 141), for the circle's list: the page tells it that the person is here, reads what stands and keeps it.
@@ -79,7 +83,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
         if (answer.state === "unconfirmed") host.toast(t.text("workbench.assistant.error.pending-request"), true);
       } catch (error) { host.toast(error, true); }
     },
-    skip: one => act(one, { do: "decline", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.skipped"), undo: { do: "reopen", suggestion_id: one.suggestion_id } }),
+    skip: one => act(one, { do: "decline", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.skipped"), undo: { do: "reopen", suggestion_id: one.suggestion_id }, later: one }),
     mute: one => act(one, { do: "mute", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.muted", { kind: one.kind.name }), undo: { do: "unmute", suggestion_id: one.suggestion_id } }),
     async skipProject({ work_id, card_id }) {
       try {
@@ -124,23 +128,30 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     })().finally(() => { reading = undefined; told(); speakUp(); });
   };
   const readSoon = () => { if (!late) late = setTimeout(() => void read(false), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
-  let covered = false, arriving = false, returned = false;
-  const arrive = async () => {
+  let covered = false, arriving = false, returned = false, again: ReturnType<typeof setTimeout> | undefined, toldAt = 0, restsUntil = 0;
+  const askAgain = (at: number) => { clearTimeout(again); again = setTimeout(() => { again = undefined; void arrive(false); }, Math.max(1000, at - Date.now())); };
+  /** `opened`: the person is here now. Otherwise something changed while the project stood open: the Host says whether that has settled, or when to ask once more. */
+  const arrive = async (opened = true) => {
     if (document.hidden || covered) return;
     clearTimeout(initial);
-    if (arriving) { returned = true; return; }
+    if (arriving) { returned ||= opened; return; }
     arriving = arrived = true;
     try {
       do {
-        returned = false;
-        void read();
-        await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
+        opened ||= returned; returned = false;
+        if (opened) void read();
+        clearTimeout(again); again = undefined; toldAt = Date.now();
+        const answer = await post<ProactiveArrival>("/arrive", opened ? {} : { opened: false }).catch(() => undefined /* It looks the next time the person comes back, or something changes. */);
+        restsUntil = answer?.hold !== undefined && RESTS.has(answer.hold) ? Date.now() + REST_MS : 0;
+        if (answer?.again_at) askAgain(Date.parse(answer.again_at));
       } while (returned && !document.hidden && !covered);
     } finally { arriving = false; }
   };
+  /** Something changed here: asked about once for all that changes within a while, and not at all where no change lets it look. */
+  const changedHere = () => { if (!again && !arriving && Date.now() >= restsUntil) askAgain(toldAt + CHANGED_GAP_MS); };
   const initial = setTimeout(() => void arrive(), AFTER_OPEN_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void arrive(); });
-  document.addEventListener("molis-work:attention", () => { if (arrived) readSoon(); });
+  document.addEventListener("molis-work:attention", () => { if (arrived) { readSoon(); changedHere(); } });
   // Settings and the like cover the project in the same page: closing them is coming back to it, as from another window.
   document.addEventListener("molis-work:place-changed", event => {
     const was = covered;
@@ -151,9 +162,15 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   document.addEventListener("molis-work:proactive-changed", () => { known = ""; if (covered) readSoon(); else void arrive(); });
 
   document.addEventListener("click", event => {
-    const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again]") : null;
+    const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again], [data-suggestion-later]") : null;
     if (!pressed) return;
     if (pressed.hasAttribute("data-suggestion-again")) { void read(); return; }
+    const put_off = pressed.dataset.suggestionLater, later = put_off === undefined ? undefined : settled.get(put_off)?.later;
+    if (later && !pressed.disabled) {
+      pressed.disabled = true;
+      void act(later, { do: "later", suggestion_id: later.suggestion_id }, { words: t.text("workbench.suggestions.put-off"), undo: { do: "reopen", suggestion_id: later.suggestion_id } });
+      return;
+    }
     const id = pressed.dataset.suggestionUndo!, undo = settled.get(id)?.undo;
     if (!undo || pressed.disabled) return;
     pressed.disabled = true;
@@ -168,7 +185,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   return {
     items() {
       const standing = list.filter(one => !settled.has(one.suggestion_id)).map(one => row(one.suggestion_id, one.words, one.kind.name));
-      const over = [...settled].map(([id, { words, undo }]) => note(`suggestion:${id}`, words, undo ? `<button type="button" class="work-stack-open" data-suggestion-undo="${escapeHtml(id)}">${t("workbench.mainline.undo")}</button>` : ""));
+      const over = [...settled].map(([id, { words, undo, later }]) => note(`suggestion:${id}`, words, (later ? `<button type="button" class="work-stack-open" data-suggestion-later="${escapeHtml(id)}">${t("workbench.suggestions.later")}</button>` : "") + (undo ? `<button type="button" class="work-stack-open" data-suggestion-undo="${escapeHtml(id)}">${t("workbench.mainline.undo")}</button>` : "")));
       const unread = failed && open ? [note("suggestions:failed", t.text("workbench.suggestions.failed"), `<button type="button" class="work-stack-open" data-suggestion-again>${t("workbench.suggestions.again")}</button>`, "info")] : [];
       const offer = project && !settled.has(project.card_id) ? [row(project.card_id, projectWords(project), t.text("workbench.suggestions.project"))] : [];
       return [...unread, ...over, ...standing, ...offer];

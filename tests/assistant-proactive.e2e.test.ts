@@ -55,6 +55,11 @@ test("117-5 a new suggestion waits for the person to stop writing, says its line
   await shot("suggestion-open");
   await click(`${GROUP} [data-suggestion=skip]`);
   await waitFor(`!!document.querySelector('${GROUP} [data-suggestion-undo]') && !document.querySelector('${GROUP} .work-stack-card')`);
+  await shot("suggestion-dismissed");
+  // Put off until tomorrow, beside the undo; taken back, it stands again.
+  await click(`${GROUP} [data-suggestion-later]`);
+  await waitFor(`!document.querySelector('${GROUP} [data-suggestion-later]') && document.querySelector('${GROUP} [data-suggestion-done]')?.innerText.includes('明天重新核对后再提醒')`);
+  await shot("suggestion-put-off");
   await click(`${GROUP} [data-suggestion-undo]`);
   await waitFor(`!!document.querySelector('${GROUP} .work-stack-card') && !document.querySelector('${GROUP} [data-suggestion-undo]')`);
 
@@ -78,7 +83,7 @@ test("117-5 reopening a bound suggestion before refresh and receiving its late r
   const store = localHost!.assistantStore!(), actor = me.actor_id, gate = store.proactiveGate(actor, () => "Asia/Shanghai");
   const on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true, speak_up: false };
   store.preferences.set(actor, "proactive", JSON.stringify(on));
-  const answer = await gate.begin({ project_id: projectId, preference: on, skills: true, held_until: null, changedSince: async () => true });
+  const answer = await gate.begin({ project_id: projectId, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
   assert.ok("look" in answer);
   const quote = "在南门集合。";
   const [one] = gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "核对入口", first_step: "核对集合地点", occasions: [],

@@ -32,6 +32,8 @@ export interface PackageInstallSheet extends PluginInstallDetails, Pick<ReplaceF
   runtime_scope: "home" | "project";
   publisher: { label: string };
   already_installed: boolean;
+  /** It is in place here and does not start. */
+  stopped?: true;
   artifact_reads?: readonly PluginArtifactReadView[];
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string; fresh?: true }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
@@ -114,6 +116,10 @@ export interface PackageInstallView {
   readonly before?: { readonly name: string; readonly kept: PluginEarlierKept };
   /** They are asked whether the old copy is to go for good. */
   readonly clearing?: boolean;
+  /** The version is in place and does not start (`stage: "failed"`): nothing was refused. */
+  readonly stopped?: boolean;
+  /** Going back came to nothing (`stage: "failed"`): the version that is there stays. */
+  readonly unmoved?: boolean;
   /** Who is in the middle of something with the version that is there (`stage: "waiting"`). */
   readonly in_use?: readonly PluginInUseBy[];
 }
@@ -293,6 +299,11 @@ const earlierShown = ({ before }: PackageInstallView): ReplaceLine[] => {
   return lines.length ? lines : [{ part: "none", icon: "history", text: uiText.text("workbench.plugin-update.nothing-kept") }];
 };
 
+/** There is a version to go back to from the one that does not start. */
+const mayGoBack = ({ before }: Pick<PackageInstallView, "before">): boolean => before?.kept.previous !== undefined && !before.kept.went_back;
+/** What is so of a version that is in place and does not start. */
+export const stoppedNote = (view: Pick<PackageInstallView, "before">) => mayGoBack(view) ? "workbench.plugin-update.stopped-note" as const : "workbench.plugin-update.stopped-alone" as const;
+
 const STEP_STATES = ["idle", "doing", "done", "failed"] as const;
 /** The three steps (检查安装包 → 装进项目 → 启动), each with its ring: the 三步进度 part. */
 export function packageInstallSteps(say: Say, sheet: PackageInstallSheet | null, at: number, state: "doing" | "done" | "failed"): string {
@@ -341,7 +352,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   }
   if (view.stage === "waiting") return `${band}<div class="${PART}result" data-tone="wait"><span class="${PART}ring">${renderStateRing({ state: "doing", size: 44 })}</span><h3 role="status" tabindex="-1" data-install-focus>${escape(t("workbench.plugin-update.waiting-title"))}</h3>`
     + `<p>${escape(inUseWords(view.in_use ?? []))}</p><p>${escape(t("workbench.plugin-update.waiting-note"))}</p>${note}<div class="${PART}acts" data-framed-area-foot>${plain("leave", t("workbench.plugin-update.not-now"), "ghost")}${talkOf(view.in_use ?? []) === undefined ? "" : plain("talk", t("workbench.plugin-update.open-talk"))}${plain("now", t("workbench.plugin-update.switch-now"))}</div></div>`;
-  if (view.stage === "failed" && view.earlier !== undefined && !sheet) return result("bad", t("workbench.plugin-update.unchanged"), view.failure || t("common.error.unavailable"), "", button("dismiss", t("workbench.package-install-card.got-it")));
+  if (view.stage === "failed" && view.stopped) return result("bad", t("workbench.plugin-update.stopped-title"), view.failure || t(stoppedNote(view)), "",
+    button("dismiss", t("workbench.package-install-card.got-it"), mayGoBack(view) ? "ghost" : "secondary") + (mayGoBack(view) ? button("back", t("workbench.plugin-update.restore"), "primary") : ""));
+  if (view.stage === "failed" && view.earlier !== undefined && !sheet) return result("bad", t(view.clearing ? "workbench.plugin-update.clear-failed" : "workbench.plugin-update.unchanged"), view.failure || t("common.error.unavailable"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   // Nothing became of keeping it: it is installed all the same, and still on trial.
   if (view.stage === "failed" && view.keep !== undefined) return result("bad", t("workbench.package-install-card.not-kept"), view.failure || t("workbench.package-install-card.still-on-trial"), "", button("dismiss", t("workbench.package-install-card.got-it")));
   if (view.stage === "loading" || !sheet) {
@@ -350,8 +363,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       button("dismiss", t("workbench.package-install-card.got-it")) + (view.canChangeSpace ? button("change", t("workbench.install-review.change"), "primary") : ""));
   }
   const name = { name: sheet.name };
-  if (view.stage === "failed") return result("bad", upgrade ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
-    view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, sheet, view.step, "failed"),
+  if (view.stage === "failed") return result("bad", upgrade || view.unmoved ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
+    view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), view.unmoved ? "" : packageInstallSteps(t, sheet, view.step, "failed"),
     button("dismiss", t("workbench.package-install-card.got-it")) + button("retry", t("workbench.package-install-card.try-again"), "primary"));
   if (view.stage === "done") {
     const chips = chip("shield", packageInstallSummary(t, view));

@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { StudioRehearsal } from "@molis-ai/molis-work-plugin-studio";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { StudioDrafts, type StudioRehearsal } from "@molis-ai/molis-work-plugin-studio";
 import { pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { readSqliteStore } from "@molis-ai/molis-work-storage";
 import { studioHome } from "./studio-home.js";
@@ -34,6 +38,22 @@ export default { async start({ services }: any) { const db = services.database; 
 });
 
 export const SPENT = [["r1", "Train", 120.5, "to Osaka"], ["r2", "Dinner", 88, null], ["r3", "Taxi", 36.4, "late"], ["r4", "Hotel", 410, null], ["r5", "Coffee", 4, null]] as const;
+
+/** The packages of one plugin's versions, built in a Home of their own: for a page that is handed them like a file. */
+export async function moneyPackages(t: Pick<TestContext, "after">, ...versions: readonly Money[]): Promise<{ readonly plugin_uuid: string; readonly bundles: readonly PluginPackageBundle[] }> {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "money-packages-"))), drafts = new StudioDrafts(home, () => join(home, "projects", PERSONAL_SPACE_PROJECT_ID)), draft = await drafts.create("Money"), bundles: PluginPackageBundle[] = [];
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const version of versions) {
+    const { code, manifest } = money(version), folder = drafts.folders(draft.build_uuid).draft;
+    mkdirSync(join(folder, "src"), { recursive: true });
+    writeFileSync(join(folder, "manifest.json"), JSON.stringify({ plugin_uuid: draft.plugin_uuid, name: "Money", publisher: { publisher_id: "studio" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...manifest }));
+    writeFileSync(join(folder, "src/index.ts"), code);
+    const { errors } = await drafts.build(draft.build_uuid);
+    if (errors.length) throw new Error(JSON.stringify(errors));
+    bundles.push((await drafts.package(draft.build_uuid)).bundle);
+  }
+  return { plugin_uuid: draft.plugin_uuid, bundles };
+}
 
 /** The person uses the first version, with entries in it; `next` builds a later one from the same draft and tries it. */
 export async function using(t: Parameters<typeof studioHome>[0], first: Money = {}, home?: string) {

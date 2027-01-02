@@ -1,12 +1,13 @@
 import { ACTION_RECOVERY_SETTINGS, type ActionCallContext, actionReachesAudience, type ActionView, DUE_REMINDERS_OUTPUT_TYPE, intakeMaterial, isDeliveredIntake, PERSONAL_SPACE_PROJECT_ID, platformErrorRecovery, takesSelectedText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { partsOf, type StudioCapability, type StudioCatalogPort, type StudioOffer } from "@molis-ai/molis-work-plugin-studio";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { isAvailableInstallState } from "../installed-release.js";
+import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
 import { declarationText } from "../ui-text-provider.js";
 import type { HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { closedPluginPermissions } from "../permission-host.js";
@@ -33,6 +34,15 @@ function offersOf(list: readonly Offered[], manifest: PluginManifest | null | un
   const there = (at: Exclude<StudioOffer["at"], "assistant" | "workflow" | "plugin">, is: boolean): StudioOffer[] => is ? [{ at, names: [] }] : [];
   return [...by("assistant", "agent"), ...there("file", takes("file")), ...there("words", takes("text")), ...there("reminder", tells), ...there("search", list.some(({ action }) => !!action.search_source?.kinds.length)), ...by("workflow", "workflow"), ...by("plugin", "plugin")];
 }
+
+/**
+ * It is switched on in the personal space, where the person uses what they make, and does not start there. Each space knows both of its own; the Home's row
+ * need not.
+ */
+const stopsHere = (home: string, { plugin_id, state }: PluginInstanceRecord) => {
+  const space = existingPartitionPluginHost(home);
+  return space?.isOn(plugin_id, PERSONAL_SPACE_PROJECT_ID) !== false && (state === "crashed" || state === "quarantined" || space?.failure(plugin_id, PERSONAL_SPACE_PROJECT_ID) !== undefined);
+};
 
 /** What the Studio may look up of the rest of Molis Work (S-studio-sandbox-contained): the names and shapes of what is offered. Nothing here runs an action. */
 export function pluginStudioCatalog(ports: {
@@ -105,7 +115,7 @@ export function pluginStudioCatalog(ports: {
     installed(pluginUuid) {
       const entry = homeInstallationDirectory(ports.home).get(pluginUuid), service = ports.permissions();
       if (!entry?.manifest || !entry.record || entry.record.state === "uninstalled") return undefined;
-      return { manifest: entry.manifest, trial: entry.record.trial !== undefined, content: entry.record.package_digest ?? entry.record.manifest_digest, off: service ? closedPluginPermissions(service, entry.manifest, PERSONAL_SPACE_PROJECT_ID).map(({ permission }) => permission) : [] };
+      return { manifest: entry.manifest, trial: entry.record.trial !== undefined, ...(stopsHere(ports.home, entry.record) ? { stopped: true as const } : {}), content: entry.record.package_digest ?? entry.record.manifest_digest, off: service ? closedPluginPermissions(service, entry.manifest, PERSONAL_SPACE_PROJECT_ID).map(({ permission }) => permission) : [] };
     },
   };
 }

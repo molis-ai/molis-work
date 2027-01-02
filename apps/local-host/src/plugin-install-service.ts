@@ -172,6 +172,8 @@ export interface BundledPluginList {
 export interface PluginInstallPreviewResult {
   already_installed: boolean;
   already_installed_here: boolean;
+  /** It is in place here and does not start: what is asked for has been done, and nobody can use it. */
+  stopped?: true;
   replacing: boolean;
   replacing_author?: string;
   takes_over_uninstalled?: { data_kept: boolean; agreements_kept: boolean };
@@ -222,6 +224,8 @@ interface Held extends PreviewOwner {
   priorDigest?: string; /** The installation it takes the place of: another one since is not what they saw. */ priorGeneration?: string;
   /** What it takes the place of has nothing but declarations, and is not kept (S-content-package). */
   priorOnlyDeclares?: true;
+  /** It is the version kept from before: since when. Once that is cleared, there is nothing to go back to. */
+  previousAt?: string;
   digest: string;
   bundle: PluginPackageBundle;
   pkg: KeptPackage;
@@ -467,7 +471,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     preview_id, name, runtime_scope, replacing: replacing !== null, ...(asks_here ? { asks_here } : {}),
     ...(previous && previous.publisher_id && manifest.publisher?.publisher_id && previous.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: previous.publisher_id } : {}),
     ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
-    already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
+    already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest, ...(here?.record.package_digest === digest && (here.record.state === "crashed" || here.record.state === "quarantined") ? { stopped: true as const } : {}),
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
     ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on, turns_on_ids } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
     ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}), ...(earlier ? { goes_back: { replaced_at: earlier.replaced_at, ...(ports.madeHere?.(manifest.plugin_uuid) ? {} : { untried: true as const }) } } : {}), ...(effects ? { effects } : {}),
@@ -475,7 +479,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
       ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
   };
-  return { gone: new AbortController().signal, letGo() {}, stillSigned, bundle, pkg, view, digest, priorDigest: prior?.package_digest, ...(prior ? { priorGeneration: prior.installation_generation } : {}), ...(replacing && installed && declaresOnly(installed.manifest) ? { priorOnlyDeclares: true as const } : {}), project_id: who.project_id, actor_id: who.actor_id, ...(source ? { trial: source } : {}) };
+  return { gone: new AbortController().signal, letGo() {}, stillSigned, bundle, pkg, view, digest, priorDigest: prior?.package_digest, ...(prior ? { priorGeneration: prior.installation_generation } : {}), ...(replacing?.previous?.package_digest === digest ? { previousAt: replacing.previous.replaced_at } : {}), ...(replacing && installed && declaresOnly(installed.manifest) ? { priorOnlyDeclares: true as const } : {}), project_id: who.project_id, actor_id: who.actor_id, ...(source ? { trial: source } : {}) };
 }
 
 async function rollbackAfterGrantInheritance(
@@ -581,6 +585,8 @@ async function confirmHeld(
     return result;
   }
   if (prior?.package_digest !== held.priorDigest || prior && prior.installation_generation !== held.priorGeneration) throw pluginErrors.preview_unknown("Installed package changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
+  // What it goes back to was cleared meanwhile, with the entries it would show.
+  if (held.previousAt !== undefined && prior?.previous?.replaced_at !== held.previousAt) throw pluginErrors.preview_unknown("The version before is not kept any more", { key: "workbench.plugin-install.error.preview-changed" });
   // Kept, uninstalled or put on trial meanwhile: what the sheet said about the trial is no longer so.
   if (trialPreview(held.trial, prior, { project_id: held.project_id, runtime_scope, digest: held.digest }, ports.trials)?.state !== held.view.trial?.state) {
     throw pluginErrors.preview_unknown("The trial changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
@@ -814,7 +820,7 @@ export class PluginInstallService {
       const assertCurrent = () => { pluginPermissionSettingsDoor.entryOf(caller); assertInstallAuthority(caller); };
       assertCurrent();
       const { earlier, record, manifest } = this.#earlierOf(input), now = earlier.kept(record, manifest);
-      if (record.previous?.replaced_at !== input.replaced_at) throw installationChangedError();
+      if ((record.previous?.replaced_at ?? null) !== input.replaced_at) throw installationChangedError();
       if (!now.clears) return now;
       await earlier.forget(projectId, record, "previous", assertCurrent);
       sweep(this.ports.packages, input.plugin_id);

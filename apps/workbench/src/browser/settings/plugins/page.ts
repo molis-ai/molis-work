@@ -32,6 +32,8 @@ export interface Bundled {
 export interface Preview {
   already_installed: boolean;
   already_installed_here: boolean;
+  /** It is in place here and does not start. */
+  stopped?: true;
   /** What of it nobody has agreed to in this space yet. */
   asks_here?: readonly string[];
   replacing: boolean;

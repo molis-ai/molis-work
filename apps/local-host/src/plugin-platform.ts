@@ -296,7 +296,7 @@ function attachPlatformIntegrations(ctx: {
 }
 
 /** What the Host knows of a due entry and does not tell the plugin. */
-interface DueAbout { readonly needs?: string; readonly behind?: readonly PieceOfWork[] }
+interface DueAbout { readonly needs?: readonly string[]; readonly behind?: readonly PieceOfWork[] }
 
 async function deliverPlatformDue(
   supervisor: PluginSupervisor,
@@ -305,7 +305,7 @@ async function deliverPlatformDue(
   isClosed: () => boolean,
   pluginId: string,
   delivery: PluginDueDelivery,
-  { needs, behind = [] }: DueAbout = {},
+  { needs = [], behind = [] }: DueAbout = {},
 ): Promise<PluginDueOutcome | undefined> {
   const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);
   const installId = state?.install_id;
@@ -313,7 +313,7 @@ async function deliverPlatformDue(
   if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
   if (!contribution.onDue) return undefined;
   const source = supervisor.activeInstance(pluginId)?.source?.();
-  if (needs && !(source && pluginHoldsNow(source.activation, needs))) return undefined;
+  if (!needs.every(permission => source && pluginHoldsNow(source.activation, permission))) return undefined;
   const manifest = source?.manifest ?? supervisor.manifest(pluginId);
   const refusals = manifest ? pluginRefusalDoor(pluginTextOwner(manifest).prefix, source?.activation ?? contribution) : undefined;
   const handler = contribution.onDue, controller = new AbortController();

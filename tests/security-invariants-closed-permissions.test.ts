@@ -52,11 +52,11 @@ test("C-09 C-11 what the person took back stays off through a restore, is named,
   const f = await person(t, [GIT]);
   await f.uninstallAndRevoke(GIT);
   await f.restore(GIT);
-  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run", "workspace:read"], "the restored plugin's row names them all");
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "vcs:run", "workspace:read"], "the restored plugin's row names them all");
   const { install_id, installation_generation, manifest_digest, uninstall_target: target } = (await f.row(GIT))!;
   await f.home.web.post(f.base + "/installed/disable", { plugin_id: GIT });
   await f.home.web.post(f.base + "/installed/enable", { plugin_id: GIT, expected_installation: { scope: "project", install_id, installation_generation, manifest_digest } });
-  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run", "workspace:read"], "switching the plugin off and on turns nothing on");
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "vcs:run", "workspace:read"], "switching the plugin off and on turns nothing on");
   assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [false, false]);
 
   const shown = (await f.row(GIT))!.closed_permissions!.find(item => item.permission === "vcs:run")!;
@@ -64,14 +64,14 @@ test("C-09 C-11 what the person took back stays off through a restore, is named,
   const opened = await f.send(f.base + "/installed/permissions", { plugin_id: GIT, target, open: [{ permission: shown.permission, expected: shown.expected }] });
   assert.deepEqual([opened.status, opened.body.permissions?.map(item => item.permission)], [200, ["vcs:run"]], JSON.stringify(opened.body));
   assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), f.holds(GIT, "connections:use", "external_send")], [true, false], "only the one they pressed");
-  assert.deepEqual(await f.off(GIT), ["connections:use", "workspace:read"]);
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "workspace:read"]);
 
   // 「撤销」 takes the press back, and what is running on it hears so at once.
   const told: string[] = [];
   t.after(f.home.host.permissions!.service.onRevoked(event => { told.push(event.capability); }));
   assert.equal((await f.send(f.base + "/installed/permissions", { plugin_id: GIT, target, close: [{ permission: "vcs:run", scopes: ["project"] }] })).status, 200);
   assert.deepEqual([f.holds(GIT, "vcs:run", "exec"), told], [false, ["service:vcs:run"]]);
-  assert.deepEqual(await f.off(GIT), ["connections:use", "vcs:run", "workspace:read"]);
+  assert.deepEqual(await f.off(GIT), ["connections:use", "sources:pull_connector", "vcs:run", "workspace:read"]);
 });
 
 test("C-09 C-11 a permission comes on again only where it was off: this project never agrees for the whole Home, and taking the press back leaves what was there", { timeout: 90_000 }, async t => {

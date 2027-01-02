@@ -78,7 +78,7 @@ const STUDIO_WANTS = "the requirement list saved with `plugin_builder.requiremen
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
   conversation: { role_id: PLUGIN_STUDIO_ROLE_ID, full: { prompt_id: "plugin-studio-compaction" },
     done: { done_action: "plugin_builder.qa.check", wants: STUDIO_WANTS }, materials_action: "plugin_builder.session.materials" },
-  roles: [{ role_id: PLUGIN_STUDIO_ROLE_ID, name: "Plugin Builder", execution: "operate", prompts: [...PROMPTS, PLUGIN_STUDIO_ROLE_ID], host_tools: [...STUDIO_LEAD.host_tools] },
+  roles: [{ role_id: PLUGIN_STUDIO_ROLE_ID, name: "Creation assistant", execution: "operate", prompts: [...PROMPTS, PLUGIN_STUDIO_ROLE_ID], host_tools: [...STUDIO_LEAD.host_tools] },
     ...STUDIO_MEMBERS.map(({ role_id, name, execution, prompt_id, host_tools }) => ({ role_id, name, execution, prompts: [...PROMPTS, prompt_id], host_tools: [...host_tools] }))],
 };
 

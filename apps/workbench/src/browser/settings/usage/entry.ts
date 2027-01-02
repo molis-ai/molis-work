@@ -8,7 +8,7 @@ import type {
   ObservationSummaryInput,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { activeUiIntlLocale, addLocalDays, dateArg, escapeHtml, listArg, localDate, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { runBusy } from "../../browser-utils.js";
+import { runBusy, toastFailure } from "../../browser-utils.js";
 import { invalidateUsage, watchUsage } from "../../work-records/usage-consent.js";
 import { priceOf } from "../models/entry.js";
 
@@ -644,7 +644,7 @@ export function mount(root: HTMLElement): void {
         fallback: text("workbench.settings-usage.save-failed"),
       });
     } catch (error) {
-      window.molisToast?.(molisWorkRequest.text(error, text("workbench.settings-usage.save-failed")), { tone: "error" });
+      toastFailure(error, text("workbench.settings-usage.save-failed"));
     } finally {
       ctx.writing = false;
       invalidateUsage();

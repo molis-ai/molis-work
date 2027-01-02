@@ -4,7 +4,6 @@ import type {
   ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, renderAlert } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
 import { watchSessionChanges } from "./changes.js";
@@ -72,7 +71,8 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
 const invalidateDirectory = () =>
   document.dispatchEvent(new CustomEvent("molis-work:directory-invalidated", { detail: { surface: SESSIONS_SURFACE } }));
 
-const showError = (error: unknown) => toastFailure(error, uiText.text("workbench.sessions.read-failed"));
+/** A read with something already on the page: said in passing, in the words of this page. */
+const readFailed = (error: unknown) => toastFailure(error, uiText.text("workbench.sessions.read-failed"));
 
 function paintSurfaceList(ctx: SurfaceCtx): void {
   ctx.root.dataset.sessionsActive = ctx.view;
@@ -95,10 +95,9 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
   else ctx.bodyEl.removeAttribute("aria-labelledby");
   ctx.droidBar.hidden = !ctx.toolMeta.find((m) => m.id === ctx.toolFilter)?.can_tool_search;
   if (ctx.listRead?.state === "failed" && ctx.rows.length === 0) {
-    ctx.bodyEl.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p></p><div><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-retry>${uiText("common.control.retry")}</button></div></div>`;
+    ctx.bodyEl.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p></p></div>`;
     const { error, retry } = ctx.listRead;
-    ctx.bodyEl.querySelector<HTMLButtonElement>("[data-sessions-retry]")!.hidden = Boolean(stepOf(error));
-    molisWorkRequest.show(ctx.bodyEl.querySelector("p")!, error, uiText.text("workbench.sessions.read-failed"), { retry });
+    molisWorkRequest.show(ctx.bodyEl.querySelector("p")!, error, uiText.text("workbench.sessions.read-failed"), { ...(retry ? { read_again: retry } : {}) });
     return;
   }
   if (!ctx.listRead || (ctx.listRead.state === "loading" && !ctx.rows.length)) {
@@ -165,7 +164,7 @@ async function loadSurfaceScopeMeta(ctx: SurfaceCtx) {
       paintSurfaceList(ctx);
       return false;
     }
-    showError(err);
+    readFailed(err);
   }
   return true;
 }
@@ -246,7 +245,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
       ctx.setStale?.(error);
     } else if (ctx.rows.length) {
       // With nothing listed yet, the list says it in place with its own retry; a toast would say it twice.
-      showError(error);
+      readFailed(error);
     }
   } finally {
     if (ctx.listRead === read) paintSurfaceList(ctx);
@@ -279,16 +278,7 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
       const status = ctx.detailEl.querySelector<HTMLElement>('[role="status"]')!;
       status.role = "alert";
       const again = () => void openSurfaceSession(ctx, sessionKey, query);
-      molisWorkRequest.show(status, err, uiText.text("workbench.sessions.read-failed"), { retry: again });
-      // A failure that names its own next step offers it in the view; otherwise the read can simply be tried again.
-      if (!stepOf(err)) {
-        const retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
-        retry.textContent = uiText.text("common.control.retry");
-        retry.onclick = again;
-        status.append(" ", retry);
-      }
+      molisWorkRequest.show(status, err, uiText.text("workbench.sessions.read-failed"), { read_again: again });
       return;
     }
     if (knownRow && !revalidate) {
@@ -350,7 +340,7 @@ async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string, background
       el.scrollTop = low ? el.scrollHeight : top;
     }
   } catch (error) {
-    if (seq === ctx.detailSeq && !background) showError(error);
+    if (seq === ctx.detailSeq && !background) readFailed(error);
   }
 }
 
@@ -375,7 +365,7 @@ async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
     read.state = "failed";
     read.error = error;
     read.retry = () => { if (ctx.listRead === read) void searchSurfaceTool(ctx); };
-    if (ctx.rows.length) showError(error);
+    if (ctx.rows.length) readFailed(error);
   } finally {
     if (ctx.listRead === read) {
       paintSurfaceList(ctx);
@@ -398,7 +388,7 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
   } catch (err) {
     if (seq !== ctx.detailSeq || !ctx.detail) return;
     ctx.detail = { ...ctx.detail, loadingEarlier: false };
-    showError(err);
+    readFailed(err);
   }
   paintReader(ctx);
 }
@@ -437,7 +427,7 @@ async function applySurfaceAttribution(
         void organizer.refresh();
         if (ctx.detail?.row.session_key === result.session_key) { ctx.detail = { ...ctx.detail, row: result }; paintReader(ctx); }
         return loadSurfaceList(ctx);
-      }).catch((error) => { button.disabled = false; showError(error); });
+      }).catch((error) => { button.disabled = false; readFailed(error); });
     };
     undo.append(uiText.text("workbench.sessions.filed", { project: updated.attribution.project.display_name }), button);
   }
@@ -605,7 +595,7 @@ function mountSessionsSurface(
     void sessionsApi.followSkip({ session_key: row.session_key, skipped }).then(async () => {
       if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: { ...ctx.detail.row, news: { ...row.news!, skipped } } }; paintReader(ctx); }
       await Promise.all([loadSurfaceList(ctx, false, "refresh"), ctx.follow?.refresh()]);
-    }).catch(showError);
+    }).catch(readFailed);
   }, { signal });
   const retryingEntries = new Set<string>();
   ctx.sourceButton.onclick = () => ctx.sourcesEl.showModal();
@@ -615,7 +605,7 @@ function mountSessionsSurface(
       retryingEntries.add(entryId);
       void sessionsApi.discoveryRun({ entry_id: entryId as never })
         .then(() => { ctx.poller.kick(true); return loadSurfaceList(ctx, false); })
-        .catch(showError).finally(() => { retryingEntries.delete(entryId); });
+        .catch(readFailed).finally(() => { retryingEntries.delete(entryId); });
     },
   });
   const organizer = createSessionOrganizer(root, {
@@ -666,10 +656,9 @@ function mountSessionsSurface(
     organize: () => organizer.open(ctx.detail?.row),
     select: selectRow,
     back: () => host?.openPlugin?.(SESSIONS_SURFACE),
-    stepHit: (direction) => void stepHit(ctx, direction).catch(showError),
+    stepHit: (direction) => void stepHit(ctx, direction).catch(readFailed),
     loadList: (w) => loadSurfaceList(ctx, w),
     refresh: () => { void lifecycle.recheck(true); },
-    retryList: async () => { if (ctx.listRead?.retry) ctx.listRead.retry(); else await loadSurfaceList(ctx); },
     paintList: () => paintSurfaceList(ctx),
     loadPage: async (page, fromReader) => {
       const before = ctx.pageCursors, seq = ctx.detailSeq;

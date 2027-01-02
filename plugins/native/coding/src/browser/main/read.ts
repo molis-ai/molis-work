@@ -19,6 +19,7 @@ import { turnHtml } from "../rich-text.js";
 import { enrichCode } from "./results-index.js";
 import { openingOf, roundEntries } from "./run-entries.js";
 import { shows } from "../input-receipts.js";
+import { lookOf } from "./round-view.js";
 
 /** Reads the open session: the newest rounds in full, unchanged ones by their fingerprint. Null when the page moved on meanwhile. */
 async function readSession(page: Page, id: string, ticket: number, fresh: boolean): Promise<SessionData | null> {
@@ -201,7 +202,8 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
   followMemory(page);
   void mail.refresh();
   // A look the person asked for goes on once the round is over.
-  if (s.lastRun && (!isTerminalOrReconcilingAgentPhase(s.lastRun.phase) || s.lastRun.second_look?.state === "looking")) followLive(page, data.session, s.lastRun);
+  if (s.lastRun && (!isTerminalOrReconcilingAgentPhase(s.lastRun.phase) || looking(s.lastRun))) followLive(page, data.session, s.lastRun);
+  followLook(page, data.session);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
   plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);
@@ -420,6 +422,12 @@ export function stopLive(page: Page) {
   s.live?.stop();
   s.live = null;
 }
+/** The same for the look at an earlier round's work. */
+export function stopFollowing(page: Page) {
+  stopLive(page);
+  page.s.lookFollowed?.stop();
+  page.s.lookFollowed = null;
+}
 
 /** The rounds just read, the followed one as the stream last had it: a read that set out earlier never takes the conversation back. */
 export function withLive(page: Page, runs: RunView[]): RunView[] {
@@ -462,6 +470,38 @@ export function followLive(page: Page, { session_id: id, runtime_id, runtime_ses
     if (ended) void again(); else later();
   });
   live.stop = () => { unfollow(); lifetime.cancelFrame(frame); };
+}
+
+const looking = ({ second_look: look }: RunView) => look?.state === "looking" || look?.deeper?.state === "looking";
+/** What a look at a round's work has come to, put where the page has that round, whichever it is. */
+export function putLook(page: Page, run_id: string, second_look: RunView["second_look"]) {
+  const { s } = page, put = (run: RunView) => run.ref.run_id === run_id ? { ...run, second_look } as RunView : run, older = s.olderViews.get(run_id);
+  if (older) s.olderViews.set(run_id, put(older));
+  s.windowRuns = s.windowRuns.map(put);
+  s.allRuns = s.allRuns.map(put);
+  // The rounds that went on from it stand on the same look.
+  page.refs.hooks.drawRounds(page, s.allRuns.filter(run => !run.light && lookOf(page, run) === second_look));
+}
+/** The person goes on while an earlier round's work is looked over as they asked: what that comes to is followed beside the newest round. */
+function followLook(page: Page, { session_id: id, runtime_id, runtime_session_id: session_id }: SessionData["session"]) {
+  const { host, lifetime, s } = page, of = s.allRuns.slice(0, -1).filter(run => !run.light && looking(run)).at(-1)?.ref.run_id;
+  if (s.lookFollowed?.run_id === of) return;
+  s.lookFollowed?.stop();
+  s.lookFollowed = null;
+  if (of === undefined || !lifetime.visible || !runtime_id) return;
+  const followed: NonNullable<Page["s"]["lookFollowed"]> = { run_id: of, stop: () => undefined };
+  s.lookFollowed = followed;
+  const over = () => { if (s.lookFollowed === followed) { followed.stop(); s.lookFollowed = null; } };
+  followed.stop = host.runs.follow({ runtime_id, session_id }, { session_id, run_id: of }, view => {
+    if (s.lookFollowed !== followed) return;
+    putLook(page, of, view.second_look);
+    if (!looking(view as RunView)) over();
+  }, ended => {
+    if (s.lookFollowed !== followed) return;
+    over();
+    // A stream that is cut is followed again by the next read, a while later.
+    void lifetime.delay(ended ? 1_000 : 10_000, s.viewSignal).then(() => s.current === id ? readCurrent(page) : undefined, () => { /* The page moved on: what it shows next reads for itself. */ });
+  });
 }
 
 /** The bar above the first loaded round: it names how many earlier rounds there are and loads them. */

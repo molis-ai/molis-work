@@ -2,6 +2,7 @@ import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/
 import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
+import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ExternalToolGap } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { currentProjectId, nextRovingTab, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./detail-view.js";
@@ -139,17 +140,9 @@ interface ScopeInternalState {
   readonly listeners: Map<(next: SessionScopeWithMeta) => void, (() => void) | undefined>;
 }
 
-function showScopeAlert(target: HTMLElement, error: unknown, fallback: string, retry: () => void, steps?: { retry_save?: () => void }): void {
+function showScopeAlert(target: HTMLElement, error: unknown, fallback: string, steps: UiFailureSteps): void {
   target.setAttribute?.("role", "alert");
-  molisWorkRequest.show(target, error, fallback, { retry, ...steps });
-  if (!stepOf(error)) {
-    const btn = target.ownerDocument.createElement("button");
-    btn.type = "button";
-    btn.className = "mw-btn mw-btn--secondary mw-btn--sm";
-    btn.textContent = uiText.text("common.control.retry");
-    btn.addEventListener("click", retry);
-    target.append(" ", btn);
-  }
+  molisWorkRequest.show(target, error, fallback, steps);
 }
 
 async function runPermitToggle(dlg: HTMLDialogElement, st: ScopeInternalState, pid: string, nextAllowed: boolean): Promise<void> {
@@ -263,13 +256,13 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
           const saveBtn = dlg.querySelector<HTMLButtonElement>("[data-sessions-scope-save]");
           if (saveBtn) saveBtn.disabled = true;
           if (notice) {
-            showScopeAlert(notice, reloadErr, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), () => void reloadAfterConflict());
+            showScopeAlert(notice, reloadErr, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { read_again: () => void reloadAfterConflict() });
           }
         }
       };
       await reloadAfterConflict();
     } else if (notice) {
-      showScopeAlert(notice, err, uiText.text("workbench.sessions.scope-save-failed"), () => void runSaveToolsScope(dlg, st, repaint), { retry_save: () => void runSaveToolsScope(dlg, st, repaint) });
+      showScopeAlert(notice, err, uiText.text("workbench.sessions.scope-save-failed"), { retry: () => void runSaveToolsScope(dlg, st, repaint), retry_save: () => void runSaveToolsScope(dlg, st, repaint) });
     }
   }
 }
@@ -402,7 +395,7 @@ export function createSessionsScopeSheet(): ScopeSheetController {
       }
       syncTabs();
       if (notice) {
-        showScopeAlert(notice, err, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), () => void open(st.activeTab, { overlay: st.overlayMode }));
+        showScopeAlert(notice, err, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { read_again: () => void open(st.activeTab, { overlay: st.overlayMode }) });
       }
     }
   };

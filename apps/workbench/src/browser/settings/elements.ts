@@ -1,4 +1,4 @@
-import { pluginsOn } from "../browser-utils.js";
+import { pluginsOn, toastFailure } from "../browser-utils.js";
 import { settingsPath, type SettingsEntry } from "./assets.js";
 
 export type SettingsContainer = HTMLElement | Document;
@@ -125,7 +125,7 @@ export function load<K extends SettingsEntry>(name: K, root: HTMLElement, mount:
     },
     (failure) => {
       if (!root.isConnected) return;
-      window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
+      toastFailure(failure);
     },
   );
 }

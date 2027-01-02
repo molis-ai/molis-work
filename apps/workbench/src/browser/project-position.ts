@@ -226,7 +226,6 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       const hit = (event.target as Element)?.closest<HTMLElement>("button");
       if (!hit || !event.isTrusted) return;
       if (hit.dataset.homeControl === "close") { close(); return; }
-      if (hit.dataset.positionRetry !== undefined) { if (!pending) void refresh(true); return; }
       const target = peekControls.get(hit.dataset.presentationAction ?? "");
       if (target) {
         void ports.navigate(target, hit).catch(error => { if (hit.isConnected && ports.visible()) showReadError(error); });
@@ -292,11 +291,10 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
   }
   function showReadError(error: unknown) {
     setup(); dialog!.setAttribute("aria-label", presentationWord("peek"));
-    content!.innerHTML = '<p role="alert" data-position-error></p>'
-      + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
-    molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
+    content!.innerHTML = '<p role="alert" data-position-error></p>';
+    molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"), { read_again: () => { if (!pending) void refresh(true); } });
     drawChoices(); if (!dialog!.open) dialog!.showModal();
-    content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
+    content!.querySelector<HTMLElement>("[data-molis-failure-step]")?.focus();
   }
   return { scrub, refresh, close, showing: () => selection !== undefined,
     open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
@@ -307,7 +305,7 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
 // ---- shared error banner helper ----------------------------------------------------------------------------------------------------
 
 function paintPositionError(
-  root: HTMLElement, error: unknown, hasData: boolean, errorAttr: string, retryAttr: string, retryClass: string,
+  root: HTMLElement, error: unknown, hasData: boolean, errorAttr: string,
   retry: () => void,
 ): HTMLElement {
   const doc = root.ownerDocument;
@@ -315,14 +313,8 @@ function paintPositionError(
   const box = doc.createElement("div");
   box.className = "mw-empty mw-empty--error"; box.setAttribute(errorAttr, ""); box.setAttribute("role", "alert");
   const msg = doc.createElement("p");
-  molisWorkRequest.show(msg, error, uiText.text("workbench.position.could-not-read"), { retry });
+  molisWorkRequest.show(msg, error, uiText.text("workbench.position.could-not-read"), { read_again: retry });
   box.append(msg);
-  if (!stepOf(error)) {
-    const btn = doc.createElement("button");
-    btn.type = "button"; btn.className = retryClass; btn.setAttribute(retryAttr, "");
-    btn.textContent = uiText.text("common.control.retry");
-    box.append(btn);
-  }
   if (hasData) root.prepend(box); else root.replaceChildren(box);
   return box;
 }
@@ -469,8 +461,8 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     if (!scroller) return;
     const doc = scroller.ownerDocument, what = doc.createElement("span"), why = doc.createElement("span"), said = [what, why];
     what.textContent = uiText.text("workbench.discussion.objects-unread");
-    if (error !== undefined) molisWorkRequest.show(why, error, "", { retry });
-    if (stepOf(error) !== "retry") {
+    if (error !== undefined) molisWorkRequest.show(why, error, "", { read_again: retry });
+    if (error === undefined || stepOf(error) && stepOf(error) !== "retry") {
       const again = doc.createElement("button");
       again.type = "button"; again.className = "mw-btn mw-btn--ghost mw-btn--sm"; again.dataset.imObjectRetry = "";
       again.textContent = uiText.text("common.control.retry"); again.addEventListener("click", retry);
@@ -689,7 +681,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
       } catch (error) {
         if (task.signal.aborted || reading !== task) return;
         dirty = true; clearStateNodes();
-        paintPositionError(root, error, Boolean(data), "data-home-position-error", "data-home-position-retry", "mw-btn mw-btn--secondary mw-btn--sm", () => void update(true));
+        paintPositionError(root, error, Boolean(data), "data-home-position-error", () => void update(true));
       } finally { if (reading === task) reading = undefined; }
     };
     async function open(click: HomeControl, focus: HTMLElement) {
@@ -705,7 +697,6 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
     }
     const onClick = (event: Event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("[data-home-position-retry]") && root.contains(target)) { void update(true); return; }
       const hit = target?.closest<HTMLElement>("[data-home-control],[data-presentation-action],.mw-presentation__row-title[aria-haspopup]");
       if (!hit || !root.contains(hit)) return;
       const key = hit.dataset.homeControl ?? hit.dataset.presentationAction ?? hit.closest<HTMLElement>("[data-home-row-peek]")?.dataset.homeRowPeek;

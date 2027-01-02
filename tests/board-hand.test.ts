@@ -312,12 +312,15 @@ test("the record of a step that is over is read once; while something of it is l
 
 test("a step's record says what it is, who did it, what changed, how each command ended and what they say of it, each in its place", () => {
   const work = { generation: 2, ended: "succeeded", run_id: "run-1", said: "都<好>了。", files: [{ path: "src/<a>.ts", added_lines: 12, removed_lines: 3 }], commands: [{ command: "npm test", end: 1, unpassed: true, output: "1 <failed>" }, { command: "npm run build", end: 0 }, { command: "npm start" }], unreadable: 2 } as const;
-  const html = renderStepWork({ title: "修<好>", who: "评审者", acceptance: "测试都过", verdict: "<i>你来定</i>", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
+  const html = renderStepWork({ title: "修<好>", who: "评审者", acceptance: "测试都过", verdict: "<i>你来定</i>", work, file: ({ path }) => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
   assert.match(html, /<h2>修&lt;好&gt;<\/h2><span>评审者<\/span>[^]*测试都过[^]*它说做完了，但 npm test 未通过。[^]*改了[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12 −3[^]*跑了[^]*npm test[^]*data-failed>失败（退出码 1）[^]*1 &lt;failed&gt;[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中<[^]*另有 2 条记录无法读取。[^]*它说[^]*都&lt;好&gt;了。[^]*<i>你来定<\/i>/);
   assert.match(html, /data-made-changes="step-output:run-1:2:0"[^>]*data-opens-along/, "what is left is read at once");
   const bare = (more: object = {}) => renderStepWork({ title: "a", who: "AI", work: { generation: 1, files: [], commands: [], ...more } });
   assert.doesNotMatch(bare({ files: work.files }), /<button/, "no way in where the page has no comparison");
+  const two = renderStepWork({ title: "a", who: "AI", work: { generation: 1, files: [{ ...work.files[0], run_id: "r1" }, { ...work.files[0], path: "b.ts", helper: true }], commands: [] }, file: ({ run_id }) => run_id ? { "data-open": run_id } : undefined });
+  assert.deepEqual([two.match(/data-open="[^"]*"/g), two.match(/<button/g)?.length], [["data-open=\"r1\""], 1], "each by the round that wrote it, and none where no comparison has it");
   assert.match(bare(), /未修改文件，也未运行命令。/);
+  assert.match(bare({ ended: "failed" }), /这一步没做成。/); assert.match(bare({ ended: "cancelled" }), /这一步已取消。/);
   assert.match(bare({ commands: [{ command: "npm start", cut_off: true }] }), />已中断</);
   assert.doesNotMatch(bare({ commands: [{ command: "grep x", end: 1 }], ended: "succeeded" }), /它说做完了|data-failed/, "a look around that found nothing is no failure");
   const long = `node ${"x".repeat(200)}`, left = bare({ ended: "succeeded", commands: [{ command: long, end: 1, unpassed: true }] });

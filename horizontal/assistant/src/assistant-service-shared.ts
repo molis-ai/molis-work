@@ -149,7 +149,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     /** A Skill one round accepted, as the catalog's record of uses keeps it. */
     recordSkillUse(use: SkillUse): void;
   };
-  proactive?: Pick<import("./assistant-proactive-looks.js").ProactiveLooksPorts, "heldUntil" | "changes" | "byHand">;
+  proactive?: Pick<import("./assistant-proactive-looks.js").ProactiveLooksPorts, "heldUntil" | "changes" | "ownChanges" | "byHand">;
   /** Holds the one command a round that a plugin's time opened hands in with to that installation's own data (`assistant.scheduled.run`). */
   scheduledReport?: Pick<import("./assistant-scheduled.js").ScheduledPorts, "reportTo" | "stillReads">;
   /** The platform memory of this Home (specs/archive/memory-system). Absent: the Assistant keeps and recalls nothing. */

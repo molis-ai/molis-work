@@ -79,7 +79,7 @@ export function mountVerdict(page: Page, place: HTMLElement, shown: () => { read
   };
   /** The AI is told first: only what it was told is called handed over. Told, it is not told again, whether that could be written down or not. */
   const handOver = ({ task, work }: NonNullable<ReturnType<typeof shown>>, words: string, notes: string, written = false) => during(async session => {
-    await sendBeside(page, session, words, () => undefined);
+    await sendBeside(page, session, words, () => undefined, true);
     // What they had begun to write is theirs until it is what was sent.
     if (written) writeStoredText(draftKey(session, task.id), null, "session");
     if (s.current === session && s.stepSaying === task.id) s.stepSaying = "";

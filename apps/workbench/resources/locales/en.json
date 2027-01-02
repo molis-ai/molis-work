@@ -1137,9 +1137,9 @@
     "workbench.capability-library.system-placement--placement-references-save-copy.title": "Save a copy in the project",
     "workbench.capability-library.system-placement--placement-references-save-copy.description": "Save a copy of the open version in this project. Edit the copy without changing the original.",
     "workbench.capability-library.system-plugin-data--plugins-data-export.title": "Export plugin data",
-    "workbench.capability-library.system-plugin-data--plugins-data-export.description": "Export data by section from built-in or installed plugins without changing the original data.",
-    "workbench.capability-library.system-plugin-data--plugins-data-sections.title": "List plugin data sections",
-    "workbench.capability-library.system-plugin-data--plugins-data-sections.description": "View the data sections defined by one plugin or all built-in and installed plugins.",
+    "workbench.capability-library.system-plugin-data--plugins-data-export.description": "Write an installed plugin’s data from the spaces you choose to one zip file and put it on the Shelf. The plugin does not run and its data stays unchanged.",
+    "workbench.capability-library.system-plugin-data--plugins-data-places.title": "See where a plugin keeps data",
+    "workbench.capability-library.system-plugin-data--plugins-data-places.description": "List which of your spaces an installed plugin keeps data in, and how much. The plugin does not run.",
     "workbench.capability-library.system-project-guidance--projects-guidance-add.title": "Add project guidance",
     "workbench.capability-library.system-project-guidance--projects-guidance-add.description": "Add standing instructions with an optional reason. An identical entry of the same kind is reused.",
     "workbench.capability-library.system-project-guidance--projects-guidance-decide.title": "Decide on a project guidance proposal",
@@ -4115,6 +4115,8 @@
     "common.board.work.helper-wrote": "Written by a sub-task",
     "common.board.work.helper-ran": "Run by a sub-task",
     "common.board.work.done-but": "It says this is done, but {commands} failed.",
+    "common.board.work.ended-failed": "This step was not finished.",
+    "common.board.work.ended-cancelled": "This step was canceled.",
     "common.board.work.none": "No files were changed and no commands were run.",
     "common.board.work.elsewhere": "This step ran in {plugin}. View the details in {plugin}.",
     "common.board.work.elsewhere-unseen": "Part of this step ran in another plugin and can’t be displayed here.",
@@ -4322,7 +4324,7 @@
     "workbench.proactive.example-label": "Example",
     "workbench.proactive.example": "The volunteer reminder still says South Gate, while the venue moved it to East Gate today",
     "workbench.proactive.example-kind": "Mismatch",
-    "workbench.proactive.promise-reads": "Reviews only the projects you have open, along with your habits from memory and work records. It reads only what {assistant} can already access.",
+    "workbench.proactive.promise-reads": "Reviews only the projects you have open and the overviews of spaces selected for My Workbench, along with your habits from memory and work records. It reads only what {assistant} can already access.",
     "workbench.proactive.promise-only-reads": "Read-only and never searches the web. {assistant} acts only after you select Start.",
     "workbench.proactive.promise-model": "What it reads goes to your chosen model, and the more a project changes, the more it uses. Daily model usage is unlimited by default. You can set a limit after turning this on.",
     "workbench.proactive.today-running": "{assistant} is checking a project",
@@ -4379,7 +4381,7 @@
     "workbench.proactive.left-out": "Excluded from proactive checks",
     "workbench.proactive.take-in": "Include again",
     "workbench.proactive.leave-out": "Exclude a project",
-    "workbench.proactive.leave-out-about": "{assistant} will stop checking this project proactively, and any pending suggestions for it will be hidden for now.",
+    "workbench.proactive.leave-out-about": "{assistant} will stop checking this project proactively, including from My Workbench, and any pending suggestions about it will be hidden for now.",
     "workbench.proactive.choose-project": "Choose a project",
     "workbench.proactive.no-model": "No model configured; proactive checks are paused",
     "workbench.proactive.no-model-about": "Once you choose a model, checks will start the next time you open a project.",
@@ -10375,10 +10377,82 @@
     "workbench.placement.who-can-see": "Who can see it",
     "workbench.plugin-agent.error.workspace-required": "Allow this project to use a working folder first.",
     "workbench.plugin-artifacts.error.project-closed": "Open this project to see its artifacts.",
-    "workbench.plugin-data.error.shared-data": "This data is shared across projects and can’t be exported for just one project.",
-    "workbench.plugin-data.error.project-required": "Choose the project whose plugin data you want to export.",
     "workbench.plugin-data.error.plugin-not-found": "The plugin you chose for export couldn’t be found. Choose another plugin.",
     "workbench.plugin-data.error.person-required": "Only you can view and export your plugin data.",
+    "workbench.plugin-data.error.place": "This plugin has nothing you can export in the place you chose. Choose again.",
+    "workbench.plugin-data.error.no-room": "Not enough free space, so nothing was exported. Free up some space and try again.",
+    "workbench.plugin-data.error.file-gone": "This export was already saved or has expired. Export it again.",
+    "workbench.plugin-data.export": "Export its data",
+    "workbench.plugin-data.export-first": "Export its data first",
+    "workbench.plugin-data.reading": "Looking up its data",
+    "workbench.plugin-data.none": "It has no data to export.",
+    "workbench.plugin-data.which": "Export which places?",
+    "workbench.plugin-data.place-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item",
+        "other": "{count} items"
+      }
+    },
+    "workbench.plugin-data.place-files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file",
+        "other": "{count} files"
+      }
+    },
+    "workbench.plugin-data.place-recycled": "In the recycle bin",
+    "workbench.plugin-data.place-unread": "Some of it can’t be read",
+    "workbench.plugin-data.place-refused": "Its data file is linked from elsewhere or belongs to another copy of your data, so it can’t be exported",
+    "workbench.plugin-data.unopened": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more place can’t be opened with this account and won’t be exported.",
+        "other": "{count} more places can’t be opened with this account and won’t be exported."
+      }
+    },
+    "workbench.plugin-data.earlier": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Include the {count} old record from before the update. It may be something you deleted since.",
+        "other": "Include the {count} old records from before the update. They may hold things you deleted since."
+      }
+    },
+    "workbench.plugin-data.start": "Export",
+    "workbench.plugin-data.not-now": "Don’t export",
+    "workbench.plugin-data.running": "Exporting {done} / {total}",
+    "workbench.plugin-data.cancel": "Cancel",
+    "workbench.plugin-data.cancelled": "Cancelled. No file was left behind.",
+    "workbench.plugin-data.on-shelf": "Exported to the Shelf: {what}, {size}",
+    "workbench.plugin-data.too-large": "Exported: {what}, {size}. It’s too large for the Shelf, so save it to your computer within 30 minutes.",
+    "workbench.plugin-data.save": "Save to computer",
+    "workbench.plugin-data.open-shelf": "Open the Shelf",
+    "workbench.plugin-data.again": "Export again",
+    "workbench.plugin-data.left-out": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} old record from before the update was left out.",
+        "other": "{count} old records from before the update were left out."
+      }
+    },
+    "workbench.plugin-data.unread-library": "{place}: its data file can’t be read",
+    "workbench.plugin-data.unread-table": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{place}: only {count} row of “{name}” could be read",
+        "other": "{place}: only {count} rows of “{name}” could be read"
+      }
+    },
+    "workbench.plugin-data.unread-values": "{place}: its loose entries were not all read",
+    "workbench.plugin-data.unread-file": "{place}: the file “{name}” was left out",
+    "workbench.plugin-data.unread-more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more is listed in about.json inside the file.",
+        "other": "{count} more are listed in about.json inside the file."
+      }
+    },
+    "workbench.plugin-data.kept-title": "Uninstalled, data kept",
     "workbench.plugin-development.error.no-locales": "This plugin has no language files yet. Add them before choosing “{requested}”.",
     "workbench.plugin-development.error.unsupported-locale": "This plugin doesn’t support “{requested}”. Choose from {available}.",
     "workbench.plugin-directory.error.access-lost": "This plugin can’t read that folder anymore. Choose the folder again to allow access.",
@@ -13250,12 +13324,14 @@
     "workbench.ui.where-use-result": "Where to use the result",
     "workbench.ui.write-test-rules-without-connecting-page-yet": "Write and test rules before connecting them to a page.",
     "workbench.unavailable-plugin-stage.blocked": "Blocked",
-    "workbench.unavailable-plugin-stage.package-damaged": "The installed package couldn’t be read. Restoring this version keeps your data and permissions.",
+    "workbench.unavailable-plugin-stage.package-damaged": "The installed package couldn’t be read. Putting the same version back keeps your data and permissions.",
+    "workbench.unavailable-plugin-stage.package-in-studio": "Some of its installed files are missing or damaged. What you keep in it is safe. Studio still has the same version, and putting it back keeps your data and permissions.",
+    "workbench.unavailable-plugin-stage.put-back-done": "{plugin} is back. Your data and permissions are unchanged.",
     "workbench.unavailable-plugin-stage.original-package": "Choose the original package",
-    "workbench.unavailable-plugin-stage.restore-version": "Restore this version",
+    "workbench.unavailable-plugin-stage.restore-version": "Put it back",
     "workbench.unavailable-plugin-stage.uninstall": "Uninstall",
     "workbench.unavailable-plugin-stage.installation-changed": "The installation changed. Refresh this page and try again.",
-    "workbench.unavailable-plugin-stage.restore-failed": "Couldn’t restore this version. Make sure you selected its original installation package and try again.",
+    "workbench.unavailable-plugin-stage.restore-failed": "Couldn’t put it back. Try again. If you chose a file, make sure it’s the package this version was installed from.",
     "workbench.unavailable-plugin-stage.check-plugin-status-then-reopen": "Check the plugin status, then reopen it.",
     "workbench.unavailable-plugin-stage.failed-start": "Failed to start",
     "workbench.unavailable-plugin-stage.plugin-starting": "{plugin} is starting",

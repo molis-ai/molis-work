@@ -18,6 +18,7 @@ import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAss
 import { assertSendCurrent, assertStoredCharacter, conversationOf, givenWith, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { byPerson, limited, limitOf, mayUsePanel } from "./assistant-given.js";
+import { isLeftOut } from "./assistant-proactive.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -213,7 +214,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
   const limit = limitOf(work, intent, writtenBy, () => work.delegated_by && link.delegations.parentOf(work));
   if (limit !== work.limited_to) work = store.update(actorId, work.work_id, null, { limited_to: limit }, false);
-  const roundAuthority = async () => { const now_so = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }), authority = limited(now_so, limit); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : authority; };
+  const roundAuthority = async () => { const now_so = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }), authority = limited(now_so, limit); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, ...(intent?.event?.source === "look" ? { inside: true, left_out: (id: string) => isLeftOut(store.preferences, actorId, id) } : {}) }) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);

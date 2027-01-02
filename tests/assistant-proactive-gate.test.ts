@@ -26,7 +26,9 @@ function gateAt(start = "2026-12-30T01:00:00.000Z") {
     return answer.look;
   };
   const hold = async (over: Partial<ProactiveAsk> = {}) => { const answer = await gate.begin(ask(over)); return "hold" in answer ? answer.hold : "look"; };
-  return { db, store, clock, gate, ask, ago, later, look, hold };
+  /** It ended with its hand-in, which was empty. */
+  const done = ({ look_id }: { look_id: string }) => { gate.keep(look_id, [], on, "nothing_new"); gate.end(look_id, "done"); };
+  return { db, store, clock, gate, ask, ago, later, look, hold, done };
 }
 
 test("117-5 it looks only once the person turned it on, a Skill for it is on and nothing is held back", async () => {
@@ -49,21 +51,21 @@ test("117-5 it looks only once the person turned it on, a Skill for it is on and
 });
 
 test("117-7 the first time a day needs no change; after that it is what changed since, once an hour has passed, as often as it does", async () => {
-  const { gate, look, hold, ask, later, ago } = gateAt(), asked: string[] = [];
+  const { gate, look, hold, ask, later, ago, done } = gateAt(), asked: string[] = [];
   const first = await look({ changes: async () => { throw new Error("not asked the first time"); } });
-  gate.end(first.look_id, "done");
+  done(first);
   later(0.5);
   assert.deepEqual(await gate.begin(ask()), { hold: "settling", again_at: "2026-12-30T02:00:00.000Z" }, "an hour after the look before, however long it has rested");
   later(0.5);
   assert.equal(await hold({ changes: async since => { asked.push(since); return null; } }), "unchanged");
   assert.deepEqual(asked, [first.started_at]);
-  for (let nth = 2; nth < 6; nth++) { const next = await look(); assert.equal(next.nth, nth); gate.end(next.look_id, "done"); later(2); }
+  for (let nth = 2; nth < 6; nth++) { const next = await look(); assert.equal(next.nth, nth); done(next); later(2); }
   assert.deepEqual((await gate.begin(ask({ changes: async () => ({ first_at: ago(5), last_at: ago(3) }) }))), { hold: "settling", again_at: new Date(Date.parse(ago(3)) + 10 * 60_000).toISOString() });
 });
 
 test("117-7 it waits until what changed has rested ten minutes, and no longer than thirty after the first of it", async () => {
-  const { gate, look, hold, ask, later, ago } = gateAt();
-  gate.end((await look()).look_id, "done"); later(3);
+  const { gate, look, hold, ask, later, ago, done } = gateAt();
+  done(await look()); later(3);
   const changing = (first: number, last: number) => ({ changes: async () => ({ first_at: ago(first), last_at: ago(last) }) });
   assert.deepEqual(await gate.begin(ask(changing(4, 1))), { hold: "settling", again_at: ago(-9) });
   assert.deepEqual(await gate.begin(ask(changing(25, 1))), { hold: "settling", again_at: ago(-5) }, "still being written, it is looked at in the end");
@@ -71,18 +73,18 @@ test("117-7 it waits until what changed has rested ten minutes, and no longer th
 });
 
 test("117-7 a project that stands open is not looked over for the day turning, only for a change", async () => {
-  const { gate, look, hold, later } = gateAt();
-  gate.end((await look()).look_id, "done"); later(24);
+  const { look, hold, later, done } = gateAt();
+  done(await look()); later(24);
   assert.equal(await hold({ opened: false, changes: async () => null }), "unchanged");
   const next = await look({ opened: false });
   assert.deepEqual([next.day, next.nth], ["2026-12-31", 1]);
-  gate.end(next.look_id, "done"); later(24);
+  done(next); later(24);
   assert.equal(await hold({ changes: async () => { throw new Error("opened first that day, it needs none"); } }), "look");
 });
 
 test("117-7 what a glance finds not worth a look is not asked about again, and its use counts against the person's limit", async () => {
-  const { gate, store, look, hold, later, clock, ago } = gateAt(), since: string[] = [];
-  gate.end((await look({}, { fresh: 100, output: 10 })).look_id, "done"); later(2);
+  const { gate, store, look, hold, later, clock, ago, done } = gateAt(), since: string[] = [];
+  done(await look({}, { fresh: 100, output: 10 })); later(2);
   const upto = ago(15), glanced = { changes: async () => ({ first_at: ago(20), last_at: upto }), glance: async () => ({ answer: "not_worth" as const, run_id: "g1" }) };
   assert.equal(await hold(glanced), "not_worth");
   assert.equal(gate.used().tokens, null, "a limit is not held against a glance nobody has told the use of yet");
@@ -92,7 +94,7 @@ test("117-7 what a glance finds not worth a look is not asked about again, and i
   assert.deepEqual(gate.lastToday(), [{ project_id: "p1", at: clock.now.toISOString(), said: 0, quiet: "not_worth", outcome: "done" }]);
   assert.equal(await hold({ changes: async at => { since.push(at); return null; } }), "unchanged");
   assert.deepEqual(since, [upto], "only what changed after that");
-  for (const answer of ["cannot_tell", "worth"] as const) { later(2); const again = await look({ glance: async () => ({ answer, run_id: null }) }); gate.end(again.look_id, "done"); }
+  for (const answer of ["cannot_tell", "worth"] as const) { later(2); const again = await look({ glance: async () => ({ answer, run_id: null }) }); done(again); }
 });
 
 test("117-7 one put off until tomorrow is back then as if nobody had answered it, once more aloud, and its undo is the same as before", async () => {
@@ -125,12 +127,12 @@ test("117-7 a look that had nothing to say keeps why, and the day is told projec
 });
 
 test("117-5 a day is the person's own, also where they travel, and what was missed is not made up for", async () => {
-  const { gate, look, hold, clock } = gateAt("2026-12-30T15:30:00.000Z");
-  gate.end((await look()).look_id, "done");
+  const { look, hold, clock, done } = gateAt("2026-12-30T15:30:00.000Z");
+  done(await look());
   clock.now = new Date("2026-12-30T16:30:00.000Z");
   const next = await look();
   assert.deepEqual([next.day, next.nth], ["2026-12-31", 1], "past midnight in Shanghai");
-  gate.end(next.look_id, "done");
+  done(next);
   clock.zone = "America/Los_Angeles";
   assert.equal(await hold(), "settling", "back on December 30, where it looked only just now");
 });
@@ -287,13 +289,13 @@ test("117-5 incomplete receipts keep their subtotal in overall usage, never as a
 });
 
 test("117-5 the previous time belongs to this project, including across days and interleaved openings", async () => {
-  const { gate, ask, later } = gateAt();
+  const { gate, ask, later, done } = gateAt();
   const begin = async (project_id: string, previous: string | null) => {
     const answer = await gate.begin(ask({ project_id }));
     assert.ok("look" in answer);
     assert.equal(answer.previous, previous);
     gate.runsIn(answer.look.look_id, "work-" + answer.look.look_id, "run-" + answer.look.look_id);
-    gate.end(answer.look.look_id, "done");
+    done(answer.look);
     return answer.look.started_at;
   };
   const first = await begin("A", null); later(1);
@@ -313,4 +315,87 @@ test("117-5 a closed host and an explicit stop do not turn into completed report
   const after = new ProactiveGate(db, store.preferences, ACTOR, () => clock.now, () => clock.zone);
   after.endOpen();
   assert.deepEqual([after.progress(), after.latest().find(one => one.project_id === "p1")!.outcome], ["unknown", "stopped"]);
+});
+
+test("117-7 a look that failed saw nothing: what changed before it is told to the next one, which the person's coming back sets off after an hour, once", async () => {
+  const { gate, look, hold, ask, later, done } = gateAt("2026-12-29T01:00:00.000Z"), since: string[] = [], asked = { changes: async (from: string) => { since.push(from); return null; } };
+  const yesterday = await look(); done(yesterday); later(24);
+  const failed = await look(); gate.end(failed.look_id, "failed"); later(0.5);
+  assert.equal(await hold(asked), "unchanged");
+  assert.deepEqual(since.splice(0), [yesterday.started_at], "what changed overnight is still to be told");
+  later(0.5);
+  const answer = await gate.begin(ask({ changes: async () => { throw new Error("the day's first needs no change"); } }));
+  assert.ok("look" in answer);
+  assert.equal(answer.previous, yesterday.started_at);
+  gate.runsIn(answer.look.look_id, "w2", "r2"); gate.end(answer.look.look_id, "failed"); later(2);
+  assert.equal(await hold(asked), "unchanged");
+  assert.deepEqual(since, [answer.look.started_at], "twice in a row it is not made up for again, or one that cannot succeed would be paid for every hour");
+});
+
+test("117-7 what the person chose while a change was judged holds (C-09)", async () => {
+  const { gate, look, ask, later, done } = gateAt(); done(await look()); later(2);
+  const chosen = { preference: on, held_until: null as string | null };
+  const judged = (then: () => void) => ({ ...ask(), get preference() { return chosen.preference; }, get held_until() { return chosen.held_until; }, glance: async () => { then(); return { answer: "worth" as const, run_id: null }; } });
+  assert.deepEqual(await gate.begin(judged(() => { chosen.held_until = "2026-12-31T00:00:00.000Z"; })), { hold: "held" });
+  chosen.held_until = null; later(1);
+  assert.deepEqual(await gate.begin(judged(() => { chosen.preference = { ...on, daily_suggestions: 0 }; })), { hold: "said_enough" });
+  assert.equal(gate.underWay().length, 0);
+});
+
+test("117-7 a glance without an answer is asked again later, takes nothing as seen, and what it used counts", async () => {
+  const { gate, store, look, hold, ask, later, clock, done } = gateAt(), since: string[] = [];
+  const first = await look({}, { fresh: 100, output: 10 }); done(first); later(2);
+  const answer = await gate.begin(ask({ glance: async (_changes, asked) => { asked("g1"); store.usage.record(ACTOR, { work_id: "w", run_id: `${GLANCE_USE}g1`, ended_at: clock.now.toISOString(), input: 200, output: 5, cached_input: 0, fresh: 200, coverage: { input: "reported", output: "reported", cached_input: "reported" } }); return "unread"; } }));
+  assert.deepEqual(answer, { hold: "unread", again_at: new Date(clock.now.getTime() + 600_000).toISOString() });
+  assert.deepEqual([gate.used().tokens, gate.lastToday().map(({ at }) => at)], [315, [first.started_at]]);
+  assert.equal(await hold({ changes: async from => { since.push(from); return null; } }), "unchanged");
+  assert.deepEqual(since, [first.started_at]);
+});
+
+test("117-7 a day on which a project was only glanced at says so, and what was said there keeps its time", async () => {
+  const { gate, look, hold, later, clock, done } = gateAt(), glanced = { opened: false, glance: async () => ({ answer: "not_worth" as const, run_id: null }) };
+  const first = await look(); gate.keep(first.look_id, ["a", "b"], on); gate.end(first.look_id, "done"); later(4);
+  assert.equal(await hold(glanced), "not_worth");
+  assert.deepEqual(gate.lastToday().map(({ at, said }) => [at, said]), [[first.started_at, 2]]);
+  later(24);
+  assert.equal(await hold(glanced), "not_worth");
+  assert.deepEqual([gate.used(), gate.lastToday().map(({ at, said, quiet }) => [at, said, quiet])], [{ looks: 0, projects: 1, tokens: 0 }, [[clock.now.toISOString(), 0, "not_worth"]]]);
+  void done;
+});
+
+test("117-7 the undo of an answer leaves one that was back from being put off standing, however long ago it was said", async () => {
+  const { gate, look, later } = gateAt(), [one] = gate.keep((await look()).look_id, ["a"], on), id = one!.suggestion_id, stands = () => gate.suggestions<string>("p1").map(({ put_off }) => put_off);
+  later(48); gate.putOff(id); later(28);
+  assert.deepEqual(stands(), ["2027-01-02"]);
+  gate.answer(id, "declined");
+  assert.deepEqual([stands(), gate.reopen(id), stands()], [[], true, ["2027-01-02"]]);
+  gate.putOff(id);
+  assert.deepEqual([stands(), gate.reopen(id), stands()], [[], true, ["2027-01-02"]], "put off once more and taken back");
+});
+
+test("117-7 tomorrow is the next day also in the night that has an hour more", async () => {
+  const { gate, look, clock } = gateAt("2026-11-01T06:30:00.000Z"); clock.zone = "America/Los_Angeles";
+  const [one] = gate.keep((await look()).look_id, ["a"], on);
+  clock.now = new Date("2026-11-01T07:10:00.000Z");
+  gate.putOff(one!.suggestion_id);
+  assert.deepEqual(gate.suggestions("p1"), [], "ten past midnight on a day of 25 hours");
+  clock.now = new Date("2026-11-02T09:00:00.000Z");
+  assert.equal(gate.suggestions("p1").length, 1);
+});
+
+test("117-7 a glance that failed and told of no use does not stop the day under a limit; a look made up for is what the day is told by", async () => {
+  const { gate, look, ask, later, done } = gateAt(), limited = { ...on, daily_tokens: 1000 };
+  const failed = await look({ preference: limited }, { fresh: 10, output: 1 }); gate.end(failed.look_id, "failed"); later(1);
+  assert.equal(gate.progress(), "failed");
+  const again = await look({ preference: limited }, { fresh: 20, output: 2 }); done(again); later(2);
+  assert.equal(gate.progress(), "done");
+  assert.deepEqual(await gate.begin(ask({ preference: limited, glance: async (_changes, asked) => { asked("g1"); return "unread"; } })).then(answer => "hold" in answer && answer.hold), "unread");
+  assert.deepEqual([gate.used().tokens, gate.spent(limited)], [33, null]);
+});
+
+test("117-7 a look the person stopped is not made up for", async () => {
+  const { gate, look, hold, later } = gateAt(), since: string[] = [];
+  const stopped = await look(); gate.end(stopped.look_id, "stopped"); later(2);
+  assert.equal(await hold({ changes: async from => { since.push(from); return null; } }), "unchanged");
+  assert.deepEqual(since, [stopped.started_at]);
 });

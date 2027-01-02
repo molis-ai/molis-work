@@ -247,6 +247,12 @@ test("CUI-26: a saved copy can distinguish two files with one safe name and a la
   }
 });
 
+test("115-7: a saved copy whose notes, or what stood before its round, are not what was written is refused", () => {
+  const told = (item: unknown) => ({ told: { s: { kind: "unsettled", items: [item] } } }), check = { what: "check", check_id: "types", name: "Types", state: "failed" };
+  assert.doesNotThrow(() => savedRound([{ type: "completed" }], { ...told(check), before: { changed: true, commands: { c: "own" } }, cut_off: ["c"] }));
+  for (const wrong of [told({ ...check, state: "bogus" }), told({ what: "command", command: "x", end: "bogus" }), told(null), { told: { s: { kind: "macro", changes: [] } } }, { before: { commands: { c: "mine" } } }, { before: null }, { cut_off: [1] }]) assert.throws(() => savedRound([{ type: "completed" }], wrong), { code: "agent.history_invalid" }, JSON.stringify(wrong));
+});
+
 test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in fileNumbers and binds write_file_numbers", async () => {
   const first = "src/sk-settings.ts", second = "src/sk-checkout.ts";
   const rawEvents = [
@@ -270,7 +276,9 @@ test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in 
     schema: 1, ref: sessionRef, title: "Test", owner: { ...owner, install_id: "i1" },
     attempts: [{ started_at: AT, task: "fix", run_id: "r1", frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null },
       checks: { runs: [{ run_id: "k", check_id: "language-server", display_name: "tsserver", when: "after-changes", origin: "platform", files: [first], state: "failed", at: AT, output: `${first}:1 not "sk-checkout"`,
-        errors: { count: 1, files: 1, first: { path: first, line: 1, text: 'Type "sk-checkout" is not a number' } } }] } }],
+        errors: { count: 1, files: 1, first: { path: first, line: 1, text: 'Type "sk-checkout" is not a number' } } },
+        { run_id: "k2", check_id: "own", display_name: `curl ${"x".repeat(100)} https://me:${"hunter2".repeat(3)}@example.test/`.slice(0, 120), when: "after-changes", origin: "own", files: [second], state: "failed", at: AT,
+          errors: { count: 1, files: 1, first: { path: second, line: 2, text: `${"wrong ".repeat(46)}https://me:${"hunter2".repeat(3)}@example.test/`.slice(0, 300) } } }] } }],
   };
   const fakeRuntime = {
     listOpenWork: async () => ({ items: [], unavailable: [] }),
@@ -288,6 +296,7 @@ test("P2-10 & P1-18: saved history export skips duplicate/empty turn-changes in 
   const savedHistory = createPrologueSavedHistory(fakeRuntime as never, fakeIndex as never, { failures: async () => ({}), ends: async () => ({}), before: async () => undefined, cutOff: () => [] });
   const exported = await savedHistory.read("s1", owner, () => {});
   assert.ok(!/sk-(settings|checkout)/u.test(exported), "C-02: a key in what the language server found, or in the name of its file, stays on this device");
+  assert.ok(!exported.includes("hunter2"), "and so does one where a name or an error was cut, which reads as no key any more");
   const view = savedAgentHistoryView(exported);
   const run = view.runs[0]!;
   assert.deepEqual([run.checks?.runs[0]?.errors?.count, run.checks?.runs[0]?.errors?.first.line], [1, 1]);

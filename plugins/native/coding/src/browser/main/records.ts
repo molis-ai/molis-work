@@ -108,13 +108,13 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
       // A page that went out of sight broke the reading off: it is read when the page is drawn again.
       error => { if (isAbort(error)) delete next.revision; else next.failed = true; }).finally(() => { if (s.stepWork === next && next.revision !== undefined && page.lifetime.alive) drawRecords(page); });
   }
-  const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
   const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && planStepOf(plan.entry.plan, plan.node).acceptance;
-  const { work, failed } = next, verdict = work ? verdictHtml(page, task, work) : "";
+  // What the person says of a step is taken only while the board is at hand.
+  const { work, failed } = next, verdict = work && boardVerified(page) ? verdictHtml(page, task, work) : "";
   const html = work || failed ? renderStepWork({ title: task.title, who: whoOf(page, task), ...(acceptance ? { acceptance } : {}), ...(verdict ? { verdict } : {}), ...(there ? { there: { plugin: there.title,
     open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: uiText.text("common.board.work.failed") } : {}),
-    // The comparison of a round's changes can be read once the round is over.
-    ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
+    // The comparison of a round's changes can be read once the round is over, and has only what that round wrote itself. One that is not at hand is an earlier one.
+    file: ({ path, run_id }) => { const wrote = s.allRuns.find(item => item.ref.run_id === run_id); return run_id && (!wrote || isTerminalOrReconcilingAgentPhase(wrote.phase)) ? { "data-coding-change-open": run_id, "data-coding-change-path": path } : undefined; } }) : "";
   if (place.dataset.drawn !== html) {
     const held = place.contains(document.activeElement);
     place.dataset.drawn = html;

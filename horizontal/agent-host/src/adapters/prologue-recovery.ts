@@ -7,7 +7,8 @@ import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
-import { AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, AGENT_STOP_CATEGORIES, type AgentCheckReason, type AgentRoundChecks, type AgentBoardDoneWhen, type AgentCapabilityWords, type AgentRecoveryReport, type AgentRunRef, type AgentStepOutcome, type AgentSavedHistoryRun, type AgentSavedHistoryView, type AgentHandoffWrite, type AgentSessionRef, type AgentStopCategory, type AgentToolActivity, type CommandStand, type WorkBefore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentExecutionReminderFacts, AgentUnsettledItem } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
 import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-node-kit.js";
@@ -340,7 +341,9 @@ type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["mat
   /** What the conversation's work had come to before the round, so whose a failure is reads there as it does here: its commands by their calls. */
   before?: { readonly changed?: true; readonly commands?: Readonly<Record<string, CommandStand>> };
   /** Commands it left in the background that were cut off: nothing more comes of them, there either. */
-  cut_off?: string[] } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
+  cut_off?: string[];
+  /** What the model was told of before the round ended, by the note that told it: whether the answer was written knowing of it is read from that. */
+  told?: Readonly<Record<string, AgentExecutionReminderFacts>> } & Pick<SessionIndex["attempts"][number], "stop_intent" | "stop_reason" | "stop_category" | "capability_words" | "timing">;
 
 /** The readings of a round's steps the Host does beside its events, as every view of the round gets them. */
 interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecords>; ends(run: AgentRunRef, ids: Set<string>): Promise<Record<string, CommandEnd>>;
@@ -399,9 +402,35 @@ async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["atte
     ...(Object.keys(refused).length ? { failures: refused } : {}), ...(Object.keys(ends).length ? { ends } : {}), ...(capability_words ? { capability_words: words } : {}), ...(timing ? { timing } : {}), ...(attempt.checks ? { checks: checksToTake(attempt.checks) } : {}) };
 }
 
+/** The steps of a round as its events tell them. */
+const stepsIn = (run: AgentRunRef, started_at: string, events: readonly ModelEvent[]) => restorePrologueRun({ ref: run, started_at, task: "", frozen: { skills: [], text_materials: [] }, events: events as PrologueEvent[] }).state.activity;
+
+/** A note of the Host's to the model. Nobody is shown its wording, which quotes lines that were cut before any key was taken out of them: it stays here (C-02). */
+const withoutWording = (event: ModelEvent): ModelEvent => event.type === "prompt" && event.role === "user" && event.source === "app" && takenUpAnswer(event) === undefined ? { ...event, text: "" } : event;
+
+/**
+ * Of those notes only that the model was told what was left goes along, with its facts. A command goes by the name its step has in the copy; one that has
+ * no step there, a sub-task's or an earlier round's, is among those that were not named.
+ */
+function savedNotes(index: Pick<SessionIndexStore, "supplement">, run: AgentRunRef, started_at: string, events: readonly ModelEvent[], copied: readonly ModelEvent[]): Pick<SavedRoundRecord, "told"> {
+  const notes = events.flatMap(event => {
+    const { reminder } = event.type === "prompt" && event.role === "user" && event.source === "app" ? shownHostInput(event, identity => index.supplement(run.session_id, identity)) : {};
+    return reminder?.kind === "unsettled" && event.type === "prompt" && event.steerId ? [[event.steerId, reminder] as const] : [];
+  });
+  if (!notes.length) return {};
+  const there = stepsIn(run, started_at, copied), names = new Map(stepsIn(run, started_at, events).flatMap(({ activity_kind, target }, at) => activity_kind === "command" && there[at] ? [[target, there[at].target] as const] : []));
+  return { told: Object.fromEntries(notes.map(([id, note]) => {
+    const items = note.items.flatMap((item): AgentUnsettledItem[] => item.what === "command" ? names.has(item.command) ? [{ ...item, command: names.get(item.command)! }] : [] : [item.what === "check" ? { ...item, name: redactCut(item.name, AGENT_CHECK_LIMITS.name) } : item]), more = (note.more ?? 0) + note.items.length - items.length;
+    return [id, { kind: "unsettled" as const, items, ...(more ? { more } : {}) }];
+  })) };
+}
+const isEnd = (end: unknown) => Number.isInteger(end) || end === "timed-out" || end === "signal";
+const isNote = (facts: AgentExecutionReminderFacts | null) => facts?.kind === "unsettled" && optional(facts.more, Number.isSafeInteger) && Array.isArray(facts.items)
+  && facts.items.every((item: AgentUnsettledItem | null) => item?.what === "command" ? text(item.command) && isEnd(item.end) : item?.what === "check" ? text(item.check_id) && text(item.name) && ["failed", "not-run", "stale"].includes(item.state) && optional(item.end, isEnd) : item?.what === "unchecked" && Number.isSafeInteger(item.files));
+
 /** How the round's commands stood before it, and which of them were cut off. Read from its events as they were written: what they name is known here by its whole words. */
 async function savedStandings(run: AgentRunRef, started_at: string, events: readonly ModelEvent[], reads: SavedRoundReads): Promise<Pick<SavedRoundRecord, "before" | "cut_off">> {
-  const activity = restorePrologueRun({ ref: run, started_at, task: "", frozen: { skills: [], text_materials: [] }, events: events as PrologueEvent[] }).state.activity.filter(item => item.activity_kind === "command" && item.target);
+  const activity = stepsIn(run, started_at, events).filter(item => item.activity_kind === "command" && item.target);
   const { changed, commands = {} } = await reads.before(run, activity.map(item => item.target)) ?? {};
   const stood = activity.flatMap(({ call_id, target }) => Object.hasOwn(commands, target) ? [[redactText(call_id), commands[target]!] as const] : []), cut = reads.cutOff(run, activity).map(redactText);
   return { ...(changed || stood.length ? { before: { ...(changed ? { changed } : {}), ...(stood.length ? { commands: Object.fromEntries(stood) } : {}) } } : {}), ...(cut.length ? { cut_off: cut } : {}) };
@@ -409,9 +438,11 @@ async function savedStandings(run: AgentRunRef, started_at: string, events: read
 
 /** A check still running when the Host stopped has no result, and will have none. */
 const settledChecks = (checks: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: checks.runs.map(run => run.state === "running" ? { ...run, state: "not-run", reason: "cancelled" } : run) });
+/** Words kept only up to a length: where they were cut, the last of them may be the first half of a key, which nothing would know for one any more (C-02). */
+const redactCut = (words: string, limit: number) => redactText(words.length < limit ? words : words.replace(/\S+$/u, "…"));
 /** As the copy that leaves the device carries them: what a check wrote stays here with its receipt (C-02), and so does what is only kept to check it later. */
-const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactText(run.display_name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
-  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactText(run.errors.first.text) } } } : {}) })) });
+const checksToTake = ({ by_commands: _files, ...checks }: AgentRoundChecks): AgentRoundChecks => ({ ...checks, runs: settledChecks(checks).runs.map(({ output: _output, ...run }) => ({ ...run, display_name: redactCut(run.display_name, AGENT_CHECK_LIMITS.name), files: run.files.map(redactText), ...(run.changed ? { changed: run.changed.map(redactText) } : {}),
+  ...(run.errors ? { errors: { ...run.errors, first: { ...run.errors.first, path: redactText(run.errors.first.path), text: redactCut(run.errors.first.text, AGENT_CHECK_LIMITS.error) } } } : {}) })) });
 const isRoundChecks = (checks: AgentRoundChecks) => Array.isArray(checks?.runs) && checks.runs.every(run => text(run?.run_id) && text(run.check_id) && text(run.display_name) && text(run.at) && AGENT_CHECK_MOMENTS.includes(run.when)
   && AGENT_CHECK_STATES.includes(run.state) && optional(run.reason, (reason: AgentCheckReason) => AGENT_CHECK_REASONS.includes(reason)) && Array.isArray(run.files) && run.files.every(text) && optional(run.exit_code, Number.isInteger));
 
@@ -434,7 +465,7 @@ const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
     && optional(round.before, (before: NonNullable<SavedRoundRecord["before"]> | null) => isRecord(before) && optional(before.changed, (changed: unknown) => changed === true) && optional(before.commands, entries((stand: CommandStand) => ["own", "before", "passed"].includes(stand))))
-    && optional(round.cut_off, (ids: string[]) => Array.isArray(ids) && ids.every(text))
+    && optional(round.cut_off, (ids: string[]) => Array.isArray(ids) && ids.every(text)) && optional(round.told, entries(isNote))
     && optional(round.capability_words, entries((one: AgentCapabilityWords | null) => text(one?.title) && text(one.provider?.title)))
     && Array.isArray(round.materials) && round.materials.every(item => typeof item?.material_id === "string" && (item.title === undefined || typeof item.title === "string"));
 };
@@ -456,8 +487,8 @@ const saidWhileRunning = (event: ModelEvent) => event.type !== "prompt" || event
 export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   const value = readSavedAgentHistory(json);
   return { runs: value.runs.map(({ runId, events, round }) => {
-    const { request, materials, started_at, acts, failures, ends, before, cut_off, file_numbers, write_file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
-    const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning) as PrologueEvent[] }, undefined, acts);
+    const { request, materials, started_at, acts, failures, ends, before, cut_off, told, file_numbers, write_file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
+    const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning).map(event => event.type === "prompt" && event.steerId && told && Object.hasOwn(told, event.steerId) ? { ...event, text: "", shown: { text: "", notice: "execution-reminder", reminder: told[event.steerId] } } : event) as PrologueEvent[] }, undefined, acts);
     nameCapabilitySteps(state);
     if (file_numbers) {
       let at = 0;
@@ -507,7 +538,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    runs.push({runId:run.runId,events:kept});
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
-  const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
+  const portable=buildExport({sessionId:exported.sessionId,runs:runs.map(run=>({...run,events:run.events.map(withoutWording)})),...(exported.entries?{entries:exported.entries}:{})});
   const settlementsOf = new Map<string, ReturnType<typeof readSettlements>>();
   const openings = new Set<string>();
   const rounds=[];for(const run of portable.runs){
@@ -518,7 +549,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
    const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
      .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);
-   rounds.push({...run,round:{...round,...await savedStandings({session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,reads),...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
+   rounds.push({...run,round:{...round,...await savedStandings({session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,reads),...savedNotes(index,{session_id:own.ref.id,run_id:run.runId},attempt.started_at,runs[rounds.length]!.events,run.events),...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
   }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;

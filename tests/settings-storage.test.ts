@@ -1,4 +1,4 @@
-// 设置 › 存储占用 (batch 111-3a): what the page says about the sizes GET /api/settings/storage answers, and that nothing of it loads before it is opened.
+// 设置 › 存储空间 (batch 111-3a): what the page says about the sizes GET /api/settings/storage answers, and that nothing of it loads before it is opened.
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
@@ -78,10 +78,14 @@ test("the page opens with nothing measured, offers no clean-up and leads to wher
   const html = withPageText("zh", [], () => renderStorageSettings("river"));
   assert.match(html, /role="status">[\s\S]*正在统计…/u);
   assert.match(html, /aria-busy="true"/u);
-  assert.match(html, /role="group" aria-label="分组方式"[^>]* hidden><button type="button" aria-pressed="true" data-storage-by="space">按空间<\/button><button type="button" aria-pressed="false" data-storage-by="plugin">按插件<\/button>/u);
-  assert.match(html, /<a href="\/projects\/river\/settings\/plugins">卸载插件<\/a>/u);
-  assert.match(html, /<a href="\/settings\/projects">删除项目<\/a>/u);
-  assert.equal((html.match(/<button/gu) ?? []).length, 3, "two views and a retry: nothing here deletes");
+  const views = html.split("data-storage-views")[1]!.split("</div>")[0]!;
+  assert.ok(views.startsWith(" hidden>"));
+  assert.deepEqual([...views.matchAll(/aria-pressed="(true|false)" data-storage-by="(space|plugin)"/gu)].map(match => match.slice(1)),
+    [["true", "space"], ["false", "plugin"]]);
+  for (const [href, label] of [["/projects/river/settings/plugins", "卸载插件"], ["/settings/projects", "删除项目"], ["/settings/deleted", "最近删除"]]) {
+    assert.ok(html.includes(`href="${href}"`) && html.includes(`aria-label="${label}"`));
+  }
+  assert.equal((html.match(/<button/gu) ?? []).length, 4, "two views, measure and retry: nothing here deletes");
   assert.match(withPageText("zh", [], () => renderStorageSettings(null)), /href="\/projects\/personal\/settings\/plugins"/u);
 });
 

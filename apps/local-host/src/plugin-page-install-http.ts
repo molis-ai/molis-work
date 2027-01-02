@@ -2,7 +2,7 @@ import type { PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
 import { spaceName } from "./personal-space.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, type ActionDefinition, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -24,7 +24,7 @@ import type { SkillInstallPreview } from "@molis-ai/molis-work-contracts/service
 import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { parsePluginPackage, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { BUILDER_PLUGIN_ID, isNote, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, saidAlready, stopsReplacement, studioDraftOf } from "@molis-ai/molis-work-plugin-studio";
+import { BUILDER_PLUGIN_ID, isNote, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, saidAlready, stopsReplacement, studioDraftOf, type StudioRehearsalView } from "@molis-ai/molis-work-plugin-studio";
 import { pluginUsedBy } from "./plugin-studio/installed.js";
 import { studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
 import type { TrialPreview } from "./plugin-trial.js";
@@ -132,15 +132,24 @@ const MAX_SHEETS = 64;
 /** What takes longer than this is said before it is begun. */
 const LONG_START_MS = 10_000;
 
-/** What the Studio found as it tried this very package on copies, asked as the person at its page. Not tried, or not with this package, it is not known to be safe. */
-async function triedOnCopies(sheetActions: BoundActionClient, draft: string, bundle: unknown, replacing: boolean, locale: string | null): Promise<PageInstallTried | undefined> {
-  const untried = { said: [], spaces: [], found: [], stops: [{ space: "", text: readWorkbenchText("workbench.plugin-update.found.not-tried", locale) }], way_back: false };
-  const ask = <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => sheetActions.invoke({ ...definition, provider_id: PLUGIN_STUDIO_PROVIDER_ID }, input);
-  const { told, said: words } = await ask(pluginStudioActions.updateTold, { build_uuid: draft }), latest = await ask(pluginStudioActions.package, { build_uuid: draft });
+const studioChecks = pinProvider({
+  updateTold: pluginStudioActions.updateTold,
+  package: pluginStudioActions.package,
+}, PLUGIN_STUDIO_PROVIDER_ID);
+
+/** Show rehearsal findings only for the exact package on the installation sheet. */
+function triedOnCopies(
+  { told, said: words }: { told: StudioRehearsalView | null; said: readonly string[] },
+  latest: { bundle: unknown },
+  bundle: unknown,
+  replacing: boolean,
+): PageInstallTried | undefined {
   const { payload } = parsePluginPackage(bundle), has = new Set(payload.manifest.actions?.map(({ capability_id }) => capability_id));
   // What wrote the data that was kept is gone, and there is nothing to hold this version against: it goes in over it like any package.
   if (!told && !replacing) return undefined;
-  if (!told || pluginPackageDigest(parsePluginPackage(latest.bundle).payload) !== pluginPackageDigest(payload)) return untried;
+  if (!told || pluginPackageDigest(parsePluginPackage(latest.bundle).payload) !== pluginPackageDigest(payload)) {
+    return { said: [], spaces: [], found: [], stops: [{ space: "", text: readWorkbenchText("workbench.plugin-update.found.not-tried", activeLocale()) }], way_back: false };
+  }
   const spaces = told.spaces.filter(({ held_back }) => !held_back), all = spaces.flatMap(({ name, findings }) => findings.filter(one => !isNote(one) && !saidAlready(one, findings, id => !has.has(id))).map(one => ({ space: name, one })));
   const said = (stops: boolean) => all.filter(({ one }) => stopsReplacement(one) === stops).map(({ space, one }) => ({ space, text: one.text! })), slow = Math.max(0, ...spaces.map(({ started_ms = 0 }) => started_ms));
   return {
@@ -316,7 +325,13 @@ export async function pagePackageInstall(
       // Whose work it is comes from the page the Host opened; the page only names which of its own pieces of work this is.
       ...(trial ? { trial: { plugin_id: page.plugin_id, ref: trial.ref } } : {}) });
     const personHome = context.serverOptions.homeDirectory, draft = !back && personHome !== undefined && page.plugin_id === BUILDER_PLUGIN_ID ? studioDraftOf(personHome, shown.preview.plugin_id) : null;
-    const own = draft !== null && (trial === undefined || trial.ref === draft), tried = own && (shown.replacing || shown.takes_over_uninstalled?.data_kept) ? await triedOnCopies(sheetActions, draft, body.bundle, shown.replacing, activeLocale()) : undefined;
+    const own = draft !== null && (trial === undefined || trial.ref === draft);
+    let tried: PageInstallTried | undefined;
+    if (own && (shown.replacing || shown.takes_over_uninstalled?.data_kept)) {
+      const findings = await sheetActions.invoke(studioChecks.updateTold, { build_uuid: draft });
+      const latest = await sheetActions.invoke(studioChecks.package, { build_uuid: draft });
+      tried = triedOnCopies(findings, latest, body.bundle, shown.replacing);
+    }
     const home = shown.runtime_scope === "home";
     const { plugins } = home
       ? await sheetActions.invoke(pluginInstallActions.homeInstalled, {})

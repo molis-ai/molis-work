@@ -31,7 +31,7 @@
     "google-calendar.permission.secret.reason": "使用已安全保存的 Google 日历连接凭据",
     "google-calendar.does.things": "日程",
     "google-calendar.does.writes": "新建和修改日程",
-    "google-calendar.does.watches": "主日历的近期日程，以及{assistant}在等的邀请和改期",
+    "google-calendar.does.watches": "主日历的近期日程，以及{assistant}在等的邀请和变动",
     "google-calendar.state.planned": "还在日程里",
     "google-calendar.state.called-off": "已取消"
   }

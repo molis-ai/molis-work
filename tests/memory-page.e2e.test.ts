@@ -650,6 +650,14 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
   await f.until(`${f.at(side)}?.textContent.includes("志愿者先排入口") && ${f.at(side)}.textContent.includes("排班")`);
   await f.page.click(f.beside("keep")); await f.until(`[...document.querySelectorAll('[data-memory-page] .memory-card h2')].some(node => node.textContent === "排班")`);
   assert.deepEqual((await f.stored()).map(one => one.text).sort(), [notice, move, "志愿者先排入口"].sort());
+  // For a card the person has used everywhere, it says so before it is kept.
+  const wide = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui" as const, person: true, operation_id: "wide" }, NAMING = `${TALK}/naming`, widely = say("where-everywhere-hint");
+  await service.changeCards(wide, { action: "edit", id: NAMING, everywhere: true });
+  await service.propose(assistant("three"), { text: "名字先写事", kind: "convention", basis: "inferred", why: "改过两次", from: "work", card_id: NAMING });
+  await f.page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "elsewhere" } }))`);
+  await f.until(`${f.at(side)}?.textContent.includes("名字先写事") && ${f.at(side)}.textContent.includes(${JSON.stringify(widely)})`);
+  await f.page.click(f.beside("keep"));
+  await assertLater(async () => (await f.stored()).find(one => one.text === "名字先写事")?.spaces[0] === "*");
   // Put away by upkeep, one past its day is opened rather than reversed.
   const at = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });
@@ -666,7 +674,9 @@ test("what waits is asked one at a time, on a new card when none fits; what was 
 test("116-5: what the Assistant noted by itself leads back to the conversation it was said in", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("外卖选少盐的"), at = new Date().toISOString();
   // As learning keeps it: the person's words by the message they are in, and beside them the work that was in.
-  const evidence = [{ kind: "said", text: "以后外卖选少盐的", ref: { kind: "memory-source", id: "message" }, at }, { kind: "work", text: null, ref: { kind: "work", id: "work-1", project_id: f.project.project_id }, at }];
+  // It was said otherwise in an earlier one: only the words that hold are quoted, and the earlier work is still named.
+  const work = (id: string) => ({ kind: "work", text: null, ref: { kind: "work", id, project_id: f.project.project_id }, at });
+  const evidence = [work("work-0"), { kind: "said", text: "以后外卖选少盐的", ref: { kind: "memory-source", id: "message" }, at }, work("work-1")];
   await f.page.command("Page.enable");
   await f.page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const real = window.fetch; window.fetch = async (...asked) => { const answer = await real(...asked);
     if (!String(asked[0]?.url ?? asked[0]).endsWith("/items/${kept.memory_id}")) return answer;

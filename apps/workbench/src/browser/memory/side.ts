@@ -124,7 +124,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   if (!row) return store.reading ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>` : `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.gone"))}</p>`;
   if (at.erasing) return eraseHtml(row.text, at.erasing);
   // Past its day it takes no change but a new day.
-  const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), quotes = (item?.evidence ?? []).filter(one => one.kind === "said" && one.text), work = item?.evidence.flatMap(({ ref }) => typeof ref === "object" && ref?.kind === "work" ? [ref] : [])[0];
+  const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), quotes = (item?.evidence ?? []).filter(one => one.kind === "said" && one.text), work = item?.evidence.flatMap(({ ref }) => typeof ref === "object" && ref?.kind === "work" ? [ref] : []).at(-1);
   const from = row.pattern ? say("workbench.memory-page.from-pattern") : guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
   const mode = placeMode(row.spaces);
   const scope = mode === "everywhere" ? say("workbench.memory-page.where-everywhere") : mode === "personal" ? say("workbench.memory-page.where-personal")

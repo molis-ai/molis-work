@@ -1,3 +1,4 @@
+import type { AssistantManner } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { readFileSync } from "node:fs";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 import { definePlatformPrompt, internalPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -214,6 +215,26 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like" }],
   body: promptBody("assistant.work-title"),
 });
+
+const MANNER_TITLES = {
+  direct: "workbench.agent-assistant-prompt.assistant-manner-direct.title", gentle: "workbench.agent-assistant-prompt.assistant-manner-gentle.title",
+  lively: "workbench.agent-assistant-prompt.assistant-manner-lively.title",
+} as const satisfies Record<AssistantManner, string>;
+/** How the Assistant speaks to the person, one for each manner they may choose (117-6). Only how it speaks: what it may do is said elsewhere. */
+const manner = (id: AssistantManner) => definePlatformPrompt({
+  owner_id: "system:assistant", prompt_id: `assistant.manner-${id}`, kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: MANNER_TITLES[id] }, purpose: { key: "workbench.agent-assistant-prompt.assistant-manner.purpose" },
+  used_by: [{ key: "workbench.agent-assistant-prompt.assistant-manner.used-by-1" }],
+  body: promptBody(`assistant.manner-${id}`),
+});
+/** What the person says of themselves when they first meet the Assistant, as notes for the About you card. */
+export const ASSISTANT_INTRODUCTION = definePlatformPrompt({
+  owner_id: "system:assistant", prompt_id: "assistant.introduction", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-assistant-prompt.assistant-introduction.title" }, purpose: { key: "workbench.agent-assistant-prompt.assistant-introduction.purpose" },
+  used_by: [{ key: "workbench.agent-assistant-prompt.assistant-introduction.used-by-1" }],
+  body: promptBody("assistant.introduction"),
+});
+export const ASSISTANT_MANNER_PROMPTS = { direct: manner("direct"), gentle: manner("gentle"), lively: manner("lively") } as const;
 
 /** An imported Character run by its own external tool: what the tool is told first, and what its frozen package says of itself. */
 export const CHARACTER_EXTERNAL_RUN = internalPrompt("system:characters", "characters.external-run", promptBody("characters.external-run"));

@@ -13,15 +13,18 @@ import { hasPackage } from "./installed-release.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import type { PluginDeclaration } from "./effective-plugin-manifests.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, providerTextOwner, resolveManifestText, say, SHARED_OWNER, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installCatalogTextScope, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { installCatalogTextScope, provideAssistantShown, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { providePlatformText, hostLog, activeLocale, readErrorWord, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { assistantIdentity } from "./assistant/assistant-identity.js";
 import type { ShelfPart } from "./shelf-part.js";
 import { webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PREINSTALLED_PACKAGES, preinstalledRow, registeredPackageDirectory, registeredPluginLocaleFiles } from "./preinstalled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 
 export { workbenchPlatformText };
+
+provideAssistantShown(() => assistantIdentity());
 
 const modelFailureReason = (reason: string): ModelProviderCheckReason | undefined =>
   Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? reason as ModelProviderCheckReason : undefined;
@@ -80,6 +83,7 @@ const provider: UiTextProvider = {
     return messages && Object.hasOwn(messages, key) ? messages[key]! : null;
   },
   defaultLocale: owner => readerFor(owner)?.default ?? null,
+  assistantName: () => assistantIdentity().name,
   problem(problem) {
     if (untold.getStore()) return;
     problems.push(problem);

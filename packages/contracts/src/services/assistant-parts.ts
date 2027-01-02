@@ -8,6 +8,7 @@ import type { AgentReviewDocument, AgentReviewDecisions, AgentReviewLaterAnswer,
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentPendingQuestion } from "./agent-interaction.js";
 import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
+import type { AssistantShown } from "./assistant-identity.js";
 import type { AssistantRound, AssistantWorkView, AssistantExecutorChoice, AssistantSendResult, AssistantWork } from "./assistant.js";
 
 // ── assistant-activity.ts ──
@@ -300,6 +301,8 @@ export type AssistantStreamFrame = { sequence: number } & (
   | { type: "round"; run_id: string; changes: readonly AssistantRoundChange[] }
   | { type: "board"; board: AgentConversationBoardFrame }
   | { type: "subtasks"; value: NonNullable<AssistantWorkView["sdk_subtasks"]> }
+  /** The person gave it another name or look, here or anywhere: the page says the new one from now on. */
+  | { type: "names"; shown: AssistantShown }
   | { type: "clear" }
   | { type: "end" }
 );

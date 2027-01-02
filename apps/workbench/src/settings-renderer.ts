@@ -17,6 +17,7 @@ import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
 import { renderAssistantSettings } from "./settings-assistant.js";
 import { renderNotificationSettings } from "./settings-notifications.js";
+import { renderNamesSettings } from "./settings-names.js";
 import { renderProactiveSettings } from "./settings-proactive.js";
 import { renderAuthorizationSettings } from "./settings-authorizations.js";
 import { renderUsageSettings, renderUpdateSettings, renderStorageSettings, renderDeletedSettings } from "./settings-plugins.js";
@@ -74,6 +75,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   evaluation: ({ view }) => renderEvaluationSettings({ draft: view.evaluation_draft ?? null, models: view.evaluation_models ?? [] }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),
   notifications: ({ view }) => view.notifications ? renderNotificationSettings(view.notifications) : "",
+  names: ({ primitives: { settingsContextHref }, contextProject }) => renderNamesSettings(settingsContextHref("/settings/memory", contextProject)),
   proactive: ({ primitives: { settingsContextHref }, contextProject }) => renderProactiveSettings(settingsContextHref("/settings/notifications", contextProject)),
   storage: ({ contextProject }) => renderStorageSettings(contextProject?.project_id ?? null),
   deleted: () => renderDeletedSettings(),

@@ -419,3 +419,51 @@ CREATE TRIGGER desk_seat_change AFTER UPDATE OF seat ON team_project_seats WHEN 
  UPDATE team_desk_offers SET state='expired' WHERE space=NEW.space AND state='pending'
    AND (issuer=NEW.user_id OR recipient=NEW.user_id);
 END;
+
+-- Scheduling requires an acknowledged warning for *this* expired paid period.
+-- A pre-expiry notice alone never qualifies. The row also fences idempotent retries.
+CREATE TABLE sync_lifecycle_notices (
+  space TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('USER','TENANT')), owner_id TEXT NOT NULL,
+  period_end INTEGER NOT NULL, cleanup_at INTEGER NOT NULL CHECK(cleanup_at>=period_end+7776000000),
+  notice_id TEXT NOT NULL, notified_at INTEGER NOT NULL, checked_at INTEGER NOT NULL DEFAULT 0,
+  cleared_at INTEGER, lease_until INTEGER, PRIMARY KEY(space,period_end)
+);
+CREATE INDEX sync_lifecycle_due ON sync_lifecycle_notices(MAX(cleanup_at,notified_at+604800000,checked_at))
+  WHERE cleared_at IS NULL AND notified_at>=period_end;
+
+-- Commit the whole cloud retirement atomically, including a durable queue for
+-- object deletion. No synthetic event or tombstone is sent to offline clients.
+CREATE TRIGGER sync_space_retired AFTER UPDATE OF cleared_at ON sync_lifecycle_notices
+WHEN OLD.cleared_at IS NULL AND NEW.cleared_at IS NOT NULL BEGIN
+  SELECT CASE WHEN OLD.notified_at<OLD.period_end OR OLD.notified_at+604800000>unixepoch()*1000
+    OR OLD.cleanup_at>unixepoch()*1000
+    OR NEW.lease_until IS NULL OR NEW.lease_until<=unixepoch()*1000+3000
+    OR NEW.lease_until>unixepoch()*1000+65000 THEN RAISE(ABORT,'SYNC_LEASE_INVALID') END;
+
+  -- Keep revocation epochs and rotate every live room, including epoch zero.
+  INSERT INTO team_room_epochs(space,project,plugin,revision)
+    SELECT space,project,plugin,epoch+1 FROM team_live_rooms WHERE space=NEW.space
+    ON CONFLICT(space,project,plugin) DO UPDATE SET revision=excluded.revision;
+  UPDATE team_project_access SET state='{"members":[]}' WHERE space=NEW.space;
+  DELETE FROM team_project_access WHERE space=NEW.space;
+  DELETE FROM team_project_seats WHERE space=NEW.space;
+  DELETE FROM team_project_template WHERE space=NEW.space;
+  DELETE FROM team_project_inbox WHERE event IN (SELECT id FROM team_project_audit WHERE space=NEW.space);
+  DELETE FROM team_desk_offers WHERE space=NEW.space;
+  DELETE FROM team_desk_items WHERE desk IN (SELECT id FROM team_desks WHERE space=NEW.space);
+  DELETE FROM team_desks WHERE space=NEW.space;
+
+  DELETE FROM sync_events WHERE space=NEW.space;
+  DELETE FROM sync_heads WHERE space=NEW.space;
+  DELETE FROM sync_receipts WHERE space=NEW.space;
+  DELETE FROM sync_policy WHERE space=NEW.space;
+  DELETE FROM sync_quota WHERE space=NEW.space;
+  UPDATE sync_blobs SET deleting=1 WHERE space=NEW.space;
+  INSERT INTO sync_gc_jobs(space,digest,generation)
+    SELECT space,digest,generation FROM sync_blobs WHERE space=NEW.space
+    ON CONFLICT(space,digest,generation) DO NOTHING;
+  -- As in regular GC, bytes remain charged until the corresponding generation is gone.
+  UPDATE sync_usage SET used_bytes=COALESCE((SELECT SUM(size) FROM sync_blobs WHERE space=NEW.space),0)
+    WHERE space=NEW.space;
+  SELECT CASE WHEN NEW.lease_until<=unixepoch()*1000+3000 THEN RAISE(ABORT,'SYNC_LEASE_INVALID') END;
+END;

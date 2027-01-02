@@ -17,6 +17,7 @@ import { readContextSource } from "../apps/local-host/src/context-onboarding-sou
 import { createDirectoryPicker } from "../apps/local-host/src/directory-picker.ts";
 import { extractMaterialText } from "@molis-ai/molis-work-service-materials/testing";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { fixedUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
 import type { WebLocale } from "../apps/local-host/src/web-locale.ts";
 import { buildAcceptanceReviewOffer } from "../apps/local-host/src/acceptance-review.ts";
@@ -90,8 +91,9 @@ test("PR-21 sendMethodNotAllowed sets Allow header and returns localized common.
   }
 });
 
-test("PR-21 platform sync collections localize all 16 titles across zh/en/ja", () => {
-  assert.equal(PLATFORM_SYNC_COLLECTIONS.length, 16);
+test("PR-21 platform sync collections localize all 17 titles across zh/en/ja", () => {
+  installHostUiText();
+  assert.equal(PLATFORM_SYNC_COLLECTIONS.length, 17);
   for (const locale of LOCALES) {
     const messages = loadMessages(locale);
     runWithLocale(locale, () => {
@@ -113,7 +115,7 @@ test("PR-21 platform sync collections localize all 16 titles across zh/en/ja", (
       for (let i = 0; i < PLATFORM_SYNC_COLLECTIONS.length; i++) {
         const entry = PLATFORM_SYNC_COLLECTIONS[i]!;
         const actual = presented.collections[i]!.title;
-        assert.equal(actual, messages[entry.title_key], `${locale} ${entry.title_key}`);
+        assert.equal(actual, fixedUiText(messages[entry.title_key], locale), `${locale} ${entry.title_key}`);
         if (locale === "en") assert.equal(HAS_HAN.test(actual), false, `en sync title leaked CJK: ${actual}`);
       }
     });

@@ -46,7 +46,10 @@ export { callingWork, CHANGE_WAITS_DUE_OWNER, conversationWork,
   sessionRef, workPartition, workReference, type AssistantHostParts, type AssistantSendCaller,
 } from "./assistant-service-shared.js";
 export { AssistantService, renameWork, titleWork, type AssistantServicePorts, type DraftedWorkTitle } from "./assistant-service.js";
+export type { AssistantAcquaintance } from "./assistant-service-shared.js";
 export { assistantSettingActions, assistantSettingOwner, assistantSettingsProvider } from "./assistant-setting-records.js";
+export { ASSISTANT_IDENTITY_JOURNAL, assistantIdentityReplica, readAssistantRow } from "./assistant-identity.js";
+export { ASSISTANT_NAME_ACTIONS, assistantNamesRegistration } from "./assistant-name-actions.js";
 export {
   ASSISTANT_STORE_NAME, AssistantStore, assistantWorkForSession, createQuestionDrafts, databaseFile, recoverAssistantDrafts, type QuestionDraftStore, type StoredWork,
 } from "./assistant-store.js";

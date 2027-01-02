@@ -72,7 +72,7 @@ const pluginOf = ({ id }: AssistantNameable) => id.slice("plugin:".length);
 function buildDestinations(takers: AssistantNameable[], tools: ExternalSessionHandoffReadOutput["tools"], mark: Options["mark"]): Destination[] {
   return [
     ...takers.map(one => ({ key: one.id, to: { kind: "plugin" as const, plugin_id: pluginOf(one) }, name: one.title, starts: true, mark: icon("package"), ...(one.problem ? { problem: one.problem } : {}) })),
-    { key: "assistant", to: { kind: "assistant" }, name: uiText.text("workbench.sessions.handoff.assistant"), starts: true, mark: icon("sparkles") },
+    { key: "assistant", to: { kind: "assistant" }, name: uiText.text("workbench.sessions.handoff.assistant"), starts: true, mark: icon("assistant") },
     ...tools.map(one => ({ key: `tool:${one.entry_id}`, to: { kind: "tool" as const, entry_id: one.entry_id }, name: one.display_name, starts: one.starts, mark: mark(one.entry_id, one.display_name) })),
   ];
 }

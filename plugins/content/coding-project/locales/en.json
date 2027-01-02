@@ -13,7 +13,7 @@
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "Todo",
-    "coding-project.connection": "A code hosting account is optional. If you connect GitHub, the Assistant can view and manage issues and pull requests with the permissions you grant.",
+    "coding-project.connection": "A code hosting account is optional. If you connect GitHub, {assistant} can view and manage issues and pull requests with the permissions you grant.",
     "coding-project.step.understand": "Understand the codebase",
     "coding-project.step.change": "Edit code and review diffs",
     "coding-project.step.share": "Push changes and open pull requests",

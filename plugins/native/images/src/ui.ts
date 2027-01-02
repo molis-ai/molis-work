@@ -31,15 +31,24 @@ export const IMAGES_STYLES = `
       &:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; }
     }
   }
-  .images-history-photo { display: grid; gap: 8px; }
+  .images-history-photo {
+    display: grid; grid-template: 1fr auto / minmax(0, 1fr); gap: 8px; align-self: stretch;
+    /* The preview sets a minimum height. A longer error can expand the entire row. */
+    &::before { content: ""; grid-area: 1 / 1; width: 100%; aspect-ratio: 16 / 10; }
+    .images-history-thumb { grid-area: 1 / 1; }
+  }
   .images-history-thumb {
-    position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 16 / 10; width: 100%; border-radius: var(--r-control);
+    position: relative; display: grid; place-items: center; overflow: hidden; width: 100%; border-radius: var(--r-control);
     color: var(--muted); background: var(--surface-soft);
     img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     > svg { position: absolute; width: 18px; height: 18px; }
-    &:has(> .images-thumb-error) > [aria-hidden=true] { display: none; }
+    &:has(> .images-thumb-error) {
+      grid-template-rows: 1fr auto;
+      > [aria-hidden=true] { display: none; }
+      .images-batch { position: static; place-self: end; margin: 0 8px 8px; }
+    }
   }
-  .images-thumb-error { padding: 10px; font-size: 12px; text-align: center; }
+  .images-thumb-error { padding: 6px; font-size: 12px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
   .images-batch {
     position: absolute; inset-inline-end: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; font-size: 12px;
     background: var(--action); color: var(--action-ink); border-radius: var(--r-control); svg { width: 13px; height: 13px; }

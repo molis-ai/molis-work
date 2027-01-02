@@ -197,8 +197,23 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(await visibleSettings(), 1, "the empty composer has a single settings link");
   await input("[data-images-prompt]", "New draft");
   await click("[data-images-back]");
+  if (compare) {
+    await browser.setViewport(320, 844, true);
+    await waitFor("innerWidth <= 320 && document.querySelector('[data-images-job] img')?.naturalWidth > 0");
+    // Break only the preview. The count and the original pictures must remain available.
+    await evaluate("document.querySelector('[data-images-job] img').src = 'data:image/png;base64,AAAA'");
+    await waitFor("document.querySelector('.images-thumb-error')?.checkVisibility()");
+    assert.equal(await evaluate(`(() => {
+      const error = document.querySelector('.images-thumb-error'), count = document.querySelector('.images-batch');
+      const preview = error.parentElement.getBoundingClientRect(), badge = count.getBoundingClientRect();
+      return count.checkVisibility() && count.innerText.trim() === '2'
+        && error.getBoundingClientRect().bottom <= badge.top && badge.bottom <= preview.bottom
+        && preview.right <= error.closest('[data-images-job]').getBoundingClientRect().right;
+    })()`), true, "the preview error and picture count fit on separate lines");
+    await browser.setViewport(width, 844, true);
+  }
   await click("[data-images-job]");
-  await waitFor("document.querySelector('[data-images-result] img')?.checkVisibility()");
+  await waitFor("document.querySelector('[data-images-result] img')?.checkVisibility() && document.querySelector('[data-images-enlarge] img')?.naturalWidth > 0");
   await click("#images-workspace-more-button");
   assert.equal(await visibleSettings(), 1, "the history result has its own settings link");
   await click("#images-workspace-more-button");

@@ -283,6 +283,16 @@ test("what the person adds as the last reply is written is read before anybody l
   assert.deepEqual([view.phase, look?.files.map(file => file.path), look?.run_ids.length, look?.changed_since], ["completed", ["a.txt", "b.txt"], 1, undefined]);
 });
 
+test("what the person adds and the last reply already answers does not keep the work from being looked over, the first time or the second", LIMIT, async t => {
+  const adds: { send?: (text: string) => Promise<unknown> } = {};
+  const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), async () => { await adds.send!("Keep it short."); return run("true"); }, say("Done, and short."), read("a.txt"), write("a.txt", "two\n"), async () => { await adds.send!("Thanks."); return run("true"); }, say("It says two now.")],
+    looks: [handIn([finding()]), say("."), handIn([]), say(".")] });
+  const ref = await talk.ask("Say two.");
+  adds.send = text => talk.adapter.inputs!.send(ref, { text, key: `send.${randomUUID()}`, source: "person" });
+  const view = await talk.ended(ref), look = await talk.look(ref);
+  assert.deepEqual([view.phase, look?.state, stands(look), look?.run_ids.length], ["completed", "done", ["fixed"], 2]);
+});
+
 test("what was found stays on the record when the person adds something while it is put right", LIMIT, async t => {
   const adds: { send?: () => Promise<unknown> } = {};
   const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done."), async () => { await adds.send!(); return read("a.txt"); }, write("a.txt", "two\n"), write("b.txt", "b\n"), run("true"), say("Both.")],

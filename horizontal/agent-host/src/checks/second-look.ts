@@ -7,7 +7,7 @@ import { personalSupplement, stepsInOrder, type AgentRunRef, type AgentRunView, 
 import type { AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookMissing, AgentLookResult, AgentLookedFile, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
 import { insideOf } from "./command-line.js";
-import { pieceFrom, readPiece, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
+import { goesOn, pieceFrom, readPiece, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
 
 /**
  * The second look at a piece of work (115-8): once the records show nothing unsettled any more, another AI looks over what was changed since the person
@@ -73,18 +73,18 @@ const digestOf = async (folder: string, path: string): Promise<AgentLookedFile> 
 const changedSince = (then: readonly AgentLookedFile[], now: readonly AgentLookedFile[]) =>
   now.filter(one => { const was = then.find(({ path }) => path === one.path); return !was || was.digest !== one.digest; }).map(({ path }) => path);
 
-interface Said { readonly text: string; readonly question?: string }
-/** What the person said in a round, in the order they said it: what opened it, what they added, and what they answered. */
-function saidIn(run: AgentRunView): Said[] {
-  const later = [...run.turns.flatMap((turn, at) => { const text = turn.said ? turn.text : personalSupplement(turn); return text === undefined ? [] : [{ at: turn.sequence ?? at, said: { text } }]; }),
-    ...run.activity.flatMap((item, at) => item.answers?.length && !item.answered_by_parent ? [{ at: item.sequence ?? at, said: { question: item.target, text: item.answers.flatMap(({ values }) => values).join("\n") } }] : [])];
-  return [...run.original_input?.written_by === "person" ? [{ text: run.original_input.text }] : [], ...later.sort((a, b) => a.at - b.at).map(({ said }) => said)];
-}
-/** What was asked for, oldest first: `now` is what this piece of work answers. Work the person did not open in their own words (a plugin's, or what another conversation handed over) has its task given first, as what it is. */
-function asked(earlier: readonly AgentRunView[], piece: readonly ReadRound[]) {
-  const now = piece.flatMap(({ run }) => saidIn(run)), first = piece[0]?.run, task = first?.original_input?.written_by === "person" ? undefined : first?.turns.find(turn => turn.kind === "user" && !turn.steer)?.text;
-  const mark = (said: Said, more: object = {}) => ({ from: "person" as const, ...said, ...more });
-  return [...earlier.flatMap(run => saidIn(run).map(said => mark(said))), ...(task ? [{ from: "handed-over" as const, text: task, now: true as const }] : []), ...now.map(said => mark(said, { now: true }))];
+interface Asked { readonly from: "person" | "handed-over"; readonly text: string; readonly question?: string }
+/**
+ * What was asked for in a round, in order: what opened it, what the person added, and what they answered. A round nobody opened in their own words (a
+ * plugin's, or what another conversation handed over) was opened by its task, which is given as that; one that goes on with the work before it by nothing new.
+ */
+function askedIn(listed: ListedRound, run: AgentRunView): Asked[] {
+  const person = (text: string, question?: string): Asked => ({ from: "person", text, ...(question === undefined ? {} : { question }) });
+  const later = [...run.turns.flatMap((turn, at) => { const text = turn.said ? turn.text : personalSupplement(turn); return text === undefined ? [] : [{ at: turn.sequence ?? at, one: person(text) }]; }),
+    ...run.activity.flatMap((item, at) => item.answers?.length && !item.answered_by_parent ? [{ at: item.sequence ?? at, one: person(item.answers.flatMap(({ values }) => values).join("\n"), item.target) }] : [])];
+  const typed = run.original_input?.written_by === "person" ? run.original_input.text : undefined;
+  const task = typed === undefined && !goesOn(listed) && !run.turns.some(turn => turn.said) ? run.turns.find(turn => turn.kind === "user" && !turn.steer)?.text : undefined;
+  return [...(typed === undefined ? [] : [person(typed)]), ...(task === undefined ? [] : [{ from: "handed-over" as const, text: task }]), ...later.sort((a, b) => a.at - b.at).map(({ one }) => one)];
 }
 
 /** How each command of the piece ended when it last ran, and whether a file changed after that; and what the person's checks came to. */
@@ -131,9 +131,9 @@ const keptFinding = ({ earlier: _earlier, command, ...finding }: AgentLookResult
 export const toldFindings = (findings: readonly AgentLookFinding[]) => findings.map(({ stands: _stands, ...finding }, at) => ({ number: at + 1, ...finding }));
 
 const leftAsItIs = (look: AgentSecondLook): AgentSecondLook => ({ ...look, findings: look.findings.map(one => one.stands === "open" ? { ...one, stands: "left" } : one) });
-/** A look that came to nothing. What was found before stands: nobody has looked at the answer to it. */
+/** A look that came to nothing. Where it was the one at the answer to what was found, the first stands, and so does what it found. */
 const cameToNothing = (look: AgentSecondLook, missing: AgentLookMissing, ended_at?: string): AgentSecondLook =>
-  ({ ...leftAsItIs(look), state: look.findings.length ? "done" : "not-done", missing, ...(ended_at === undefined ? {} : { ended_at }) });
+  ({ ...leftAsItIs(look), state: look.again ? "done" : "not-done", missing, ...(ended_at === undefined ? {} : { ended_at }) });
 /** As it reads once the work it is about is over, or the Host was gone meanwhile: what was going on then is not any more. */
 export const settledLook = (look: AgentSecondLook): AgentSecondLook => look.state === "looking" ? cameToNothing(look, "stopped") : leftAsItIs(look);
 
@@ -142,10 +142,13 @@ const material = (material_id: string, title: string, text: string): AgentTextMa
 /** What the round is to be told. `untold`: it could not be, so what was found is left for the person as it is. */
 export interface LookToTell { readonly findings: readonly AgentLookFinding[]; untold(): Promise<void> }
 
-/** Whether the round is still to read something the person added, or what was found: it goes on with that, and is looked at again as it ends. */
-const unreadIn = (run: AgentRunView | undefined) => run?.turns.some(turn => (turn.steer?.state === "received" || turn.steer?.state === "applied") && (turn.reminder?.kind === "second-look" || personalSupplement(turn) !== undefined)) === true;
+/**
+ * Whether the round is still to read something the person added, or what was found: it goes on with that, and is looked at again as it ends. One that is
+ * `applied` was read: the reply it was made with is the one the round would end with, and is only kept as it does.
+ */
+const unreadIn = (run: AgentRunView | undefined) => run?.turns.some(turn => turn.steer?.state === "received" && (turn.reminder?.kind === "second-look" || personalSupplement(turn) !== undefined)) === true;
 /** Whether what was found in this piece of work was read by the AI that did it. */
-const heardIn = (piece: readonly ReadRound[]) => piece.flatMap(({ run }) => run.turns.filter(turn => turn.reminder?.kind === "second-look")).at(-1)?.steer?.state === "read";
+const heardIn = (piece: readonly ReadRound[]) => { const state = piece.flatMap(({ run }) => run.turns.filter(turn => turn.reminder?.kind === "second-look")).at(-1)?.steer?.state; return state === "read" || state === "applied"; };
 /** Whether the person added something to the work after this time: what that brought about is work of its own. */
 const addedSince = (piece: readonly ReadRound[], then: string) => piece.some(({ run }) => run.turns.some(turn => personalSupplement(turn) !== undefined && turn.at !== null && Date.parse(turn.at) > Date.parse(then)));
 
@@ -189,9 +192,11 @@ export async function secondLook(ports: LookPorts, of: AgentRunRef, look: (asked
   const changes = (await Promise.all(paths.map(async path => fileChange(path, written.find(one => one.path === path)?.before, await textOf(folder, path))))).filter(change => before || !change.same);
   // All of it was put back as it was.
   if (!changes.length) return undefined;
-  const shape = structure(piece), earlier = before ? [] : await Promise.all(rounds.slice(Math.max(0, from - EARLIER_ROUNDS), from).flatMap(one => one.run_id ? [ports.rounds.read({ session_id, run_id: one.run_id })] : []));
+  const shape = structure(piece), heard = before ? [] : rounds.slice(Math.max(0, from - EARLIER_ROUNDS), at + 1).flatMap((one, n) => one.run_id ? [{ one, run_id: one.run_id, now: n >= Math.min(from, EARLIER_ROUNDS) }] : []);
+  // Oldest first; `now` is what this piece of work answers.
+  const asked = (await Promise.all(heard.map(async ({ one, run_id, now }) => askedIn(one, piece.find(({ run }) => run.ref.run_id === run_id)?.run ?? await ports.rounds.read({ session_id, run_id })).map(said => ({ ...said, ...(now ? { now: true as const } : {}) }))))).flat();
   const materials = [
-    ...(before ? [] : [material("asked", "What was asked for", JSON.stringify(asked(earlier, piece)))]),
+    ...(before ? [] : [material("asked", "What was asked for", JSON.stringify(asked))]),
     ...(due.length ? [material("findings", "Your findings", JSON.stringify(toldFindings(due)))] : []),
     material("changes", "The changes", changes.map(change => change.text).join("\n\n")),
     material("ran", "What was run", JSON.stringify(ranSoFar(piece))),

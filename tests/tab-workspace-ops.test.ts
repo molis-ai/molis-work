@@ -852,6 +852,12 @@ test("PFG-22 switching tools preserves their identities, recent order and manual
   assert.deepEqual(sideKeys(saved), ["browser", SHELF, "files"]);
   ops.setSideOpen(saved, true);
   assert.deepEqual(saved.side.recent, [saved.side.blocks[1].id, saved.side.blocks[2].id, saved.side.blocks[0].id]);
+  // A view that asks for half the window keeps the width it is dragged to for itself; the others keep theirs.
+  ops.setSideWidth(saved, 660.4, "files");
+  assert.deepEqual([saved.side.width, saved.side.widths], [412, { files: 660 }]);
+  assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(saved))), true);
+  ops.setSideWidth(saved, null, "files");
+  assert.deepEqual([saved.side.width, saved.side.widths?.files], [412, undefined]);
   assert.equal(ops.setSideWidth(saved, null), null, "back to the page's own width");
 });
 

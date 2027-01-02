@@ -1433,7 +1433,6 @@
     "coding.server.pick-intent": "Choose Read-only, Plan, Make changes, or Review.",
     "coding.server.pick-original-file": "Choose the original result file",
     "coding.server.pick-shape": "One of the selected items isn’t valid. Select it again.",
-    "coding.server.plan-after": "Step {step} can only wait on earlier numbered steps, without duplicates",
     "coding.server.plan-changed-view": "The plan just changed. Please look at it again.",
     "coding.server.planning-turn-elsewhere": "That planning turn isn’t in this session",
     "coding.server.question-version": "Invalid question version. Reload the original question.",
@@ -2259,7 +2258,6 @@
     "coding.server.plan-wait-turn": "Wait for the planning turn to finish before reviewing the proposal",
     "coding.server.plan-confirmed-unreadable": "The confirmed plan couldn’t be read; review the original plan again",
     "coding.server.plan-source-mismatch": "The plan source doesn’t match the current session",
-    "coding.server.plan-points-positive": "A step estimate must be greater than zero.",
     "coding.server.plan-answer-invalid": "This planning turn didn’t produce a valid plan.",
     "coding.server.goal-unavailable": "The goal is archived, deleted or outside this project. Choose another goal.",
     "coding.server.goal-archived-deleted": "This goal has been archived or deleted. Choose another goal.",
@@ -2570,6 +2568,7 @@
     "coding.action.plans-document.title": "Remember the document a plan was saved as",
     "coding.action.plans-document.description": "Remember which document the plan was saved as, so it can be opened from the plan.",
     "coding.plan.save-document": "Save as document",
-    "coding.plan.save-again": "Save again"
+    "coding.plan.save-again": "Save again",
+    "coding.reading.plan-asks": "The plan is waiting for your answer"
   }
 }

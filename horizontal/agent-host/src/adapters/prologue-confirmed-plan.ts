@@ -247,8 +247,8 @@ type StepStanding = Pick<AgentStepBoard["nodes"][number], "skipped" | "scope_rem
 type Decision = Extract<StepFact, { kind: "confirm-done" | "rerun" }>;
 const isDecision = (fact: StepFact): fact is Decision => fact.kind === "confirm-done" || fact.kind === "rerun";
 /** Every fact a report of the person's carries as its `decision`: a reconcile, or letting a blocked step go on. */
-type Decided = Extract<StepFact, { kind: "confirm-done" | "rerun" | "unblock" }>;
-const isDecided = (fact: StepFact): fact is Decided => isDecision(fact) || fact.kind === "unblock";
+type Decided = Extract<StepFact, { kind: "confirm-done" | "rerun" | "unblock" | "resolve" }>;
+const isDecided = (fact: StepFact): fact is Decided => isDecision(fact) || fact.kind === "unblock" || fact.kind === "resolve";
 
 /** A rerun decided on a step that had succeeded, whose new cell is not on the board yet: the old success does not count. */
 function isUnreplacedPreRerunSuccess(chain: readonly TaskNode[], decision: Decision | undefined): boolean {
@@ -292,12 +292,12 @@ export function shape(
     const facts = stepLog.filter(isDecided);
     const chainReports = chain.flatMap(entry => entry.reports);
     // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
-    const decided = new Map<number, Decided["kind"]>();
+    const decided = new Map<number, Decided>();
     for (const one of facts) {
       if (!one.reported) continue;
       let at = chainReports.length - 1;
       while (at >= 0 && !(chainReports[at]!.human && chainReports[at]!.atMs === one.at_ms)) at--;
-      if (at >= 0) decided.set(at, one.kind);
+      if (at >= 0) decided.set(at, one);
     }
     const reports = [
       ...chainReports.map((report, at) => {
@@ -307,12 +307,13 @@ export function shape(
           at_ms: report.atMs,
           ...(by ? { by } : {}),
           ...(report.handover ? { handover: true as const } : {}),
-          ...(decision ? { decision } : {}),
+          ...(decision && decision.kind !== "resolve" ? { decision: decision.kind } : {}),
+          ...(decision?.note ? { words: decision.note } : {}),
         };
       }),
       // A decision that changed nothing on the board (confirming a step already done) still shows, and still counts.
       ...facts.filter(isDecision).filter(one => !one.reported).map(one => ({
-        note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: userLabel() }, decision: one.kind,
+        note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: userLabel() }, decision: one.kind, ...(one.note ? { words: one.note } : {}),
       })),
     ].sort((a, b) => a.at_ms - b.at_ms);
     return {
@@ -323,6 +324,7 @@ export function shape(
       title: stepTitle(activeNode, place),
       depends_on: [...new Set(activeNode.dependsOn.flatMap(dep => { const c = canonicalLocalId(place, dep); return c && c !== id ? [c] : []; }))],
       ...(inserted ? { inserted } : {}),
+      ...(place.plan.steps.some(step => step.id === id && step.held_by) ? { held_by: "person" as const } : {}),
       ...stepStanding(chain, place, stepFacts, unknownStepIds),
     };
   });

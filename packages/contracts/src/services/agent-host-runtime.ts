@@ -701,7 +701,11 @@ export interface AgentStepBoard {
        * its own record of the amendment. Note text never sets it: a note is for reading, and anyone holding the step can write one.
        */
       decision?: "confirm-done" | "rerun" | "unblock";
+      /** What the person wrote with a decision or a result, as they wrote it; the note says it with the Host's own words before it. */
+      words?: string;
     }>;
+    /** The plan leaves it to the person: a question only they can answer, not work of the plan's. */
+    held_by?: "person";
     owner?: AgentStepOwner;
     /** The SDK node title; a person's inserted step carries its own. */
     title?: string;

@@ -1,8 +1,13 @@
 import type { AgentBoardTask, AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingPlanContent } from "./plan-content.js";
 
-/** The steps a plan still counts: none the person skipped or took off. */
-export const activeSteps = <T extends { readonly skipped?: boolean; readonly scope_removed?: boolean }>(nodes: readonly T[]): T[] => nodes.filter(node => !node.skipped && !node.scope_removed);
+/** The steps a plan still counts: none the person skipped or took off, and no question left to them, which is not work. */
+export const activeSteps = <T extends { readonly skipped?: boolean; readonly scope_removed?: boolean; readonly held_by?: "person" }>(nodes: readonly T[]): T[] => nodes.filter(node => !node.skipped && !node.scope_removed && !node.held_by);
+
+/** The plan stands still at a question only the person can answer: one is reached, and nothing else can go on without it. */
+export const waitsForAnswer = (nodes: readonly { readonly state: string; readonly held_by?: "person"; readonly unknown_outcome?: boolean }[]): boolean =>
+  nodes.some(node => node.held_by && !["not-started", "succeeded", "cancelled"].includes(node.state))
+  && nodes.every(node => node.held_by || ["not-started", "succeeded", "cancelled"].includes(node.state) && !node.unknown_outcome);
 
 /** A step of a plan by its first id on the conversation's board: done again, it has another (`rerun--<step>--<n>`), and is still that step. Any other task is only itself. */
 export function stepOfTask(task: string): string {

@@ -7,7 +7,7 @@ import { el } from "../dom.js";
 import { planPage, type PlanPicture, type PlanPorts } from "../plan-view.js";
 import { changeStep, goOnBoard, loadRound, openTask } from "./board.js";
 import { sendBeside, stopRound } from "./composer-mount.js";
-import { chooseIntent, currentSelection, followStarted, startRound } from "./configuration.js";
+import { chooseIntent, continueRound, currentSelection, followStarted, startRound } from "./configuration.js";
 import { api, controls, roundActive, sessionPath, sessionSending, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -18,7 +18,7 @@ import type { RunView } from "./shapes.js";
 const PLAN_BESIDE = 900;
 
 /** The plan on show: the session's, or an earlier planning round's own. It is kept whole, since no later read brings it again. */
-export interface PlanShown { readonly run: string; readonly plan: CodingPlanView }
+export interface PlanShown { readonly session: string; readonly run: string; readonly plan: CodingPlanView }
 
 /** What the side view asks of the conversation. `watch` is answered once there is news; the others are what only the conversation can do. */
 export type PlanAsk = { readonly request_id: string } & (
@@ -35,14 +35,29 @@ export type PlanAnswer = { readonly picture: PlanPicture | null };
 
 const planOfRun = (page: Page, run: string) => page.s.planEntries.find(entry => entry.run_id === run);
 
-/** The plan on show and what is happening with it; `undefined` while the session is not read yet. */
+/** Rounds that went on with a plan each have its board; the last of them has it as it stands. */
+const lastOf = (page: Page, plan: CodingPlanView) => plan.run_id ? [...page.s.planEntries].reverse().find(one => one.board && one.plan?.source.run_id === plan.source.run_id) : undefined;
+
+const onShow = ({ s: { current, lastData, planShown } }: Page) => planShown?.session === current && planShown.run !== lastData?.plan?.source.run_id ? planShown.plan : lastData?.plan;
+/** The round that carries the plan out may lie further back than what is loaded: until it is brought in, there is no telling how far it has got. */
+function reached(page: Page, plan: CodingPlanView): boolean {
+  const { s } = page, run = plan.local ? plan.run_id : undefined;
+  if (!run || lastOf(page, plan) || s.planReach?.run === run && s.planReach.over) return true;
+  if (s.planReach?.run !== run) {
+    const mine: NonNullable<typeof s.planReach> = s.planReach = { run };
+    void loadRound(page, run).catch(error => status(page, { error })).finally(() => { if (s.planReach === mine) { mine.over = true; drawPlan(page); } });
+  }
+  return false;
+}
+
+/** The plan on show and what is happening with it; `undefined` while it is not read yet. */
 export function planPicture(page: Page): PlanPicture | null | undefined {
-  const { host, s } = page, now = s.lastData?.plan, shown = s.planShown, plan = shown && shown.run !== now?.source.run_id ? shown.plan : now;
+  const { host, s } = page, now = s.lastData?.plan, plan = onShow(page);
   if (!s.lastData) return undefined;
   if (!plan) return null;
+  if (!reached(page, plan)) return undefined;
   const documents = Boolean(host.surfaceFor?.("pages_document")), busy = roundActive(page) || sessionSending(page) || s.recovery || Boolean(s.checkpointBusy);
-  // Rounds that went on with a plan each have its board; the last of them has it as it stands.
-  const entry = plan.run_id ? [...s.planEntries].reverse().find(one => one.board && one.plan?.source.run_id === plan.source.run_id) : undefined, run = entry && s.allRuns.find(item => item.ref.run_id === entry.run_id);
+  const entry = lastOf(page, plan), run = entry && s.allRuns.find(item => item.ref.run_id === entry.run_id);
   const round = s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun : undefined;
   const stand = plan !== now ? "past" as const : !plan.local ? "away" as const
     : plan.run_id ? entry?.board?.terminal ? "done" as const : run && run === round ? "running" as const : "stopped" as const
@@ -75,7 +90,11 @@ function planActs(page: Page) {
   return {
     run: (revision: number) => startForPlan(page, "execute", { plan_revision: revision }),
     revise: (revision: number) => startForPlan(page, "plan", { revise_plan: revision }),
-    goOn: async () => { await readCurrent(page); await goOnBoard(page); },
+    goOn: async () => {
+      await readCurrent(page);
+      const plan = onShow(page), entry = plan && lastOf(page, plan);
+      await (entry ? continueRound(page, entry.run_id) : goOnBoard(page));
+    },
     stop: () => void stopRound(page).catch(error => status(page, { error })),
     say: (step: string, words: string) => sendBeside(page, s.current, uiText.text("coding.verdict.of-step", { step, words }), () => undefined, true),
     openStep: (task: string) => void openTask(page, task).catch(error => status(page, { error })),
@@ -84,9 +103,13 @@ function planActs(page: Page) {
   };
 }
 
-/** One change to a plan, and the code it names: asked of the server by whichever page shows it. */
-export const planRequests = (request: <Answer>(path: string, method?: "GET" | "POST", body?: unknown) => Promise<Answer>, session: () => string) => ({
-  edit: ({ source }: CodingPlanView, change: CodingPlanChange) => request<Pick<CodingPlanView, "revision" | "content">>(`/sessions/${encodeURIComponent(session())}/plan`, "POST", { run_id: source.run_id, change }),
+/** One change to a plan, and the code it names: asked of the server by whichever page shows it. `counted`: what the conversation says of the plan changed with it. */
+export const planRequests = (request: <Answer>(path: string, method?: "GET" | "POST", body?: unknown) => Promise<Answer>, session: () => string, counted: () => void) => ({
+  edit: async ({ source }: CodingPlanView, change: CodingPlanChange) => {
+    const next = await request<Pick<CodingPlanView, "revision" | "content">>(`/sessions/${encodeURIComponent(session())}/plan`, "POST", { run_id: source.run_id, change });
+    if (["answer", "skip", "add"].includes(change.kind)) counted();
+    return next;
+  },
   code: async ({ source }: CodingPlanView) => (await request<{ code: Record<string, readonly CodingPlanCodeView[]> }>(`/sessions/${encodeURIComponent(session())}/plan/code?run_id=${encodeURIComponent(source.run_id)}`)).code,
 });
 /** Hands the plan to the platform as a new document; the conversation hears what was made of it. */
@@ -119,23 +142,24 @@ export function drawPlan(page: Page) {
 function showPlan(page: Page) {
   const { host, root, s } = page;
   if (s.planBeside || root.clientWidth >= PLAN_BESIDE) host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/plan", focus: true });
-  else void page.refs.hooks.openRecord(page, { kind: "plan" }, uiText.text("coding.board.plan"));
+  else { page.refs.plan.again(); void page.refs.hooks.openRecord(page, { kind: "plan" }, uiText.text("coding.board.plan")); }
   drawPlan(page);
 }
 
 /** Opens the plan a round wrote (`run`), or the one it carries out; the session's own where neither names another. */
 export async function openPlan(page: Page, run?: string) {
-  const { s } = page, id = s.current, entry = run ? planOfRun(page, run) : undefined, wrote = entry?.plan?.source.run_id ?? run, now = s.lastData?.plan;
+  const { s } = page, id = s.current, entry = run ? planOfRun(page, run) : undefined, wrote = entry?.plan?.source.run_id ?? run;
+  // Just written, it is still being taken in: until then it would read as one another plan took the place of.
+  if (wrote !== undefined && s.planTaking?.run === wrote) await s.planTaking.done;
+  if (s.current !== id) return;
+  const now = s.lastData?.plan;
   if (wrote === undefined || wrote === now?.source.run_id) s.planShown = null;
   else {
     const { plan } = await api<{ plan: CodingPlanView }>(page, `${sessionPath(id)}/plan?run_id=${encodeURIComponent(wrote)}`);
     if (s.current !== id) return;
-    s.planShown = { run: wrote, plan };
+    s.planShown = { session: id, run: wrote, plan };
   }
-  // The round that carries it out may not be loaded yet: without it there is no telling how far it has got.
-  const going = (s.planShown?.plan ?? now)?.run_id;
-  if (going && !planOfRun(page, going)) await loadRound(page, going);
-  if (s.current === id) showPlan(page);
+  showPlan(page);
 }
 
 /**
@@ -146,9 +170,8 @@ export function planCard(page: Page, run: RunView, previous: HTMLElement | null)
   const { s } = page, planner = run.frozen.role_id === "planner" && run.phase === "completed", wrote = run.has_plan_proposal || hasProposal(run), now = s.lastData?.plan;
   if (!planner) { previous?.remove(); return null; }
   const current = now?.source.run_id === run.ref.run_id ? now : undefined;
-  if (wrote && !current && run === s.allRuns.at(-1) && s.planTaking !== run.ref.run_id) {
-    s.planTaking = run.ref.run_id;
-    void api(page, sessionPath(s.current) + "/plan", "POST", { run_id: run.ref.run_id }).then(() => readCurrent(page)).catch(error => status(page, { error }));
+  if (wrote && !current && run === s.allRuns.at(-1) && s.planTaking?.run !== run.ref.run_id) {
+    s.planTaking = { run: run.ref.run_id, done: api(page, sessionPath(s.current) + "/plan", "POST", { run_id: run.ref.run_id }).then(() => readCurrent(page)).catch(error => status(page, { error })) };
   }
   const live = current && liveSteps(current.content).length, asks = current && !current.run_id ? liveSteps(current.content).flatMap(step => step.questions ?? []).filter(ask => !ask.answer).length : 0;
   const open = current && !current.run_id && current.local, waits = open && openQuestions(current.content).length;
@@ -161,7 +184,7 @@ export function planCard(page: Page, run: RunView, previous: HTMLElement | null)
 
 /** The plan's tab in the conversation, what the side view asks for, and the documents made of it. */
 export function mountPlan(page: Page) {
-  const { host, lifetime, q, s } = page, acts = planActs(page), requests = planRequests((path, method, body) => api(page, path, method, body), () => s.current);
+  const { host, lifetime, q, s } = page, acts = planActs(page), requests = planRequests((path, method, body) => api(page, path, method, body), () => s.current, () => void readCurrent(page).catch(error => status(page, { error })));
   const ports: PlanPorts = { scope: lifetime, ...acts, ...requests, change: (change: AgentBoardChange) => changeStep(page, change).then(async told => { await readCurrent(page); return told; }),
     saveDocument: (plan, document) => { acts.document(plan.source.run_id, document.of); handDocument(s.current, document); },
     openDocument: ({ kind, id, title }) => { const surface = host.surfaceFor?.(kind); if (surface) host.openItem(surface, id, title); },

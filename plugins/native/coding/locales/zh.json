@@ -1253,7 +1253,6 @@
     "coding.server.pick-intent": "请选择「只看不改」「规划」「直接改」或「评审」。",
     "coding.server.pick-original-file": "请选择原成果文件",
     "coding.server.pick-shape": "有一项选择无效，请重新选择。",
-    "coding.server.plan-after": "第 {step} 步的前置步骤只能填写排在其前面的步骤编号，且不能重复",
     "coding.server.plan-changed-view": "计划刚有变化，请看一眼再继续。",
     "coding.server.planning-turn-elsewhere": "规划轮次不属于当前对话",
     "coding.server.question-version": "问题版本无效，请重新读取原问题",
@@ -1911,7 +1910,6 @@
     "coding.server.plan-wait-turn": "请等待规划轮次完成，再查看提案",
     "coding.server.plan-confirmed-unreadable": "确认计划不可读，请重新查看原计划",
     "coding.server.plan-source-mismatch": "计划来源与当前对话不一致",
-    "coding.server.plan-points-positive": "步骤的估算点数必须大于零。",
     "coding.server.plan-answer-invalid": "这一规划轮次没有提交有效计划",
     "coding.server.goal-unavailable": "这个目标已归档、删除或不属于当前项目，请重新选择",
     "coding.server.goal-archived-deleted": "目标已归档或删除，请重新选择",
@@ -2174,6 +2172,7 @@
     "coding.action.plans-document.title": "记下计划存成的文档",
     "coding.action.plans-document.description": "记下当前计划存成了哪篇文档，方便从计划打开。",
     "coding.plan.save-document": "存为文档",
-    "coding.plan.save-again": "再存一份"
+    "coding.plan.save-again": "再存一份",
+    "coding.reading.plan-asks": "计划等你决定"
   }
 }

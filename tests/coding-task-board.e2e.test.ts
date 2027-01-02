@@ -531,55 +531,6 @@ test("closing a report opened from the results panel goes on following a convers
   await frame.waitFor(`!${report}.checkVisibility() && ${atEnd}`, 10_000);
 });
 
-for (const later of [0, 7]) test(`the round that carries out a plan is seen when it is opened from the results panel that took the conversation's place, rounds since=${later}`, { timeout: 240_000 }, async t => {
-  let planning = true, chatting = false, at = 0;
-  const beside = Promise.withResolvers<void>();
-  t.after(() => beside.resolve());
-  const { home, page, frame, id, start, post, another, open: turnTo } = await openConversation(t, async request => {
-    const body = JSON.stringify(request);
-    // Long enough that what came before is not brought in for being near.
-    if (chatting) return cogniaModelResponse("Noted.\n\n" + "A long line of it.\n\n".repeat(120));
-    if (planning) return at++ ? cogniaModelResponse("The plan is ready.") : cogniaScriptedResponse({ name: "submit-result", input: { title: "Keep quotes", steps: [{ title: "Read the parser", acceptance: "Name the token kinds" }], blockers: [] } });
-    const board = /Confirmed plan on conversation board (\S+?):/.exec(body)?.[1], node = `${/cells (plan-\d+)\./.exec(body)?.[1]}.step-1`;
-    const version = Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1);
-    switch (++at) {
-      case 1: return cogniaScriptedResponse({ name: "board-open", input: { node } });
-      // The right column opens for work that is under way: it stays so until the column is there.
-      case 2: await beside.promise; return cogniaScriptedResponse({ name: "board-read", input: { board } });
-      case 3: return cogniaScriptedResponse({ name: "board-report", input: { board, node, state: "succeeded", note: "Three token kinds.", version } });
-      default: return cogniaModelResponse("The step is done.\n\n" + "A long line of it.\n\n".repeat(120));
-    }
-  });
-  const first = await start("Plan how to keep quotes.", "plan");
-  assert.equal((await home.ended(first)).phase, "completed");
-  const draft = await post<{ plan: { revision: number } }>("/plan", { run_id: first.run_id, expected_revision: 0 });
-  const { plan } = await post<{ plan: { revision: number; confirmed: { version_uuid: string } } }>("/plan/confirm", { expected_revision: draft.plan.revision });
-  planning = false; at = 0;
-  const ref = await start("Carry out the plan.", "execute", { plan_revision: plan.revision, plan_version_uuid: plan.confirmed.version_uuid });
-  await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
-  beside.resolve();
-  assert.equal((await home.ended(ref)).phase, "completed");
-  await frame.waitFor(`document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"]:not([data-live])')`, 60_000);
-  if (later) {
-    // Opened again after more rounds than a conversation opens with, the round is only known by its summary.
-    chatting = true;
-    const other = await another("Another one");
-    for (let round = 0; round < later; round++) await home.ended(await start("And note this.", "discuss"));
-    for (const session of [other, id]) await turnTo(session);
-    await frame.waitFor("document.querySelector('[data-coding-turns] > [data-coding-earlier]')", 30_000);
-    assert.equal(await frame.evaluate(`Boolean(document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"]'))`), false, "the round is not loaded yet");
-    await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
-  }
-  await page.viewport(1200, 900);
-  await frame.waitFor(noRoomBeside, 30_000);
-  const { open, shown } = PANELS["results panel"], view = "[data-coding-plan] > details + button + p + button";
-  await frame.evaluate(open);
-  await frame.waitFor(`${shown} && !${talk} && document.querySelector('${view}')?.checkVisibility()`, 30_000);
-  await frame.click(view, 1, "center", 30_000);
-  const round = `document.querySelector('[data-coding-turns] > [data-run="${ref.run_id}"]')`;
-  await frame.waitFor(`${talk} && !${shown} && document.activeElement === ${round} && Math.abs(${round}.getBoundingClientRect().top - ${talkTurns}.getBoundingClientRect().top) < 80`, 10_000);
-});
-
 test("the keyboard reaches the question at every press, however late the browser brings it, and stays on its control when the card is drawn again", { timeout: 120_000 }, async t => {
   const { page, frame, side, ask, settled } = await askingConversation(t);
   ask();

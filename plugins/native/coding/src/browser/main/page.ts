@@ -146,7 +146,9 @@ export interface State {
   /** An earlier plan the person opened, in place of the session's own. */
   planShown: import("./plan.js").PlanShown | null;
   /** The round whose plan is being taken in, so that it is asked for once. */
-  planTaking: string;
+  /** The round that carries a plan out, being brought in from further back, or that there is none to bring. */
+  planReach: { readonly run: string; over?: true } | null;
+  planTaking: { readonly run: string; readonly done: Promise<unknown> } | null;
   /** The plan a document was just asked of, until the platform says what it made. */
   planSaving: { readonly session: string; readonly run: string; readonly of: string } | null;
   ports: PagePorts;

@@ -180,7 +180,7 @@ export function mountSidePlan(host: CodingWorkbenchHost): void {
   const ask = (command: PlanAskInput, focus = false) => new Promise<void>((done, failed) => { waiting.set(send(command, focus), { done, failed }); });
   const watch = () => { if (context) asked = send({ kind: "plan-watch", known }); };
   const fail = (error: unknown) => host.showToast(typeof error === "string" ? error : molisWorkRequest.text(error), { tone: "error" });
-  const requests = planRequests((path, method, body) => request(method ?? "GET", path, body as Record<string, unknown> | undefined), session);
+  const requests = planRequests((path, method, body) => request(method ?? "GET", path, body as Record<string, unknown> | undefined), session, () => send({ kind: "plan-read" }));
   const page = planPage(place, { scope, ...requests, failed: fail,
     change: async change => { await request("POST", "/sessions/" + encodeURIComponent(session()) + "/steps", { change }); await ask({ kind: "plan-read" }); },
     run: revision => ask({ kind: "plan-run", revision }), revise: revision => ask({ kind: "plan-revise", revision }), goOn: () => ask({ kind: "plan-go-on" }), stop: () => void ask({ kind: "plan-stop" }).catch(fail),
@@ -212,6 +212,7 @@ export function mountSidePlan(host: CodingWorkbenchHost): void {
   scope.whenVisible(() => {
     shown = true;
     messages.send({ type: "molis:side-ready" });
+    page.again();
     watch();
     return () => { shown = false; asked = ""; void page.flush(); if (context) send({ kind: "plan-away" }); };
   });

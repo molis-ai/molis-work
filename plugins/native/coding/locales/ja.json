@@ -1308,7 +1308,6 @@
     "coding.server.pick-intent": "「閲覧のみ」「計画」「直接変更」「レビュー」のいずれかを選択してください。",
     "coding.server.pick-original-file": "元の成果ファイルを選択してください。",
     "coding.server.pick-shape": "選択した項目に無効なものがあります。選び直してください。",
-    "coding.server.plan-after": "ステップ {step} の前提ステップには、それより前のステップ番号のみ重複なしで指定できます。",
     "coding.server.plan-changed-view": "計画が変更されました。もう一度確認してください。",
     "coding.server.planning-turn-elsewhere": "指定された計画作成ターンはこのセッションのものではありません。",
     "coding.server.question-version": "質問のバージョンが無効です。元の質問を読み込み直してください。",
@@ -2056,7 +2055,6 @@
     "coding.server.plan-wait-turn": "提案を確認する前に、計画ターンの完了をお待ちください。",
     "coding.server.plan-confirmed-unreadable": "確定済みの計画を読み取れません。元の計画をもう一度確認してください。",
     "coding.server.plan-source-mismatch": "計画の参照元が現在のセッションと一致しません。",
-    "coding.server.plan-points-positive": "ステップの見積もりには正の数を指定してください。",
     "coding.server.plan-answer-invalid": "この計画ターンでは有効な計画が提出されませんでした。",
     "coding.server.goal-unavailable": "この目標はアーカイブまたは削除されたか、このプロジェクトに属していません。別の目標を選んでください。",
     "coding.server.goal-archived-deleted": "目標はアーカイブまたは削除されています。別の目標を選んでください。",
@@ -2319,6 +2317,7 @@
     "coding.action.plans-document.title": "計画を保存した文書を記録",
     "coding.action.plans-document.description": "現在の計画がどの文書として保存されたかを記録し、計画から開けるようにします。",
     "coding.plan.save-document": "文書として保存",
-    "coding.plan.save-again": "もう一度保存"
+    "coding.plan.save-again": "もう一度保存",
+    "coding.reading.plan-asks": "計画はあなたの判断を待っています"
   }
 }

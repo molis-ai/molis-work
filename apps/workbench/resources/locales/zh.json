@@ -3752,7 +3752,6 @@
     "common.board.add": "添加步骤",
     "common.board.add-words": "步骤内容",
     "common.board.add-ok": "添加",
-    "common.board.change": "编辑此步骤",
     "common.board.change-of": "编辑「{title}」",
     "common.board.words": "此步骤要完成的工作",
     "common.board.words-ok": "保存",

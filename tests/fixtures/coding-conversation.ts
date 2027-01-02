@@ -21,7 +21,7 @@ export const TASK_COLUMN_SHOWN = `document.querySelector(${JSON.stringify(TASK_C
  * `before` is a script run first in the workbench, which Coding's requests go through.
  */
 export async function openConversation(t: TestContext, respond: (request: CodingProviderRequest) => Response | Promise<Response>, before = "",
-  { extracted, ...options }: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions" | "looks"> & {
+  { extracted, ...options }: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions" | "looks" | "plugins"> & {
     /** What is drawn out of what the person said, answered to the background extraction (memory.extract); nothing unless given. */ extracted?: (raw: string) => string } = {}) {
   const home = await codingProductHost(t, async request => {
     const raw = JSON.stringify(request), aside = extracted && isMemoryExtract(raw) ? extracted(raw) : asideReply(raw);
@@ -49,8 +49,8 @@ export async function openConversation(t: TestContext, respond: (request: Coding
     await page.evaluate("window.dispatchEvent(new Event('focus'))");
     return started.body.run.ref;
   };
-  /** The right column's own page, once the board is in it. */
-  const column = () => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, TASK_COLUMN + " iframe");
+  /** The right column's own page, once the board (or another of Coding's views, `body`) is in it. */
+  const column = (body = TASK_COLUMN) => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, body + " iframe");
   return { home, page, frame, id, start, column,
     /** Coding's page in another place of the workbench: the right column, a second pane. */
     at: (place: string) => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, place + " iframe[data-plugin-frame]"),

@@ -79,7 +79,7 @@ export interface FailureExplanation { readonly title: string; readonly hint: str
 /** Who the Host says made a report: a kind the page words itself, the Host's own label, and a subtask's title. */
 export type StepReportAuthor = AgentStepReportAuthor;
 
-export interface StepReport { readonly by?: StepReportAuthor; readonly note: string; readonly at_ms?: number }
+export interface StepReport { readonly by?: StepReportAuthor; readonly note: string; readonly words?: string; readonly at_ms?: number }
 
 export interface StepNode {
   readonly id: string;
@@ -90,6 +90,7 @@ export interface StepNode {
   readonly scope_removed?: boolean;
   readonly unknown_outcome?: boolean;
   readonly owner?: AgentStepBoard["nodes"][number]["owner"];
+  readonly held_by?: "person";
   readonly depends_on?: readonly string[];
   readonly reports: readonly StepReport[];
 }

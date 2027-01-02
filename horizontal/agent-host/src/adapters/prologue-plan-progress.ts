@@ -8,11 +8,12 @@ import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ } from "../run-prom
  * What the person changed of a plan's steps, recorded by the Host. What a step is (added, skipped, taken off) and how an unknown
  * outcome was settled are read from these facts. Report notes are for reading.
  * `reported`: a board report at `at_ms` records a reconcile decision (otherwise the projection shows one for it).
+ * `resolve`: the result the person reported of a step of theirs, for the words they gave with it.
  */
 export type StepFact =
   | { kind: "insert"; at_ms: number; insertion: NonNullable<AgentStepBoard["nodes"][number]["inserted"]> }
   | { kind: "confirm-done" | "rerun"; at_ms: number; note: string; reported: boolean }
-  | { kind: "unblock"; at_ms: number; note: string; reported: true }
+  | { kind: "unblock" | "resolve"; at_ms: number; note: string; reported: true }
   | { kind: "skip" | "remove-scope"; at_ms: number };
 
 /** A plan's step facts by step id, oldest first. */

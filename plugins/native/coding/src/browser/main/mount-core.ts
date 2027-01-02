@@ -41,7 +41,7 @@ function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundS
     indexSignature: "", intent: "execute", writes: null, indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
-    olderPlanEntries: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [], planBeside: false, planAsk: null, planShown: null, planTaking: "", planSaving: null,
+    olderPlanEntries: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [], planBeside: false, planAsk: null, planShown: null, planReach: null, planTaking: null, planSaving: null,
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
     records: [], record: "", stepWork: null, stepSaying: "", talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
     reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",

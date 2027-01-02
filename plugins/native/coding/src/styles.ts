@@ -689,7 +689,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-continuation-facts { margin:8px 0 0; padding:12px 16px; border-left:2px solid var(--line); color:var(--muted); font-size:13px; line-height:1.7; }
 
 /* The plan (plan-view.ts), beside the conversation or in a tab of it: one line a step, and what is the person's right under the step it decides. */
-.coding-plan-side { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:4px 26px 0; scroll-padding-block:16px 90px; }
+.coding-plan-side { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:16px 26px 0; scroll-padding-block:16px 90px; }
 .coding-record-plan { padding-block-end:0; }
 .coding-plan-page { container:coding-plan / inline-size; display:flex; flex-direction:column; min-height:100%; overflow-wrap:anywhere; }
 .coding-plan-page > header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 16px; align-items:start; }
@@ -741,7 +741,13 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-ask { margin:4px 0 14px; padding:14px 16px; border-radius:14px; background:var(--surface-soft); }
 .coding-plan-ask h4 { margin:0; font-size:15px; line-height:24px; font-weight:var(--weight-title); }
 .coding-plan-ask > p { margin:2px 0 0; color:var(--muted); font-size:13px; line-height:20px; }
-.coding-plan-ask > :is(.mw-ix-options,.mw-choice-group,.coding-plan-note) { margin-top:10px; }
+.coding-plan-ask > .coding-plan-note { margin-top:6px; background:var(--paper); }
+.coding-plan-options { display:grid; grid-template-columns:16px max-content minmax(0,1fr); column-gap:12px; margin-top:4px; }
+.coding-plan-options label { grid-column:1/-1; display:grid; grid-template-columns:subgrid; align-items:start; min-height:34px; box-sizing:border-box; padding:5px 0; font-size:14px; line-height:24px; cursor:pointer; }
+.coding-plan-options b { font-weight:var(--weight-control); }
+.coding-plan-options label > b:last-child { grid-column:2/-1; }
+.coding-plan-options em { margin-inline-start:8px; color:var(--muted); font-size:12.5px; font-style:normal; font-weight:400; }
+.coding-plan-options small { padding-inline-start:8px; color:var(--muted); font-size:13px; }
 .coding-plan-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
 .coding-plan-said { max-width:60ch; margin:2px 0 8px; font-size:14px; line-height:22px; }
 .coding-plan-said > span { margin-inline-end:8px; color:var(--muted); font-size:13px; }
@@ -754,17 +760,21 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-foot p { margin:0; color:var(--muted); font-size:13px; line-height:20px; }
 .coding-plan-way { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; max-width:var(--coding-reading); margin:0 auto 16px; color:var(--muted); font-size:13px; }
 .coding-plan-way p { margin:0; }
+.coding-plan-way ~ .coding-fork-line { margin-top:-8px; }
 @container coding-plan (max-width:540px) {
+  .coding-plan-options { grid-template-columns:16px minmax(0,1fr); }
+  .coding-plan-options small { grid-column:2; padding:0; line-height:20px; }
   .coding-plan-inside { grid-template-columns:minmax(0,1fr); gap:2px; }
   .coding-plan-inside > dd { margin-bottom:10px; }
   .coding-plan-under { padding-inline-start:0; }
   .coding-plan-add { margin-inline-start:0; }
 }
-@media (max-width:760px), (pointer:coarse) {
+/* Beside the conversation it is a narrow page of a wide window: room for a finger goes by the finger, not by the width. */
+@media (pointer:coarse) {
   .coding-plan-box, .coding-plan-number { min-height:44px; }
   .coding-plan-title { padding-block:10px; }
   .coding-plan-tag { line-height:44px; }
-  .coding-plan-quiet, .coding-plan-foot .mw-btn { min-height:44px; }
+  .coding-plan-quiet, .coding-plan-options label, .coding-plan-foot .mw-btn { min-height:44px; }
 }
 @media (hover:none) { .coding-plan-title b { text-decoration-color:var(--line); } }
 @media (prefers-reduced-motion:reduce) { .coding-plan-inside { animation:none; } }

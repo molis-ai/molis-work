@@ -3762,7 +3762,6 @@
     "common.board.add": "ステップを追加",
     "common.board.add-words": "ステップの内容",
     "common.board.add-ok": "追加",
-    "common.board.change": "このステップを編集",
     "common.board.change-of": "「{title}」を編集",
     "common.board.words": "このステップの内容",
     "common.board.words-ok": "保存",

@@ -4,6 +4,7 @@ import { briefCommand, checkReasonText, dateArg, escapeHtml, findingNamed, findi
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { childStepLabel, codingText, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
+import { activeSteps, waitsForAnswer } from "../active-steps.js";
 import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, helperFiles, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
 import { lookFact, lookItems, lookSteps, refutedFact, unlookedFact, type LookContext } from "./round-look-parts.js";
@@ -30,7 +31,7 @@ export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunVi
   readonly memory_carried?: readonly string[];
   readonly turns?: readonly (SaidTurn & { readonly at?: string | null })[];
   readonly frozen?: { readonly role_id?: string; readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
-  readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
+  readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly held_by?: "person"; readonly unknown_outcome?: boolean }[] };
   /** The commits the repository gained while the round ran, by whoever made them; absent when that cannot be said. */
   readonly commits?: RoundCommits;
   readonly file_review?: FileReview;
@@ -157,7 +158,7 @@ const writtenAgain = (item: RoundStep, activity: readonly RoundStep[]) => isMisw
 function planLeft(run: ReadRun): number {
   const { step_board: board } = run;
   if (!board || board.terminal) return 0;
-  return board.nodes.filter(node => !node.skipped && !node.scope_removed && (node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state))).length;
+  return activeSteps(board.nodes).filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length;
 }
 
 /** When the round stopped. One cut off by a restart has no end time: its last recorded moment is when, and one that kept none after its start says no duration. */
@@ -359,6 +360,9 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     // Only while a step's end is still not known is there something to check first. One that has been told since leaves nothing amiss.
     const doubt = cut && steps.some(step => step.action && step.outcome !== "failed" || step.checked === "checking"), amiss = doubt || explained !== null && !toldSince(run);
     const name = explained?.title ?? (attrs && "data-coding-answered-go-on" in attrs ? uiText.text("coding.failure.confirmed") : left ? uiText.text("coding.reading.plan-left", { count: left }) : uiText.text(doubt ? "coding.reading.cut-off" : "coding.reading.can-go-on"));
+    // At a question only the person can answer there is nothing to go on with yet: the way on is the plan, where it is asked.
+    if (attrs && "data-coding-continue" in attrs && run.phase === "completed" && waitsForAnswer(run.step_board?.nodes ?? []))
+      return { mark: "partial", name: uiText.text("coding.reading.plan-asks"), actions: [{ variant: "secondary", label: uiText.text("coding.plan.see"), attrs: { "data-coding-plan-open": id } }], ...rowKey(run, "way-on") };
     // 「可以接着做」 is said where it can be pressed.
     return { mark: amiss ? "failed" : left ? "partial" : "stopped", name, meta: [attrs || !toldSince(run) ? explained?.hint : "", explained && left ? uiText.text("coding.reading.plan-left", { count: left }) : ""].filter(Boolean).join(" "), ...(amiss ? { attention: true } : {}),
       ...(attrs ? { actions: [{ variant: "secondary", label: uiText.text(left && !cut ? "coding.round.continue-plan" : "coding.reading.go-on"), attrs }] } : {}), ...rowKey(run, "way-on") };

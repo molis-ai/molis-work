@@ -219,7 +219,9 @@ export function createBoardChanges(deps: {
         const handling = tryUiText("workbench.agent-host.plan.user-handling") ?? "User started handling";
         if (target!.state === "blocked") await report(node, handling, "ready");
         if (cell(node)!.state === "ready") await report(node, handling, "running");
-        await report(node, change.state === "succeeded" ? noted("workbench.agent-host.plan.user-completed", "workbench.agent-host.plan.user-completed-note", said(change.note), "User completed this step") : noted("workbench.agent-host.plan.user-failed", "workbench.agent-host.plan.user-failed-note", said(change.note), "User marked this step failed"), change.state);
+        const note = said(change.note), at_ms = Date.now();
+        await report(node, change.state === "succeeded" ? noted("workbench.agent-host.plan.user-completed", "workbench.agent-host.plan.user-completed-note", note, "User completed this step") : noted("workbench.agent-host.plan.user-failed", "workbench.agent-host.plan.user-failed-note", note, "User marked this step failed"), change.state, at_ms);
+        if (note) await fact({ kind: "resolve", at_ms, note, reported: true });
         break;
       }
       case "unblock": {

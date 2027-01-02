@@ -1,10 +1,11 @@
 import type { AgentBoardChange } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { compareTexts, DIFF_SIGN } from "@molis-ai/molis-work-plugin-sdk/diff-view";
-import { escapeHtml, format, icon, listArg, renderAttrs, renderButton, renderCheckbox, renderInteractionOptions, renderTaskMark, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, icon, listArg, renderAttrs, renderButton, renderCheckbox, renderTaskMark, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { plainMarkdown } from "@molis-ai/molis-work-plugin-sdk/html-text";
-import { changePlan, liveSteps, openQuestions, settledAnswer, type CodingPlanChange, type CodingPlanContent, type CodingPlanQuestion, type CodingPlanStep } from "../plan-content.js";
+import { changePlan, liveSteps, openQuestions, settledAnswer, type CodingPlanChange, type CodingPlanQuestion, type CodingPlanStep } from "../plan-content.js";
 import type { CodingPlanCodeView, CodingPlanView } from "../routes-plan.js";
 import type { PlanEntry, StepNode } from "./dom.js";
 
@@ -49,6 +50,8 @@ export interface PlanPorts {
 export interface PlanPage {
   /** `null`: the conversation has no plan. `undefined`: not known yet. */
   show(picture: PlanPicture | null | undefined): void;
+  /** The page is on show again: the code may have changed meanwhile, and is read anew. */
+  again(): void;
   /** What is still being typed is saved now. */
   flush(): Promise<void>;
 }
@@ -68,7 +71,7 @@ function markOf(node: StepNode) {
 }
 
 /** Steps as they read: a plan's own order, with what the person added while it ran where it stands on the board. */
-function rowsOf({ plan: { content }, board }: PlanPicture): Row[] {
+function rowsOf({ plan: { content }, board }: Pick<PlanPicture, "plan" | "board">): Row[] {
   if (!board) return content.steps.map(step => ({ id: step.id, title: step.title, step, off: step.skipped === true }));
   const steps = new Map(content.steps.map(step => [step.id, step])), asks = new Set(content.steps.flatMap(step => step.questions ?? []).map(({ id }) => id));
   const rows = board.nodes.filter(node => !asks.has(node.id) && !node.scope_removed).map((node): Row => ({ id: node.id, title: node.title ?? steps.get(node.id)?.title ?? node.id, step: steps.get(node.id), node, off: node.state === "cancelled" }));
@@ -81,28 +84,33 @@ function rowsOf({ plan: { content }, board }: PlanPicture): Row[] {
   return rows;
 }
 
-/** What was last reported of a step: by the person, or by whoever works on it. */
-const lastReport = (node: StepNode | undefined, person: boolean) => [...node?.reports ?? []].reverse().find(report => (report.by?.kind === "person") === person)?.note;
+/** What was last reported of a step by whoever works on it, and what the person last said of it, in their own words. */
+const lastReport = (node: StepNode | undefined) => [...node?.reports ?? []].reverse().find(report => report.by?.kind !== "person")?.note;
+const lastSaid = (node: StepNode | undefined) => [...node?.reports ?? []].reverse().find(report => report.words)?.words;
+/** A question of a step is reached and nobody has answered it: the work stands still there. */
+const asksNow = (node: StepNode | undefined) => Boolean(node && !["not-started", "succeeded", "cancelled"].includes(node.state));
 const fileLine = (step: CodingPlanStep) => format.list.text([...new Set((step.code ?? []).map(({ path }) => path))]);
 
 /** Words of a plan inside Markdown, on one line: what they hold is never read as its marks. */
 const plain = (text: string) => plainMarkdown(text.replace(/\s*\n\s*/gu, " "));
 /**
- * The plan as a document: what it says now, what was decided and the steps, those done ticked. No code and no notes go with it. `of` is
- * what it was made of, so that a plan changed since can be saved again.
+ * The plan as a document: what it says now, what was decided and the steps, those done ticked. No code and no notes go with it. `of` stands
+ * for what it was made of, so that a plan changed since can be saved again.
  */
-export function planDocument({ title, summary, steps }: CodingPlanContent, nodes: readonly StepNode[] = []): { body: string; of: string } {
-  const done = new Set(nodes.filter(node => node.state === "succeeded" && !node.unknown_outcome).map(({ id }) => id)), live = liveSteps({ title, steps, given: { step: 0, ask: 0 } }), left = steps.filter(step => step.skipped);
-  const decided = live.flatMap(step => step.questions ?? []).map(ask => { const answer = settledAnswer(ask); return `- **${plain(ask.text)}** ${plain(answer ? [answer.text, answer.detail].filter(Boolean).join(uiText.text("common.punctuation.label-separator")) : uiText.text("coding.plan.undecided"))}`; });
-  const listed = live.map(step => [`- [${done.has(step.id) ? "x" : " "}] ${plain(step.title)}`, ...[step.acceptance, fileLine(step)].filter(Boolean).map(line => `  ${plain(line!)}`)].join("  \n"));
+export function planDocument(picture: Pick<PlanPicture, "plan" | "board">): { body: string; of: string } {
+  const { title, summary } = picture.plan.content, rows = rowsOf(picture), live = rows.filter(row => !row.off), left = rows.filter(row => row.off).map(row => row.title);
+  const steps = live.map(({ title: name, step, node }) => ({ title: name, done: node?.state === "succeeded" && !node.unknown_outcome, under: [step ? step.acceptance : node?.inserted?.acceptance, step && fileLine(step)].filter((line): line is string => Boolean(line)) }));
+  const decided = live.flatMap(({ step }) => step?.questions ?? []).map(ask => { const settled = settledAnswer(ask);
+    return [ask.text, lastSaid(picture.board?.nodes.find(node => node.id === ask.id)) ?? (settled?.detail ? uiText.text("common.punctuation.label-value", { label: settled.text, value: settled.detail }) : settled?.text)] as const; });
   const part = (name: string, lines: readonly string[]) => lines.length ? [`## ${name}`, lines.join("\n")] : [];
-  return { body: [summary && plain(summary), ...part(uiText.text("coding.plan.document.decided"), decided), ...part(uiText.text("coding.plan.document.steps"), listed), ...part(uiText.text("coding.plan.document.left"), left.map(step => `- ${plain(step.title)}`)),
-    uiText.text("coding.plan.document.from", { at: format.date(new Date().toISOString(), "datetime") })].filter(Boolean).join("\n\n"),
-  of: JSON.stringify([title, summary, steps.map(step => [step.id, step.title, step.acceptance, step.skipped, fileLine(step), (step.questions ?? []).map(settledAnswer)]), [...done].sort()]) };
+  return { body: [summary && plain(summary), ...part(uiText.text("coding.plan.document.decided"), decided.map(([asked, answer]) => `- **${plain(asked)}** ${plain(answer ?? uiText.text("coding.plan.undecided"))}`)),
+    ...part(uiText.text("coding.plan.document.steps"), steps.map(({ title: name, done, under }) => [`- [${done ? "x" : " "}] ${plain(name)}`, ...under.map(line => `  ${plain(line)}`)].join("  \n"))),
+    ...part(uiText.text("coding.plan.document.left"), left.map(name => `- ${plain(name)}`)), uiText.text("coding.plan.document.from", { at: format.date(new Date().toISOString(), "datetime") })].filter(Boolean).join("\n\n"),
+  of: searchRevisionOf([JSON.stringify([title, summary, steps, left, decided])]) };
 }
 
 export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
-  let picture: PlanPicture | null | undefined, opened = "", naming = "", adding = false, busy = false, sketch: { readonly run: string; code?: Awaited<ReturnType<PlanPorts["code"]>>; asked?: true } | undefined;
+  let picture: PlanPicture | null | undefined, opened = "", naming = "", adding = false, busy = false, sketch: { readonly run: string; code?: Awaited<ReturnType<PlanPorts["code"]>>; asked?: true | undefined } | undefined;
   /** What is being typed, by field, until it is saved; and the order it is saved in. */
   const typed = new Map<string, string>(), timers = new Map<string, () => void>();
   /** The board's questions the person is answering, by question: an option, or their own words. */
@@ -126,15 +134,16 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     const settled = settledAnswer(ask), waits = Boolean(node && node.state !== "succeeded" && node.state !== "cancelled" && going());
     if (!open() && !waits) {
       // What they answered on the board is its own report; before that, what the plan was run with.
-      const said = lastReport(node, true), answer = said ?? settled?.text;
+      const answer = lastSaid(node) ?? settled?.text;
       return `<p class="coding-plan-said"><span>${escapeHtml(ask.text)}</span> ${escapeHtml(answer ?? uiText.text("coding.plan.undecided"))}</p>`;
     }
     const answer = ask.answer, kept = picked.get(ask.id) ?? (!answer ? open() && ask.recommended !== undefined ? String(ask.recommended) : ask.options.length ? "" : "own" : "words" in answer ? "own" : String(answer.option));
     const own = `own:${ask.id}`, text = valueOf(own, answer && "words" in answer ? answer.words : undefined);
-    const options = [...ask.options.map((option, index) => ({ value: String(index), label: option.label, ...(option.detail ? { description: option.detail } : {}), recommended: ask.recommended === index, selected: kept === String(index) })),
-      ...(ask.options.length ? [{ value: "own", label: uiText.text("coding.plan.own-answer"), selected: kept === "own" }] : [])];
+    const option = (value: string, label: string, detail = "", recommended = false) => `<label><input type="radio" class="mw-radio" name="plan-${escapeHtml(ask.id)}"${renderAttrs({ value, checked: kept === value, disabled: busy, "data-plan-pick": ask.id })}><b>${escapeHtml(label)}${
+      recommended ? `<em>${escapeHtml(uiText.text("common.interaction.recommended"))}</em>` : ""}</b>${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</label>`;
+    const options = ask.options.length ? [...ask.options.map((one, index) => option(String(index), one.label, one.detail, ask.recommended === index)), option("own", uiText.text("coding.plan.own-answer"))].join("") : "";
     return `<section class="coding-plan-ask" data-plan-ask="${escapeHtml(ask.id)}"><h4 id="plan-${escapeHtml(ask.id)}">${escapeHtml(ask.text)}</h4>${ask.why ? `<p>${escapeHtml(ask.why)}</p>` : ""}${
-      options.length ? renderInteractionOptions(options, { id: `plan-options-${ask.id}`, labelledBy: `plan-${ask.id}` }) : ""}${
+      options ? `<div class="coding-plan-options" role="radiogroup" aria-labelledby="plan-${escapeHtml(ask.id)}">${options}</div>` : ""}${
       kept === "own" ? field(own, text, { label: uiText.text("coding.plan.own-answer"), placeholder: uiText.text("coding.plan.own-hint") }) : ""}${
       waits ? `<div class="coding-plan-acts">${press("settle", uiText.text("coding.plan.settle"), { value: ask.id, variant: "primary", size: "sm", disabled: busy || (kept === "own" ? !text.trim() : kept === "") })}</div>` : ""}</section>`;
   }
@@ -143,7 +152,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
   function halt(row: Row): string {
     const { node } = row;
     if (!node || !going() || row.off) return "";
-    const note = lastReport(node, false) ?? "";
+    const note = lastReport(node) ?? "";
     const box = (title: string, why: string, acts: string, more = "") => `<section class="coding-plan-ask"><h4>${escapeHtml(title)}</h4>${why ? `<p>${escapeHtml(why)}</p>` : ""}${more}<div class="coding-plan-acts">${acts}</div></section>`;
     if (node.unknown_outcome) return box(uiText.text("coding.plan.unknown-title"), uiText.text("coding.plan.unknown-why"), press("confirm-done", uiText.text("coding.board.reconcile-confirm"), { value: row.id, size: "sm", disabled: busy }) + press("rerun", uiText.text("coding.plan.rerun"), { value: row.id, size: "sm", disabled: busy }));
     if (node.state === "failed") return box(uiText.text("coding.plan.failed-title"), note, press("rerun", uiText.text("coding.plan.keep-fixing"), { value: row.id, size: "sm", disabled: busy }) + press("pass", uiText.text("coding.board.pass-over"), { value: row.id, size: "sm", disabled: busy }));
@@ -180,7 +189,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
   }
 
   function stepRow(row: Row, index: number, rows: readonly Row[]): string {
-    const { id, step, node, off } = row, edits = open(), shown = opened === id, revised = open() ? step?.revised : undefined, mark = node && !off ? markOf(node) : undefined;
+    const { id, step, node, off } = row, edits = open(), shown = opened === id, revised = open() ? step?.revised : undefined, asked = going() && step?.questions?.some(ask => asksNow(picture!.board?.nodes.find(one => one.id === ask.id))), mark = node && !off ? markOf(asked && !node.unknown_outcome ? { ...node, state: "blocked" } : node) : undefined;
     const box = mark ? renderTaskMark({ state: mark.state, label: mark.label, plain: true }) : picture!.board || picture!.stand === "away" || picture!.stand === "past" ? "" : renderCheckbox({ checked: !off, disabled: !edits || busy, attrs: { "data-plan-skip": id, "aria-label": uiText.text("coding.plan.do-step", { step: row.title }) } });
     const files = step ? fileLine(step) : "", under = files || (step?.by || node?.inserted ? uiText.text("coding.plan.by-you") : ""), opens = Boolean(node && !off && (node.state === "running" || node.state === "waiting" || node.reports.some(report => report.by?.kind !== "handover" && report.by?.kind !== "person")));
     const stale = open() && sketch?.code?.[id]?.some(at => at.state === "changed");
@@ -226,9 +235,9 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
   }
 
   function documentButtons(): string {
-    const { plan: { document, content }, stand, documents, board } = picture!;
+    const { plan: { document }, stand, documents } = picture!;
     if (stand === "revising" || stand === "past" || !documents && !document) return "";
-    const again = document && document.of !== planDocument(content, board?.nodes).of;
+    const again = document && document.of !== planDocument(picture!).of;
     return (document ? press("open-document", uiText.text("coding.plan.open-document"), { variant: "ghost", size: "sm" }) : "") + (documents && (!document || again) ? press("save-document", uiText.text(document ? "coding.plan.save-again" : "coding.plan.save-document"), { variant: "ghost", size: "sm" }) : "");
   }
 
@@ -247,7 +256,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     const next = html();
     if (next === drawn && !to) return;
     const held = document.activeElement instanceof HTMLElement && place.contains(document.activeElement) ? document.activeElement : undefined, key = to ?? (held && selector(held));
-    const field = held instanceof HTMLTextAreaElement || held instanceof HTMLInputElement && held.type !== "checkbox" ? { start: held.selectionStart, end: held.selectionEnd } : undefined;
+    const field = held instanceof HTMLTextAreaElement || held instanceof HTMLInputElement && !["checkbox", "radio"].includes(held.type) ? { start: held.selectionStart, end: held.selectionEnd } : undefined;
     drawn = next;
     place.innerHTML = next;
     for (const area of place.querySelectorAll("textarea")) window.molisFit?.(area);
@@ -256,8 +265,8 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     if (back && field && !to && (back instanceof HTMLTextAreaElement || back instanceof HTMLInputElement)) back.setSelectionRange(field.start, field.end);
   }
   const selector = (node: HTMLElement): string | undefined => {
-    const { planField, plan: act, value, planSkip, planName, planAdd, ixOption } = node.dataset;
-    if (ixOption !== undefined) return `[data-plan-ask="${CSS.escape(node.closest<HTMLElement>("[data-plan-ask]")!.dataset.planAsk!)}"] [data-ix-option="${CSS.escape(ixOption)}"]`;
+    const { planField, plan: act, value, planSkip, planName, planAdd, planPick } = node.dataset;
+    if (planPick !== undefined) return `[data-plan-pick="${CSS.escape(planPick)}"][value="${CSS.escape((node as HTMLInputElement).value)}"]`;
     return planField !== undefined ? `[data-plan-field="${CSS.escape(planField)}"]` : planSkip !== undefined ? `[data-plan-skip="${CSS.escape(planSkip)}"]` : planName !== undefined ? "[data-plan-name]" : planAdd !== undefined ? "[data-plan-add]"
       : act !== undefined ? `[data-plan="${CSS.escape(act)}"]${value === undefined ? "" : `[data-value="${CSS.escape(value)}"]`}` : undefined;
   };
@@ -353,7 +362,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     revise: () => during(() => ports.revise(plan().revision)),
     again: () => during(() => ports.revise(plan().revision)),
     stop: () => ports.stop(),
-    "save-document": () => { const { content } = plan(), made = planDocument(content, picture!.board?.nodes); ports.saveDocument(plan(), { title: content.title, ...made }); },
+    "save-document": () => { ports.saveDocument(plan(), { title: plan().content.title, ...planDocument(picture!) }); },
     "open-document": () => { const { document } = plan(); if (document) ports.openDocument(document); },
   };
 
@@ -362,7 +371,8 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     if (!picture?.plan.local || picture.stand === "past" || !picture.plan.content.steps.some(step => step.code)) return;
     const run = picture.plan.source.run_id;
     if (sketch?.run === run && sketch.asked) return;
-    const mine = sketch = { run, asked: true as const, code: undefined as Awaited<ReturnType<PlanPorts["code"]>> | undefined };
+    // What was read before stands until it is read anew.
+    const mine: NonNullable<typeof sketch> = sketch = { run, asked: true, ...(sketch?.run === run && sketch.code ? { code: sketch.code } : {}) };
     void ports.code(picture.plan).then(code => { if (sketch === mine) { mine.code = code; draw(); } }, error => { if (sketch === mine) sketch = undefined; if (ports.scope.alive) ports.failed(error); });
   }
 
@@ -382,13 +392,13 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     return true;
   }
   listen("click", event => {
-    const target = event.target instanceof Element ? event.target : null, option = target?.closest<HTMLElement>("[data-ix-option]"), button = target?.closest<HTMLElement>("[data-plan]");
-    if (option) choose(option.closest<HTMLElement>("[data-plan-ask]")!.dataset.planAsk!, option.dataset.ixOption!);
-    else if (button) void ACTS[button.dataset.plan!]?.(button.dataset.value ?? "");
+    const target = event.target instanceof Element ? event.target : null, button = target?.closest<HTMLElement>("[data-plan]");
+    if (button) void ACTS[button.dataset.plan!]?.(button.dataset.value ?? "");
   });
   listen("change", event => {
     const box = event.target as HTMLInputElement;
     if (box.dataset?.planSkip) edit({ kind: "skip", step: box.dataset.planSkip, skipped: !box.checked });
+    if (box.dataset?.planPick) choose(box.dataset.planPick, box.value);
   });
   listen("compositionstart", () => { writing = true; });
   listen("compositionend", event => { writing = false; if (!typing(event.target)) draw(); });
@@ -404,7 +414,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     }, 0);
   });
   listen("keydown", event => {
-    const key = event as KeyboardEvent, target = key.target as HTMLElement, { planField, planName, planAdd, plan: act, value, ixOption } = target.dataset;
+    const key = event as KeyboardEvent, target = key.target as HTMLElement, { planField, planName, planAdd, plan: act, value } = target.dataset;
     if (composing(key) || !picture) return;
     const take = () => { key.preventDefault(); key.stopPropagation(); };
     if (planName !== undefined || planAdd !== undefined) {
@@ -418,10 +428,6 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
         const text = typed.get(planField)?.trim(), row = rowsOf(picture).find(one => one.id === id);
         if (text && row) void during(async () => { await ports.say(row.title, text); typed.delete(planField); });
       } else if (key.key === "Escape") { take(); save(planField); if (kind === "note" || kind === "acceptance" || kind === "say") { opened = ""; draw(title(id)); } else target.blur(); }
-    } else if (ixOption !== undefined && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(key.key)) {
-      take();
-      const all = [...target.parentElement!.querySelectorAll<HTMLElement>("[data-ix-option]")], next = all[(all.indexOf(target) + (key.key === "ArrowDown" || key.key === "ArrowRight" ? 1 : all.length - 1)) % all.length]!;
-      next.focus();
     } else if (act === "open" || act === "record") {
       const all = [...place.querySelectorAll<HTMLElement>(".coding-plan-title")], at = all.indexOf(target);
       if (key.altKey && (key.key === "ArrowUp" || key.key === "ArrowDown") && open()) { take(); move(value!, key.key === "ArrowUp" ? -1 : 1); }
@@ -431,6 +437,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
   });
 
   return {
+    again() { if (sketch) sketch = { ...sketch, asked: undefined }; readCode(); },
     show(next) {
       const other = next?.plan.source.run_id !== picture?.plan.source.run_id || next?.plan.source.session_id !== picture?.plan.source.session_id;
       if (other) { opened = ""; naming = ""; adding = false; typed.clear(); picked.clear(); sketch = undefined; place.scrollTop = 0; }

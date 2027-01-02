@@ -4124,7 +4124,6 @@
     "common.board.add": "Add step",
     "common.board.add-words": "Step details",
     "common.board.add-ok": "Add",
-    "common.board.change": "Edit this step",
     "common.board.change-of": "Edit “{title}”",
     "common.board.words": "What this step does",
     "common.board.words-ok": "Save",

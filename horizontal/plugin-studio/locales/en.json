@@ -255,6 +255,13 @@
     "plugin-builder.page.proof.incomplete": "Verification incomplete",
     "plugin-builder.page.checks.passed": "Verified",
     "plugin-builder.page.checks.failed": "Failed",
+    "plugin-builder.page.checks.stuck": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Still failing after {count} check",
+        "other": "Still failing after {count} checks"
+      }
+    },
     "plugin-builder.page.checks.unverifiable": "Needs your review",
     "plugin-builder.page.checks.you-right": "Confirmed by you: looks right",
     "plugin-builder.page.checks.you-wrong": "Confirmed by you: needs fixes",

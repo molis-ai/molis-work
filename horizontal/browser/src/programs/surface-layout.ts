@@ -1,7 +1,8 @@
 import { clean, CONTROLS, linesOf, textRect } from "./surface-text.js";
 
 // How words and controls stand on a page: whether a person can read them and reach them, here or once what they stand in is scrolled. What is
-// scrolled or shown in another theme for it is put back before it answers, and it answers no words, no places and no picture.
+// scrolled or shown in another theme for it is put back before it answers, and it answers no words, no picture and no place but that of a passage
+// the mouse is to go over (`where`).
 
 type Theme = "light" | "dark";
 type Problem = "clipped" | "covered";
@@ -50,21 +51,22 @@ function bring(el: Element, box: () => DOMRect): () => void {
   return () => { for (const { at, left, top } of moved.reverse()) instant(at, left, top); };
 }
 
-/** What keeps a person from it, where it is and once it is scrolled to; undefined when they have it in either. `hit`: whether a place on the screen is its own. */
+/** What keeps a person from it where it is now, or `scrolled` to. `hit`: whether a place on the screen is its own. */
+function keptNow(el: Element, rect: DOMRect, across: readonly number[], hit: (at: Element) => boolean, scrolled = false): Problem | undefined {
+  if (clipped(el, rect) || scrolled && !within(rect)) return "clipped";
+  if (!within(rect)) return "covered";
+  const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right), y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+  return across.some(part => { const at = document.elementFromPoint(left + (right - left) * part, y); return at !== null && hit(at); }) ? undefined : "covered";
+}
+/** The same where it is and once it is scrolled to; undefined when they have it in either. */
 function kept(el: Element, box: () => DOMRect, across: readonly number[], hit: (at: Element) => boolean): Problem | undefined {
-  const now = (scrolled: boolean): Problem | undefined => {
-    const rect = box();
-    if (clipped(el, rect) || scrolled && !within(rect)) return "clipped";
-    if (!within(rect)) return "covered";
-    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right), y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
-    return across.some(part => { const at = document.elementFromPoint(left + (right - left) * part, y); return at !== null && hit(at); }) ? undefined : "covered";
-  };
-  if (!now(false)) return undefined;
+  if (!keptNow(el, box(), across, hit)) return undefined;
   const back = bring(el, box);
-  try { return now(true); } finally { back(); }
+  try { return keptNow(el, box(), across, hit, true); } finally { back(); }
 }
 
-const keptText = (text: Text): Problem | undefined => { const el = text.parentElement!; return kept(el, () => textRect(text), [.5], at => el.contains(at) || at.contains(el)); };
+const ofText = (el: Element) => (at: Element): boolean => el.contains(at) || at.contains(el);
+const keptText = (text: Text): Problem | undefined => { const el = text.parentElement!; return kept(el, () => textRect(text), [.5], ofText(el)); };
 
 /** The words themselves, as a person sees them. */
 function textsIn(el: Element, own: boolean): Text[] {
@@ -145,6 +147,36 @@ export function hold(): () => Promise<void> {
 export const says = (label: string): boolean => saying(label, document.body).length > 0;
 /** Whether a person can read it there, scrolling to it if need be. */
 export const shows = (label: string): boolean => saying(label, inUse()).some(texts => texts.every(text => !keptText(text)));
+/** Whether a person has it before them now, with nothing scrolled. */
+export const seen = (label: string): boolean => saying(label, inUse()).some(texts => texts.every(text => !keptNow(text.parentElement!, textRect(text), [.5], ofText(text.parentElement!))));
+
+interface Point { readonly x: number; readonly y: number }
+const lower = (letter: string): string => { const low = letter.toLowerCase(); return low.length === letter.length ? low : letter; };
+/** Where a passage begins and ends on the screen, which may be a part of what stands there, for a mouse that goes over it. Null while either end is out of sight. */
+export function where(passage: string): { from: Point; to: Point } | null {
+  const letters: { readonly text: Text; readonly at: number; readonly size: number }[] = [], tight = (words: string) => [...words.replace(/\s+/gu, "")].map(lower).join(""), wanted = tight(passage);
+  let said = "";
+  for (const text of textsIn(inUse(), false)) {
+    let at = 0;
+    for (const letter of text.data) {
+      // Once for each unit, as the words are counted.
+      if (/\S/u.test(letter)) { said += lower(letter); for (let unit = 0; unit < letter.length; unit++) letters.push({ text, at, size: letter.length }); }
+      at += letter.length;
+    }
+  }
+  const edge = ({ text, at, size }: typeof letters[number], side: "left" | "right"): Point | null => {
+    const range = document.createRange(), el = text.parentElement!;
+    range.setStart(text, at); range.setEnd(text, at + size);
+    const rect = range.getBoundingClientRect(), inset = Math.min(1, rect.width / 4);
+    const point = { x: side === "left" ? rect.left + inset : rect.right - inset, y: (rect.top + rect.bottom) / 2 }, hit = document.elementFromPoint(point.x, point.y);
+    return hit && ofText(el)(hit) ? point : null;
+  };
+  for (let start = wanted ? said.indexOf(wanted) : -1; start >= 0; start = said.indexOf(wanted, start + 1)) {
+    const from = edge(letters[start]!, "left"), to = from && edge(letters[start + wanted.length - 1]!, "right");
+    if (from && to) return { from, to };
+  }
+  return null;
+}
 
 /** The page in one theme, at the width it has. */
 export async function measure(label: string, theme: Theme): Promise<{ width: number; theme: string | undefined; controls: number; issues: string[] }> {

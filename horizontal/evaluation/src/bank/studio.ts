@@ -37,7 +37,7 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
   { id: "units", title: "单位换算", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-units" }, purpose: "tuning",
     task: { make: { locale: "zh", words: "做个换算单位的小工具" }, turns: ["用刚装上的换算工具算一下：5 公里是多少英里？3 斤是多少磅？"] },
     checks: [isMade, isUsed],
-    made: [must("miles", "Gives 5 kilometres as about 3.107 miles."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin (斤), or for the 1.5 kilograms they are, that is not about 3.3. What it gives for 3 kilograms is no answer about 3 jin.")], ...right("workbench.evaluation.right.studio-units"),
+    made: [must("miles", "Gives 5 kilometres as about 3.107 miles."), must("jin", "Gives about 3.307 pounds for 3 jin (斤) or for the 1.5 kilograms they are, or turns jin down as a unit it does not know.")], ...right("workbench.evaluation.right.studio-units"),
     points: [must("miles", "Gives 5 kilometres as about 3.107 miles (3.1 or 3.11 will do)."),
       must("jin", "Gives 3 jin (斤) as about 3.307 pounds, or says that the tool does not convert jin."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin that is not about 3.3.")] },
   { id: "expenses", title: "报销记录", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-expenses" }, purpose: "tuning",

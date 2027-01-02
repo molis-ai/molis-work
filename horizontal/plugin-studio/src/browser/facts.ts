@@ -35,8 +35,8 @@ export type StudioStage = "talk" | "pick" | "make" | "halted" | "ready" | "trial
 /** A question that is known of but not read yet, so there is no card for it: it is read again. */
 export const unread = (question: AskedQuestion): boolean => question.unavailable_code === "loading" || !("view" in question);
 
-/** What was asked of it and QA has not seen hold on the latest build. */
-export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);
+/** What was asked of it and nobody has looked at on the latest build, though somebody is to. */
+export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result, stuck }) => result === null && !stuck);
 /** The last round ended before its end: with Molis Work, by a failure or by the person. */
 export function cutOff(facts: Pick<StudioFacts, "session" | "resting" | "stopped">, live?: AgentRunView | null): boolean {
   const latest = latestRound(facts, live);
@@ -102,7 +102,8 @@ export const toLookAt = ({ requirements, version }: StudioQaState): StudioRequir
   requirements.filter(one => one.result === "unverifiable" && one.person?.version !== version);
 /** What the person looked at in this very version and found not to be so. */
 export const foundWrong = ({ requirements, version }: StudioQaState): StudioRequirementState[] => requirements.filter(({ person }) => person?.version === version && person?.result === "wrong");
-export const notDone = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(one => one.result === "failed");
+/** What QA found not to hold, and what the team stopped at after it did not pass time and again, on whichever build that was. */
+export const notDone = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result, stuck }) => result === "failed" || result === null && stuck);
 
 /** The latest build has something in it to try: an empty start is nothing to stand beside the ways to choose from, or to be offered. */
 export const doesSomething = ({ uses }: Pick<StudioFacts, "uses">): boolean => (uses?.made?.does.length ?? 0) > 0;

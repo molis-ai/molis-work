@@ -12,7 +12,7 @@ import {
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider,
-  StudioDrafts, StudioQa, type StudioQaState, type PluginStudioPorts } from "@molis-ai/molis-work-plugin-studio";
+  StudioDrafts, StudioQa, type StudioQaState, type StudioQaStep, type PluginStudioPorts } from "@molis-ai/molis-work-plugin-studio";
 import { BrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { measureLayout } from "../apps/local-host/dist/plugin-studio/qa-layout.js";
@@ -61,6 +61,20 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
         for (let at = 0; at < 3000; at += 300) { setTimeout(() => { kept.hidden = true; }, at); setTimeout(() => { kept.hidden = false; }, at + 200); }
       });
       host.root.append(box);
+      // What a person does with the mouse alone, on a screen of its own: go over words, move a card, and read on, which the plugin keeps a moment later.
+      const hands = document.createElement("div"), others = [...host.root.children] as HTMLElement[], turn = Object.assign(document.createElement("button"), { type: "button", textContent: "Hands on" });
+      hands.hidden = true;
+      hands.innerHTML = '<p class="story">The fox slept. <b>It dreamt</b> of snow all night.</p><p class="picked"></p>'
+        + '<div class="card" tabindex="0" role="button" aria-label="Card" style="width:90px;height:30px;touch-action:none">Card</div><p class="place"></p>'
+        + '<div class="long" style="height:70vh;overflow:auto"><p style="height:90vh">It begins here</p><p>It ends here</p></div>';
+      turn.addEventListener("click", () => { hands.hidden = !hands.hidden; for (const one of others) one.hidden = !hands.hidden; });
+      const card = hands.querySelector(".card") as HTMLElement, say = (where: string, words: string) => { hands.querySelector(where)!.textContent = words; };
+      hands.querySelector(".story")!.addEventListener("mouseup", () => say(".picked", "Picked: " + getSelection()!.toString()));
+      let from: { x: number; y: number } | null = null, later: ReturnType<typeof setTimeout> | undefined, times = 0;
+      card.addEventListener("pointerdown", event => { from = { x: event.clientX, y: event.clientY }; card.setPointerCapture(event.pointerId); });
+      card.addEventListener("pointerup", event => { if (from) say(".place", "Moved by " + Math.round(event.clientX - from.x) + " and " + Math.round(event.clientY - from.y)); from = null; });
+      hands.querySelector(".long")!.addEventListener("scroll", () => { clearTimeout(later); later = setTimeout(() => { void host.invokeAction({ capability_id: "reading.books.add" }, { title: "Place " + ++times }); }, 700); });
+      host.root.append(turn, hands);
     }`);
   // It also works with other plugins for the person, so its page is answered in the person's name.
   const manifest = join(folders.draft, "manifest.json"), written = JSON.parse(readFileSync(manifest, "utf8"));
@@ -162,6 +176,25 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   assert.equal(await press("Offer it", { words: "Put away" }), "met", "what a notice tells is not what it offers beside it");
   // While it is there, no press brings it; and it goes by itself, so that no press takes it away.
   for (const change of [{ words: "Put away" }, { words: "Put away", goes: true }] as const) assert.equal(await qa.check(of, preview.preview_url!, { action: "click", node: "node_unused" }, change, call), "already", JSON.stringify(change));
+
+  // The mouse alone: over a passage as it stands on the page, with a control, or with something that is no control, held by its words.
+  const url = preview.preview_url!, use = (step: StudioQaStep, words: string, goes = false) => qa.check(of, url, step, { words, ...(goes ? { goes } : {}) }, call);
+  page = await qa.look(of, url, call);
+  for (let i = 0; i < 20 && !/"Hands on"/u.test(page); i++) page = await qa.act(of, url, { action: "scroll" }, call);
+  page = await qa.act(of, url, { action: "click", node: node(page, "Hands on") }, call);
+  assert.equal(await use({ action: "drag", text: "slept. It  dreamt of" }, "Picked: slept. It dreamt of"), "met");
+  assert.equal(await use({ action: "drag", node: node(await qa.look(of, url, call), "Card"), by: { right: 40, down: 10 } }, "Moved by 40 and 10"), "met");
+  assert.equal(await use({ action: "drag", text: "Card", by: { right: -20 } }, "Moved by -20 and 0"), "met");
+  for (const text of ["The dog", "It ends here"]) await assert.rejects(qa.act(of, url, { action: "drag", text }, call), { code: "plugin_builder.qa_browser_page", message: /is not on the screen/u }, text);
+  // What is further down is on the page all along: a scroll is what brings it before the person, and takes it away again.
+  assert.equal(await use({ action: "scroll" }, "It ends here"), "met");
+  assert.equal(await use({ action: "scroll" }, "It ends here"), "already");
+  assert.equal(await use({ action: "scroll", to: "up" }, "It ends here", true), "met");
+  await new Promise(resolve => setTimeout(resolve, 1_200));
+  const kept = async () => ((await sandbox.invoke(of, { capability_id: "reading.books.list", input: {} })).output as { books: unknown[] }).books.length, had = await kept();
+  needs.push(...records.save(build_uuid, [...needs, { statement: "Read on", expected: "The place is kept", via: "page_saved", capability_id: "reading.books.add" }]).slice(-1));
+  const place = await check(4, [{ kind: "scroll", shows: "It ends here" }, { kind: "reopen" }, { kind: "invoke", capability_id: "reading.books.list", checks: [{ path: ["books", "length"], equals: had + 1 }] }]);
+  assert.equal(place.result, "passed", `it is kept only once the scroll has ended: ${JSON.stringify(place.verification)}`);
 
   for (let i = 0; i < 100 && !frames.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual([...frames[0]!.subarray(0, 2)], [0xff, 0xd8], "a picture");

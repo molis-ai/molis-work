@@ -55,6 +55,8 @@ const MAX_STAGED_FILE_BYTES = 64 * 1024 * 1024;
 const COPY_INSTANCE = "copy-";
 /** For the platform's own listeners but the person's: nothing of such a sandbox is served there. */
 export const isCopyInstance = (instanceId: string | null): boolean => instanceId?.startsWith(COPY_INSTANCE) === true;
+/** How long a page has to keep what a control did, once it shows it. */
+const KEEPS_WITHIN_MS = 5_000;
 /** How long a copy stands with no page of the person's on it. */
 const COPY_UNSEEN_MS = 30_000;
 /** Outside every call: a try goes on for whoever else waits for it, and nothing it starts is a part of the first one's call. */
@@ -665,10 +667,17 @@ class StudioSandbox implements StudioSandboxPort {
   async observePage(sandbox: StudioSandboxRef, capability: string, check: () => Promise<boolean>) {
     const current = this.#running.get(sandboxKey(sandbox));
     if (!current?.active || !current.plugin || current.observed) return { visible: false, completed: false };
-    let completed = false;
-    current.observed = id => { if (id === capability) completed = true; };
+    let completed = false, told = () => {};
+    const done = new Promise<void>(resolve => { told = resolve; });
+    current.observed = id => { if (id === capability) { completed = true; told(); } };
     try {
       const visible = await check();
+      // A page may show what comes of it first and keep it a moment later, as one does that waits for a scroll to end.
+      if (visible && !completed) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([done, new Promise<void>(resolve => { timer = setTimeout(resolve, KEEPS_WITHIN_MS); })]);
+        clearTimeout(timer);
+      }
       return { visible, completed };
     } finally { delete current.observed; }
   }

@@ -91,18 +91,20 @@ const words = (label: string, point: { x: number; y: number }, named: string, pl
   : readWorkbenchText(placed, undefined, textArgs({ origin, x: String(Math.round(point.x)), y: String(Math.round(point.y)) }));
 
 async function drag(round: BrowserSurfaceRound, session: BrowserSurfaceSession, action: Extract<HostSurfaceAction, { what: "drag" }>, origin: string, dispatched: () => void): Promise<void> {
-  const from = { x: action.x, y: action.y }, to = { x: action.to_x, y: action.to_y };
-  const summary = words(await surfacePoint(session, from.x, from.y), from, "workbench.browser.step.drag-label", "workbench.browser.step.drag-point", origin);
-  round.assertPlace();
-  let held = false, failure: unknown;
+  const held = action.node === undefined ? null : await round.nodes.resolve(action.node, session.assertCurrent);
+  let pressed = false, failure: unknown;
   try {
+    const from = { x: held?.x ?? action.x, y: held?.y ?? action.y }, to = { x: from.x + action.to_x - action.x, y: from.y + action.to_y - action.y };
+    const summary = words(held?.label ?? await surfacePoint(session, from.x, from.y), from, "workbench.browser.step.drag-label", "workbench.browser.step.drag-point", origin);
+    if (!held) round.assertPlace();
     await round.page.drag(from, to, (method, params) => session.send(method, params, () => {
-      if (params.type === "mousePressed") { round.mark(summary, from); dispatched(); held = true; }
-    }).then(result => { if (params.type === "mouseReleased") held = false; return result; }), session.assertCurrent);
+      if (params.type === "mousePressed") { held?.assertCurrent(); round.mark(summary, from); dispatched(); pressed = true; }
+    }).then(result => { if (params.type === "mouseReleased") pressed = false; return result; }), session.assertCurrent);
     round.mark(summary, to);
   } catch (error) { failure = error; throw error; }
   finally {
-    if (held) try { await session.cleanup("Input.dispatchMouseEvent", { type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0 }); }
+    await held?.release();
+    if (pressed) try { await session.cleanup("Input.dispatchMouseEvent", { type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0 }); }
     catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "Mouse release unconfirmed"); }
   }
   await round.settle();

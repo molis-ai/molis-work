@@ -6,7 +6,7 @@ import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
 import { headView, panelView, startView, stoppedWhy, usesView } from "../horizontal/plugin-studio/src/browser/views.js";
 import { t as said } from "../horizontal/plugin-studio/src/browser/page.js";
-import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
+import { against, asked, connected, doingNow, done, notDone, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, unseen, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
@@ -271,6 +271,18 @@ function reading<T>(words: object, run: () => T): T {
   Object.assign(globalThis, { t: words });
   try { return run(); } finally { Object.defineProperty(globalThis, "t", held); }
 }
+test("what the team stopped at is told as not met, with how often it was checked and what was found last, also on a build nobody checked it on", t => {
+  t.after(installTextForTest({ locale: "en", packs: [] }));
+  const steps = { instance: "i", steps: [{ kind: "scroll", ok: false, visible: false }] };
+  const given = (more: object) => facts({ session: session(round("completed")), builds: [build("4")], qa: { version: "4", look: null, drawn: [], requirements: [requirement({ result: "passed" }), requirement({ requirement_id: "q2", statement: "The place is kept", ...more })] } });
+  const stuck = given({ stuck: 3, evidence: "It opens at the top", verification: steps }), html = screen(stuck);
+  assert.deepEqual([notDone(stuck.qa).length, unseen(stuck.qa).length, done(stuck), stageOf(stuck)], [1, 0, false, "ready"]);
+  for (const said of ["[plugin-builder.page.checks.stuck]", "[plugin-builder.page.ready.partly]", "It opens at the top", "[plugin-builder.page.proof.control]"]) assert.ok(html.includes(said), said);
+  for (const not of ["[plugin-builder.page.proof.incomplete]", "[plugin-builder.page.ready.unseen]"]) assert.ok(!html.includes(not), not);
+  // The person looks at what nobody can check here as before, however often that was found.
+  assert.deepEqual([notDone(given({ stuck: 3, result: "unverifiable" }).qa).length, toLookAt(given({ stuck: 3, result: "unverifiable" }).qa).length], [0, 1]);
+});
+
 test("names are read as they were written, on the screen and in what is said for the person", () => {
   const packs = chinesePagePacks("plugin-builder"), name = `R&D "Nov" <b>'s</b>`, shownAs = "R&amp;D &quot;Nov&quot; &lt;b&gt;&#039;s&lt;/b&gt;";
   withPagePacks("zh", packs, () => reading(frameWords, () => {

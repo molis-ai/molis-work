@@ -7,6 +7,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { AGENT_ROUNDS_ALONE, type AgentCollaborationSessionView, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS, StudioQa } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { declaredAction } from "./fixtures/studio-manifest.js";
 import { act, file, finish, handTo, look, openStep, STUDIO_CATALOG, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
 // S-studio-sandbox-contained: what the Studio's team may do without being asked reaches one draft and nothing else of the person's.
@@ -77,6 +78,36 @@ test("S-studio-sandbox-contained: a draft without a requirement list gets its fi
   assert.match(told.second!, /requirements_locked/u);
   assert.deepEqual([(await world.qa(draft)).requirements.map(({ statement }) => statement), (await world.goal(draft))?.description], [["It counts"], "Make a counter"]);
   assert.notEqual((await world.session(draft)).latest_run!.ref.run_id, run_id, "it was a turn of the team's own");
+});
+
+test("S-studio-sandbox-contained: in a list that stands a turn of the team's own puts right the name of an action the build does not have, and nothing else with it or instead of it", { timeout: 90_000 }, async t => {
+  let draft = "";
+  // After several refusals in a row the runtime adds a word of its own, so it is the last tool's answer that is read.
+  const came = (body: Parameters<StudioTurn>[0]) => answer([body.messages.findLast(({ content }) => JSON.stringify(content).includes("tool_result"))!]);
+  const over = Promise.withResolvers<void>(), told: string[] = [], list = [{ via: "action", capability_id: "books.add", statement: "It adds", expected: "One more" }, { via: "saved", capability_id: "book.add", statement: "It stays", expected: "There after reopening" }];
+  const save = (requirements: object[], more: object = {}): StudioTurn => body => { told.push(came(body)); return act("plugin_builder.requirements.save", { build_uuid: draft, requirements, ...more }); };
+  const [add, stays] = list as [typeof list[number], typeof list[number]], right = { ...add, capability_id: "book.add" };
+  const tries: [requirements: object[], more?: object][] = [[[{ ...right, expected: "Anything" }, stays]], [[right]], [[stays, right]], [[{ ...add, capability_id: "book.gone" }, stays]], [[{ via: add.via, statement: add.statement, expected: add.expected }, stays]],
+    [[right, stays], { look: "Green" }], [[right, { ...stays, capability_id: "book.read" }]], [[right, stays]], [[{ ...right, capability_id: "book.read" }, stays]]];
+  const world = await studioWorld(t, {
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: list }), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.",
+      ...tries.map(([requirements, more]) => save(requirements, more)), body => { told.push(came(body)); return finish(body); }, finish],
+    qa: [async () => { await over.promise; return "Not verified."; }],
+  });
+  t.after(() => over.resolve());
+  draft = (await world.draft("Books")).build_uuid;
+  const manifest = join(world.drafts.folders(draft).draft, "manifest.json");
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, "utf8")), actions: [declaredAction("book.add"), declaredAction("book.read")] }));
+  await world.send(draft, "Keep my books");
+  // The turn the person began is over before QA answers.
+  await world.until(async () => (await world.session(draft)).latest_run?.ended_at, 30_000);
+  over.resolve();
+  await world.until(() => told.length === tries.length + 1, 60_000);
+  // Each is told by the turn after it. Only the one that put the name right, and left all else as it was, went in.
+  assert.deepEqual(told.slice(1).map(one => !/requirements_locked/u.test(one)), tries.map((_, at) => at === 7), told.join("\n"));
+  const { requirements } = await world.qa(draft);
+  assert.deepEqual(requirements.map(({ via, capability_id, statement, expected }) => ({ via, capability_id, statement, expected })), [right, stays]);
+  assert.equal((await world.goal(draft))?.description, "Keep my books");
 });
 
 test("S-studio-sandbox-contained: what the person says while the team goes on by itself unlocks nothing in that turn: it ends there, and their words begin the next", { timeout: 90_000 }, async t => {

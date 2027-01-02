@@ -142,7 +142,7 @@ function checks(one: StudioRequirementState, builds: StudioFacts["builds"]): str
         + (step.counts ?? []).map(({ expected, actual }) => note(t("plugin-builder.page.proof.count", { expected, actual }))).join("");
       case "tables": return note(t("plugin-builder.page.proof.tables", { count: step.rows!, status }));
       case "reopen": return note(t("plugin-builder.page.proof.reopen", { status }));
-      case "click": case "press": {
+      case "click": case "press": case "drag": case "scroll": {
         const visible = t((step.visible ?? step.ok) ? "plugin-builder.page.checks.passed" : "plugin-builder.page.checks.failed");
         const control = note(t("plugin-builder.page.proof.control", { status: visible }));
         return !step.capability_id ? control : control + note(t("plugin-builder.page.proof.action", { action: actionName(step),
@@ -157,14 +157,14 @@ function checks(one: StudioRequirementState, builds: StudioFacts["builds"]): str
       }
     }
   });
-  if (one.result === null) steps.push(note(t("plugin-builder.page.proof.incomplete")));
+  if (one.result === null && !one.stuck) steps.push(note(t("plugin-builder.page.proof.incomplete")));
   return steps.join("");
 }
 
-function requirementLine(one: StudioRequirementState, { qa: { version }, builds }: Pick<StudioFacts, "qa" | "builds">): string {
-  const said = one.person?.version === version ? one.person : undefined;
+function requirementLine(given: StudioRequirementState, { qa: { version }, builds }: Pick<StudioFacts, "qa" | "builds">): string {
+  const said = given.person?.version === version ? given.person : undefined, stuck = given.result === null || given.result === "failed" ? given.stuck : undefined, one = stuck ? { ...given, result: "failed" as const } : given;
   return line(`need:${one.requirement_id}`, requirementMark(one), `${esc(one.statement)}<span class="as-why">${esc(said ? t(said.result === "right" ? "plugin-builder.page.checks.you-right" : "plugin-builder.page.checks.you-wrong") : one.evidence ?? one.expected)}</span>${checks(one, builds)}`,
-    esc(one.result === null || said ? "" : t(RESULT[one.result])));
+    esc(one.result === null || said ? "" : stuck ? t("plugin-builder.page.checks.stuck", { count: stuck }) : t(RESULT[one.result])));
 }
 
 /** What is being made, as it was agreed: said while it is made, each with its mark once it was seen to hold. */

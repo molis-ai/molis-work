@@ -55,3 +55,12 @@ export function studioQaVerdict({ version, requirements, drawn, moved, previous 
   if (previous || version === null || drawn.length || moved?.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
   return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
+
+/**
+ * Whether the team may stop. It also may where all that is left was checked time and again and did not pass (`stuck`): that is the person's to
+ * settle. It is never called done for that, so nothing that waits for finished work goes on.
+ */
+export function studioTeamCheck(state: StudioQaState): AgentGoalCheckResult["status"] {
+  const verdict = studioQaVerdict(state);
+  return verdict === "continue" && studioQaVerdict({ ...state, requirements: state.requirements.map(one => one.stuck ? { ...one, result: "unverifiable" as const } : one) }) !== "continue" ? "park" : verdict;
+}

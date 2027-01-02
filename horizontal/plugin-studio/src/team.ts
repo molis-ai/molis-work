@@ -1,4 +1,6 @@
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { BUILDER_PLUGIN_ID } from "./manifest.js";
 
 // Who works on a draft (114-1): the creation assistant, whom the person talks to, and the members it hands parts to. The platform's own
 // hand-outs carry them (agent-host `dispatch/`); this file says only who there is, what each may use and which development Skills each
@@ -65,9 +67,9 @@ export const STUDIO_LEAD: Pick<StudioMember, "host_tools" | "actions" | "skills"
 
 const PROMPTS = [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_BASE_PROMPT_ID];
 
-/** What `plugin_builder.qa.check` reads (`studioQaVerdict`), said to the lead that would stop before it holds. */
+/** What `plugin_builder.qa.check` reads (`studioTeamCheck`), said to the lead that would stop before it holds. */
 const STUDIO_WANTS = "the requirement list saved with `plugin_builder.requirements.save`, and for each requirement what QA itself recorded on the latest build. "
-  + "What you tried yourself does not count. Once it builds, hand the check to QA with `delegate-work`: QA has a sandbox of its own and a browser to open the pages in. Have what QA reports as failed mended and checked again";
+  + `What you tried yourself does not count. Once it builds, hand the check to QA with \`delegate-work\` and its \`role\` set to ${characterRefKey({ kind: "plugin", plugin_id: BUILDER_PLUGIN_ID, role_id: PLUGIN_STUDIO_QA_ROLE_ID })}: that QA has a sandbox of its own, a browser to open the pages in and the say on each requirement. Without that role it goes to a helper that has neither. Have what QA reports as failed mended and checked again. A requirement with \`stuck\` holds nothing up: it is the person's to settle`;
 
 /**
  * The Studio's Agent: one conversation for a draft, led by the creation assistant. It writes in the draft's folder with the same file tools

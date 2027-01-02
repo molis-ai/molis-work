@@ -48,10 +48,6 @@ function sourcePassage(excerpt: string, text: string): string | null {
   return compact && text.includes(compact) ? compact : null;
 }
 
-export function passageFound(excerpt: string, text: string): boolean {
-  return sourcePassage(excerpt, text) !== null;
-}
-
 /**
  * The day the model's reading of a date phrase names, counted against when the material was written: the model says what
  * "周四" or "next Monday" means, the day is counted here. `ambiguous` says why the reading cannot be taken as the due date:
@@ -102,11 +98,6 @@ function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at
     }
   }
   return [...times];
-}
-
-export function phraseWrittenAt(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string): string | null {
-  const times = writtenTimes(material, phrase, []);
-  return times.length === 1 ? times[0]! : null;
 }
 
 /** One model call's share of a material: the whole material, or one piece of a long one. */

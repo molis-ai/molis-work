@@ -141,7 +141,7 @@ Inbox 七项业务 API 和已发布判断已接入共同调用（下述证据）
 
 2026-09-25 Host 接线与生产 MCP 证据：
 
-- `node --import tsx --test --test-concurrency=1 tests/local-host-actions.test.ts tests/local-host.test.ts tests/action-service.test.ts tests/action-mcp-stdio.test.ts tests/current-project-settings.test.ts tests/coding-capabilities.test.ts tests/plugin-outbound-mcp.test.ts tests/mcp.test.ts tests/plugin-platform-composition.test.ts`：50 项通过；Local Host build 与根启动器 `tsc --noEmit -p tsconfig.json` 通过。
+- `node --import tsx --test --test-concurrency=1 tests/local-host-actions.test.ts tests/local-host.test.ts tests/action-service.test.ts tests/action-mcp-stdio.test.ts tests/current-project-settings.test.ts tests/workspace-project-actions.test.ts tests/plugin-outbound-mcp.test.ts tests/mcp.test.ts tests/plugin-platform-composition.test.ts`：50 项通过；Local Host build 与根启动器 `tsc --noEmit -p tsconfig.json` 通过。
 - 同一注册被旧 typed 客户端和新动作客户端调用，共用运行实例与队列；同 ID 的项目 A/B 插件及消费场景相互隔离；关闭 A 后 B 正常，A 的旧注册入口不能复活。
 - 生产 LocalMcpServer 可列出并执行真实工作区查询，以及运行期注册/撤回的动作；无私有 Session 的固定连接可调用这些能力。其结构化输出与旧内部查询一致。
 - 工具关闭后现有 MCP 连接立即更新，旧名称调用被拒绝。更新了原先要求目录冻结到新连接的回归断言，以执行本规格的实时生命周期要求。
@@ -159,7 +159,7 @@ Inbox 七项业务 API 和已发布判断已接入共同调用（下述证据）
 - 缺 Home、未绑定规则、规则失效/不兼容、缺判断凭据及写作模型未配置在能力状态中说明。文稿生成显式绑定 Host 的 Home，避免直接动作调用误用默认 Home 的凭据。
 - Runtime 激活失败会撤回已经注册的能力并关闭该次打开的数据库；回归证明第二次激活不会被残留注册阻挡。
 - Contracts、Kernel、Plugin Runtime、Inbox、MCP、Local Host build 通过；根启动器 `pnpm exec tsc --noEmit -p tsconfig.json` 与修改范围 diff 检查通过。
-- `node --import tsx --test --test-concurrency=1 tests/inbox-plugin.test.ts tests/inbox-native-plugin.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-host-actions.test.ts tests/action-mcp.test.ts tests/action-mcp-stdio.test.ts tests/current-project-settings.test.ts tests/coding-capabilities.test.ts tests/plugin-platform-composition.test.ts`：32 项通过。补充实时判断/模型状态后，受影响 Inbox/Host/Feed-loop 21 项回归通过。
+- `node --import tsx --test --test-concurrency=1 tests/inbox-plugin.test.ts tests/inbox-native-plugin.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-host-actions.test.ts tests/action-mcp.test.ts tests/action-mcp-stdio.test.ts tests/current-project-settings.test.ts tests/workspace-project-actions.test.ts tests/plugin-platform-composition.test.ts`：32 项通过。补充实时判断/模型状态后，受影响 Inbox/Host/Feed-loop 21 项回归通过。
 - 实际 HTTP 服务与 SQLite 回归通过；同一 Host 通过 MCP protocol adapter 修改状态，内部和 HTTP 读到相同结果。官方 MCP 客户端独立进程测试继续通过，但 Inbox 的生产外部客户端授权配置尚未完成，不能据此宣称对外完整可用。
 - `tests/list-silent-refresh.test.ts` 中本次改动的 Inbox/Schedule fragment 用例通过；全文件另有两项失败：Alchemist 源码断言要求 `keepListScroll`，Feed 源码断言要求恰好一次 `location.reload()`。这些客户端文件未在本段修改，现实现分别使用其他滚动恢复代码/无该 reload，未扩大本段修改以迎合源码字符串断言。完整测试集并非全绿。
 - 其余核心/旧 MCP/manifest/Host 回归 46 项通过；该组合最初另有 Inbox 测试把 MCP 成功的 `isError: false` 写成 `undefined`，已修正并通过上述最终 Inbox 回归。
@@ -219,7 +219,7 @@ Inbox 尚未全量闭环：判断场景仍在旧 Functions 场景体系，部分
 - 先用明确标注的示例数据检查高保真交互切片，再接真实 Host。截图与复现脚本在 `.impeccable/review/action-service/`。真实浏览器 1440×950 和 390×844 验证从系统岛（窄屏先开目录抽屉）进入、选能力、查看兼容场景和真实绑定、搜索无结果、失效引用、TypeSafe 连接详情、MCP 开关保存后重载仍一致、实际 Inbox 场景产生的历史。两种宽度检查无文档横向溢出。窄屏初次自动化未先开抽屉导致定位超时，补上正常用户步骤后通过；不是页面缺入口。
 - 浏览器使用隔离的真实 Host/SQLite、正式 Web 路由和确定性本地判断处理器；未调用真实模型或授权真实账号。初版及正式截图均逐张视觉检查；正式页面继承现有连接/MCP 设置内容，尚未完成全量产品内容收敛。Impeccable 检测新增 renderer/styles 返回无问题。
 - Workbench、Local Host 构建及根 `pnpm exec tsc --noEmit -p tsconfig.json` 通过。
-- `node --import tsx --test --test-concurrency=1 tests/capabilities-page.test.ts tests/project-settings-stage.test.ts tests/plugin-global-settings.test.ts tests/connectors-settings-behaviors.test.ts tests/project-settings-accordion.test.ts tests/system-functions-actions.test.ts`：35 项通过。新增集成覆盖未知能力真实注册/发现、绑定反查、断连恢复、撤回失效、HTML 转义、项目隔离、读取无副作用、系统岛链接及旧路由转发。旧设置导航断言按新的产品归属调整。
+- `node --import tsx --test --test-concurrency=1 tests/capabilities-page.test.ts tests/project-settings-stage.test.ts tests/plugin-global-settings.test.ts tests/connectors-settings-behaviors.test.ts tests/system-functions-actions.test.ts`：35 项通过。新增集成覆盖未知能力真实注册/发现、绑定反查、断连恢复、撤回失效、HTML 转义、项目隔离、读取无副作用、系统岛链接及旧路由转发。旧设置导航断言按新的产品归属调整。
 - `node --test tests/workbench-registration-boundaries.test.mjs`：2 项通过。此次修改范围 diff 检查通过。不是全仓测试结论，也不是所有插件的真实验收。
 
 下一步：把 Functions 编辑/试跑/发布和绑定配置迁进此系统入口，移除独立插件导航与包依赖；继续 Feed/Home、通用工作流和 Character、全部其余插件与 MCP 双向接入，补齐目录生命周期、权限和持续任务恢复。原完整目标保持执行中，用户本人验收未进行。

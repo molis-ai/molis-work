@@ -20,7 +20,7 @@ const at = (root: string, release: FixedBrowserRelease) => path.join(root, relea
 const archiveFor = (release: FixedBrowserRelease, platform: string, arch: string) => release.archives[`${platform}-${arch}`];
 
 /** The fixed browser kept under `root`, once it was fetched whole. */
-export function locateFixedBrowser(root: string, release: FixedBrowserRelease, platform: string = process.platform, arch: string = process.arch): LocatedBrowser | null {
+function locateFixedBrowser(root: string, release: FixedBrowserRelease, platform: string = process.platform, arch: string = process.arch): LocatedBrowser | null {
   const archive = archiveFor(release, platform, arch), file = archive && path.join(at(root, release), archive.executable);
   return file && existsSync(file) ? { path: file, name: release.name } : null;
 }

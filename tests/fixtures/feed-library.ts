@@ -17,7 +17,8 @@ import {
   type FeedApplication, type FeedSourceRecord, type FeedDuePullDispatch, type FeedDuePullOutcome, type FeedSourceSyncAuthority, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
-import { askForAttachments, ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
+import { askForAttachments, ListenerHost, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./feed-sql.js";
 
 // A Feed library arranged without the Plugin Runtime: the tests that need rows in a project library before (or beside) the Host starts the
 // plugin build them with these, over the same tables the Runtime Feed reads. The application and the source service are the demo seed's

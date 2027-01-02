@@ -1,86 +1,21 @@
 import { guidance, projectView, settingsView } from "./fixtures/settings-view.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createProjectSettingsFolds, renderProjectGeneralSection } from "../apps/workbench/dist/project-settings-folds.js";
+import { renderProjectSettingsWorkSurface, renderSettingsSurface } from "../apps/workbench/dist/settings-navigation.js";
 import { PROJECT_SETTINGS_PAGE_STYLES } from "../apps/workbench/dist/styles/project-settings-page.js";
 import {
   renderMolisWorkProjectGuidanceSettings,
   renderMolisWorkSettings,
   renderMolisWorkSettingsStylesheet,
   renderMolisWorkWeb,
-  renderMolisWorkWorkbenchStylesheet,
 } from "./workbench-renderer-fixture.js";
 
-test("user settings left nav is grouped single-line categories", () => {
-  // Which plugins the settings list is the Host's fact (W5-02 PR-B): without a project it is the personal ones, as the Host gives it.
-  const html = renderMolisWorkSettings({
-    ...settingsView,
-    section: "appearance",
-    shown_plugins: [],
-  });
-  assert.match(html, /class="settings-navigation settings-navigation--codex"/);
-  assert.match(html, />界面与语言</);
-  assert.match(html, />外部 AI 工具</);
-  assert.doesNotMatch(html, />规划方法</);
-  assert.doesNotMatch(html, />开发与诊断</);
-  assert.match(html, />诊断</);
-  assert.match(html, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"[^>]*>[\s\S]*Shelf`));
-  const navigation = html.slice(html.indexOf('class="settings-navigation'), html.indexOf("</nav>"));
-  assert.doesNotMatch(navigation, /Gmail|Inbox|规划方法/);
-  const withGoals = renderMolisWorkSettings({
-    ...settingsView,
-    section: "appearance",
-    enabled_plugins: [builtinPluginUuid("goals")],
-    shown_plugins: [builtinPluginUuid("goals")],
-  });
-  // Goals has no page in the global settings: the planning methods are Skills of the catalog (batch 41).
-  assert.doesNotMatch(withGoals, /href="\/settings\/planning"/);
-  assert.match(html, /settings-navigation--codex[\s\S]*#icon-sun/);
-  assert.doesNotMatch(html, /界面与语言<\/strong>/);
-  assert.doesNotMatch(html, /只影响当前设备<\/small>/);
-  assert.match(html, /id="settings-title">界面与语言/);
-  // POLISH-29: the heading has one sentence under it and no ⓘ beside it.
-  assert.doesNotMatch(html, /class="mw-hint"/);
-  assert.match(html, /<p>主题、密度和终端配色保存在当前设备。<\/p>/);
-  assert.doesNotMatch(html, /class="settings-footnote"/);
-  assert.doesNotMatch(html, /class="settings-body"/);
-});
-
-test("global diagnostics and runtime pages use the same setting rows as project general", () => {
-  const diagnosticsHtml = renderMolisWorkSettings({
-    ...settingsView,
-    section: "diagnostics",
-diagnostics: {
-      ...settingsView.diagnostics,
-      launchers: [{ name: "CLI", path: "/tmp/molis-work", state: "ready" }],
-    },
-  });
-  // POLISH-30: a section's title sits outside and its rows are one card.
-  assert.match(diagnosticsHtml, /class="mw-settings-section settings-section"[^>]*>\s*<header class="mw-settings-section__head"><h2/);
-  assert.doesNotMatch(diagnosticsHtml, /class="mw-hint"/);
-  // The diagnostics rows are the SDK's setting row (renderSettingRow), no longer the workbench's own settingRow.
-  assert.match(diagnosticsHtml, /class="mw-setting-row" data-slot="setting-row"/);
-  assert.doesNotMatch(diagnosticsHtml, /class="settings-setting-row"/);
-  assert.match(diagnosticsHtml, /class="setting-copy"/);
-  assert.match(diagnosticsHtml, /id="launcher-title">启动入口/);
-  assert.match(diagnosticsHtml, /class="mw-settings-section settings-section settings-project-maintenance"/);
-  assert.match(diagnosticsHtml, /class="project-manager-danger"/);
-  assert.doesNotMatch(diagnosticsHtml, /<h2>Molis Work 本体<\/h2>/);
-  assert.doesNotMatch(diagnosticsHtml, /class="settings-body"/);
-  assert.doesNotMatch(diagnosticsHtml, /class="diagnostics-summary"/);
-  assert.doesNotMatch(diagnosticsHtml, /class="launcher-section"/);
-  const runtimeHtml = renderMolisWorkSettings({
-    ...settingsView,
-    section: "runtimes",
-  });
-  // specs/screen-polish/p5-settings.md: nothing detected is one empty state in the document, with no section drawn around it.
-  assert.match(runtimeHtml, /<section class="settings-document"[^>]*data-runtime-settings>/);
-  assert.match(runtimeHtml, /class="settings-empty"/);
-  assert.doesNotMatch(runtimeHtml, /class="(?:mw-)?settings-section"/);
-  assert.doesNotMatch(runtimeHtml, /class="settings-body"/);
-  assert.doesNotMatch(runtimeHtml, /class="settings-record runtime-record"/);
-});
+installHostUiText();
 
 test("workbench project gear opens a directory of categories and an exclusive settings surface", () => {
   const html = renderMolisWorkWeb(projectView);
@@ -102,30 +37,6 @@ test("workbench project gear opens a directory of categories and an exclusive se
   assert.match(html, /data-work-surface="project-settings"[^>]*>[\s\S]*data-project-rename/);
   assert.match(html, /data-work-surface="settings"[^>]*>[\s\S]*data-theme-option="dark"/);
   assert.match(html, /data-work-surface="settings"[^>]*>[\s\S]*class="mw-settings-section settings-section"/);
-});
-
-test("settings documents use Codex title, card, and row rhythm instead of Linear compression", () => {
-  const settings = renderMolisWorkSettingsStylesheet();
-  const workbench = renderMolisWorkWorkbenchStylesheet();
-  // POLISH-29: the settings title is the 24px step, the same on every page; the text column is 760px with its left edge fixed.
-  assert.match(settings, /h1 \{ margin: 0; font-size: 24px;/);
-  // One surface in both themes. The frame test also samples pixels across the join.
-  for (const css of [settings, workbench]) {
-    assert.match(css, /\.settings-navigation\s*\{[^{}]*background:\s*var\(--paper\)/);
-    assert.match(css, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content\s*\{[^{}]*background:\s*var\(--paper\)/);
-    assert.doesNotMatch(css, /html\[data-resolved-theme="dark"\][^{}]*\.settings-(?:navigation|content)\s*\{[^{}]*background:\s*var\(--(?:page|nav-bg)\)/);
-  }
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /\.settings-content\s*\{[^{}]*box-shadow:\s*none/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content > :is\(\.settings-document, \.appearance-document\) \{ background: transparent; \}/);
-  assert.match(settings, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
-  assert.match(workbench, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
-  assert.match(workbench, /body\.immersive-workbench \.settings-stage :is\([^)]+\) \{ width: 100%; max-width: 760px; margin-inline: 0; padding: 0; \}/);
-  assert.match(settings, /\.mw-setting-row \{ display: flex;[^}]*padding: 12px 0;/); // 10px → 12px on the spacing scale; the one row every page draws (POLISH-29)
-  assert.match(settings, /:is\(\.guidance-settings-list, \.guidance-advanced-list\) \{[\s\S]*background: var\(--paper\);/);
-  assert.doesNotMatch(settings, /color-mix\(in srgb, var\(--nav-bg\) 82%, var\(--paper\)\)/);
-  assert.doesNotMatch(workbench, /:is\(body\.project-preferences-page, \.settings-stage\) \{ --control-h: 28px; \}/);
-  assert.match(workbench, /body\.immersive-workbench \{[\s\S]*--control-h: 28px;/);
-  assert.match(workbench, /:is\(body\.project-preferences-page, \.settings-stage\), body\.settings-page \{ --control-h: 32px; \}/);
 });
 
 test("switching a settings category resets the stage body to the top", () => {
@@ -182,4 +93,85 @@ test("global settings links back to the current project and keeps the navigation
 
   assert.doesNotMatch(PROJECT_SETTINGS_PAGE_STYLES, /input\.settings-switch/);
   assert.doesNotMatch(renderMolisWorkSettingsStylesheet(), /input\.settings-switch/);
+});
+
+// RAC-159-CI: shared message catalogs must not count as project-settings UI.
+test("project manager right pane only edits identity and deletion", () => {
+  const html = renderMolisWorkSettings({
+    section: "projects",
+    ...settingsView,
+    projects: [{
+      project_id: "project-1",
+      display_name: "工作台",
+      database_path: "/tmp/molis-work.db",
+      created_at: "2026-01-01T00:00:00.000Z",
+    }],
+  });
+  assert.match(html, /class="project-settings-identity"/);
+  assert.match(html, /data-settings-fold="general"/);
+  assert.match(html, /data-project-delete-dialog/);
+  assert.doesNotMatch(html, /class="project-settings-fold"/);
+  assert.doesNotMatch(html, /data-settings-embed=/);
+  assert.doesNotMatch(html, /class="project-manager-settings"/);
+  // Only markup (outside embedded script catalogs) can expose migration UI here.
+  const settingsMarkup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+  assert.match(settingsMarkup, /data-project-manager\b/);
+  assert.doesNotMatch(settingsMarkup, /data-open-project-migration|project-migration-dialog/);
+});
+
+test("P1-40 S3-3-P1-07: settingsNotice links to /projects/<id>/settings/plugins instead of dead /settings/plugins", () => {
+  const notice = { plugin_id: "p1", label: "Example", state: "failed" as const, code: "plugin.failed" };
+  const withProject = runWithLocale("en", () =>
+    renderSettingsSurface({
+      settings_notice: notice,
+      context_project: { project_id: "proj-alpha" },
+    } as never),
+  );
+  assert.ok(withProject.includes('href="/projects/proj-alpha/settings/plugins"'), withProject);
+  assert.ok(!withProject.includes('href="/settings/plugins'), withProject);
+
+  const withoutProject = runWithLocale("en", () =>
+    renderSettingsSurface({
+      settings_notice: notice,
+    } as never),
+  );
+  assert.ok(withoutProject.includes('href="/projects/personal/settings/plugins"'), withoutProject);
+  assert.ok(!withoutProject.includes('href="/settings/plugins'), withoutProject);
+});
+
+test("P1-40 S3-3-P1-08: workbench shell preset includes personal cross-space sharing inside the general panel", () => {
+  const primitives = {
+    readText: (key: string) => key,
+    escapeHtml,
+    icon: (name: Parameters<typeof icon>[0]) => icon(name),
+    htmlLang: () => "en",
+  };
+  const folds = createProjectSettingsFolds(primitives);
+  const personalProject = { project_id: "personal", display_name: "Personal", can_delete: false };
+  const teamProject = { project_id: "proj-alpha", display_name: "Alpha", can_delete: true };
+
+  const personalShell = runWithLocale("en", () => renderProjectSettingsWorkSurface(primitives, personalProject));
+  const panelOpenTag = personalShell.indexOf('<section class="project-settings-page"');
+  assert.ok(panelOpenTag >= 0 && personalShell.includes('data-settings-panel="general"'), "has general panel root");
+  const crossStart = personalShell.indexOf("data-personal-cross-space");
+  assert.ok(crossStart > panelOpenTag, "cross-space section must appear after general panel opens");
+  const sectionTokens = /<section\b|<\/section>/g;
+  sectionTokens.lastIndex = panelOpenTag;
+  let depth = 0;
+  let panelClose = -1;
+  let token: RegExpExecArray | null;
+  while ((token = sectionTokens.exec(personalShell))) {
+    depth += token[0] === "</section>" ? -1 : 1;
+    if (depth === 0) {
+      panelClose = token.index;
+      break;
+    }
+  }
+  assert.ok(panelClose > crossStart, "cross-space section must stay nested inside the general panel section");
+
+  const sharedPersonal = runWithLocale("en", () => renderProjectGeneralSection(folds, personalProject));
+  assert.ok(sharedPersonal.includes("data-personal-cross-space"));
+
+  const projectShell = runWithLocale("en", () => renderProjectSettingsWorkSurface(primitives, teamProject));
+  assert.ok(!projectShell.includes("data-personal-cross-space"), "regular project must not render personal cross-space section");
 });

@@ -5,12 +5,12 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { pagesActions as actions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { handleContextualHttp, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { initializeBoard } from "./fixtures/goals-board.js";
+import { bindActionClient, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPagesActionHandlers, createPagesContentHandlers, pagesActions as actions, pagesManifest, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { handleContextualHttp } from "@molis-ai/molis-work-app-local-host/testing";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
 // specs/context-program §21.8 step 4 (W3-B1): Pages' three 「放进左边」 writes at the landing the page reported.
 const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
@@ -22,16 +22,32 @@ const inline = (node: Block): string => node.text ?? (node.content ?? []).map(in
 const texts = (body: unknown) => ((body as Block).content ?? []).map(node => node.type === "blockquote" ? "> " + (node.content ?? []).map(inline).join(" | ") : inline(node));
 type Written = { document: { id: string; version: number; body: unknown }; change_id: string };
 
-async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionClient"]>; caller: ActionCallContext; bound: ReturnType<typeof bindActionClient> }) => Promise<void>) {
+async function fixture(run: (f: { client: ActionClient; caller: ActionCallContext; bound: ReturnType<typeof bindActionClient> }) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), "pages-landing-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
+  const store = openPagesStore(home, "a");
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref);
+  const stores = ownPartitionStores<typeof store>(fn => fn(store));
+  const handlers = new Map([...createPagesActionHandlers({
+    ...stores,
+    prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
+    modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }),
+  }), ...createPagesContentHandlers(stores)].map(handler => [handler.capability_id, handler]));
+  const provider = { provider_id: PAGES_PLUGIN_ID, title: pagesManifest.name, kind: "plugin" as const, plugin_id: PAGES_PLUGIN_ID, project_id: "a" };
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: PAGES_PLUGIN_ID,
+      actions: pagesManifest.actions!.map(definition => ({ ...definition, provider, availability: { available: true as const } })),
+      invoke: (ref, input, who) => {
+        const handler = handlers.get(ref.capability_id);
+        if (!handler) throw new Error(`Missing Pages handler: ${ref.capability_id}`);
+        return handler.handle({ ...who, beforeEffect: async () => { await who.validate_authority?.(ref); } }, input);
+      },
+    }],
+  });
   try {
-    await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
-    await run({ client, caller, bound: bindActionClient(client, () => caller) });
-  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+    await run({ client: harness.actions, caller, bound: harness.boundActions });
+  } finally { store.close(); await rm(home, { recursive: true, force: true }); }
 }
 
 test("Pages declares five attaches on its own documents, each taken back by pages.revert", async () => {

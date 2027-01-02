@@ -9,7 +9,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_ACTION_PERMISSIONS } from "./fixtures/goals-permissions.js";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { openTestHome } from "./fixtures/test-home.js";

@@ -263,7 +263,7 @@ const writtenOf = ({ display_name, when, command, pace, files, steps, edge, matc
   ...(steps ? { steps } : {}), ...(edge ? { edge } : {}), ...(matcher ? { matcher } : {}), ...(timeout_ms === undefined ? {} : { timeout_ms }) });
 
 /** The person's words for a hook that was seen: kept so that a later change to it is shown as a change. */
-export const seenOf = ({ check, place }: ReadHook): SeenCheck => ({ ...writtenOf(check), check_id: check.check_id, place });
+const seenOf = ({ check, place }: ReadHook): SeenCheck => ({ ...writtenOf(check), check_id: check.check_id, place });
 
 /** The repository's checks of one event that the person has on, by what they saw: what is known of them while the file cannot be read. */
 export const seenAndOn = (kept: KeptChecks, event: string, isOn: (id: string) => boolean): readonly SeenCheck[] => kept.seen.filter(one => one.place.event === event && isOn(one.check_id));

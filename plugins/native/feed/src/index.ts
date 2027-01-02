@@ -1,6 +1,6 @@
 export { feedRuleActions, createFeedRuleHandlers, type FeedRulePreview, type FeedJudgmentChoice, type FeedJudgmentCatalog, type FeedRuleJudgmentSelection } from "./rule-actions.js";
-export { feedItemActions, createFeedItemHandlers, promoteOffered, FEED_ITEM_ACTIONS, type FeedItemActionPorts, type FeedItemResult, type FeedPromoteResult } from "./item-actions.js";
-export { feedSourceActions, createFeedSourceHandlers, FEED_SOURCE_ACTIONS, type FeedSourceActionPorts, type FeedSourceRegistered } from "./source-actions.js";
+export { feedItemActions, createFeedItemHandlers, promoteOffered, type FeedItemActionPorts, type FeedItemResult, type FeedPromoteResult } from "./item-actions.js";
+export { feedSourceActions, createFeedSourceHandlers, type FeedSourceActionPorts, type FeedSourceRegistered } from "./source-actions.js";
 
 export { FeedAttachments, feedAttachmentActions, FEED_ATTACHMENT_KIND, FEED_OWNER_FILES, type FeedAttachmentPorts, type FeedAttachmentView } from "./attachments.js";
 export * from "./ui.js";
@@ -67,26 +67,23 @@ export {
 } from "./route-handlers.js";
 export { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest, feedPrompts } from "./manifest.js";
 export { feedSync, feedRuleCollection, feedRuleTracking } from "./replication.js";
-export { FEED_ACTION_PERMISSIONS } from "./runtime-actions.js";
 
 export { FEED_STYLES } from "./styles.js";
 
 export { feedContentActions, createFeedContentHandlers, feedSubjectAction, feedSourceSubjectAction } from "./content-actions.js";
 
-export { createFeedJudgments, feedCaptureContent, feedCaptureSubjectRevision, feedCaptureUse, feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedDirectoryJudgmentOptions, type FeedJudgmentOptions, type FeedJudgments } from "./judgments.js";
+export { createFeedJudgments, feedCaptureContent, feedCaptureSubjectRevision, feedCaptureUse, feedHomeJudgmentTrigger, feedInboxJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedDirectoryJudgmentOptions, type FeedJudgmentOptions, type FeedJudgments } from "./judgments.js";
 export type { JudgmentAsked } from "./waiting-judgments.js";
 
 export { feedQueryActions, createFeedQueryHandlers, readLinkedFeedContext, type FeedDirectorySnapshot, type FeedStageData, type FeedReaderData } from "./query-actions.js";
 export { feedInformationPlanAction, feedInformationPlanContext, feedInformationPlanPrompt, checkedFeedInformationPlan, createFeedInformationPlanHandler, FEED_PLAN_DRAFT_TARGET, type FeedInformationPlan, type FeedInformationPlanState } from "./information-plan.js";
 export {
-  defaultFeedCaptureOptionIds,
   FEED_ARCHIVE_OPTION_ID,
   FEED_CAPTURE_DISPOSITION_IDS,
   FEED_CAPTURE_USE_ID,
   FEED_CONTENT_LEDGER_BATCH,
   FEED_OPEN_OPTION_ID,
   FEED_PROMOTE_OPTION_ID,
-  FEED_REAUTH_OPTION_ID,
   FEED_SAVE_OPTION_ID,
   INBOX_ADMIT_OPTION_ID,
   SYSTEM_INBOX_ADMIT_FUNCTION_KEY,

@@ -201,8 +201,6 @@ export function openBaselineHomeSqlite(homeDirectory: string, storeName: string,
     homeDirectory,
     storeName,
     db => {
-      // C-11: refuse a foreign space binding BEFORE any DDL or journal-mode mutation writes to the file.
-      if (readDatabaseSpace(db) !== null) bindDatabaseSpace(db, ensureStorageSpace(homeDirectory));
       applySqliteBaseline(db, path, baseline);
     },
     { journalMode: "wal", synchronous: "NORMAL" },
@@ -258,7 +256,7 @@ export function assertExistingHomeSpacePreflight(path: string, home?: string, al
 }
 
 /** Opens an existing Home SQLite store read-only (`C-11` checked); returns `undefined` if missing or empty without creating files. */
-export function openExistingBaselineHomeSqlite(home: string, storeName: string, _baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
+export function openExistingHomeSqlite(home: string, storeName: string, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
   const path = homeSqlitePath(home, storeName);
   if (!statExistingSafeSqliteFile(home, path)) return undefined;
   const allowUnbound = options?.allowUnbound === true;
@@ -271,6 +269,11 @@ export function openExistingBaselineHomeSqlite(home: string, storeName: string, 
     db.close();
     throw error;
   }
+}
+
+/** Opens an existing Home SQLite store read-only (`C-11` checked); returns `undefined` if missing or empty without creating files. */
+export function openExistingBaselineHomeSqlite(home: string, storeName: string, _baseline: SqliteBaseline, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
+  return openExistingHomeSqlite(home, storeName, options);
 }
 
 export interface SqliteSchemaObject { type: string; name: string; table: string; automatic: boolean }

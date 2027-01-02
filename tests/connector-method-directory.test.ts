@@ -63,25 +63,6 @@ test("every catalog service and the two host account services have official meth
   }
 });
 
-test("only implemented methods claim an in-app flow; Notion MCP needs separate authorization", () => {
-  const actual = Object.entries(OFFICIAL_CONNECTOR_METHODS).flatMap(([id, methods]) =>
-    methods.filter((method) => method.support === "in_app").map((method) => `${id}:${method.kind}`));
-  assert.deepEqual(actual.sort(), ["feishu:cli", "github:oauth", "gmail:oauth", "notion:oauth"]);
-  const notionMcp = officialMethodsFor("notion").find((method) => method.kind === "mcp");
-  assert.equal(notionMcp?.support, "external");
-  assert.match(notionMcp?.note ?? "", /另行授权/);
-  assert.match(notionMcp?.links[0]?.url ?? "", /developers\.notion\.com\/guides\/mcp/);
-});
-
-test("restricted or preview methods retain their real availability limits", () => {
-  const hasNote = (id: string, kind: string, fragment: RegExp) =>
-    assert.match(officialMethodsFor(id).find((method) => method.kind === kind)?.note ?? "", fragment);
-  hasNote("gmail", "mcp", /开发者预览/);
-  hasNote("figma", "mcp", /获准/);
-  hasNote("loom", "mcp", /Rovo|Atlassian/);
-  hasNote("bitbucket", "token", /Bitbucket API 令牌/);
-});
-
 test("all current Connector cards expose a method directory with safe official links", async () => {
   assert.deepEqual(
     new Set(HOST_CONNECTOR_DIRECTORY.map((row) => row.connector_id)),

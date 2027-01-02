@@ -8,11 +8,12 @@ import { bindActionClient, type ActionDefinition, type ActionExecutionContext } 
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
-import { workflowsActions as w, WORKFLOWS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-workflows";
+import { workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { formActions, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
 import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
+import { WORKFLOWS_ACTION_PERMISSIONS } from "./fixtures/workflows-home.js";
 
 async function setup(t: test.TestContext, completeText: HostCompleteText | null = null, generated?: () => void) {
   const home = await mkdtemp(join(tmpdir(), "workflow-stop-effects-")), databasePath = join(home, "project.db");

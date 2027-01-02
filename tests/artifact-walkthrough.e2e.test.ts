@@ -5,9 +5,12 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { installStageContext } from "./fixtures/stage-context.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
+
+const chrome = sharedGoalChrome();
 
 // What the artifact-positioning walkthrough in an isolated Home turned up (desktop and 390), each kept fixed here.
 for (const width of [1440, 390]) {
@@ -98,4 +101,58 @@ test(`an installed stage opens the linked artifact version by its ${entry} witho
     return [card.dataset.artifactId, card.dataset.artifactVersion, card.querySelector('h1').textContent,
       JSON.parse(card.querySelector('.artifact-reference-label input').value).version_uuid];
   })()`), ["A", "1", report, selected]);
+});
+
+test("An artifact fragment fails once in place, retries and copies the exact version in a narrow pane", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", seedBoard, null, undefined, undefined, { chrome });
+  if (!b) return;
+  const { command, sessionId, evaluate, waitFor, navigate, click, projectId } = b;
+  const prefix = `/projects/${projectId}`;
+  const { version_uuid }: { version_uuid: string } = await b.web.post(prefix + "/api/artifacts/import", {
+    source: "file", filename: "原始文档.md", content: "保留这一版",
+  });
+  const path = "/artifacts/versions/" + version_uuid;
+  await command("Emulation.setDeviceMetricsOverride", { width: 600, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Network.enable", {}, sessionId);
+  await command("Network.setBlockedURLs", { urls: ["*" + path] }, sessionId);
+  await navigate(() => command("Page.navigate", { url: b.origin + prefix + "/?openPlugin=artifacts&openItem=" + encodeURIComponent(path) }, sessionId));
+  await waitFor("document.querySelector('[data-artifact-retry]')?.checkVisibility()", 15_000);
+  const message = await evaluate<string>("document.querySelector('[data-artifact-retry]').closest('[role=alert]').querySelector('p').innerText");
+  assert.ok(message);
+  assert.equal(await evaluate(`document.body.innerText.split(${JSON.stringify(message)}).length - 1`), 1);
+  await command("Network.setBlockedURLs", { urls: [] }, sessionId);
+  await click("[data-artifact-retry]");
+  await waitFor("document.querySelector('[data-artifact-detail]')?.innerText.includes('保留这一版')", 15_000);
+  assert.equal(await evaluate("document.querySelector('[data-artifact-detail]').innerText.includes('第 1 版')"), true);
+  await evaluate("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async value => { window.copied = value; }}})");
+  await click(".artifact-raw:has([data-copy-value]) summary");
+  await click("[data-artifact-detail] [data-copy-value]");
+  await waitFor("Boolean(window.copied)");
+  assert.deepEqual(JSON.parse(await evaluate<string>("window.copied")), { version_uuid });
+  assert.equal(await evaluate("['[data-artifact-detail]', '.artifact-detail-content'].every(selector => { const node = document.querySelector(selector); return node.clientWidth > 0 && node.scrollWidth <= node.clientWidth; })"), true);
+});
+
+test("An artifact's file is saved with the button waiting, a failure offers the same save again, and its picture opens larger", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "seeded", seedBoard, null, undefined, undefined, { chrome });
+  if (!b) return;
+  const { command, sessionId, evaluate, waitFor, navigate, click, projectId } = b;
+  const prefix = `/projects/${projectId}`;
+  const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const { version_uuid }: { version_uuid: string } = await b.web.post(prefix + "/api/artifacts/import", {
+    source: "file", filename: "dot.png", original_file: { filename: "dot.png", mime: "image/png", data_base64: pixel },
+  });
+  const path = "/artifacts/versions/" + version_uuid, file = `*${path}/file`;
+  await command("Network.enable", {}, sessionId);
+  await navigate(() => command("Page.navigate", { url: b.origin + prefix + "/?openPlugin=artifacts&openItem=" + encodeURIComponent(path) }, sessionId));
+  await waitFor("document.querySelector('[data-artifact-detail] [data-mw-picture] img')?.complete", 15_000);
+  await click("[data-artifact-detail] [data-mw-picture]");
+  await waitFor("document.querySelector('dialog[open] .mw-picture__view img')?.src === document.querySelector('[data-artifact-detail] [data-mw-picture] img').src", 15_000);
+  await evaluate("document.querySelector('dialog[open]').close()");
+  await command("Network.setBlockedURLs", { urls: [file] }, sessionId);
+  await click(".artifact-document-actions [data-artifact-download]");
+  await waitFor("document.querySelector('.mw-toast [data-molis-failure-step=\"retry\"]')?.checkVisibility()", 15_000);
+  await waitFor("document.querySelector('.artifact-document-actions [data-artifact-download]').getAttribute('aria-busy') !== 'true'", 5_000);
+  await command("Network.setBlockedURLs", { urls: [] }, sessionId);
+  await click(".mw-toast [data-molis-failure-step=\"retry\"]");
+  await waitFor(`document.body.innerText.includes(${JSON.stringify("已开始下载")})`, 15_000);
 });

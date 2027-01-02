@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import { createDesktopUninstallService, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { createLocalUninstallService, hostInstaller } from "@molis-ai/molis-work-app-local-host";
 import { openHomePluginStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { resolveHomeDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
@@ -75,7 +75,7 @@ test("RAC-712 the uninstall purge works for a Home whose parent directory is a l
   catalog.close();
   // The Home block is what the purge's inventory reads file by file: a store path that is not its real path stops it.
   openHomePluginStore(f.realHome).db.close();
-  const service = createDesktopUninstallService({ homeDirectory: f.home, runtimeIntegrationService, webServiceManager });
+  const service = createLocalUninstallService({ homeDirectory: f.home, runtimeIntegrationService, webServiceManager });
   const plan = await service.prepare({ purge_user_data: true });
   assert.equal(plan.status, "ready", JSON.stringify(plan.conflicts));
   assert.equal(plan.home_directory, f.realHome);

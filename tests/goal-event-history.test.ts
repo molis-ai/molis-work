@@ -7,7 +7,6 @@ import {
   mapJournalHistoryItems,
   mergeGoalHistoryItems,
   mixedPageIsStable,
-  pageHistoryItems,
 } from "@molis-ai/molis-work-plugin-goals";
 import { renderHistoryItemBody } from "@molis-ai/molis-work-plugin-goals/page";
 import type { GoalEventTimelineItem } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -54,12 +53,6 @@ test("history merges event work with the journal's records, keeps original IDs a
   assert.equal(merged.filter((item) => item.source === "event_work").length, 1);
   assert.equal(merged.find((item) => item.source === "event_work")?.lane, "result");
   assert.equal(merged.find((item) => item.original_id === "j-1")?.lane, "other");
-  const page = pageHistoryItems(merged, { limit: 1 }, 9);
-  assert.equal(page.items.length, 1);
-  assert.equal(page.next_cursor, page.items[0]?.item_id);
-  const second = pageHistoryItems(merged, { before_cursor: page.next_cursor ?? undefined, limit: 1 }, 9);
-  assert.equal(second.items.length, 1);
-  assert.notEqual(second.items[0]?.item_id, page.items[0]?.item_id);
   assert.equal(mixedPageIsStable(merged[0], merged[merged.length - 1]), true);
   assert.equal(mixedPageIsStable(merged[merged.length - 1], merged[0]), false);
 

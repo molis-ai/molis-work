@@ -243,7 +243,7 @@ export function describeUnavailable(refusal: StoreRefusal): UnavailableOwner | u
   };
 }
 
-export const isPluginTableRefusal = (code: string): boolean => Object.hasOwn(REASON_OF_CODE, code);
+const isPluginTableRefusal = (code: string): boolean => Object.hasOwn(REASON_OF_CODE, code);
 
 /**
  * Why a plugin stopped over its own tables, when their schema shape or version is the reason: the plugin's stage then draws the card instead of a restart.

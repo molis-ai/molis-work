@@ -7,7 +7,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { callAttention } from "@molis-ai/molis-work-plugin-feed";
 
-import { fromProjectConnection, FeedModule, type FeedAttentionPort, type FeedModuleOptions } from "@molis-ai/molis-work-plugin-feed/store";
+import { FeedModule, type FeedAttentionPort, type FeedModuleOptions } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import type { ContextAccess } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";

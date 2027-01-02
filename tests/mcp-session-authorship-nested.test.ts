@@ -8,10 +8,11 @@ import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, defineWorkflowContentActions, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { WORKFLOWS_ACTION_PERMISSIONS } from "./fixtures/workflows-home.js";
 
 /**
  * A wrapper action reaches other actions with the client's authority. The Session rule holds there too: a Runtime without a

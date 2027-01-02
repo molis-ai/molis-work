@@ -9,7 +9,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type Ac
 import type { JudgmentRuleRecord, JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { createFunctionsService, functionAuthoringActions as authoring, functionsActionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService, createJudgmentProvider, functionAuthoringActions as authoring, functionsActionProvider, functionsActions, ruleFunctionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { undoInput } from "./fixtures/declared-undo.js";
@@ -211,4 +211,44 @@ test("AIC-08: the latest record is offered to a plugin page, under the same perm
   assert.deepEqual(authoring.get.action.permissions, authoring.list.action.permissions);
   const record = rule();
   assert.equal((await invoke(authoring.get, { id: record.id }, "plugin")).updated_at, record.updated_at);
+});
+
+test("W2-18-FUNCTION-CHOICE-01 raw out-of-enum answers cannot save a preview or persist a successful judgment", async () => {
+  const home = await mkdtemp(join(tmpdir(), "function-choice-"));
+  let choice: string | null = "outside", calls = 0;
+  const service = createFunctionsService({ home, provider: createJudgmentProvider({ available: () => true, ask: async request => {
+    calls++; return { model: "fixture-model", answers: { [Object.keys(request.questions)[0]!]: { choice } } };
+  } }) });
+  const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] };
+  const refused = (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === "functions.provider_failed";
+  try {
+    const draft = service.createChoice({ name: "Choice" });
+    service.update(draft.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
+    const before = service.get(draft.id);
+    await assert.rejects(service.preview(draft.id, "input"), refused);
+    assert.deepEqual(service.get(draft.id), before);
+    assert.deepEqual(service.listJudgments(), []);
+    assert.equal(calls, 1, "a refused raw answer is not retried");
+    choice = "yes"; await service.preview(draft.id, "valid");
+    const record = service.get(draft.id), exact = ruleFunctionProvider(record, {
+      modelAvailable: () => true, run: op => op(service),
+    });
+    const general = functionsActionProvider({ modelAvailable: () => true, read: op => op(service), run: op => op(service), holdEdit: () => () => true });
+    const actions = new ActionService();
+    const dispose = actions.registerProvider({ ...general, definitions: [...general.definitions, ...exact.definitions], handlers: [...general.handlers, ...exact.handlers] });
+    try {
+      choice = "outside";
+      for (const [reference, input] of [[functionsActions.invoke, { function_key: record.function_key, input: "input" }],
+        [exact.definitions[0]!, { content: "input" }]] as const) {
+        await assert.rejects(actions.invoke(owner, reference, input), refused);
+        assert.deepEqual(service.listJudgments(), [], "schema rejection must happen before the ok judgment write");
+      }
+      choice = null;
+      assert.equal((await service.invoke(record.function_key, "uncertain")).status, "needs_review");
+      choice = "no";
+      const valid = await service.invoke(record.function_key, "valid");
+      assert.equal(valid.status, "ok"); assert.equal(valid.data.choice, "no");
+      assert.deepEqual(service.listJudgments().map(row => row.outcome).sort(), ["needs_review", "ok"]);
+    } finally { dispose(); }
+  } finally { service.close(); await rm(home, { recursive: true, force: true }); }
 });

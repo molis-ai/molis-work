@@ -11,7 +11,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 const context = (id: string) => ({ runtime_id: "codex", stable_work_context_id: id, host_declares_stable: true });
 const access = { actor_id: "test-reader", scope: { kind: "personal", id: "private-work-context" } as const };
 
-async function fixture(legacy = true) {
+async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-binding-ledger-"));
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -26,32 +26,12 @@ async function fixture(legacy = true) {
     const events = catalog.listRuntimeContextBindingEvents();
     const projects = catalog.listProjects();
     const databasePath = catalog.databasePath;
-    if (legacy) {
-      const db = openTestSqlite(databasePath);
-      try {
-        db.transaction(() => {
-          // Exact v9 owner schema. Fixtures are temporary; never rewrite the user's catalog.
-          db.exec(`DROP TABLE runtime_context_bindings;
-            CREATE TABLE runtime_context_bindings (
-              binding_id TEXT PRIMARY KEY, runtime_id TEXT NOT NULL, stable_work_context_id TEXT NOT NULL,
-              project_id TEXT NOT NULL REFERENCES projects(project_id), bound_by TEXT NOT NULL,
-              created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(runtime_id, stable_work_context_id));
-            CREATE INDEX runtime_context_bindings_project_idx
-              ON runtime_context_bindings(project_id, runtime_id, stable_work_context_id);
-            DELETE FROM context_edges WHERE relation_type = 'work.binding_project';
-            UPDATE catalog_meta SET value = '9' WHERE key = 'schema_version';`);
-          const insert = db.prepare("INSERT INTO runtime_context_bindings VALUES (?, ?, ?, ?, ?, ?, ?)");
-          for (const binding of bindings) insert.run(binding.binding_id, binding.runtime_id,
-            binding.stable_work_context_id, binding.project_id, binding.bound_by, binding.created_at, binding.updated_at);
-        }).immediate();
-      } finally { db.close(); }
-    }
     return { directory, homeDirectory, databasePath, bindings, events, projects, first, second };
   } finally { catalog.close(); }
 }
 
 test("binding changes and deletion atomically preserve metadata, events, Ledger history and the other project", async () => {
-  const data = await fixture(false);
+  const data = await fixture();
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: data.homeDirectory });
   const db = openTestSqlite(data.databasePath);
   try {
@@ -105,7 +85,7 @@ test("binding changes and deletion atomically preserve metadata, events, Ledger 
 });
 
 test("D0253: binding and event pages retain all projects and narrow inside the owning query", async () => {
-  const data = await fixture(false);
+  const data = await fixture();
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: data.homeDirectory });
   try {
     for (let n = 0; n < 405; n++) catalog.bindRuntimeContext({ context: context(`page-${String(n).padStart(3, "0")}`),

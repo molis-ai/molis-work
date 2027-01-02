@@ -7,7 +7,6 @@ export {
   bundleContentProject,
   bundlePluginProject,
   contentDraftFromFolder,
-  contentPayloadFromFolder,
   packBundledContent,
   packPluginProject,
   packSystemPack,

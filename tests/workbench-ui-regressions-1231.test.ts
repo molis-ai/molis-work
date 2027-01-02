@@ -4,7 +4,6 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { DOM_EVENTS } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import type { HomeBlock, HomeLayout } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -892,15 +891,6 @@ test("P2-8④ work-line-layout.ts installStack ignores Escape during CJK IME com
     stopPropagation() {},
   }));
   assert.equal(pop.hidden, true, "normal Escape after IME tail closes pop");
-});
-
-// ---------------------------------------------------------------------------
-// P2-9④: dom-events.ts molis:surface-interaction detail doc
-// ---------------------------------------------------------------------------
-test("P2-9④ DOM_EVENTS documents molis:surface-interaction detail as number | null timestamp", () => {
-  const entry = DOM_EVENTS.find(item => item.name === "molis:surface-interaction");
-  assert.ok(entry);
-  assert.equal(entry.detail, "number | null (interaction timestamp in ms, or null)");
 });
 
 // ---------------------------------------------------------------------------

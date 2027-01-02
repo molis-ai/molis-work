@@ -109,7 +109,7 @@ const STEPS = new Set(Object.values(PLUGIN_LIFECYCLE_MACHINE.definition.transiti
  * Refuses a lifecycle write the machine does not declare: an unknown state, a first record that is not `installed`, or a step
  * between two states no transition connects. Writing the state it already has is not a step.
  */
-export function assertLifecycleStep(from: PluginLifecycleState | undefined, to: PluginLifecycleState): void {
+function assertLifecycleStep(from: PluginLifecycleState | undefined, to: PluginLifecycleState): void {
   PLUGIN_LIFECYCLE_MACHINE.family(to);
   if (from === to) return;
   if (from === undefined ? to !== PLUGIN_LIFECYCLE_MACHINE.definition.initial : !STEPS.has(`${from}>${to}`)) {
@@ -226,7 +226,7 @@ function snapshotOf(manifest: PluginManifest): PluginManifest | undefined {
 }
 
 /** The platform owns freshly decoded catalog data, so each partition can use it directly. */
-export function freezeCatalogManifest(manifest: PluginManifest): void {
+function freezeCatalogManifest(manifest: PluginManifest): void {
   if (plainData(manifest, new Set())) freezeSnapshot(manifest);
 }
 

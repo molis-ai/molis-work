@@ -23,7 +23,7 @@ export const ZERO_LEDGER_AMOUNTS = Object.freeze({
   abort_risk_micro_cny: '0',
 });
 
-export class LedgerValidationError extends Error {
+class LedgerValidationError extends Error {
   constructor(field, message) {
     super(message);
     this.name = 'LedgerValidationError';

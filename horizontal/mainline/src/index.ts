@@ -76,7 +76,7 @@ function decisionOf(value: unknown, source: Required<ActionReference>): Backgrou
 }
 
 /** Who answered, as the answer names itself, or null when it is not a plain surface, name and glyph. */
-export function backgroundTaskOrigin(output: unknown): BackgroundTaskCollection["source"] | null {
+function backgroundTaskOrigin(output: unknown): BackgroundTaskCollection["source"] | null {
   const origin = record(output) ? output.source : null;
   return record(origin) && text(origin.surface, 64) && TOKEN.test(origin.surface) && text(origin.title) && text(origin.icon, 64) && TOKEN.test(origin.icon)
     ? { surface: origin.surface, title: origin.title, icon: origin.icon } : null;

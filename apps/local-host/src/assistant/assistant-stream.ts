@@ -322,7 +322,7 @@ function partitionReader(ports: AssistantHttpPorts, reference: LocalHostProjectR
   } };
 }
 
-export function assistantReadAccess(ports: AssistantHttpPorts, work: StoredWork, projectId: string, assertPage: () => void, mode: WorkAccess = "read") {
+function assistantReadAccess(ports: AssistantHttpPorts, work: StoredWork, projectId: string, assertPage: () => void, mode: WorkAccess = "read") {
   const reference = workReference(work);
   // A decision from a different project is refused before opening the card.
   // Neither the existence of a particular suggestion nor its contents are needed.

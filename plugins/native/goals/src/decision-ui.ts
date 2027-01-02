@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 export {
   allGoalViews, buildDecisionGroups, countGoalDecisions, findGoalView, goalTreeProposalAttentionGoalId,
-  goalTreeProposalNeedsDecision, goalTreeProposalOwnerGoalId, isAppliedGoalCompletion, pendingDecisionCount,
+  goalTreeProposalNeedsDecision, goalTreeProposalOwnerGoalId, isAppliedGoalCompletion,
   type GoalsDecisionEvent, type GoalsDecisionGroup, type GoalsDecisionItem, type GoalsDecisionView,
 } from "./view-models.js";
 

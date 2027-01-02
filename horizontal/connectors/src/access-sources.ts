@@ -567,10 +567,6 @@ export function listConnectorConnectionViews(homeDirectory: string, serviceId?: 
   return connectionViews(homeDirectory, store => store.list(serviceId));
 }
 
-export function readConnectorConnectionView(homeDirectory: string, connectionId: string) {
-  return connectionViews(homeDirectory, store => { const row = store.get(connectionId); return row ? [row] : []; })[0];
-}
-
 // ---------------------------------------------------------------------------
 // Web search
 // ---------------------------------------------------------------------------

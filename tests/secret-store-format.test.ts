@@ -82,23 +82,6 @@ function fileWithBadEntry(t: TestContext, bad: string | null = NOT_SEALED_ENVELO
   return { home, file };
 }
 
-// RAC-2721 T-347 / clean-Home batch 6: one secrets file entry that is a string but not a sealed envelope — including the empty
-// string, which a truthiness check would call missing — is refused by the snapshot, by a read and by the writes that would carry
-// the file forward. The write for another key leaves the file byte for byte.
-test("BL-secret-entry-storage-code RAC-2721 the snapshot, a read and a write refuse a malformed secret entry", t => {
-  envBackend(t);
-  for (const bad of BAD_ENTRIES) {
-    const f = fileWithBadEntry(t, bad);
-    assert.throws(() => readSealedSecretSnapshotEntry(f.home, readFileSync(f.file, "utf8"), "good"), { code: "storage.secrets_snapshot.integrity_failed", text_key: "workbench.storage.error.backup-unreadable" });
-    const store = createLazyFileSecretStore(f.home);
-    assert.throws(() => store.get("bad"), invalidEntry, "a bad entry is refused, not reported as missing");
-    const before = readFileSync(f.file, "utf8");
-    assert.throws(() => store.put("another", "another-value"), invalidEntry, "a write meets the same bad entry the same way");
-    assert.equal(readFileSync(f.file, "utf8"), before, "a refused write leaves the secrets file byte for byte");
-    assert.equal(createLazyFileSecretStore(f.home).get("good"), "good-plaintext");
-  }
-});
-
 test("BL-secret-entry-storage-code a non-string entry in a current vault has a storage format error", t => {
   envBackend(t);
   const { home, file } = fileWithBadEntry(t, null);
@@ -121,14 +104,20 @@ test("BL-secret-entry-storage-code a well-formed envelope with an invalid authen
   assert.equal(readFileSync(file, "utf8"), before);
 });
 
-// RAC-2722 T-347 coordinator answer: the read refuses a non-sealed envelope entry, and every write that would carry the file forward
-// (put, createIfAbsent, deleteIfPresent) refuses it too, leaving the file byte for byte.
-test("RAC-2722 a bad entry is refused by a read and by put, createIfAbsent and deleteIfPresent, and the file stays as it was", t => {
+// RAC-2721 / RAC-2722 T-347: the snapshot and read refuse a non-sealed envelope entry, and every write that would carry the file forward
+// (put, createIfAbsent, deleteIfPresent, delete of another key) refuses it too, leaving the file byte for byte.
+test("BL-secret-entry-storage-code RAC-2721 RAC-2722 a bad entry is refused by snapshot, read, and put/createIfAbsent/deleteIfPresent/delete, leaving the file unchanged", t => {
   envBackend(t);
   for (const bad of BAD_ENTRIES) {
     const f = fileWithBadEntry(t, bad), store = createLazyFileSecretStore(f.home), before = readFileSync(f.file, "utf8");
+    assert.throws(() => readSealedSecretSnapshotEntry(f.home, before, "good"), { code: "storage.secrets_snapshot.integrity_failed", text_key: "workbench.storage.error.backup-unreadable" });
     assert.throws(() => store.get("bad"), invalidEntry, "a read refuses the bad entry");
-    for (const write of [() => store.put("another", "another-value"), () => store.createIfAbsent("another", "another-value"), () => store.deleteIfPresent("good")]) {
+    for (const write of [
+      () => store.put("another", "another-value"),
+      () => store.createIfAbsent("another", "another-value"),
+      () => store.deleteIfPresent("good"),
+      () => store.delete("good"),
+    ]) {
       assert.throws(write, invalidEntry);
       assert.equal(readFileSync(f.file, "utf8"), before, "a refused write leaves the secrets file byte for byte");
     }
@@ -178,17 +167,6 @@ test("RAC-2722 a reference named like an object member (toString, constructor) r
   for (const ref of ["toString", "constructor", "hasOwnProperty", "valueOf"]) {
     assert.equal(runWithMolisWorkHome(f.home, () => peekSealedEntry(ref)), null, ref);
     assert.equal(createLazyFileSecretStore(f.home).get(ref), null, ref);
-  }
-});
-
-// RAC-2722 T-347: deleting a healthy entry while another bad entry stays would write the bad entry forward again, so it is refused.
-test("RAC-2722 deleting a healthy entry while another bad entry stays is refused and the file stays as it was", t => {
-  envBackend(t);
-  for (const bad of BAD_ENTRIES) {
-    const f = fileWithBadEntry(t, bad), before = readFileSync(f.file, "utf8");
-    assert.throws(() => createLazyFileSecretStore(f.home).delete("good"), invalidEntry);
-    assert.equal(readFileSync(f.file, "utf8"), before, "a refused delete leaves the secrets file byte for byte");
-    assert.equal(createLazyFileSecretStore(f.home).get("good"), "good-plaintext");
   }
 });
 

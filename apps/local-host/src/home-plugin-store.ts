@@ -44,7 +44,7 @@ export const DISCUSSION_HOME_STORE: HomeStoreDeclaration = {
 };
 
 const HOME_PLUGIN_RUNTIME_SCHEMA = PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL;
-export const HOME_PLUGIN_RUNTIME_BASELINE: SqliteBaseline = { version: 1, schema: HOME_PLUGIN_RUNTIME_SCHEMA };
+const HOME_PLUGIN_RUNTIME_BASELINE: SqliteBaseline = { version: 1, schema: HOME_PLUGIN_RUNTIME_SCHEMA };
 export const HOME_PLUGIN_RUNTIME_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "packages/plugin-runtime",

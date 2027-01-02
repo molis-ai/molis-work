@@ -15,7 +15,7 @@ import { liveHostJudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-app-l
 import { judgeWith } from "./fixtures/judgment-provider.js";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { HOME_DOCK_USE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_ACTION_PERMISSIONS } from "./fixtures/goals-permissions.js";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { homeActions, homeDockSlotId, homeSlotActions, HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";

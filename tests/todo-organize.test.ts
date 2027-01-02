@@ -11,7 +11,7 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, TODO_PLUGIN_ID, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
+import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, TODO_PLUGIN_ID, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -150,11 +150,22 @@ test("W2-18-TODO-DATE-01: missing or ambiguous date evidence cannot overwrite an
   }
 });
 
-test("passages must really be in the material; small spacing and punctuation differences still match", () => {
-  assert.equal(passageFound("请周五前发新版方案", MAIL.text), true);
-  assert.equal(passageFound("请 周五前 发新版方案。", MAIL.text), true);
-  assert.equal(passageFound("请在月底前准备季度汇报材料", MAIL.text), false);
-  assert.equal(passageFound("下午核对报表上午提交合同", "上午提交合同，下午核对报表"), false);
+test("passages must really be in the material; small spacing and punctuation differences still match", async t => {
+  for (const [text, excerpt, expectedVerified] of [
+    [MAIL.text, "请周五前发新版方案", true],
+    [MAIL.text, "请 周五前 发新版方案。", true],
+    [MAIL.text, "请在月底前准备季度汇报材料", false],
+    ["上午提交合同，下午核对报表", "下午核对报表上午提交合同", false],
+  ] as const) {
+    const f = fixture(t, () => JSON.stringify({
+      reference_only: [],
+      candidates: [{ ref: "c1", kind: "request", title: "核对事项", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt }] }],
+    }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "核对", text }] });
+    const candidate = batch.candidates[0]!;
+    assert.equal(Boolean(candidate.unverified), !expectedVerified, excerpt);
+    assert.equal(candidate.selected, expectedVerified, excerpt);
+  }
 });
 
 test("organizing the spec example: BP todo unverified candidates listed and unselected, unstated dates only suggested, relation kept, suggestion unselected, reference listed", async t => {
@@ -697,15 +708,69 @@ test("a wait starts on the quoted message's day, including when the quote starts
   }
 });
 
-test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async () => {
-  const { phraseWrittenAt } = await import("@molis-ai/molis-work-plugin-todo");
+test("the time a phrase was written comes from the material itself: the chat line's stamp, the mail header, the date at the top", async t => {
+  t.after(inChinese());
   const received_at = "2026-10-05T10:00:00+08:00";
-  assert.equal(phraseWrittenAt({ text: "上次盘点于 2026-09-01 完成。明天提交汇总", received_at }, "明天"), received_at);
   const chat = "[2026-09-27 22:10] 阿杰: 收到\n[2026-09-28 09:40] 小王: 好的，我今天下班前把会议纪要发群里。";
-  assert.equal(phraseWrittenAt({ text: chat, received_at: null }, "今天下班前"), "2026-09-28T09:40");
-  assert.equal(phraseWrittenAt({ text: "Q4 规划会纪要（2026年9月27日）\n小王下周三前整理竞品对比。", received_at: null }, "下周三前"), "2026-09-27T12:00");
-  assert.equal(phraseWrittenAt({ text: "请周五前发方案。", received_at: "2026-09-28T09:00:00+08:00" }, "周五前"), "2026-09-28T09:00:00+08:00");
-  assert.equal(phraseWrittenAt({ text: "请周五前发方案。", received_at: null }, "周五前"), null);
+  for (const scenario of [
+    {
+      name: "received_at beats an earlier date in the body",
+      material: { title: "邮件", text: "上次盘点于 2026-09-01 完成。明天提交汇总", received_at },
+      excerpt: "明天提交汇总",
+      phrase: "明天",
+      when: { kind: "days", offset: 1, time: null },
+      expectedDue: "2026-10-06",
+      expectedSuggested: null,
+    },
+    {
+      name: "chat line timestamp beats earlier line",
+      material: { title: "群聊", text: chat, received_at: null },
+      excerpt: "好的，我今天下班前把会议纪要发群里。",
+      phrase: "今天下班前",
+      when: { kind: "days", offset: 0, time: null },
+      expectedDue: "2026-09-28",
+      expectedSuggested: null,
+    },
+    {
+      name: "dated header dates following text",
+      material: { title: "纪要", text: "Q4 规划会纪要（2026年9月27日）\n小王下周三前整理竞品对比。", received_at: null },
+      excerpt: "小王下周三前整理竞品对比。",
+      phrase: "下周三前",
+      when: { kind: "week", offset: 1, weekday: 3, time: null },
+      expectedDue: "2026-09-30",
+      expectedSuggested: null,
+    },
+    {
+      name: "received_at resolves relative weekday",
+      material: { title: "邮件", text: "请周五前发方案。", received_at: "2026-09-28T09:00:00+08:00" },
+      excerpt: "请周五前发方案。",
+      phrase: "周五前",
+      when: { kind: "weekday", weekday: 5, time: null },
+      expectedDue: "2026-10-02",
+      expectedSuggested: null,
+    },
+    {
+      name: "no timestamp leaves relative phrase as suggestion only",
+      material: { title: "便签", text: "请周五前发方案。", received_at: null },
+      excerpt: "请周五前发方案。",
+      phrase: "周五前",
+      when: { kind: "weekday", weekday: 5, time: null },
+      expectedDue: null,
+      expectedSuggested: "2026-10-02",
+    },
+  ] as const) {
+    const f = fixture(t, () => JSON.stringify({
+      reference_only: [],
+      candidates: [{
+        ref: "c1", kind: "request", title: "提交材料", owner: { who: "你", stated: true },
+        due: { date: null, time: null, phrase: scenario.phrase, when: scenario.when },
+        evidence: [{ material: 1, excerpt: scenario.excerpt }],
+      }],
+    }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [scenario.material] });
+    const candidate = batch.candidates[0]!;
+    assert.deepEqual([candidate.due_date, candidate.suggested_date], [scenario.expectedDue, scenario.expectedSuggested], scenario.name);
+  }
 });
 
 test("a phrase no rule can read (“这周”) never becomes a due date on the model's word", async t => {

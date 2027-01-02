@@ -137,7 +137,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
 }
 
 /** A round nobody but the Host or the Assistant itself asked for. */
-export const goesOnWithIt = ({ written_by }: Pick<StoredRound, "written_by">): boolean => written_by === "host" || written_by === "assistant";
+const goesOnWithIt = ({ written_by }: Pick<StoredRound, "written_by">): boolean => written_by === "host" || written_by === "assistant";
 /** The rounds as of this one; none when it is not among them. */
 export const upTo = <R extends Pick<StoredRound, "run_id">>(rounds: readonly R[], run: string | undefined): readonly R[] => rounds.slice(0, rounds.findIndex(round => round.run_id === run) + 1);
 /** Each round with what it goes on from: what waited then or, for one the Host or the Assistant asked for besides, the round before it. */

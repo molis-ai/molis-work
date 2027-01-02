@@ -7,7 +7,8 @@ import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testin
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { CodingSessionStore, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { createFeedPlugin, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
-import { FeedModule, fromProjectConnection, ListenerHost, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { FeedModule, ListenerHost, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, crowdedChangeJournals, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 import { noEffect } from "./fixtures/coding-sessions.js";

@@ -1,13 +1,18 @@
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { directoryPage, molisWorkHostProjectReference, projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { projectDirectoryActions, type ProjectDirectories, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { access, mkdtemp, mkdir, realpath, rename, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { directoriesOf } from "./fixtures/catalog-host.js";
+import { initializeBoard } from "./fixtures/goals-board.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function catalogWebHost(homeDirectory: string) {
   let withCatalog = withMolisWorkProjectCatalog;
@@ -308,4 +313,91 @@ test("PR-09 / P0-15: directory access change checks second-stage beforeEffect an
   );
   assert.deepEqual(storedCalls, [], "set_access wrote nothing to home.db after abort");
   assert.equal(announced, 0);
+});
+
+// Merged from tests/project-directories-read-only.test.ts: Host without catalog reads directoriesFor read-only or reports unavailable.
+test("a Host without a catalog answers directoriesFor read-only for its own project, refuses mutations, and answers unavailable without directoriesFor", { timeout: 60_000 }, async t => {
+  const output: ProjectWorkspaceRef = { workspace_id: "w-out", canonical_path: "/tmp/read-only-output", realpath_verified: true, display_name: "output" };
+  const input: ProjectWorkspaceRef = { workspace_id: "w-in", canonical_path: "/tmp/read-only-input", realpath_verified: true, display_name: "input" };
+  const hostWith = async (directoriesFor?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["directoriesFor"]) => {
+    const home = await mkdtemp(path.join(os.tmpdir(), "directories-read-only-"));
+    const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", directoriesFor });
+    t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+    const reference = molisWorkHostProjectReference({ databasePath: path.join(home, "project.sqlite"), projectId: "a" });
+    await initializeBoard(host, reference, { actor_id: "owner", idempotency_key: "init" });
+    const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] };
+    return { client: typedActionClient(host.actionClient(reference)), caller };
+  };
+
+  const withDirs = await hostWith(directoriesOf([output, input]));
+  const answer = await withDirs.client.invoke(withDirs.caller, projectDirectoryActions.get, {});
+  assert.deepEqual(answer.directories.map(item => [item.workspace_id, item.access, item.default]), [["w-out", "read_write", true], ["w-in", "read", false]]);
+  assert.equal(answer.project_id, "a", "the project comes from the caller's context");
+  await assert.rejects(withDirs.client.invoke({ ...withDirs.caller, project_id: "b" }, projectDirectoryActions.get, {}), { code: "actions.scope_mismatch" });
+  for (const [change, value] of [
+    [projectDirectoryActions.add, { workspace_path: "/tmp/elsewhere", expected_revision: answer.revision }],
+    [projectDirectoryActions.setDefault, { workspace_id: "w-in", expected_revision: answer.revision }],
+    [projectDirectoryActions.setAccess, { workspace_id: "w-in", access: "read_write", expected_revision: answer.revision }],
+    [projectDirectoryActions.remove, { workspace_id: "w-in", expected_revision: answer.revision }],
+  ] as const) {
+    await assert.rejects(withDirs.client.invoke(withDirs.caller, change as typeof projectDirectoryActions.add, value as never), { code: "actions.service_unavailable" }, `${change.capability_id} needs the catalog`);
+  }
+  assert.deepEqual((await withDirs.client.invoke(withDirs.caller, projectDirectoryActions.get, {})).directories.map(item => item.workspace_id), ["w-out", "w-in"], "nothing changed");
+
+  const withoutDirs = await hostWith();
+  await assert.rejects(withoutDirs.client.invoke(withoutDirs.caller, projectDirectoryActions.get, {}), { code: "actions.service_unavailable" });
+});
+
+// Merged from tests/project-directory-page.test.ts: page-only directory drawing metadata.
+test("directoryPage reports default output state and copies tool_brought_ids only when non-empty", () => {
+  const DEFAULT_OUTPUT = "workspace-output-0123456789abcdef01234567";
+  assert.deepEqual(directoryPage({ workspace_id: DEFAULT_OUTPUT, made: false }), { default_output_id: DEFAULT_OUTPUT, default_output_made: false });
+  assert.deepEqual(directoryPage({ workspace_id: DEFAULT_OUTPUT, made: true }), { default_output_id: DEFAULT_OUTPUT, default_output_made: true });
+  const brought = ["ws-tool"];
+  const page = directoryPage({ workspace_id: DEFAULT_OUTPUT, made: true, tool_brought_ids: brought });
+  assert.deepEqual(page, { default_output_id: DEFAULT_OUTPUT, default_output_made: true, tool_brought_ids: ["ws-tool"] });
+  assert.notEqual(page.tool_brought_ids, brought, "the route's list is copied, not handed on");
+  assert.deepEqual(Object.keys(directoryPage({ workspace_id: DEFAULT_OUTPUT, made: true, tool_brought_ids: [] })).sort(), ["default_output_id", "default_output_made"]);
+});
+
+// Merged from tests/coding-capabilities.test.ts (S14->S07): cross-project isolation, read-only row metadata shape, and per-project default directory.
+test("projects.directories.get enforces cross-project isolation, exposes only read-only metadata keys, and returns each project's own default folder", async t => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "coding-capabilities-"));
+  const projects = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  const a = await projects.createProject({ display_name: "项目 A", actor_id: "web-user" });
+  const b = await projects.createProject({ display_name: "项目 B", actor_id: "web-user" });
+  projects.close();
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const client = (project: typeof a) => host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
+  const person = (project: typeof a): ActionCallContext => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] });
+  const read = (project: typeof a) => client(project).invoke(person(project), projectDirectoryActions.get, {}) as Promise<ProjectDirectories>;
+
+  // Before adding any folders, each project sees only its own default read_write location.
+  const initialA = await read(a);
+  const initialB = await read(b);
+  assert.deepEqual(initialA.directories.map(row => [row.default, row.access]), [[true, "read_write"]], "exactly one folder, the project's default location, read-write");
+  assert.notEqual(initialA.directories[0]!.canonical_path, initialB.directories[0]!.canonical_path, "each project's default location is its own");
+
+  const folder = path.join(home, "goalboard");
+  await mkdir(folder);
+  await client(a).invoke(person(a), projectDirectoryActions.add, { workspace_path: folder, expected_revision: initialA.revision });
+  const own = await read(a);
+  assert.equal(own.project_id, a.project_id);
+  const added = own.directories.find(row => !row.default);
+  assert.equal(added?.canonical_path, await realpath(folder));
+  assert.equal(added?.realpath_verified, true);
+  assert.equal((await read(b)).directories.some(row => row.canonical_path === added?.canonical_path), false);
+  assert.deepEqual(
+    await client(a).invoke(person(a), projectDirectoryActions.get, { project_id: b.project_id } as never),
+    await client(a).invoke(person(a), projectDirectoryActions.get, {}),
+  );
+  await assert.rejects(
+    client(a).invoke(person(b), projectDirectoryActions.get, {}),
+    (error: { code?: string }) => ["actions.scope_mismatch", "actions.owner_mismatch"].includes(error.code ?? ""),
+  );
+  for (const row of own.directories) {
+    assert.deepEqual(Object.keys(row).sort(), ["access", "canonical_path", "default", "display_name", "realpath_verified", "state", "workspace_id"]);
+  }
 });

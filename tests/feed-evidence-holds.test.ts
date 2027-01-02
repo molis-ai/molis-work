@@ -13,7 +13,8 @@ import type { PluginBackgroundClient, PluginJobControl } from "@molis-ai/molis-w
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { assembleFeedApplication, FEED_DATABASE, FEED_UNASSIGNED_BODY_HOLDER, holdKeptBodies } from "@molis-ai/molis-work-plugin-feed";
-import { FeedModule, fromProjectConnection, SignalsModule, SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { FeedModule, SignalsModule, SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 

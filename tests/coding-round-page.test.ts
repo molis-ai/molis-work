@@ -6,7 +6,9 @@ import { createContext, runInContext } from "node:vm";
 import { fakeFailureView } from "./fixtures/page-request.js";
 import { MiniElement } from "./fixtures/mini-element.js";
 import { codingModule } from "./coding-piece.js";
-import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { roundMenuHtml } from "../plugins/native/coding/dist/page/round-reading.js";
+import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 
 /** Whatever this test does not look at: it answers every read and call with itself. */
 const rest: any = new Proxy(function () {}, { get: (_target, key) => key === Symbol.toPrimitive ? () => "" : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : rest, set: () => true, apply: () => rest });
@@ -145,4 +147,46 @@ test("a round that got nowhere is said under its answer alone; one that broke is
   };
   assert.deepEqual(said("no-progress"), ["", "false"]);
   assert.deepEqual(said("provider"), ["这一轮没有完成", "true"]);
+});
+
+// 115-9 ④: under a conversation's title, the pull request its folder is on and what is still to do there.
+test("the strip says which pull request the branch is and what is left, and nothing it does not know", () => {
+  type Pull = {
+    surface: string; item_id: string; number: number; title: string; open_threads: number;
+    state: string; checks: { failed: number } | null; checks_unreadable: boolean; moved: boolean; read_at: string;
+  };
+  const { pullStripHtml } = runInContext(codingModule("main/pull-strip"), page()) as { pullStripHtml(pull: Pull): string };
+  const pull = (more: Partial<Pull> = {}): Pull => ({
+    surface: "s", item_id: "pull:18", number: 18, title: "Pickup", open_threads: 0,
+    state: "ready", checks: { failed: 0 }, checks_unreadable: false, moved: false, read_at: "2026-12-23T09:00:00Z", ...more,
+  });
+  const drawn = (more?: Partial<Pull>) => pullStripHtml(pull(more));
+  const said = (more?: Partial<Pull>) => drawn(more).replaceAll(/<svg[\s\S]*?<\/svg>/gu, "").replaceAll(/<[^>]+>/gu, " ").replaceAll(/\s+/gu, " ").trim();
+  const cases: [Partial<Pull>, string, boolean][] = [
+    [{}, "#18 可以合并", true],
+    [{ state: "failed", checks: { failed: 2 }, open_threads: 1 }, "#18 2 项检查未通过 1 条未处理讨论", false],
+    [{ state: "threads", open_threads: 3 }, "#18 3 条未处理讨论", false],
+    [{ state: "running" }, "#18 检查进行中", false],
+    // The checks passed, and it is not done all the same.
+    [{ state: "changes" }, "#18 有人要求修改", false],
+    [{ state: "conflict" }, "#18 和目标分支有冲突", false],
+    [{ state: "behind" }, "#18 落后于目标分支", false],
+    [{ state: "waiting" }, "#18 等待中", false],
+    [{ state: "draft" }, "#18 草稿", false],
+    [{ state: "waiting", checks: null, checks_unreadable: true }, "#18 等待中 无法读取检查结果", false],
+    [{ checks: null, checks_unreadable: true }, "#18 可以合并 无法读取检查结果", false],
+    [{ state: "failed", checks: { failed: 2 }, open_threads: 1, moved: true }, "#18 有新提交，点击查看", false],
+  ];
+  const doneRing = withPageText("zh", ["coding"], () => renderStateRing({ state: "done", size: 14 }));
+  for (const [more, words, finished] of cases) assert.deepEqual([said(more), drawn(more).includes(doneRing)], [words, finished], JSON.stringify(more));
+});
+
+test("Coding P1-20: 「去提交」 is on the line of the round that waits for it, in the menu of the others, and never where a round did not end well", () => {
+  const run = { ref: { run_id: "r-1" }, phase: "completed", turn_changes: [{}] };
+  const [menu, onLine, failed] = withPageText("zh", ["coding"], () => [roundMenuHtml(run, false), roundMenuHtml(run, true), roundMenuHtml({ ...run, phase: "failed" }, false)]);
+  const item = (html: string) => /<button[^>]*data-coding-commit-round="r-1"[\s\S]*?<\/button>/.exec(html)?.[0] ?? "";
+  assert.ok(item(menu!)); assert.doesNotMatch(item(menu!), / disabled|aria-disabled="true"/);
+  assert.equal(item(onLine!), "", "not offered twice");
+  assert.equal(item(failed!), "", "a round that did not end well offers no commit");
+  for (const action of ["data-coding-change-open", "data-coding-report-open", "data-coding-round-rewind"]) assert.ok(menu!.includes(`${action}="r-1"`), action);
 });

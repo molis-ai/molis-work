@@ -23,7 +23,6 @@ tests/coding-continuation.test.ts
 tests/coding-errors.test.ts
 tests/cognia-ai.test.ts
 tests/connector-oauth-choice.test.ts
-tests/context-materialization.test.ts
 tests/desktop-shell-bootstrap.test.ts
 tests/diff-plugin.test.ts
 tests/evaluation-service.test.ts
@@ -39,7 +38,7 @@ tests/inbox-native-plugin.test.ts
 tests/issues-replication.test.ts
 tests/jelly-calendar.test.ts
 tests/lingguang-store.test.ts
-tests/local-host-checkpoint.test.ts
+tests/local-host-actions.test.ts
 tests/local-web-actions.test.ts
 tests/mainline-line-read.test.ts
 tests/mcp-protocol.test.ts
@@ -55,14 +54,13 @@ tests/plugin-dependency-resolution.test.ts
 tests/plugin-isolation-restart.test.ts
 tests/plugin-lifecycle-states.test.ts
 tests/project-approvals.test.ts
-tests/project-plugin-registry.test.ts
+tests/project-plugin-membership-revision.test.ts
 tests/projects-module.test.ts
 tests/prologue-approval-bridge.test.ts
 tests/prologue-checkpoints.test.ts
 tests/prologue-status-projection.test.ts
 tests/prompt-registration.test.ts
 tests/reply-language.test.ts
-tests/runtime-dependency-flatten.test.ts
 tests/runtime-host.test.ts
 tests/schedule.test.ts
 tests/secret-store-format.test.ts

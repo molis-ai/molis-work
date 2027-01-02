@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { providerHealth, type ModelProviderHealth, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
-import { renderModelSettingsDocument, settingsClientAsset, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
+import { renderModelSettingsDocument, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -283,27 +283,4 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   assert.match(html, /在所用服务的控制台中获取 API 密钥|data-model-connection/, "the key field says where to get a key, or offers the saved one");
   assert.equal(html.includes(good), false, "the key is nowhere in the page");
   assert.doesNotMatch(html, /模板已经填好/, "the stand-in's address is no template's, so the page does not say a template filled it");
-});
-
-// D-16 (12 assets): the primary Save saves directly (check_connection: false), an explicit Save & Check stays secondary, and removing a
-// provider is one step with Undo.
-test("D-16 model settings: direct save, explicit save and check, one-step remove with undo", () => {
-  const modelHtml = runWithLocale("zh", () => renderModelSettingsDocument({
-    providers: [{
-      provider_id: "p1", display_name: "Alpha", base_url: "https://api.example.com", api_format: "openai-chat-completions",
-      credential_ref: "cred-1", enabled: true, models: [{ model_id: "m1", enabled: true }],
-      created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z",
-    }],
-    health: [{ provider_id: "p1", status: "ready", credential_status: "present", detail: "" }],
-    templates: [],
-    selected_provider_id: "p1",
-    primitives: p,
-  }));
-  assert.doesNotMatch(modelHtml, /data-model-delete-confirm|data-model-save-only/, "no 2-step provider remove dialog or legacy save-only button");
-  assert.match(modelHtml, /data-model-save=""[^>]*>[\s\S]*?保存/);
-  assert.match(modelHtml, /data-model-save-check=""[^>]*>[\s\S]*?检查并保存/);
-  const modelScript = settingsClientAsset("/assets/molis-work-settings-models.js");
-  assert.ok(modelScript);
-  assert.match(modelScript, /data-model-save-check/);
-  assert.match(modelScript, /modelUndoRemove/);
 });

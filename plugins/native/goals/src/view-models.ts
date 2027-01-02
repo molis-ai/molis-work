@@ -158,11 +158,6 @@ export function goalWorkSatisfied(item: Pick<GoalsTreeItem, "goal" | "display_st
   );
 }
 
-/** Presentation progress follows the authoritative Goal result: a satisfied Goal has met all its criteria. */
-export function displayedPassedCriterionIds(item: GoalsTreeItem): string[] {
-  return goalWorkSatisfied(item) ? item.goal.acceptance_criteria.map((criterion) => criterion.criterion_id) : [];
-}
-
 export function isBlockedWorkStatus(status: GoalPresentationState): boolean {
   return status.endsWith("_blocked") || status === "invalidated";
 }
@@ -179,43 +174,10 @@ export function partOfChildViews<T extends GoalsTreeItem>(parentId: string, view
     .filter((item): item is T => item != null);
 }
 
-export function firstBlockedDescendant<T extends GoalsTreeItem>(
-  item: T,
-  view: GoalsTreeView<T>,
-  seen = new Set<string>(),
-): T | null {
-  if (seen.has(item.goal.goal_id)) return null;
-  seen.add(item.goal.goal_id);
-  const children = partOfChildViews(item.goal.goal_id, view);
-  const blocked = children.find((child) => isBlockedWorkStatus(child.status));
-  if (blocked) return blocked;
-  for (const child of children) {
-    const nested = firstBlockedDescendant(child, view, seen);
-    if (nested) return nested;
-  }
-  return null;
-}
-
 export function unsatisfiedOutgoingDependencies<T extends GoalsTreeItem>(item: T, view: GoalsTreeView<T>): T[] {
   return activeOutgoingDependsOn(item)
     .map((relation) => findGoalTreeItem(view, relation.to_goal_id))
     .filter((target): target is T => target != null && !goalWorkSatisfied(target));
-}
-
-const GOAL_CREATED_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-
-export function goalTreeCreatedParts(iso: string): { month: number; day: number; monthName: string } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
-  if (!match) return null;
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return { month, day, monthName: GOAL_CREATED_MONTHS[month - 1] };
-}
-
-export function goalTreeCreatedLabel(iso: string): string {
-  const parts = goalTreeCreatedParts(iso);
-  return parts ? `${parts.monthName} ${parts.day}` : "";
 }
 
 export function goalTreeCreatorInitial(actorId: string): string {
@@ -230,75 +192,6 @@ export function goalTreeCreatorHue(actorId: string): number {
   let hash = 0;
   for (const char of actorId) hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
   return hash % 360;
-}
-
-export function goalTreeReferenceLabel(goalId: string): string | null {
-  const normalized = goalId.trim();
-  const hierarchicalCode = normalized
-    .split(/[-_.:/\s]+/)
-    .find((segment) => /^g\d+[a-z]?$/i.test(segment));
-  if (hierarchicalCode) return hierarchicalCode.toUpperCase();
-  if (/^[a-z]{1,3}\d+[a-z]?$/i.test(normalized)) return normalized.toUpperCase();
-  return null;
-}
-
-const GOAL_REFERENCE_GENERIC_SUFFIXES = new Set([
-  "ai",
-  "baseline",
-  "goal",
-  "kol",
-  "list",
-  "quality",
-  "roster",
-]);
-
-function goalTreeReferenceSuffix(goalId: string, referenceLabel: string): { compact: string; full: string } {
-  const segments = goalId.trim().split(/[-_.:/\s]+/).filter(Boolean);
-  const referenceIndex = segments.findIndex((segment) => segment.toUpperCase() === referenceLabel);
-  if (referenceIndex < 0) return { compact: "", full: "" };
-  const suffix = segments.slice(referenceIndex + 1);
-  return {
-    compact: suffix.filter((segment) => !GOAL_REFERENCE_GENERIC_SUFFIXES.has(segment.toLowerCase())).join("-").toUpperCase(),
-    full: suffix.join("-").toUpperCase(),
-  };
-}
-
-export function goalTreeReferenceLabels(goalIds: readonly string[]): Map<string, string> {
-  const labels = new Map<string, string>();
-  const groups = new Map<string, string[]>();
-  for (const goalId of goalIds) {
-    const base = goalTreeReferenceLabel(goalId);
-    if (!base) continue;
-    groups.set(base, [...(groups.get(base) ?? []), goalId]);
-  }
-  for (const [base, groupedGoalIds] of groups) {
-    if (groupedGoalIds.length === 1) {
-      labels.set(groupedGoalIds[0]!, base);
-      continue;
-    }
-    const suffixes = groupedGoalIds.map((goalId) => ({ goalId, ...goalTreeReferenceSuffix(goalId, base) }));
-    const baseEntry = suffixes
-      .filter((entry) => !entry.compact)
-      .sort((left, right) => left.full.length - right.full.length || left.goalId.localeCompare(right.goalId))[0];
-    if (baseEntry) labels.set(baseEntry.goalId, base);
-    const usedDiscriminators = new Set<string>();
-    const entriesToDisambiguate = suffixes
-      .filter((entry) => entry.goalId !== baseEntry?.goalId)
-      .map((entry) => ({ ...entry, source: entry.compact || entry.full || entry.goalId.toUpperCase() }))
-      .sort((left, right) => left.source.length - right.source.length || left.source.localeCompare(right.source));
-    for (const entry of entriesToDisambiguate) {
-      let length = entry.source.length <= 3 ? entry.source.length : 1;
-      let discriminator = entry.source.slice(0, length);
-      while (usedDiscriminators.has(discriminator) && length < entry.source.length) {
-        length += 1;
-        discriminator = entry.source.slice(0, length);
-      }
-      if (usedDiscriminators.has(discriminator)) discriminator = entry.goalId.toUpperCase();
-      usedDiscriminators.add(discriminator);
-      labels.set(entry.goalId, `${base}/${discriminator}`);
-    }
-  }
-  return labels;
 }
 
 // ---- Decision view models ----
@@ -389,10 +282,6 @@ export function buildDecisionGroups<T extends GoalsDecisionItem>(view: GoalsDeci
   return [...groups.values()]
     .filter((group) => group.goalTreeProposals.length > 0)
     .sort((left, right) => right.goalTreeProposals.length - left.goalTreeProposals.length);
-}
-
-export function pendingDecisionCount<T extends GoalsDecisionItem>(view: GoalsDecisionView<T>): number {
-  return view.snapshot.goal_tree_proposals.filter((item) => goalTreeProposalNeedsDecision(item)).length;
 }
 
 export function countGoalDecisions<T extends GoalsDecisionItem>(view: GoalsDecisionView<T>, goalId: string): number {

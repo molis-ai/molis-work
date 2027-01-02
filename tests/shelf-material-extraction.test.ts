@@ -9,12 +9,12 @@ import { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createExtractablePdf, hashBytes } from "@molis-ai/molis-work-module-shelf";
-import { shelfActions as a, shelfAiPorts, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
+import { createExtractablePdf } from "@molis-ai/molis-work-module-shelf";
+import { shelfActions as a, shelfAiPorts, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
-import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
+import { hashBytes, SHELF_ACTION_PERMISSIONS, shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial, materialImageTextAvailable, materialOcrLanguages } from "@molis-ai/molis-work-service-materials";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 

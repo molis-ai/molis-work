@@ -40,7 +40,7 @@
 ```bash
 pnpm --filter @molis-ai/molis-work-module-shelf run typecheck
 pnpm --filter @molis-ai/molis-work-module-shelf run build
-pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test.ts tests/shelf-project-results-http.test.ts tests/shelf-client-boundaries.e2e.test.ts
+pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-results-http.test.ts tests/shelf-client-boundaries.e2e.test.ts
 ```
 
 ## 开发要求
@@ -67,7 +67,7 @@ pnpm test:run tests/shelf-plugin.test.ts tests/shelf-project-knowledge-http.test
   - 置物架自己的拒绝用 [`shelfErrors`](src/errors.ts) 声明，词条写在自己的词典里（`shelf.*`；写成 `workbench.*` 会在出口换成通用句子），路由由 SDK 按 `kind` 确定 HTTP 状态。任务失败时，响应体顶层的 `snapshot` 随 `error` 和 `code` 一起返回，面板据此重画失败记录。
   - 列表里的删除、隐藏、复制和粘贴失败，都用 `showHintFailure` 写进提示行：打开着材料时在工具条上，折叠时在列表上方。不打开页面，也不改正在看或正在写的内容。
   - 生成动作沿用模型服务给出的可用性、错误码、词条和参数。没有可用文字模型时，动作目录和任务执行都用 `actions.model_required`（503），由平台提供打开模型设置的入口。
-- 改动后必跑：`node scripts/run-tests.mjs tests/shelf-plugin.test.ts tests/shelf-actions.test.ts tests/shelf-owner-files.test.ts tests/shelf-project-knowledge-http.test.ts tests/shelf-project-results-http.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/plugin-host-services.test.ts tests/shelf-coding-results.test.ts tests/shelf-coding-results-platform.test.ts tests/shelf-ai-host.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/shelf-plugin.test.ts tests/shelf-actions.test.ts tests/shelf-owner-files.test.ts tests/shelf-project-results-http.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/plugin-host-services.test.ts tests/shelf-coding-results.test.ts tests/shelf-coding-results-platform.test.ts tests/shelf-ai-host.test.ts`
 - 界面改动加跑（使用隔离测试浏览器）：`node scripts/run-tests.mjs tests/shelf-client-boundaries.e2e.test.ts`
 - 相关手册：[docs/modules/shelf.md](../../docs/modules/shelf.md)、[skills/molis-plugin-dev/SKILL.md](../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 

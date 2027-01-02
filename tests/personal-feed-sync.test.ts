@@ -12,7 +12,8 @@ import {
   feedQueryActions,
   feedSourceActions,
 } from '@molis-ai/molis-work-plugin-feed';
-import { FeedModule, SourcesModule, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
+import { FeedModule, SourcesModule } from '@molis-ai/molis-work-plugin-feed/store';
+import { fromProjectConnection } from "./fixtures/feed-sql.js";
 import {
   createEvidenceContentStore,
   createLazyFileSecretStore,

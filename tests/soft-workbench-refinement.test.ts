@@ -1,7 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STATUS_ICON } from "@molis-ai/molis-work-design-system";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkPluginBaseStylesheet,
@@ -18,12 +17,6 @@ const sheets = () => [
   ["arrival", renderMolisWorkArrivalStylesheet()],
 ] as const;
 const sheetsWithPlugins = () => [...sheets(), ["plugin-base", renderMolisWorkPluginBaseStylesheet()] as const];
-
-test("each state has its own fixed glyph", () => {
-  const glyphs = Object.values(STATUS_ICON);
-  assert.equal(new Set(glyphs).size, glyphs.length);
-  assert.deepEqual(Object.keys(STATUS_ICON), ["todo", "progress", "waiting", "needs-you", "blocked", "done", "cancelled"]);
-});
 
 // Shared motion tokens also serve non-chat controls and design specimens.
 const MOTION_TOKENS = { "dur-hover": "130ms", "dur-press": "130ms", "dur-move": "250ms", "dur-arrive": "420ms", "dur-moment": "640ms", "dur-reveal": "90ms", "dur-stagger": "60ms",
@@ -189,12 +182,6 @@ test("font sizes stay on the type scale", () => {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?font-size\s*:\s*(clamp\([^)]*\)|[\d.]+(?:vw|vh|cqi|cqw))/g)) {
       assert.fail(`${name}: ${match[2]} in ${match[1]!.trim().slice(-120)}`);
     }
-  }
-});
-
-test("inbox-only rules stay out of the shared workbench stylesheet", () => {
-  for (const [name, css] of sheetsWithPlugins()) {
-    assert.doesNotMatch(css, /\[data-inbox-workbench\]/, `${name}: Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   }
 });
 

@@ -1,15 +1,14 @@
 import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomeStoreDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
 import { canonicalHomePath } from "./path-containment.js";
-import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, homeSqlitePath, idempotentSqliteSchema, onHeldHomeSqliteReleased, openHomeSqliteDatabase } from "./sqlite-baseline.js";
+import { homeSqlitePath, idempotentSqliteSchema, onHeldHomeSqliteReleased, openExistingHomeSqlite, openHomeSqliteDatabase } from "./sqlite-baseline.js";
 import { sqliteCreations, type SqliteBaselineDatabase } from "./sqlite-connection.js";
-import { statExistingSafeSqliteFile } from "./sqlite-owner-boundary.js";
 
 export type { HomeStoreDeclaration };
 
@@ -348,18 +347,7 @@ export function openHomeBlockDatabase(home: string, tables: HomeTables): Databas
 
 /** Opens an existing Home block read-only (`C-11` space checked) without creating the file; returns `undefined` if absent. */
 export function openExistingHomeBlockDatabase(home: string, tables: HomeTables, options?: { allowUnbound?: boolean }): DatabaseSync | undefined {
-  const file = homeSqlitePath(home, tables.block);
-  if (!statExistingSafeSqliteFile(home, file)) return undefined;
-  const allowUnbound = options?.allowUnbound === true;
-  assertExistingHomeSpacePreflight(file, home, allowUnbound);
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    assertExistingHomeSpace(db, file, home, allowUnbound);
-    return db;
-  } catch (error) {
-    db.close();
-    throw error;
-  }
+  return openExistingHomeSqlite(home, tables.block, options);
 }
 
 /** A registered store: the declaration and who owns it (a plugin's id, or the package directory of any other owner). */

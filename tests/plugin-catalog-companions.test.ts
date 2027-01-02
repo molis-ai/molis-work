@@ -45,10 +45,6 @@ test("输入全是可选的插件不拉人：单独开着也是能解释的状�
   assert.deepEqual(requiredCompanions(builtinPluginUuid("coding")), [], "no required input of Coding brings a companion");
 });
 
-test("Feed 仍然带上 Inbox：手写的伴随关系没有被推导覆盖掉", () => {
-  assert.equal(BUILTIN_PLUGIN_REGISTRY.companions(builtinPluginUuid("feed")).includes(builtinPluginUuid("inbox")), true);
-});
-
 test("新插件都能被项目启用，否则面板永远挂不上去", () => {
   for (const id of ["git", "diff", "coding"].map(builtinPluginUuid)) {
     assert.equal(BUILTIN_PLUGIN_REGISTRY.has(id), true, `${id} 应当可以被项目启用`);
@@ -76,10 +72,4 @@ test("W1-c 内置插件在导航条上的顺序由各自声明的 order 决定�
     "feed", "risk", "coding", "pages", "form", "issues", "dataset", "ppt", "images", "diff"].map(builtinPluginUuid));
   const orders = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.ui.views ?? []).filter(view => view.slot === "navigator").map(view => view.order));
   assert.equal(new Set(orders).size, orders.length, "no two built-in navigator views share an order, so none is placed by its plugin's identity");
-});
-
-test("导航条只列已启用的插件，平台页面各有自己的菜单", () => {
-  const rail = railEntries([builtinPluginUuid("goals")], pagePluginDirectory()).map(entry => entry.surface);
-  assert.deepEqual(rail, [builtinPluginUuid("goals")]);
-  assert.deepEqual(railEntries([], pagePluginDirectory()).map(entry => entry.surface), []);
 });

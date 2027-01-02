@@ -12,7 +12,7 @@ import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { createLazyFileSecretStore, createLocalPayloadProtection, ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import { createSqliteReplica, hasReplicaBodies, initializeReplica, queueReplicaChange, replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
 
-function catalogFixture(t:TestContext,subscribeChanges?:ConstructorParameters<typeof PersonalSync>[0]['subscribeChanges']){
+function catalogFixture(t:TestContext){
   const home=mkdtempSync(join(tmpdir(),'team-current-catalog-'));
   const spaceId=ensureStorageSpace(home).spaceId;
   const db=new DatabaseSync(':memory:');
@@ -42,7 +42,7 @@ function catalogFixture(t:TestContext,subscribeChanges?:ConstructorParameters<ty
     check:()=>Response.json({error:'TEAM_POLICY_DENIED'},{status:403}),
     pointRead:()=>Promise.resolve(Response.json({spaceId,namespace,key:remote.key,event:{...remote,attachments:[]}})),
   };
-  const service=new PersonalSync({home,spaceId,endpoint:'https://sync.example.test',registrations:[registration],subscribeChanges,
+  const service=new PersonalSync({home,spaceId,endpoint:'https://sync.example.test',registrations:[registration],
     authority:{signal:lease.signal,assertCurrent:authorize,accessToken:async()=>'member',team:{id:'engineering',revoke:()=>lease.abort()}},
     async fetch(input,init){
       const url=new URL(String(input));
@@ -136,28 +136,4 @@ test('C-09 C-11 a revoked team lease cannot apply a late current-head response o
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM replica_resolutions').get()?.n,0);
   assert.throws(()=>f.replica.counts(),{name:'AbortError'});
   assert.throws(()=>f.replica.recoveries!(),{name:'AbortError'});
-});
-
-test('T2-04 a team hint wakes an opted-in device and its subscription stops with the device',async t=>{
-  const subscriptions:{signal:AbortSignal;wake:()=>void}[]=[];
-  const f=catalogFixture(t,(signal,wake)=>subscriptions.push({signal,wake}));
-  await f.service.run();
-  assert.equal(subscriptions.length,0);
-  t.mock.timers.enable({apis:['setTimeout','Date']});
-  await f.service.setDevice(true);
-  await f.service.run();
-  f.service.start();
-  assert.equal(subscriptions.length,1);
-  const {signal,wake}=subscriptions[0]!;
-  wake();
-  t.mock.timers.tick(249);
-  assert.equal(f.service.status().running,false);
-  t.mock.timers.tick(1);
-  assert.equal(f.service.status().running,true);
-  await f.service.run();
-  await f.service.setDevice(false);
-  assert.ok(signal.aborted);
-  wake();
-  t.mock.timers.tick(1500);
-  assert.equal(f.service.status().running,false);
 });

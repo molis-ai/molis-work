@@ -1,22 +1,34 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { AssistantActionPolicies } from "../horizontal/assistant/dist/assistant-requests.js";
-import { openTestHome } from "./fixtures/test-home.js";
 
 const knowledgeListKey = JSON.stringify(["knowledge.list", "system.knowledge"]);
+
+async function isolatedKnowledgeHost(t: TestContext, displayName: string) {
+  const home = await mkdtemp(join(tmpdir(), "assistant-knowledge-switch-"));
+  const created = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog =>
+    catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }));
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  return { host, project: { ...created, reference: molisWorkHostProjectReference({ projectId: created.project_id, databasePath: created.database_path }) } };
+}
 
 // BL-396 / PMAT-23：个人助理在项目里经能力目录找到并调用 knowledge.*，不需要另外授权；用户在助理的能力开关里
 // 关掉某一项后，助理拿不到它——目录里不再出现，调用在发出前被拒（不是「调用了才发现没权限」）。
 test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directory, and switching it off takes it away", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t);
-  const project = await home.createProject("PMAT-23 项目资料");
+  const { host, project } = await isolatedKnowledgeHost(t, "PMAT-23 项目资料");
   const work = { work_id: "work-pmat-23", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
-  const policies = new AssistantActionPolicies(() => home.host.permissions!.service);
+  const policies = new AssistantActionPolicies(() => host.permissions!.service);
   t.after(() => policies.close());
-  const authority = assistantRoundActions(home.host, work);
+  const authority = assistantRoundActions(host, work);
   const actions = (await authority.actions!("prologue"))!;
   const find = async () => (await actions.discover()).find(row => row.capability_id === "knowledge.list" && row.provider.provider_id === "system.knowledge");
 
@@ -37,13 +49,12 @@ test("BL-396 PMAT-23: project knowledge is in the Assistant's capability directo
 // re-check finds it off or the input check does; at the Host's HTTP exits that is 403, with the code and message it had (it was 400).
 // The third way it is raised, the card rules' refusal (assistant-offers.ts), is asserted in tests/assistant-business-gateway.test.ts.
 test("RAC-2675 RAC-2676 an action switched off for the Assistant is refused with assistant.action_revoked of kind forbidden, at dispatch and at the input check", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t);
-  const project = await home.createProject("RAC-2675 助理关掉的能力");
+  const { host, project } = await isolatedKnowledgeHost(t, "RAC-2675 助理关掉的能力");
   const work = { work_id: "work-rac-2675", scope: { kind: "project", project_id: project.project_id }, project_ref: project.reference } as Parameters<typeof assistantRoundActions>[1];
-  const policies = new AssistantActionPolicies(() => home.host.permissions!.service);
+  const policies = new AssistantActionPolicies(() => host.permissions!.service);
   t.after(() => policies.close());
   let offAtDispatch = false;
-  const authority = assistantRoundActions(home.host, work);
+  const authority = assistantRoundActions(host, work);
   // `validate` is the first thing the dispatch-time re-check runs, after this round's grants were worked out: switching the action off
   // there is the person switching it off while the call was on its way.
   const actions = (await authority.actions!("prologue", { validate: () => { if (offAtDispatch) policies.setEnabled(knowledgeListKey, false); } }))!;

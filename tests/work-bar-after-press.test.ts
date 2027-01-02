@@ -201,11 +201,7 @@ function createWorkBarVm() {
   installRenderers({
     escapeHtml: (s: string) => s,
     icon: () => "",
-    renderAlert: () => "",
-    renderBadge: () => "",
     renderButton: () => "<button></button>",
-    renderPopover: () => "",
-    renderStatusMark: () => "",
     t: context.t,
   });
   /** Runs what is due within `ms`; everything without it. */

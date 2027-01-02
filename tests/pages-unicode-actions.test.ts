@@ -1,23 +1,68 @@
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { pageText } from "./fixtures/page-text.js";
-import { body, fixture, selection } from "./fixtures/pages-action-host.js";
+import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPagesActionHandlers, createPagesContentHandlers, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions as actions, pagesContentActions as content, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
+import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+
+const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+const selection = (over: Record<string, unknown>, request_id = "req-1") => ({ request_id, fragment: {
+  object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, granularity: "range",
+  targets: [{ kind: "text_range", role: "paragraph", text: "接口先不改，只加一层适配。" }], ...over } }) as never;
+
+const pagesText = () => pageTextForPacks("zh", chinesePagePacks("pages"));
+
+async function fixture(run: (f: { bound: ReturnType<typeof bindActionClient> }) => Promise<void>) {
+  const home = await mkdtemp(join(tmpdir(), "pages-unicode-"));
+  const store = openPagesStore(home, "a");
+  const restore = installTextForTest({ locale: "zh", packs: chinesePagePacks("pages") });
+  const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PAGES_ACTION_PERMISSIONS };
+  const stores = ownPartitionStores<typeof store>(fn => fn(store));
+  const handlers = new Map([...createPagesActionHandlers({
+    ...stores,
+    prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
+    modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }),
+  }), ...createPagesContentHandlers(stores)].map(handler => [handler.capability_id, handler]));
+  const provider = { provider_id: PAGES_PLUGIN_ID, title: pagesManifest.name, kind: "plugin" as const, plugin_id: PAGES_PLUGIN_ID, project_id: "a" };
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: PAGES_PLUGIN_ID,
+      actions: pagesManifest.actions!.map(definition => ({ ...definition, provider, availability: { available: true as const } })),
+      invoke: (ref, input, who) => {
+        const handler = handlers.get(ref.capability_id);
+        if (!handler) throw new Error(`Missing Pages handler: ${ref.capability_id}`);
+        return handler.handle({ ...who, beforeEffect: async () => { await who.validate_authority?.(ref); } }, input);
+      },
+    }],
+  });
+  try {
+    await run({ bound: harness.boundActions });
+  } finally {
+    restore();
+    store.close();
+    await rm(home, { recursive: true, force: true });
+  }
+}
 
 // What the person wrote is kept whole: titles, quotes and selections far past any old limit, emoji (two UTF-16 units each) included.
 const wide = (count: number) => "🟢".repeat(count);
 const longTitle = `题 ${wide(400)} 结尾`;
 
 test("RAC-1857: 存为文档 titles the document with the whole first line, and names its source whole", async () => {
-  await runWithLocale("zh", () => fixture(async ({ bound }) => {
+  await fixture(async ({ bound }) => {
     const offered = (await bound.invoke(actions.intakeOffers, selection({ object: { kind: "pages_document", id: "doc-1", version: 3, title: longTitle },
       targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; body: { content: Array<{ content: Array<{ text: string }> }> } };
     assert.equal(offered.title, longTitle, "the whole first line is the title");
     assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, `摘自「${longTitle}」`]);
     assert.equal((await bound.invoke(actions.create, offered as never)).document.title, longTitle, "Pages stores the title as given");
-  }));
+  });
 });
 
 test("RAC-1625: a document's title is stored as given, however long, by create and update", async () => {
@@ -101,7 +146,7 @@ test("RAC-1689: the synthesis offered for several documents hands over every doc
     const input = synthesize.input as { title: string; inputs: { body: string }[] };
     assert.deepEqual(input.inputs.map((item) => item.body), texts, "all ten documents, each whole");
     const listed = listArg(titles.slice(0, 3));
-    assert.equal(input.title, pageText("zh", "pages")("pages.offer.synthesize-title", { titles: listed }), "the title keeps each title it names whole");
+    assert.equal(input.title, pagesText()("pages.offer.synthesize-title", { titles: listed }), "the title keeps each title it names whole");
     for (const title of titles) assert.ok(synthesize.summary!.includes(`「${title}」`), "the card names every document whole");
   });
 });
@@ -118,7 +163,7 @@ test("a synthesis review lists only the actual source documents while comparison
     const synthesis = prepared.offers.find(offer => offer.offer_id === "synthesize")!;
     const sent = (synthesis.input as { inputs: { title: string }[] }).inputs.map(item => item.title);
     assert.deepEqual(sent, titles.slice(0, 20));
-    const text = pageText("zh", "pages");
+    const text = pagesText();
     const names = listArg(sent.map(title => text("pages.offer.item-name", { title })));
     assert.equal(synthesis.summary, text("pages.offer.synthesize-subset", { count: 20, total: 21, names }));
     assert.ok(prepared.offers.find(offer => offer.offer_id === "compare")!.summary!.includes("Page 21"));

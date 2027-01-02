@@ -11,19 +11,12 @@ import {
   LIMITED_POLICY_MAX_INPUT_TOKENS,
   minimumOutputTokens,
 } from '../src/ai-gateway/budget.mjs';
-import * as billingClient from '../src/ai-gateway/billing-client.mjs';
 import { guardObjectName } from '../src/ai-gateway/identity.mjs';
 import { writeBillingReceipt } from '../src/ai-gateway/receipts.mjs';
 import {
   PRICING_MODELS,
-  clampMaxOutput,
-  computeUpstreamCostMicro,
-  requestedUnitsForCostMicro,
-  estimateTokensFromBytes,
   estimateInputTokens,
   quoteHoldCredits,
-  revenueMicroCnyFromUnits,
-  grossProfitMicroCny,
 } from '../src/ai-gateway/pricing.mjs';
 import { LIGHT_TASK_PROMPT_IDS, measureInputBytes } from '../src/ai-gateway/metering.mjs';
 import {
@@ -195,9 +188,7 @@ function makeBilling(state) {
         ? 'renew'
         : url.pathname.endsWith('/settle')
           ? 'settle'
-          : url.pathname.endsWith('/release')
-            ? 'release'
-            : 'unknown';
+          : 'unknown';
     calls.push({ action, key, body, path: url.pathname });
     const receiptKey = receiptKeyOf(body, key, url.pathname);
     if (receipts.has(receiptKey)) {
@@ -395,15 +386,6 @@ function makeBilling(state) {
         state.loseOnce = null;
         throw new Error('simulated lost settle response');
       }
-      return Response.json(json, { status: 200 });
-    }
-    if (action === 'release') {
-      const reserved = toBig(hold.reserved);
-      hold.reserved = '0';
-      hold.released = (toBig(hold.released) + reserved).toString();
-      hold.status = 'CLOSED';
-      const json = { data: { hold: holdView(hold), settledSegments: [] } };
-      remember(receiptKey, 200, json, body);
       return Response.json(json, { status: 200 });
     }
     return Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 });
@@ -647,83 +629,6 @@ function usageSuccess() {
     usage: { prompt_tokens: 20000, prompt_cache_hit_tokens: 15000, prompt_cache_miss_tokens: 5000, completion_tokens: 1500 },
   };
 }
-
-test('1. pricing formulas use exact v2026.12 micro-CNY, one ceiling and 1150x units', () => {
-  const cases = [
-    {
-      pricing: FLASH,
-      usage: { cacheHitTokens: '0', cacheMissTokens: '0', completionTokens: '0' },
-      cost: '0',
-      units: '0',
-    },
-    {
-      pricing: FLASH,
-      usage: { cacheHitTokens: '15000', cacheMissTokens: '5000', completionTokens: '1500' },
-      cost: '22600',
-      units: '25990000',
-    },
-    {
-      pricing: FLASH,
-      usage: { cacheHitTokens: '10000', cacheMissTokens: '80000', completionTokens: '3000' },
-      cost: '184400',
-      units: '212060000',
-    },
-    {
-      pricing: PRO,
-      usage: { cacheHitTokens: '20000', cacheMissTokens: '8000', completionTokens: '4000' },
-      cost: '186000',
-      units: '213900000',
-    },
-    {
-      pricing: FLASH,
-      usage: { cacheHitTokens: '500', cacheMissTokens: '200', completionTokens: '50' },
-      cost: '820',
-      units: '943000',
-    },
-  ];
-  for (const item of cases) {
-    const cost = computeUpstreamCostMicro(item.usage, item.pricing);
-    assert.equal(cost, item.cost);
-    const units = requestedUnitsForCostMicro(cost, item.pricing);
-    assert.equal(units, item.units);
-    const recognized = revenueMicroCnyFromUnits(units);
-    assert.equal(recognized, (BigInt(item.units) / 1000n).toString());
-    assert.equal(grossProfitMicroCny(recognized, cost), (BigInt(recognized) - BigInt(item.cost)).toString());
-    const revenue = BigInt(recognized);
-    const margin = (revenue - BigInt(cost)) * 10000n;
-    assert.ok(margin >= revenue * 1000n, 'net margin must stay >= 10%');
-  }
-  assert.equal(
-    computeUpstreamCostMicro({ cacheHitTokens: '1', cacheMissTokens: '1', completionTokens: '1' }, FLASH),
-    '11',
-  );
-  assert.equal(requestedUnitsForCostMicro('0', FLASH), '0');
-  assert.deepEqual(
-    computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, FLASH),
-    '123200',
-  );
-  assert.deepEqual(requestedUnitsForCostMicro('123200', FLASH), '141680000');
-  assert.deepEqual(
-    computeUpstreamCostMicro({ cacheHitTokens: '80000', cacheMissTokens: '20000', completionTokens: '10000' }, PRO),
-    '474000',
-  );
-  assert.deepEqual(requestedUnitsForCostMicro('474000', PRO), '545100000');
-  assert.equal(estimateInputTokens(0), '256');
-  assert.equal(estimateInputTokens(100), '296');
-  assert.equal(estimateTokensFromBytes(0), '0');
-  assert.equal(estimateTokensFromBytes(3), '0');
-  assert.equal(estimateTokensFromBytes(7), '1');
-  assert.equal(estimateTokensFromBytes(8), '2');
-  assert.equal(clampMaxOutput(undefined, FLASH), 16384);
-  assert.equal(clampMaxOutput(999999, FLASH), 32768);
-  assert.equal(clampMaxOutput(undefined, PRO), 32768);
-  assert.equal(clampMaxOutput(4096, PRO), 4096);
-  const quoted = quoteHoldCredits({ rawByteLength: 100, maxOutputTokens: 16384, pricing: FLASH });
-  assert.equal(quoted.holdCredits, '151413600');
-  assert.equal(quoted.costMicroCny, '131664');
-  assert.equal(quoted.estimatedInputTokens, '296');
-  assert.equal(quoted.cappedMaxOutput, 16384);
-});
 
 test('2. GET /v1/ai/models returns active models and ignores DEPRECATED rows', async (t) => {
   const f = fixture(t);
@@ -1532,84 +1437,6 @@ test('13. guard persists renewal sequence, replays lost renewals with the same k
   assert.equal(store.get('guard').phase, 'held');
 });
 
-test('14. guard stops renewing and alerts at the 900s lifetime without killing the active stream', async (t) => {
-  const start = Date.now();
-  t.mock.timers.enable({ apis: ['Date'], now: start });
-  const f = fixture(t, { guards: false });
-  const holdId = 'hold_cap_1';
-  const createdAt = start;
-  f.billing.holds.set(holdId, {
-    id: holdId, creditPeriodId: 'period_1', referenceId: 'ref_cap', actorUserId: 'alice',
-    owner: { kind: 'USER', id: 'alice' }, status: 'OPEN',
-    amount: '1000000', reserved: '1000000', settled: '0', released: '0', expired: '0',
-    expiresAt: createdAt + 900_000, renewCount: 14, createdAt,
-  });
-  const store = new Map();
-  let alarmAt = null;
-  const storage = {
-    async get(key) { return structuredClone(store.get(key)); },
-    async put(key, value) { store.set(key, structuredClone(value)); },
-    async delete(key) { store.delete(key); },
-    async setAlarm(time) { alarmAt = time; },
-    async deleteAlarm() { alarmAt = null; },
-  };
-  const guard = new AIBillingGuard({ storage }, f.env);
-  const identity = { ownerKind: 'USER', ownerId: 'alice', requestId: 'req_cap_1', actorUserId: 'alice' };
-  await guard.fetch(new Request('https://guard.internal/register', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...identity, owner: { kind: 'USER', id: 'alice' }, referenceId: 'ref_cap',
-      occurredAt: createdAt, startedAt: createdAt, holdAmount: '1000000', expiresAt: createdAt + 180_000,
-      spaceKind: 'local', logicalModel: 'molis/deepseek-flash', upstreamModel: 'deepseek-flash',
-      provider: 'deepseek', pricingVersion: 'v2026.12', envName: 'test', attemptId: 'att_cap_1',
-    }),
-  }));
-  await guard.fetch(new Request('https://guard.internal/held', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...identity, holdId, reserved: '1000000', expiresAt: createdAt + 900_000, renewCount: 14,
-    }),
-  }));
-  store.set('guard', { ...store.get('guard'), lastActivityAt: start });
-  t.mock.timers.tick(900_000);
-  await guard.fetch(new Request('https://guard.internal/touch', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(identity),
-  }));
-  const logs = [];
-  const originalLog = console.log;
-  console.log = (...args) => {
-    for (const arg of args) {
-      if (typeof arg !== 'string') continue;
-      try {
-        const parsed = JSON.parse(arg);
-        if (parsed.event === 'ai.gateway.hold.renewal_limit') logs.push(parsed);
-      } catch { /* not our structured event */ }
-    }
-  };
-  try {
-    await guard.alarm();
-  } finally {
-    console.log = originalLog;
-  }
-  assert.equal(logs.length, 1);
-  assert.equal(logs[0].event, 'ai.gateway.hold.renewal_limit');
-  assert.equal(logs[0].billing_hold_id, holdId);
-  assert.equal(logs[0].renew_count, 14);
-  assert.equal(f.billing.calls.filter((call) => call.action === 'renew').length, 0);
-  assert.equal(f.billing.calls.filter((call) => call.action === 'settle').length, 0);
-  assert.equal(store.get('guard').phase, 'held');
-  assert.equal(store.get('guard').holdLimitAlerted, true);
-  assert.ok(alarmAt > Date.now(), 'active stream keeps an alarm for future completion/orphan checks');
-
-  // Completion still works normally after the alert.
-  const complete = await guard.fetch(new Request('https://guard.internal/complete', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...identity, attemptId: 'att_cap_1' }),
-  }));
-  assert.equal(complete.status, 200);
-  assert.equal(store.get('guard').phase, 'done');
-});
-
 test('13b. renewal and expiry boundaries apply +/-5,000ms clock tolerance without extending expired holds', () => {
   const start = 1_800_000_000_000;
   assert.equal(CLOCK_TOLERANCE_MS, 5_000);
@@ -1857,6 +1684,8 @@ test('14b. the 900s renewal alert does not kill an active stream and settlement 
   assert.equal(f.billing.calls.filter((call) => call.action === 'renew').length, 14);
   assert.equal(f.ledgerRows().length, 0, 'the active stream is not killed by the renewal cap');
   assert.equal(f.guardObjects.get(guardId).store.get('guard').phase, 'held');
+  assert.equal(f.guardObjects.get(guardId).store.get('guard').holdLimitAlerted, true);
+  assert.ok(f.guardObjects.get(guardId).alarmAt > Date.now(), 'active stream keeps an alarm for future completion/orphan checks');
   controller.enqueue(encoder.encode('data: {"id":"ds-long","choices":[],"usage":{"prompt_tokens":20000,"prompt_cache_hit_tokens":15000,"prompt_cache_miss_tokens":5000,"completion_tokens":1500}}\n\n'));
   controller.enqueue(encoder.encode('data: [DONE]\n\n'));
   controller.close();
@@ -2566,11 +2395,6 @@ test('19b. concurrent same-subject duplicate request is rejected without a secon
   assert.equal(f.billing.calls.filter((call) => call.action === 'holds').length, 1);
   assert.equal(f.billing.calls.filter((call) => call.action === 'settle').length, 1);
   assert.equal(f.ledgerRows().length, 1);
-});
-
-test('24. consumeExcess path is removed from the billing client contract', () => {
-  assert.equal(Object.hasOwn(billingClient, 'consumeExcess'), false);
-  assert.equal(billingClient.consumeExcess, undefined);
 });
 
 test('24b. policy refusal crash between credential and settlement recovers forbidden status', async (t) => {

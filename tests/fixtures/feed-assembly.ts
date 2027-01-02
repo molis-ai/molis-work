@@ -13,7 +13,8 @@ import {
   FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest,
   type FeedApplication, type FeedApplicationPorts, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
-import { fromProjectConnection, type FeedAttentionPort, type FeedLedgerPort } from "@molis-ai/molis-work-plugin-feed/store";
+import { type FeedAttentionPort, type FeedLedgerPort } from "@molis-ai/molis-work-plugin-feed/store";
+import { fromProjectConnection } from "./feed-sql.js";
 import { createTestSourcePull, type TestSourcePullClient } from "./source-pull.js";
 
 // Isolated Feed test assembly. Product demo initialization runs Feed’s declared Runtime action; product code never imports this fixture.

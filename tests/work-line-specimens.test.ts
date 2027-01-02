@@ -4,7 +4,7 @@ import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkLineSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { renderCardResult } from "../apps/workbench/dist/work-line-parts.js";
+import { plainLine, renderCardResult, renderLineEvent, renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
 
 // 事项线的部件在组件板上的标本：/__ui/catalog/work-line。第 32 批定样（docs/design/work-line-32，方案 E）起的头，
 // 第 36A 批按底栏第十三版（specs/screen-polish 第九节、docs/design/screen-polish/helm.html 第 34 屏）换成两栏的对话：对话栏
@@ -278,3 +278,20 @@ test("a finished event's result goes to its one other place in one press, and to
   assert.match(three, /data-event-receive-more="event"/u);
   assert.match(three, /data-event-receive-menu="event"[\s\S]*data-event-receive="cards"[\s\S]*data-event-receive="notes"/u);
 }));
+
+test("R-63 a name with underscores, stars or a leading number is not taken for Markdown", () => {
+  const owner = { name: "Assistant", glyph: "sparkle" as const };
+  for (const title of ["修一下 __init__.py 里的 __all__", "2024. 年度总结", "- 待定 - 名单", "# 频道", "给 *.ts 加检查"]) {
+    const html = renderLineEvent({ id: "1", title, kind: "", owner, state: "wait", stateLabel: "", note: "**先**看 `README`" } as never);
+    assert.ok(html.includes(`<span class="work-event-name">${title}</span>`), title);
+    assert.ok(html.includes("先看 README"));
+  }
+  const command = "rm -rf `cat **/list.txt` && ls *.ts *.js";
+  const decision = renderTaskDecision({ id: "d", task: "t", ask: command, changes: [], answers: ["approve"] } as never);
+  assert.ok(decision.includes("rm -rf `cat **/list.txt` &amp;&amp; ls *.ts *.js"), "what is approved is what will run");
+});
+
+test("R-63 one line of a model's words loses the marks and keeps every word", () => {
+  for (const [said, shown] of [["## 要点\n- 先看 **范围**\n- 再看 [说明](https://example.com/a_b)", "要点 先看 范围 再看 说明"], ["1. 甲\n2. 乙", "甲 乙"], ["2024. 总结", "2024. 总结"],
+    ["改 `__init__.py` 和 a__b__c", "改 __init__.py 和 a__b__c"], ["5 ** 2 和 ~~旧~~ 新", "5 ** 2 和 旧 新"], ["```ts\nconst a = 1;\n```", "const a = 1;"]] as const) assert.equal(plainLine(said), shown);
+});

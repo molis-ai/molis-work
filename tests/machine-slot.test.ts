@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { assignSlots, defaultSlotCapacity, LIGHT_PER_CHECKOUT, lightState, memoryUnderPressure, releaseHolder, slotCapacity, slotLimit, slotState, slotWanted } from "../scripts/machine-slot.mjs";
+import { assignSlots, defaultSlotCapacity, LIGHT_PER_CHECKOUT, lightState, memoryUnderPressure, releaseHolder, slotLimit, slotState, slotWanted } from "../scripts/machine-slot.mjs";
 
 const tool = fileURLToPath(new URL("../scripts/machine-slot.mjs", import.meta.url));
 const scratch: string[] = [];
@@ -336,7 +336,7 @@ test("machine slot rule 05: a machine set to two slots runs two checkouts at onc
   try {
     const set = spawnSync(process.execPath, [tool, "capacity", "2"], { env: environment(slots, ""), encoding: "utf8", timeout: 5000 });
     assert.equal(set.status, 0, set.stderr);
-    assert.equal(slotCapacity(slots), 2);
+    assert.equal(slotLimit(slots).capacity, 2);
     const first = hold(slots, "build", "first", directory(), ""); runs.push(first);
     await waitFor(first.started);
     const second = hold(slots, "test", "second", directory(), ""); runs.push(second);
@@ -402,10 +402,10 @@ test("slotLimit: the sized default drops to 2 under memory pressure; MOLIS_WORK_
   try {
     process.env.MOLIS_WORK_SLOT_PRESSURE = "normal";
     assert.equal(memoryUnderPressure(), false);
-    assert.equal(slotCapacity(fresh), defaultSlotCapacity());
+    assert.equal(slotLimit(fresh).capacity, defaultSlotCapacity());
     process.env.MOLIS_WORK_SLOT_PRESSURE = "high";
     assert.equal(memoryUnderPressure(), true);
-    assert.equal(slotCapacity(fresh), Math.min(2, defaultSlotCapacity()));
+    assert.equal(slotLimit(fresh).capacity, Math.min(2, defaultSlotCapacity()));
     if (defaultSlotCapacity() > 2) assert.match(slotLimit(fresh).source, /memory pressure/);
     writeFileSync(path.join(fresh, "capacity"), "5\n");
     assert.deepEqual(slotLimit(fresh), { capacity: 5, source: "capacity file" });

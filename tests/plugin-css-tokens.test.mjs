@@ -202,3 +202,40 @@ test("UXP-19 shared pages ship neither private plugin selectors nor the developm
     arrival: assets.renderMolisWorkArrivalStylesheet(), frame: assets.renderMolisWorkPluginBaseStylesheet(),
   })) assert.deepEqual(privateSelectors(css), [], name);
 });
+
+test("P2-12 standalone design-system style exports carry forced-colors Highlight focus fallbacks", async () => {
+  const { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES, MICRO_INTERACTION_STYLES, CRAFT_FINISH_STYLES } = await import("@molis-ai/molis-work-design-system");
+  const hasForcedColorsHighlight = (css, token) => {
+    let matched = false;
+    parse(css).walkRules(rule => {
+      if (matched || !rule.selector.includes(token)) return;
+      let forcedColors = false;
+      for (let current = rule.parent; current; current = current.parent) {
+        if (current.type === "atrule" && current.name.toLowerCase() === "media" && /^\(\s*forced-colors\s*:\s*active\s*\)$/i.test(current.params.replace(/\s+/g, " ").trim())) {
+          forcedColors = true;
+          break;
+        }
+      }
+      if (!forcedColors) return;
+      let outline = "";
+      let offset = "";
+      for (const child of rule.nodes ?? []) {
+        if (child.type !== "decl") continue;
+        const prop = child.prop.toLowerCase();
+        const val = child.value.replace(/\s+/g, " ").trim();
+        if (prop === "outline") outline = val;
+        if (prop === "outline-offset") offset = val;
+      }
+      if (outline === "2px solid Highlight" && offset === "1px") matched = true;
+    });
+    return matched;
+  };
+  for (const [label, css, token] of [
+    ["PRIMITIVE_PLUGIN_STYLES", PRIMITIVE_PLUGIN_STYLES, ".mw-input"],
+    ["PRIMITIVE_STYLES", PRIMITIVE_STYLES, ".mw-otp__cell"],
+    ["MICRO_INTERACTION_STYLES", MICRO_INTERACTION_STYLES, "[data-plain-field]"],
+    ["CRAFT_FINISH_STYLES", CRAFT_FINISH_STYLES, ".mw-select-picker__trigger"],
+  ]) {
+    assert.ok(hasForcedColorsHighlight(css, token), `${label}: expected @media (forced-colors: active) Highlight focus rule containing ${token}`);
+  }
+});

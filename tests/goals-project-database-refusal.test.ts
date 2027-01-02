@@ -11,7 +11,7 @@ import { MolisWorkLocalHost, runLocalPluginDevelopment } from "@molis-ai/molis-w
 import { LocalProjectDatabase, molisWorkHostProjectReference, partitionPluginScope, pluginSyncDatabaseDeclaration, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_ACTIONS, CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { FEED_ITEM_ACTIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_PLUGIN_ID, feedItemActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { SCHEDULE_ACTIONS, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
@@ -27,7 +27,7 @@ import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding
  */
 const OTHERS = [CODING_PLUGIN_ID, FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
 /** The directory lists only what the caller may call, so the person asking holds what these plugins' actions need. */
-const PERMISSIONS = [...new Set([...CODING_ACTIONS, ...FEED_ITEM_ACTIONS, ...FEED_SOURCE_ACTIONS, ...SCHEDULE_ACTIONS].flatMap(definition => definition.action.permissions)), "goals:read", "goals:write"];
+const PERMISSIONS = [...new Set([...CODING_ACTIONS, ...Object.values(feedItemActions), ...Object.values(feedSourceActions), ...SCHEDULE_ACTIONS].flatMap(definition => definition.action.permissions)), "goals:read", "goals:write"];
 
 async function scratch(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "molis-goals-database-refusal-"));

@@ -6,10 +6,35 @@ import test from "node:test";
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { createFeedSourceHandlers, feedSourceActions, feedManifest, type JudgmentAsked } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedSourceHandlers, createFeedSourceSyncLease, feedSourceActions, feedManifest, type JudgmentAsked } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync } from "./fixtures/feed-library.js";
+
+// FI-6: the claim on a source is Feed's own, kept in the instance.
+test("RAC-512: the same source id in another project is another claim, and so is another source of the same project", () => {
+  const lease = createFeedSourceSyncLease();
+  const releases = [lease("project-a", "source-1"), lease("project-b", "source-1"), lease("project-a", "source-2")];
+  for (const release of releases) release();
+});
+
+test("RAC-512: a pull holds its source until release and a second release cannot free the next pull", () => {
+  const lease = createFeedSourceSyncLease();
+  const first = lease("project-a", "source-1");
+  assert.throws(() => lease("project-a", "source-1"), { code: "feed.source_sync_interrupted" });
+  first();
+  const second = lease("project-a", "source-1");
+  first();
+  assert.throws(() => lease("project-a", "source-1"), { code: "feed.source_sync_interrupted" });
+  second();
+  lease("project-a", "source-1")();
+});
+
+test("RAC-512: an instance's claims are its own: a replaced instance starts with none", () => {
+  const old = createFeedSourceSyncLease();
+  old("project-a", "source-1");
+  createFeedSourceSyncLease()("project-a", "source-1")();
+});
 
 // RAC-1212 BL-801: the paths that fail before the pull commits keep their old behaviour; these cases pin it.
 for (const change of ["paused", "edited", "revoked", "cancelled"] as const) test(`Feed sync ignores the stale result after ${change} and releases its source lease`, { timeout: 15_000 }, async () => {

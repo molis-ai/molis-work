@@ -41,7 +41,8 @@ import {
   type MwButtonVariant,
   type MwTone,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { listedIconNames, registeredIconNames, renderComposerAddMenu, renderComposerDeliveryMenu, renderCollapsible as designCollapsible, renderComposerPick, renderComposerRestore, renderComposerStrip } from "@molis-ai/molis-work-design-system";
+import { ICON_LIBRARY, registeredIconNames, renderComposerAddMenu, renderComposerDeliveryMenu, renderCollapsible as designCollapsible, renderComposerPick, renderComposerRestore, renderComposerStrip } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
 
@@ -214,7 +215,7 @@ test("icon() writes a reference into the page sprite, and the design system draw
   const listed = [...new Set([...iconDecl.matchAll(/"([a-z0-9-]+)"/gu)].map((match) => match[1]!))].sort();
   assert.ok(listed.length > 100, `read ${listed.length} names from the declaration`);
   assert.deepEqual([...registeredIconNames()].sort(), listed);
-  assert.ok(listedIconNames().every((name) => listed.includes(name)));
+  assert.ok(ICON_LIBRARY.flatMap((group) => group.icons).every((name) => listed.includes(name)));
 });
 
 const ROOT = new URL("../", import.meta.url).pathname;
@@ -450,4 +451,73 @@ test("F-cf2-09 codeLanguage and codeTokens ignore Object.prototype keys without 
     const tokens = codeTokens("const x = 1;", lang);
     assert.equal(tokens.map(([, value]) => value).join(""), "const x = 1;", lang);
   }
+});
+
+test("renderAlert, renderKept and renderStepDot preserve markup contracts, escaping, roles, variants and board styling", () => {
+  // Default alert without actions stays identical; empty actions list adds no row.
+  assert.equal(renderAlert({ title: "保存失败", body: "草稿仍在。", tone: "danger", className: "extra" }),
+    '<div class="mw-alert mw-alert--danger extra" data-slot="alert" role="status"><strong>保存失败</strong><p>草稿仍在。</p></div>');
+  assert.equal(renderAlert({ title: "提示" }), '<div class="mw-alert mw-alert--info" data-slot="alert" role="status"><strong>提示</strong></div>');
+  assert.equal(renderAlert({ title: "提示", actions: [] }), renderAlert({ title: "提示" }), "an empty list draws no row");
+
+  // Actions default to ghost+sm; explicit primary stays primary; undefined variant never yields primary.
+  const actionAlert = renderAlert({ title: "在别处改过", body: "还没存。", tone: "warning", actions: [{ label: "存成新规则" }, { label: "载入最新版", variant: "primary", attrs: { "data-act": "reload" } }] });
+  assert.match(actionAlert, /<p>还没存。<\/p><div class="mw-alert__actions"><button [^>]*class="mw-btn mw-btn--ghost mw-btn--sm"[^>]*>.*存成新规则.*<\/button><button [^>]*class="mw-btn mw-btn--primary mw-btn--sm"[^>]*data-act="reload"[^>]*>.*载入最新版.*<\/button><\/div><\/div>$/s);
+  const keptWithVariant = (variant?: "primary") => renderKept({ who: "你写的", text: "x", action: { label: "放回", variant } });
+  const alertWithVariant = (variant?: "primary") => renderAlert({ title: "t", actions: [{ label: "存成新规则", variant }] });
+  for (const html of [alertWithVariant(undefined), keptWithVariant(undefined)]) {
+    assert.match(html, /mw-btn--ghost/);
+    assert.doesNotMatch(html, /mw-btn--primary/);
+  }
+  assert.match(alertWithVariant("primary"), /mw-btn--primary/, "a named variant stays");
+  assert.match(keptWithVariant("primary"), /mw-btn--primary/, "a named variant stays");
+
+  // XSS escaping for title, body, action label and action attributes.
+  const escapedAlert = renderAlert({ title: "<b>题</b>", body: "<i>文</i>", actions: [{ label: '<img src=x onerror="a()">', attrs: { "data-arg": '"><script>x()</script>' } }] });
+  assert.doesNotMatch(escapedAlert, /<img|<script|<b>|<i>/);
+  assert.match(escapedAlert, /&lt;img src=x onerror=&quot;a\(\)&quot;&gt;/);
+  assert.match(escapedAlert, /data-arg="&quot;&gt;&lt;script&gt;x\(\)&lt;\/script&gt;"/);
+
+  // Role tri-state and optional mark/rise/attrs.
+  const plain = '<div class="mw-alert mw-alert--info" data-slot="alert" role="status"><strong>t</strong></div>';
+  assert.equal(renderAlert({ title: "t" }), plain);
+  assert.equal(renderAlert({ title: "t", role: undefined }), plain);
+  assert.equal(renderAlert({ title: "t", role: "status" }), plain);
+  assert.equal(renderAlert({ title: "t", role: "alert" }), plain.replace('role="status"', 'role="alert"'));
+  assert.equal(renderAlert({ title: "t", role: null }), plain.replace(' role="status"', ""));
+  const done = renderAlert({ title: "已载入", tone: "success", state: "done", rise: true, attrs: { tabindex: "-1" } });
+  assert.match(done, /^<div class="mw-alert mw-alert--success mw-alert--rise" data-slot="alert" role="status" tabindex="-1"><strong class="mw-alert__title"><span class="mw-alert__mark" aria-hidden="true">/);
+  assert.match(done, /<span>已载入<\/span><\/strong><\/div>$/, "the title's words stay outside the hidden mark");
+
+  // renderKept escaping, states, stagger, expand and blankText.
+  const kept = renderKept({ who: "你写的", text: "<b>只看直发</b>\n第二行", action: { label: "放回", attrs: { "aria-label": "放回你写的：判断说明" } } });
+  assert.match(kept, /^<div class="mw-kept" data-slot="kept"><div class="mw-kept__head"><span class="mw-kept__who">你写的<\/span><button [^>]*mw-btn--ghost[^>]*aria-label="放回你写的：判断说明"/);
+  assert.match(kept, /<p class="mw-kept__text">&lt;b&gt;只看直发&lt;\/b&gt;\n第二行<\/p><\/div>$/);
+  assert.doesNotMatch(kept, /mw-kept__more|style=/, "no fold and no stagger unless asked");
+  const swapped = renderKept({ who: "最新版", text: "x", swapped: true, rise: true, index: 2, action: { label: "换回" }, more: { label: "收起", open: true } });
+  assert.match(swapped, /^<div class="mw-kept is-swapped mw-kept--rise" data-slot="kept" style="--i:2">/);
+  assert.match(swapped, /<p class="mw-kept__text is-open">x<\/p><button [^>]*mw-kept__more[^>]*aria-expanded="true"/);
+  assert.match(renderKept({ who: "你写的", text: "", blankText: "你清空了这一栏", action: { label: "放回" } }), /<p class="mw-kept__text is-blank">你清空了这一栏<\/p>/);
+
+  // renderStepDot role & escaping.
+  assert.equal(renderStepDot({ label: 'a"b' }), '<i class="mw-step-dot" data-slot="step-dot" role="img" aria-label="a&quot;b" title="a&quot;b"></i>');
+
+  // Settings stylesheet covers all classes written by these parts; board inline style does not duplicate them; English board sections carry no Chinese.
+  const settingsSheet = renderMolisWorkSettingsStylesheet();
+  const sampleHtml = [
+    renderAlert({ title: "t", body: "b", tone: "success", state: "done", rise: true, actions: [{ label: "x" }] }),
+    renderKept({ who: "w", text: "", blankText: "b", swapped: true, rise: true, index: 1, action: { label: "x" }, more: { label: "m", open: true } }),
+    renderStepDot({ label: "l" }),
+  ].join("");
+  for (const token of classesOf(sampleHtml)) {
+    if (!token.startsWith("is-")) {
+      assert.ok(new RegExp(`\\.${token}(?![\\w-])`, "u").test(settingsSheet), `the settings sheet defines .${token}`);
+    }
+  }
+  const board = runWithLocale("zh", renderPrimitiveCatalog);
+  assert.doesNotMatch(board.slice(board.indexOf("<style>"), board.indexOf("</style>")), /\.mw-kept \{|\.mw-alert__actions \{/u, "the board no longer keeps a copy of the parts' rules");
+  const english = runWithLocale("en", renderPrimitiveCatalog);
+  const start = english.indexOf('id="alert-actions"');
+  const sections = english.slice(start, english.indexOf("</section>", english.indexOf('id="field-wash"')));
+  assert.deepEqual(sections.match(/[㐀-鿿]+/gu) ?? [], [], "no Chinese is left in English");
 });

@@ -9,7 +9,8 @@ import { attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plu
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { datasetContentActions } from "@molis-ai/molis-work-plugin-dataset";
-import { FEED_ACTION_PERMISSIONS, feedContentActions } from "@molis-ai/molis-work-plugin-feed";
+import { feedContentActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS } from "./fixtures/feed-permissions.js";
 import { formContentActions } from "@molis-ai/molis-work-plugin-form";
 import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangContentActions } from "@molis-ai/molis-work-plugin-lingguang";

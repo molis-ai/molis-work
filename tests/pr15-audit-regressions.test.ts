@@ -10,7 +10,7 @@ import { bindPluginRecovery } from "../horizontal/agent-host/dist/adapters/prolo
 import { restorePrologueRun } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
 import { modelReceipts } from "../horizontal/agent-host/dist/adapters/prologue-round-setup.js";
 import { conversationPort } from "../horizontal/agent-host/dist/adapters/prologue-recovery.js";
-import { originalRunEvents } from "../horizontal/agent-host/dist/adapters/prologue-model-switch.js";
+import { readSdkRunEvents } from "../horizontal/agent-host/dist/adapters/prologue-refusals.js";
 import { guardConnectorMcpFetch, trackMcpDispatch } from "@molis-ai/molis-work-service-connectors/testing";
 
 test("a round holds the folder it works in unless it only waits for the person's answer: a change asked for, approved or being written, or a command in the background, still does, and a worktree of its own is held until it is over", async () => {
@@ -287,14 +287,14 @@ test("P2-10 & G-06: conversation continue forwards acknowledgeUnknown, modelRece
   cleanup.abort();
   assert.equal(modelRequests.size, 0);
 
-  // 3. G-06 originalRunEvents delegates to readSdkRunEvents (terminal replay + non-terminal progress fallback)
+  // 3. G-06 readSdkRunEvents handles terminal replay + non-terminal progress fallback
   const calls: string[] = [];
   const fakeSession = {
     terminalRuns: async () => [{ kind: "run", id: "r-done", revision: 2 }],
     replay: async (ref: { id: string; revision: number }) => { calls.push(`replay:${ref.id}:${ref.revision}`); return [{ type: "completed" }]; },
     readRunProgress: async (ref: { id: string; revision: number }) => { calls.push(`progress:${ref.id}:${ref.revision}`); throw Object.assign(new Error("sealed"), { code: "RUN_NOT_REPLAYABLE" }); },
   };
-  await originalRunEvents(fakeSession as never, { kind: "run", id: "r-done", revision: 1 });
-  await originalRunEvents(fakeSession as never, { kind: "run", id: "r-live", revision: 3 });
+  await readSdkRunEvents(fakeSession as never, { kind: "run", id: "r-done", revision: 1 });
+  await readSdkRunEvents(fakeSession as never, { kind: "run", id: "r-live", revision: 3 });
   assert.deepEqual(calls, ["replay:r-done:2", "progress:r-live:3", "replay:r-live:3"]);
 });

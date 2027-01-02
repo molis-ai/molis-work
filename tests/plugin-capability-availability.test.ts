@@ -211,6 +211,7 @@ test("W3-07-6-02: a removed developer protocol cannot be granted by a manifest o
     assert.equal(available.available, false); assert.equal(!available.available && available.code, "actions.dependency_missing");
     const forged = { ...protectedEntry, host_only: false };
     await assert.rejects(plugin.actions.invoke(forged, {}), { code: "actions.dependency_missing" });
+    await assert.rejects(plugin.actions.invoke(forged, { authority: { actor_kind: "user" } } as never), { code: "actions.dependency_missing" });
   } finally { await plugin.close(); await host.close(); permits.close(); }
 });
 

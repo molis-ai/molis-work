@@ -14,7 +14,7 @@ export function isValidGatewayId(value) {
   return typeof value === 'string' && ID_RE.test(value);
 }
 
-export function fourTupleOf({ ownerKind, ownerId, actorUserId, requestId }) {
+function fourTupleOf({ ownerKind, ownerId, actorUserId, requestId }) {
   return { ownerKind, ownerId, actorUserId, requestId };
 }
 

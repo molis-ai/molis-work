@@ -7,7 +7,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, fixedUiText, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTabTitles, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import { createWorkbenchSettingsNavigation } from "@molis-ai/molis-work-app-workbench/board-parts";
-import { islandEntries, pluginDirectoryFor, pluginMarketCards, railEntries, renderPickerExtend, renderPluginDirectoryData, renderPluginMarket } from "@molis-ai/molis-work-app-workbench/testing";
+import { islandEntries, pluginDirectoryFor, pluginMarketCards, railEntries, renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginTabTitlesData } from "@molis-ai/molis-work-app-workbench/testing";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -158,3 +158,25 @@ test("RAC-1727 RAC-2732-2 publisher names are escaped in the rail and absent fro
   assert.ok(data.includes(`"id":"${LEDGER}"`));
   assert.doesNotMatch(data, /原名|img src|onerror/u);
 }));
+
+test("RAC-1727 RAC-2732-1 RAC-2732-3 hostile publisher titles stay escaped in inert JSON title data and market headings", () => {
+  const hostile = '</script><img src=x onerror="alert(1)">';
+  const directory = runWithLocale("en", () => pagePluginDirectory());
+  const todo = directory.find(entry => entry.plugin_id === builtinPluginUuid("todo"));
+  assert.ok(todo?.ui.views.some(v => v.slot === "navigator"));
+  const poisoned = directory.map(entry => entry === todo
+    ? { ...entry, name: hostile, ui: { ...entry.ui, views: entry.ui.views.map(v => v.slot === "navigator" ? { ...v, title: hostile } : v) } }
+    : entry);
+
+  const titles = renderPluginTabTitlesData(pluginTabTitles(poisoned));
+  assert.match(titles, /^<script type="application\/json" id="workbench-plugin-titles" data-ui-language-model>/u);
+  assert.match(titles, new RegExp(String.raw`"${builtinPluginUuid("todo")}":"\\u003c/script\\u003e\\u003cimg`, "u"));
+  assert.doesNotMatch(titles, /<img/u);
+  assert.equal(titles.match(/<\/script>/gu)?.length, 1);
+  const json = titles.slice(titles.indexOf(">") + 1, titles.lastIndexOf("</script>"));
+  assert.equal(JSON.parse(json)[builtinPluginUuid("todo")], hostile);
+
+  const market = renderPluginMarket(primitives, poisoned);
+  assert.match(market, /<h3>&lt;\/script&gt;&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;<\/h3>/u);
+  assert.doesNotMatch(market, /<img src=x/u);
+});

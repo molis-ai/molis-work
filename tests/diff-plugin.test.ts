@@ -15,7 +15,6 @@ import {
   DIFF_PLUGIN_ID,
   diffManifest,
   emptyDiff,
-  recoveryMessage,
   type DiffSource,
   type DiffView,
 } from "@molis-ai/molis-work-plugin-diff";
@@ -290,12 +289,6 @@ test("diff 头之前的文件名行被忽略：路径只认变更集声明的那
   assert.equal(hunks[0]?.rows.length, 2);
 });
 
-test("每个输入端口都是可选的：没连上也能起来", () => {
-  assert.equal((diffManifest.ports?.inputs ?? []).every((port) => port.optional === true), true);
-  assert.equal(diffManifest.ports?.input_groups?.length, 3);
-  assert.deepEqual(diffManifest.ports?.outputs, []);
-});
-
 test("折叠只收起远离改动的未改变行，行号按钮仍在原处可评论", () => {
   const lines = Array.from({ length: 20 }, (_, n) => `line ${n + 1}`);
   const after = lines.map((line, n) => n === 9 ? "changed" : line);
@@ -355,7 +348,7 @@ test("没有可比的内容时是共用的空态块：标记、说了什么、�
   const primitives = { escape: (value: unknown) => String(value), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const waiting = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots"), primitives });
   assert.equal(waiting, `<div class="mw-empty" data-phase="waiting" data-group="snapshots"><span class="mw-empty__mark"><svg data-icon="git-compare"></svg></span><strong>${primitives.text("diff.waiting.snapshots")}</strong></div>`);
-  const gone = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots", "读不了这两份快照", "unavailable", recoveryMessage("snapshots")), primitives });
+  const gone = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots", "读不了这两份快照", "unavailable", primitives.text("diff.recovery.snapshots")), primitives });
   assert.match(gone, /<strong>读不了这两份快照<\/strong><p>返回「项目资料」重新指定对比前后的两个文件版本。<\/p>/);
   assert.match(gone, /data-phase="unavailable"/);
   // With context before it (here, two sides from different workspaces) the block stays under that context.

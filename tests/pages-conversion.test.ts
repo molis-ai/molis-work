@@ -4,10 +4,10 @@ import test from "node:test";
 import { Mark, Node } from "prosemirror-model";
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
-import { convertedBlocks, convertedNodes } from "@molis-ai/molis-work-plugin-pages";
+import { convertedNodes, dragRows } from "@molis-ai/molis-work-plugin-pages";
 import {
   applyHeading, applyListSelection, deleteRow, deleteSpan, duplicateRow, duplicateSpan, linkAt, outdentListItem,
-  setLink, turnBlockInto, turnRowInto, turnSpanInto,
+  setLink, turnRowInto, turnSpanInto,
 } from "@molis-ai/molis-work-plugin-pages";
 
 const localRequire = createRequire(new URL("../plugins/native/pages/package.json", import.meta.url));
@@ -70,7 +70,7 @@ test("conversion carries nested callouts and pictures through text, list and wra
   const outer = s.node("toggle", { open: false, note: "外层备注" }, [p("摘要", [s.mark("em")]), inner, p("末段")]);
   for (const target of ["heading1", "paragraph", "bullet_list", "task_list", "callout", "blockquote"]) {
     const before = EditorState.create({ doc: docOf(outer, p("外部")), selection: NodeSelection.create(docOf(outer, p("外部")), 0), plugins: [history()] });
-    const after = run(before, turnBlockInto(0, target));
+    const after = changed(before, turnSpanInto(before, 0, 0, target));
     let actualInner: Node | null = null;
     after.doc.descendants((node) => { if (node.type.name === "callout" && node.attrs.note === "内层备注") actualInner = node; });
     assert.ok(actualInner && (actualInner as Node).eq(inner), target);
@@ -90,11 +90,12 @@ test("same-type conversion preserves checked state, numbering, language and cont
     ["heading2", s.node("heading", { level: 2, note: "标题备注" }, s.text("标题"))],
   ];
   for (const [id, node] of examples) {
-    assert.equal(convertedBlocks(id, node)?.[0], node, id);
+    assert.equal(convertedNodes(id, [node])?.[0], node, id);
     const state = EditorState.create({ doc: docOf(node) });
-    let dispatched = false;
-    assert.equal(turnBlockInto(0, id)(state, () => { dispatched = true; }), true);
-    assert.equal(dispatched, false, "a no-op should not add undo history");
+    const rowPos = dragRows(state.doc)[0]!.pos;
+    const tr = turnSpanInto(state, rowPos, rowPos, id);
+    assert.ok(tr, id);
+    assert.equal(tr.docChanged, false, "a no-op should not add undo history");
   }
   const task = examples[0][1];
   const state = stateAt(docOf(task), "已完成");
@@ -132,25 +133,25 @@ test("unsupported conversions reject atom content and code never discards an inl
   const image = s.node("image", { src: "https://example.com/a.png", caption: "证据" });
   const table = s.node("table", null, [s.node("table_row", null, [s.node("table_cell", null, [p("格子")])])]);
   for (const source of [image, table, s.node("column_list", null, [s.node("column", null, [p("甲")]), s.node("column", null, [p("乙")])])]) {
-    assert.equal(convertedBlocks("heading1", source), null);
+    assert.equal(convertedNodes("heading1", [source]), null);
     assert.equal(convertedNodes("paragraph", [p("旁边"), source]), null);
     const state = EditorState.create({ doc: docOf(source) });
-    assert.equal(turnBlockInto(0, "paragraph")(state), false);
+    assert.equal(turnSpanInto(state, 0, 0, "paragraph"), null);
   }
   const mention = s.node("paragraph", null, [s.text("看这里"), s.node("page_mention", { page_id: "p1", title: "方案" })]);
   const state = stateAt(docOf(mention), "看这里");
   assert.equal(turnRowInto(state, "code_block"), null);
-  assert.equal(convertedBlocks("code_block", s.node("callout", null, [p("说明"), image])), null);
+  assert.equal(convertedNodes("code_block", [s.node("callout", null, [p("说明"), image])]), null);
   const moved = changed(state, turnRowInto(state, "heading1"));
   assert.equal(moved.doc.child(0).lastChild?.type.name, "page_mention");
   assert.equal(moved.doc.child(0).lastChild?.attrs.page_id, "p1");
   const withBreak = s.node("paragraph", null, [s.text("甲", [s.mark("strong")]), s.node("hard_break"), s.text("乙")]);
-  assert.equal(convertedBlocks("code_block", withBreak)?.[0].textContent, "甲\n乙");
-  assert.deepEqual(convertedBlocks("code_block", withBreak)?.[0].firstChild?.marks, []);
-  assert.equal(convertedBlocks("code_block", list([item("甲", [list([item("子")])]), item("乙")]))?.[0].textContent, "甲\n子\n乙");
+  assert.equal(convertedNodes("code_block", [withBreak])?.[0].textContent, "甲\n乙");
+  assert.deepEqual(convertedNodes("code_block", [withBreak])?.[0].firstChild?.marks, []);
+  assert.equal(convertedNodes("code_block", [list([item("甲", [list([item("子")])]), item("乙")])])?.[0].textContent, "甲\n子\n乙");
   const noted = s.node("callout", { note: "容器备注" }, [p("甲", [], "段落备注"), p("乙")]);
-  assert.equal(convertedBlocks("code_block", noted)?.[0].attrs.note, "容器备注\n段落备注");
-  const notedList = convertedBlocks("bullet_list", p("甲", [], "段落备注"))![0];
+  assert.equal(convertedNodes("code_block", [noted])?.[0].attrs.note, "容器备注\n段落备注");
+  const notedList = convertedNodes("bullet_list", [p("甲", [], "段落备注")])![0];
   assert.equal(notedList.attrs.note, "");
   assert.equal(notedList.child(0).firstChild?.attrs.note, "段落备注");
 });

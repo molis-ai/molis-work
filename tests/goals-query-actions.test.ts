@@ -1,4 +1,4 @@
-import { renderGoalHistory } from "@molis-ai/molis-work-plugin-goals/page";
+import { goalMomentumInput, renderGoalHistory } from "@molis-ai/molis-work-plugin-goals/page";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, cachedMolisWorkWebView, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { buildGoalMomentumGraph, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { goalDecisionMethods, goalDecompositionReviewStatuses, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishPage, pageByKey, pageSize } from "../plugins/native/goals/dist/pagination.js";
@@ -122,6 +122,27 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other" });
     await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }), { code: "goals.event.not_found" });
     await assert.rejects(actions.invoke(goalsActions.events, { goal_id, limit: 101 }), { code: "actions.input_invalid" });
+    // Reported work events stay isolated per Goal in goals.collection, and applied closures propagate completed into buildGoalMomentumGraph.
+    await actions.invoke(goalsActions.configure, { goal_id, idempotency_key: "query:configure",
+      types: [{ type_id: "work", version: 1, name: "交付", purpose: "保留工作事实",
+        fields: [{ field_id: "body", name: "正文", purpose: "原文", format: "longtext" as const, required: true }] }],
+      requirement_bindings: [] });
+    const reportedWorkId = (await actions.invoke(goalsActions.report, { goal_id, idempotency_key: "query:report",
+      events: [{ type_id: "work", type_version: 1, title: "交付正文", fields: { body: "隔离工作正文" } }] })).events[0]!.event_id;
+    const otherState = await actions.invoke(goalsActions.state, { goal_id: "OTHER-GOAL" });
+    const otherClosed = await actions.invoke(goalsActions.close, { goal_id: "OTHER-GOAL", kind: "complete", result: "已完成",
+      reason: "无未满足要求", idempotency_key: "other:close",
+      expected_config_version: otherState.config.version, expected_agreement_version: otherState.agreement.version });
+    assert.equal(otherClosed.completion_applied, true);
+    const isolatedCollection = await actions.invoke(goalsActions.collection, {});
+    const collectedGoal = (id: string) => isolatedCollection.goals.find(candidate => candidate.goal.goal_id === id)!;
+    assert.ok(collectedGoal(goal_id).events.some(event => event.event_id === reportedWorkId), "a work event belongs to the Goal it was reported on");
+    assert.ok(!collectedGoal("OTHER-GOAL").events.some(event => event.event_id === reportedWorkId), "a work event is not attached to another Goal");
+    assert.ok(collectedGoal("OTHER-GOAL").events.some(event => event.event_id === otherClosed.event_id));
+    const momentum = buildGoalMomentumGraph(isolatedCollection.goals.map(goalMomentumInput), isolatedCollection.snapshot.relations);
+    const momentumNode = (id: string) => momentum.nodes.find(candidate => candidate.goal_id === id)!;
+    assert.equal(momentumNode(goal_id).completed, false);
+    assert.equal(momentumNode("OTHER-GOAL").completed, true);
     // A project named in the input is dropped before the read: the state is the one of the caller's own project.
     assert.deepEqual(await actions.invoke(goalsActions.state, { goal_id, project_id: "foreign" } as never), await actions.invoke(goalsActions.state, { goal_id }));
     await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "foreign", permissions: ["goals:read"] }, goalsActions.state, { goal_id }), { code: "actions.scope_mismatch" });

@@ -52,9 +52,7 @@ export {
   personalStorageSpace,
   readDatabaseSpace,
   readStorageSpace,
-  spaceAssetRef,
   teamStorageSpace,
-  type SpaceAssetRef,
   type StorageSpace,
 } from "./space.js";
 export {
@@ -131,7 +129,6 @@ export {
   fixedVersionOf,
   fixedVersionRows,
   hasFixedVersionsTable,
-  openLibraryFile,
   openPartitionLibrary,
   pluginLibraryFile,
   runLibraryTransaction,
@@ -149,7 +146,6 @@ export {
 } from "./partition-library.js";
 export {
   applySqliteBaseline,
-  assertExistingHomeSpace,
   assertSqliteBaselineTriggers,
   declaredSqliteObjects,
   describeSqliteBaseline,
@@ -240,14 +236,12 @@ export {
 export {
   TEXT_SEARCH_STORE,
   foldSearchText,
-  isRebuildableSearchDbError,
   normalizeSearchText,
   openSearchStoreDatabase,
   prepareFtsStatement,
   rankTextCandidates,
   relatedQueryPlan,
   relatedTerms,
-  searchIndexIntegrityError,
   searchQueryPlan,
   searchTokens,
   type Normalized,

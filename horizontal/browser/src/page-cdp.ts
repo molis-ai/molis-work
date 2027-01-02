@@ -97,7 +97,7 @@ export const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr
 export const OUTSIDE: Point = { x: -1, y: -1 };
 export const topLayer = (page: PageState): Layer | undefined => page.stack.at(-1);
 
-export function inputFailure(error: unknown, method: string): never {
+function inputFailure(error: unknown, method: string): never {
   hostLog.warn("browser", "input_dispatch_failed", error, { method });
   throw browserErrors.load_failed("Browser input dispatch unconfirmed", { key: "workbench.browser.error.check-result" });
 }
@@ -225,9 +225,9 @@ async function syncScreencast(page: PageState): Promise<void> {
  * then, and the panel would keep the last picture of the page before under the new address: it is asked again once the page is there.
  */
 export const refreshScreencast = (page: PageState) => screencastStep(page, () => syncScreencast(page));
-export const stopScreencast = (page: PageState) => screencastStep(page, () => endScreencast(page));
+const stopScreencast = (page: PageState) => screencastStep(page, () => endScreencast(page));
 
-export async function readHistory(page: PageState): Promise<void> {
+async function readHistory(page: PageState): Promise<void> {
   const top = topLayer(page), connection = page.connection, generation = page.navigation;
   if (top && connection) {
     const history = await connection.send("Page.getNavigationHistory", {}, top.sessionId).catch(() => null) as { currentIndex: number; entries: Array<{ url: string; title: string }> } | null;
@@ -243,7 +243,7 @@ export async function readHistory(page: PageState): Promise<void> {
   emitPageState(page);
 }
 
-export async function refreshTop(page: PageState): Promise<void> {
+async function refreshTop(page: PageState): Promise<void> {
   const top = topLayer(page), connection = page.connection, generation = page.navigation;
   if (!top || !connection) return;
   const current = () => page.connection === connection && topLayer(page) === top && page.navigation === generation;

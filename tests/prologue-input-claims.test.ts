@@ -1,6 +1,7 @@
 // Stage 3a of specs/ai-input-receipts (§3.4, §11): what the runtime's ledger says about each supplement beyond its state —
 // the questions asked about it — reaches the run view through the runtime's own projection (`projectInputReceipts`), never a
 // second one.
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -125,4 +126,56 @@ test("RCPT-304 a round the Host closed on a record that stopped short: what was 
   applyRunEvent(state, { type: "run-recovered", atMs: 2, transcript: "durable-prefix", operations: [] }, null);
   assert.deepEqual(state.turns.flatMap(turn => turn.steer ? [[turn.steer.id, turn.steer.state, turn.steer.questions]] : []),
     [["s-1", "unread", undefined], ["s-2", "unread", [{ pending_id: "p-1", state: "unresolved" }]]]);
+});
+
+test("AC-R1 / AC-R2 / AC-R3: receipt state is monotonic, all terminal events mark unapplied supplements unread, speaker & acceptance survive projection, and queuedAnswerFor matches unique pending receipt", () => {
+  const steer = (id: string, text: string): PrologueEvent => ({ type: "prompt", role: "user", text, steerId: id });
+  const states = (state: ReturnType<typeof emptyPrologueStreamState>) =>
+    Object.fromEntries(state.turns.filter(turn => turn.steer).map(turn => [turn.steer!.id, turn.steer!.state]));
+
+  // Monotonic progression: late steer-applied after steer-read is ignored; unknown steerIds are ignored.
+  const mono = emptyPrologueStreamState();
+  applyRunEvent(mono, { type: "prompt", role: "user", text: "改登录页" }, null);
+  applyRunEvent(mono, steer("s-1", "先跑测试"), null);
+  assert.equal(mono.turns[0]!.steer, undefined, "the round's own task is not a supplement");
+  assert.equal(applyRunEvent(mono, { type: "steer-applied", steerId: "s-1" }, null), true);
+  assert.equal(applyRunEvent(mono, { type: "steer-read", steerIds: ["s-1"], callId: "call-1" }, null), true);
+  assert.equal(applyRunEvent(mono, { type: "steer-applied", steerId: "s-1" }, null), false, "a late applied after read is no change");
+  assert.equal(applyRunEvent(mono, { type: "steer-read", steerIds: ["elsewhere"], callId: "call-1" }, null), false);
+  assert.deepEqual(states(mono), { "s-1": "read" });
+
+  // All three terminal events (completed / failed / cancelled) mark unapplied/applied supplements unread while preserving read & withdrawn.
+  for (const end of [{ type: "completed" }, { type: "failed", error: { code: "MODEL_UNAVAILABLE", safeMessage: "down" } }, { type: "cancelled" }] as PrologueEvent[]) {
+    const state = emptyPrologueStreamState();
+    applyRunEvent(state, steer("queued", "下一步先发布"), null);
+    applyRunEvent(state, steer("applied", "不要发布"), null);
+    applyRunEvent(state, { type: "steer-applied", steerId: "applied" }, null);
+    applyRunEvent(state, steer("read", "用中文"), null);
+    applyRunEvent(state, { type: "steer-applied", steerId: "read" }, null);
+    applyRunEvent(state, { type: "steer-read", steerIds: ["read"], callId: "call-1" }, null);
+    applyRunEvent(state, steer("withdrawn", "改成 40 分钟"), null);
+    applyRunEvent(state, { type: "steer-withdrawn", steerId: "withdrawn" }, null);
+    applyRunEvent(state, end, null);
+    assert.deepEqual(states(state), { queued: "unread", applied: "unread", read: "read", withdrawn: "withdrawn" }, end.type);
+  }
+
+  // AC-R3: Host relay is a notice, never user/model text, and keeps its receipt; peer source & acceptedAtMs survive projection.
+  const carried = emptyPrologueStreamState();
+  applyRunEvent(carried, { type: "prompt", role: "user", text: "Original text", steerId: "input-1", source: "peer", acceptedAtMs: 1234 }, null);
+  applyRunEvent(carried, { type: "steer-applied", steerId: "input-1" }, null);
+  applyRunEvent(carried, { type: "cancelled" }, null);
+  assert.deepEqual(carried.turns[0]?.steer, { id: "input-1", state: "unread", source: "peer", accepted_at_ms: 1234 });
+  const relay = emptyPrologueStreamState();
+  applyRunEvent(relay, { type: "prompt", role: "user", text: "（Molis 转告）用户拒绝了这次修改", steerId: "s-host", source: "app" }, null);
+  applyRunEvent(relay, steer("s-person", "那就只改文案"), null);
+  assert.deepEqual(relay.turns.map(turn => [turn.kind, turn.text, turn.steer?.id, turn.steer?.source, turn.steer?.accepted_at_ms]),
+    [["notice", "", "s-host", "host", undefined], ["user", "那就只改文案", "s-person", "person", undefined]]);
+
+  // queuedAnswerFor contract: rejects mismatched key/run/applied/missing left_by, returns unique match, rejects ambiguous duplicates.
+  const answer = { input_id: "saved", source: "person" as const, text: "45", key: "answer.question", left_by: { run_id: "first", applied: false } };
+  const wrong = [{ ...answer, key: "answer.other" }, { ...answer, left_by: { run_id: "first", applied: true } },
+    { ...answer, left_by: { run_id: "second", applied: false } }, { ...answer, left_by: undefined }];
+  assert.equal(queuedAnswerFor(wrong, "first", "question"), undefined);
+  assert.equal(queuedAnswerFor([...wrong, answer], "first", "question")?.input_id, "saved");
+  assert.equal(queuedAnswerFor([answer, { ...answer, input_id: "conflict" }], "first", "question"), undefined);
 });

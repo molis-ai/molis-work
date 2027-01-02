@@ -61,7 +61,7 @@ export async function assistantActionPolicies(host: HostActionDirectory & HostHo
   return visible.map(view => policyOf(view, policies, words));
 }
 
-export async function assistantActionPolicyView(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
+async function assistantActionPolicyView(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference) {
   const caller = metadataCaller(reference), matches = (view: Metadata) => isExactAction(view, action);
   const selected = (await host.inspectPreparedActionMetadata(caller, reference)).find(matches);
@@ -83,7 +83,7 @@ export async function changeAssistantActionPolicy(host: HostActionDirectory & Ho
   return writeAssistantActionPolicy(store, selected, input, control);
 }
 
-export async function writeAssistantActionPolicy(store: AssistantStore, selected: NonNullable<Awaited<ReturnType<typeof assistantActionPolicyView>>>,
+async function writeAssistantActionPolicy(store: AssistantStore, selected: NonNullable<Awaited<ReturnType<typeof assistantActionPolicyView>>>,
   input: { expected: string; enabled?: boolean; confirm_always?: boolean }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   if (input.confirm_always !== undefined && !selected.reversible) throw assistantErrors.invalid("Action confirmation policy is fixed", { key: "workbench.assistant.error.confirmation-fixed" });
   await control.beforeEffect();

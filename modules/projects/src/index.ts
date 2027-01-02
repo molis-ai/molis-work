@@ -188,7 +188,7 @@ export { createProjectsSchema, normalizeProjectWorkspace, ProjectService, Projec
 export type { StoredDirectoryAccess, ProjectRecordDraftInput, ProjectsSqliteDatabase, StoredProjectDeletion };
 export {
   isProjectOutputWorkspaceId, listCatalogPartitions, listCatalogProjectsForUninstall, listCatalogWorkspaceRoots,
-  listProjectDatabasePaths, prepareProjectOutputDirectory, projectOutputContents, projectOutputDirectoryPath,
+  prepareProjectOutputDirectory, projectOutputContents, projectOutputDirectoryPath,
   projectOutputHash, projectOutputWorkspaceId, removeProjectOutputDirectory,
 } from "./project-output.js";
 export {
@@ -207,9 +207,8 @@ export {
 } from "./project-paths.js";
 export { createTeamProjectTitleDraftSchema, pendingTeamProjectTitleRevisions } from "./repository.js";
 export {
-  createProjectGuidance, pendingTeamGuidanceRevisions, PROJECT_GUIDANCE_EVENT_PREFIX, PROJECT_GUIDANCE_JOURNAL,
-  PROJECT_GUIDANCE_OBJECT_TYPE, PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL,
-  projectGuidanceContentHash, projectGuidanceReplica,
+  createProjectGuidance, pendingTeamGuidanceRevisions, PROJECT_GUIDANCE_JOURNAL,
+  PROJECT_GUIDANCE_SCHEMA_SQL, projectGuidanceReplica,
   type ProjectGuidance, type ProjectGuidanceJournal, type ProjectGuidancePorts,
 } from "./project-guidance.js";
 export { PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL, ProjectRuntimeSettings } from "./runtime-settings.js";

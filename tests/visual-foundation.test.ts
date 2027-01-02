@@ -7,6 +7,7 @@ import {
   BASELINE_SKIN,
   COSS_CONTROL_STYLES,
   DEVICE_PREFERENCES_CLIENT_SCRIPT,
+  HIDDEN_SCROLLBAR_STYLES,
   PRIMITIVE_STYLES,
   INTERACTION_TEXTURE_STYLES,
   MOLIS_WORK_DENSITY_STORAGE_KEY,
@@ -110,4 +111,18 @@ test("a denied appearance write is retained for this document and announced unti
   assert.equal(values.get(MOLIS_WORK_THEME_STORAGE_KEY), "dark");
   assert.equal(values.get(MOLIS_WORK_DENSITY_STORAGE_KEY), "compact");
   assert.equal(values.get(MOLIS_WORK_TERMINAL_THEME_STORAGE_KEY), "light");
+});
+
+test("HIDDEN_SCROLLBAR_STYLES hides scrollbars outside forced colours only and ships in every product stylesheet", () => {
+  assert.match(HIDDEN_SCROLLBAR_STYLES, /^@media not \(forced-colors:active\)\{/);
+  assert.match(HIDDEN_SCROLLBAR_STYLES, /\*\{scrollbar-width:none\}/);
+  assert.match(HIDDEN_SCROLLBAR_STYLES, /\*::-webkit-scrollbar\{display:none/);
+  const documents: Record<string, string> = {
+    "workbench.css": renderMolisWorkWorkbenchStylesheet(),
+    "arrival.css": renderMolisWorkArrivalStylesheet(),
+    "settings.css": renderMolisWorkSettingsStylesheet(),
+  };
+  for (const [name, css] of Object.entries(documents)) {
+    assert.ok(css.includes(HIDDEN_SCROLLBAR_STYLES), `${name} hides scrollbars`);
+  }
 });

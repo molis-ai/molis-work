@@ -488,7 +488,7 @@ test("on this repository: no browser file is run, known darwin and live files ar
   assert.ok(marks("tests/prologue-node-live.test.ts")?.includes("live"), "the live Prologue test is a live file");
   // Fixtures are imported with a .js name for the .ts file (295 of the 297 imports of tests/fixtures when this was written). The files
   // below reach Chrome only through such an import, and so does every other file that calls the fixture which launches it.
-  assert.ok(marks("tests/goal-relation-http.test.ts")?.includes("browser"), "a file that reaches Chrome through a fixture imported as ./fixtures/x.js is a browser file");
+  assert.ok(marks("tests/artifacts-actions-browser.test.ts")?.includes("browser"), "a file that reaches Chrome through a fixture imported as ./fixtures/x.js is a browser file");
   // The test-kit driver names none of the words a file used to carry when it spawned Chrome itself (W2-11): its package name marks the file.
   const usingKit = readdirSync(path.join(repo, "tests")).filter((name) => /\.test\.(ts|mjs)$/.test(name) && readFileSync(path.join(repo, "tests", name), "utf8").includes(KIT_BROWSER));
   assert.ok(usingKit.length > 0, "some test files import the test-kit browser driver");

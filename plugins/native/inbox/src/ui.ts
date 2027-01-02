@@ -1,5 +1,4 @@
 import type { PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { INBOX_ORIGIN_SLOT } from "./identity.js";
 
@@ -8,8 +7,6 @@ export const INBOX_UI_CONTRIBUTION_ID = "io.molis.work.native.inbox.ui.v1";
 export const inboxUiContribution = definePrimaryPageContribution(INBOX_UI_CONTRIBUTION_ID, "Inbox", {
   slots: [{ slot_id: INBOX_ORIGIN_SLOT, accepts: [], accepts_forms: ["card"], max: 1 }],
 });
-
-export const inboxUiDescriptor: UiContributionDeclaration = inboxUiContribution.descriptor;
 
 export const inboxPresentation = {
   objects: [{

@@ -57,11 +57,3 @@ export interface TeamSpaceStatus {
   readonly authConsoleUrl?: string;
   readonly billingConsoleUrl?: string;
 }
-
-/** An asset keeps its owner's identity even while offline or not yet uploaded. */
-export interface SpaceAssetRef {
-  spaceId: string;
-  owner: string;
-  assetId: string;
-  projectId?: string;
-}

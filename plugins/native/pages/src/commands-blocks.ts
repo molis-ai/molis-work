@@ -1,7 +1,7 @@
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
-import { convertedBlocks, convertedNodes } from "./convert.js";
+import { convertedNodes } from "./convert.js";
 import { Fragment, Node } from "prosemirror-model";
-import { deleteAtPos, deleteSpan as deleteSpanDoc, duplicateAtPos, duplicateSpan as duplicateSpanDoc, placeCopySpan, placeDragged, placeSpan, reorderTopLevel, spanRoots } from "./reorder.js";
+import { deleteAtPos, deleteSpan as deleteSpanDoc, duplicateAtPos, duplicateSpan as duplicateSpanDoc, placeCopySpan, placeSpan, spanRoots } from "./reorder.js";
 import { pagesSchema } from "./schema.js";
 import { LIST_PARENT, blockPos, caretAt, coveredRows, rowUnderSelection, slashSession, spanIsGroup } from "./commands-selection.js";
 import { bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./schema-attrs.js";
@@ -33,44 +33,6 @@ export function deleteBlock(index: number): Command {
     const from = blockPos(doc, index);
     const tr = state.tr.delete(from, from + doc.child(index).nodeSize);
     dispatch(tr.setSelection(caretAt(tr, from + 1, -1)).scrollIntoView());
-    return true;
-  };
-}
-
-/** Rebuild top-level block `index` as block kind `id`, carrying its text across. */
-export function turnBlockInto(index: number, id: string): Command {
-  return (state, dispatch) => {
-    const doc = state.doc;
-    if (index < 0 || index >= doc.childCount) return false;
-    const node = doc.child(index);
-    const next = convertedBlocks(id, node);
-    if (!next?.length) return false;
-    if (next.length === 1 && next[0].eq(node)) return true;
-    if (!doc.canReplace(index, index + 1, Fragment.from(next))) return false;
-    if (!dispatch) return true;
-    const from = blockPos(doc, index);
-    const tr = state.tr.replaceWith(from, from + node.nodeSize, Fragment.from(next));
-    dispatch(tr.setSelection(caretAt(tr, from + 1)).scrollIntoView());
-    return true;
-  };
-}
-
-/** Move top-level block `fromIndex` so it lands before `insertBefore`. */
-export function moveBlock(fromIndex: number, insertBefore: number): Command {
-  return (state, dispatch) => {
-    const next = reorderTopLevel(state.doc, fromIndex, insertBefore);
-    if (next === state.doc) return false;
-    if (dispatch) dispatch(state.tr.replaceWith(0, state.doc.content.size, next.content));
-    return true;
-  };
-}
-
-/** Drop the row at `fromPos` into the gap `gap` at visual indent `level`. */
-export function moveRow(fromPos: number, gap: number, level: number): Command {
-  return (state, dispatch) => {
-    const next = placeDragged(state.doc, fromPos, gap, level);
-    if (!next) return false;
-    if (dispatch) dispatch(state.tr.replaceWith(0, state.doc.content.size, next.content));
     return true;
   };
 }
@@ -296,13 +258,6 @@ export function applyHeading(state: EditorState, level: 1 | 2 | 3): Transaction 
     return node?.type.name === "heading" && Number(node.attrs.level) === level;
   });
   return turnSpanInto(state, rows[0].pos, rows[rows.length - 1].pos, same ? "paragraph" : `heading${level}`);
-}
-
-/** Turn every block in a text selection into `id`. A caret leaves this to the single-block menu. */
-export function applyTurn(state: EditorState, id: string): Transaction | null {
-  const rows = coveredRows(state);
-  if (rows.length < 2) return null;
-  return turnSpanInto(state, rows[0].pos, rows[rows.length - 1].pos, id);
 }
 
 /** The heading level shared by the selection. Mixed blocks, or no heading, are null. */

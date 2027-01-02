@@ -6,6 +6,7 @@ import { createServer, get, type IncomingMessage, type RequestOptions } from "no
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { constants, gunzipSync, gzipSync } from "node:zlib";
+import { transformSync } from "esbuild";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { compactPluginModule } from "../scripts/compact-plugin-module.mjs";
 import { renderMolisWorkArrivalStylesheet } from "../apps/workbench/dist/page-assets.js";
@@ -176,7 +177,7 @@ test("W2-18-ASSET-JS-01 / RAC-19: served JavaScript compacts trivia while preser
     renderMolisWorkSettingsStylesheet: render,
   } });
   const server = createServer((request, response) => {
-    assets.serveWorkbenchAsset(request, response, "/assets/molis-work-workbench.js");
+    void assets.serveWorkbenchAsset(request, response, "/assets/molis-work-workbench.js");
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
@@ -212,4 +213,104 @@ test("pre-minified client modules are compacted per bundle and never served from
   const packed = releasePage(urlPack.manifest.plugin_uuid).client!;
   assert.equal(packed, expected);
   assert.ok(Buffer.byteLength(packed, "utf8") <= Buffer.byteLength(source, "utf8"));
+});
+
+const normalizedJs = (source: string) => transformSync(source, { loader: "js", minify: true }).code;
+
+function serveWorkbenchTextAsset(
+  pathname: string,
+  { script = "", sheet = "" }: { script?: string; sheet?: string },
+): Promise<{ text: string; bytes: number; type: string | null }> {
+  const assets = createLocalWebAssets({
+    ptyClientFilePath: () => "/missing-pty-client.js",
+    renderer: {
+      renderMolisWorkWorkbenchClientScript: () => script,
+      renderMolisWorkWorkbenchStylesheet: () => sheet,
+      renderMolisWorkArrivalStylesheet: () => "",
+      renderMolisWorkSettingsStylesheet: () => "",
+    },
+  });
+  return new Promise((resolve, reject) => {
+    const server = createServer((request, response) => {
+      if (!assets.serveWorkbenchAsset(request, response, pathname)) response.end();
+    });
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") { server.close(); reject(new Error("no port")); return; }
+      fetch(`http://127.0.0.1:${address.port}${pathname}`).then(async response => {
+        const body = new Uint8Array(await response.arrayBuffer());
+        const type = response.headers.get("content-type");
+        server.close(() => resolve({ text: new TextDecoder().decode(body), bytes: body.byteLength, type }));
+      }).catch(error => server.close(() => reject(error)));
+    });
+  });
+}
+
+test("the served workbench script keeps Chinese text as UTF-8, not \\u escapes, and is the same program", async () => {
+  const script = `
+function label() {
+  // 这句注释不发。
+  return "暂时处理不了，请稍后重试" + " · " + \`第 \${1} 步\`;
+}
+label();
+`;
+  const sent = await serveWorkbenchTextAsset("/assets/molis-work-workbench.js", { script });
+  assert.match(sent.type ?? "", /charset=utf-8/u);
+  assert.match(sent.text, /暂时处理不了，请稍后重试/u);
+  assert.equal(Function(`${sent.text}; return label();`)(), "暂时处理不了，请稍后重试 · 第 1 步");
+  assert.doesNotMatch(sent.text, /\\u[0-9a-fA-F]{4}/u, "no character is escaped");
+  assert.doesNotMatch(sent.text, /这句注释不发/u, "comments are still not sent");
+  assert.equal(normalizedJs(sent.text), normalizedJs(script));
+  assert.equal(sent.bytes, Buffer.byteLength(sent.text));
+});
+
+test("RING-06 served compaction keeps template text, return newlines and side-effect order", async () => {
+  const source = `(() => {
+    function stopped() { return /* a newline is significant
+      */ host.effects.push("unreachable"); }
+    function step(value) { host.effects.push(value); return value; }
+    host.text = \`first \${step("one")}
+      second \${\`nested \${step("two")}\`}
+    \`;
+    host.matches = /a b\\/c/.test("a b/c");
+    host.stopped = stopped();
+    if (host.enabled) { step("enabled"); } else { step("disabled"); }
+  })();`;
+  const sent = await serveWorkbenchTextAsset("/assets/molis-work-workbench.js", { script: source });
+  for (const enabled of [true, false]) {
+    const host = { enabled, effects: [] };
+    Function("host", sent.text)(host);
+    assert.deepEqual(host, {
+      enabled, effects: ["one", "two", enabled ? "enabled" : "disabled"],
+      text: "first one\n      second nested two\n    ", matches: true, stopped: undefined,
+    });
+  }
+  assert.equal(normalizedJs(sent.text), normalizedJs(source), "private binding compaction preserves the same normalized program");
+  assert.ok(sent.bytes < Buffer.byteLength(source));
+});
+
+test("RING-06 an unparseable served script keeps its exact content", async () => {
+  const source = "  /* preserve this */\nconst broken = ;\n  ";
+  const sent = await serveWorkbenchTextAsset("/assets/molis-work-workbench.js", { script: source });
+  assert.equal(sent.text, source);
+});
+
+test("the host compacts scripts and styles without changing the program or child combinator", async () => {
+  const script = `
+function keepName(value) {
+  // The note stays in the source and is not a second program.
+  return value + 1;
+}
+keepName(1);
+`;
+  const sheet = `
+/* A child combinator keeps both sides and the gap. */
+.a > .b { color: red; }
+`;
+  const sentScript = (await serveWorkbenchTextAsset("/assets/molis-work-workbench.js", { script, sheet })).text;
+  const sentSheet = (await serveWorkbenchTextAsset("/assets/molis-work-workbench.css", { script, sheet })).text;
+  assert.equal(normalizedJs(sentScript), normalizedJs(script));
+  assert.match(sentScript, /function keepName\(/);
+  assert.equal(transformSync(sentSheet, { loader: "css", minify: true }).code, transformSync(sheet, { loader: "css", minify: true }).code);
+  assert.match(sentSheet, /\.a\s*>\s*\.b/);
 });

@@ -18,10 +18,8 @@ import type { AssistantFollowUp } from "@molis-ai/molis-work-contracts/services/
 installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService as BaseAssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { HostAssistantService as AssistantService } from "../apps/local-host/dist/assistant/assistant-host-service.js";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../horizontal/assistant/dist/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -205,4 +203,98 @@ test("archiving a work puts its timed rounds away: their times are let go, a tim
     assert.equal((await service.read(workId)).rounds.length, 2, "no timed round ran for the archived work");
     assert.equal(requests.length, 2);
   } finally { hold = null; release?.(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+for (const stage of ["state", "materials", "runtime", "started"] as const) {
+  test(`W2-18-FOLLOWUP-DELETE-01 deletion during ${stage} stops future dispatch and cannot resurrect the row`, { timeout: 60_000 }, async t => {
+    const directory = await mkdtemp(join(tmpdir(), "molis-followup-delete-"));
+    const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+    const project = { project_id: "project", storage_key: "memory:followup-project" };
+    let requests = 0;
+    const modelEndpoint = await loopbackModel(t, answeringTitles(() => reply(undefined, "Done."), async () => { requests++; return reply(undefined, "Done."); }));
+    const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
+    const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
+      storageRoot: join(directory, "sdk"), reviewQueue: reviews,
+      modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+      resolveCredential: () => "fixture-only" });
+    host.register(adapter);
+    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), time = minuteClock(), clock = dueClock({ live: true, now: time.now });
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let barrierUsed = false, dueAt = Infinity;
+    const barrier = async () => { if (barrierUsed || time.now().getTime() < dueAt) return;
+      barrierUsed = true; entered.resolve(); await release.promise; };
+    const service = new BaseAssistantService(store, { personalSpace, host: async () => host,
+      authority: async work => ({ ...assistantRoundActions(local, work), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
+      projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC", due: clock.port }, "web-user", time.now);
+    t.after(async () => { release.resolve(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
+    await service.notices.attachSchedule();
+    const sent = await service.send({ text: "Begin this work", request_id: "followup-start-0001" }, { project_ref: project });
+    await until(async () => (await service.read(sent.work.work_id)).work.state === "completed");
+    assert.equal(requests, 1);
+    if (stage === "state") {
+      const original = adapter.readSessionStatus!.bind(adapter);
+      t.mock.method(adapter, "readSessionStatus", async (ref: Parameters<typeof original>[0]) => { await barrier(); return original(ref); });
+    }
+    if (stage === "started") {
+      const original = service.send.bind(service);
+      t.mock.method(service, "send", async (...args: Parameters<typeof original>) => { const result = await original(...args); await barrier(); return result; });
+    }
+    const due = time.toMinute();
+    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "The scheduled round", at: due.toISOString(),
+      repeat: { unit: "day", every: 1 }, label: "Daily round", time_zone: "UTC" });
+    dueAt = due.getTime();
+    await entered.promise;
+    assert.equal(await service.followUps.remove(standing.followup_id), true);
+    assert.deepEqual([service.followUps.list(sent.work.work_id), clock.entries()], [[], []]);
+    release.resolve();
+    await clock.timer.drain();
+    if (stage === "started") await until(() => requests === 2);
+    assert.equal(requests, stage === "started" ? 2 : 1, "only a round dispatched before deletion may finish");
+    assert.deepEqual([service.followUps.list(sent.work.work_id), clock.entries()], [[], []], "neither the removed standing request nor its next time comes back");
+    assert.equal(store.rounds(sent.work.work_id).length, stage === "started" ? 2 : 1);
+  });
+}
+
+test("W2-18-FOLLOWUP-DELETE-02 the store refuses a stale callback after deletion or a newer edit", () => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  try {
+    const original = { followup_id: "followup", work_id: "work", label: "daily", text: "do it", repeat: null,
+      next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
+    store.followUps.save("web-user", original);
+    const edited = { ...original, text: "new instructions" };
+    store.followUps.save("web-user", edited);
+    assert.equal(store.followUps.save("web-user", { ...original, enabled: false }, original), false);
+    assert.deepEqual(store.followUps.list("web-user"), [edited]);
+    store.followUps.remove("web-user", original.followup_id, "2026-10-13T11:00:00.000Z");
+    assert.equal(store.followUps.save("web-user", { ...original, enabled: false }, original), false);
+    assert.deepEqual(store.followUps.list("web-user"), []);
+  } finally { db.close(); }
+});
+
+// D0199 / D0188: a refused post-start check must not fabricate a round after authority was withdrawn.
+test("D0199 a second beforeStart refusal after Host acceptance adds no assistant round", { timeout: 60_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-post-start-refusal-"));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(() => reply(undefined, "Done."), async () => reply(undefined, "Done.")));
+  const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
+  const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
+    storageRoot: join(directory, "sdk"), reviewQueue: reviews,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  const service = new BaseAssistantService(store, { personalSpace, host: async () => host,
+    authority: async work => assistantRoundActions(local, work), projectTitle: async () => "Project" }, "web-user");
+  t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
+  let accepted = false, refused = 0;
+  const start = host.start.bind(host);
+  t.mock.method(host, "start", async (...args: Parameters<typeof start>) => { const handle = await start(...args); accepted = true; return handle; });
+  await assert.rejects(service.send({ text: "Start once", request_id: "D0199-post-start" }, {
+    project_ref: { project_id: "project", storage_key: "memory:post-start" },
+    beforeStart: async () => { if (accepted) { refused++; throw new ActionError("actions.forbidden", "post-start authority refused", { text_key: "" }); } },
+  }), { code: "assistant.pending_request", text_key: "workbench.assistant.error.pending-request" });
+  assert.equal(accepted, true);
+  assert.equal(refused, 1);
+  const work = store.list("web-user")[0]!;
+  assert.ok(work);
+  assert.equal(store.rounds(work.work_id).length, 0);
 });

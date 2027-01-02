@@ -73,7 +73,7 @@ The Runtime project entry also consumes the bounded public catalog application t
 
 Language in Host code: `web-locale.ts` supplies the request-scoped language from `languages.json`. Backend services must not add a binary `zh`/`en` branch, a fixed `Intl.DateTimeFormat("zh-CN")` or `.toLocaleString("en-US")`, a hardcoded Chinese enumeration comma `.join("、")` or a fixed `accept-language: zh-CN`. The exits are `web-http.ts` and each route that answers directly. Never modify the upstream snapshot in `horizontal/account/src/upstream/`.
 
-The 20-second queue warning goes through the Host log (`packages/host-base/src/host-log.ts`). The guardrail `tests/action-model-scheduling.test.ts` requires every action that declares `model:invoke` to declare `scheduling: "concurrent"`; each exception is listed with its reason.
+The 20-second queue warning goes through the Host log (`packages/host-base/src/host-log.ts`). The guardrail `tests/action-effect-inventory.test.ts` requires every action that declares `model:invoke` to declare `scheduling: "concurrent"`; each exception is listed with its reason.
 
 ### Existing in-Host services and their production consumers
 

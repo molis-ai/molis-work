@@ -1,4 +1,5 @@
 import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -19,7 +20,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 
-test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
+test("Coding formal routes preserve drafts and isolate projects across server restart", async t => {
   // BL305-BUSY-03: keep the existing archived 409, unknown-object 404 and unauthorized 403 HTTP paths.
   const root = await mkdtemp(path.join(tmpdir(), "coding-product-http-"));
   const token = "coding-product-control-token-0123456789abcdef";
@@ -31,9 +32,9 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const address = server.address(); assert.ok(address && typeof address === "object");
     origin = `http://127.0.0.1:${address.port}`;
   }
-  async function request(url: string, method = "GET", body?: unknown, authorized = true) {
+  async function request(url: string, method = "GET", body?: unknown, authorized = true, extraHeaders: Record<string, string> = {}) {
     const response = await fetch(origin + url, { method, headers: { origin, "content-type": "application/json",
-      "x-molis-work-idempotency-key": randomUUID(), ...(authorized ? {"x-molis-work-control-token":token} : {}) },
+      "x-molis-work-idempotency-key": randomUUID(), ...(authorized ? {"x-molis-work-control-token":token} : {}), ...extraHeaders },
       ...(body === undefined ? {} : {body:JSON.stringify(body)}) });
     return {status:response.status, body:await response.json()};
   }
@@ -180,6 +181,45 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal("version" in ownSkill, false);
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{title:'继续检查'})).status,200);
     assert.equal((await request(a+'/state')).body.sessions.find((item:any)=>item.session_id===session).title,'继续检查');
+
+    // specs/visual-ui-experience VUX-40 (user decision 2026-10-20): what a plugin's route sends back follows the page's language.
+    // The Host resolves the language from the request (the page's language cookie, else Accept-Language) and puts it on the
+    // call. The Host reads the keys Coding names in that language. A language named in the body is
+    // not the page's and changes nothing.
+    await t.test("VUX-40: a Coding route answers in the language of the page that called it", async () => {
+      // 113 asset ⑦: making a project is the person's own act in the app; it needs a name and no extra confirmation.
+      assert.equal((await request("/api/settings/projects", "POST", { display_name: "  " })).status, 400);
+      const localeSession = await request(a + "/sessions", "POST", { title: "Locale" });
+      assert.equal(localeSession.status, 200, JSON.stringify(localeSession.body));
+      const localeSessionId = (localeSession.body.session as { session_id: string }).session_id;
+      const budget = (language: Record<string, string>, extra: Record<string, unknown> = {}) =>
+        request(`${a}/sessions/${localeSessionId}`, "PATCH", { budget: { tokens: 0 }, ...extra }, true, language);
+
+      assert.equal((await budget({}, { budget: { tokens: 5 } })).status, 200);
+      const english = await budget({ cookie: "molis_work_locale=en" });
+      assert.equal(english.status, 400, JSON.stringify(english.body));
+      const refusal = (body: Record<string, unknown>, locale: "en" | "zh" | "ja", key: string, args?: Record<string, string>) => {
+        assert.deepEqual([body.code, body.text_key, body.text_args], ["coding.invalid", key, args]);
+        assert.equal(body.error, pageText(locale, "coding")(key, args));
+      };
+      refusal(english.body, "en", "coding.server.budget-range");
+      refusal((await budget({ "accept-language": "en-US,en;q=0.9" })).body, "en", "coding.server.budget-range");
+      refusal((await budget({ cookie: "molis_work_locale=zh", "accept-language": "en" })).body, "zh", "coding.server.budget-range");
+      refusal((await budget({ cookie: "molis_work_locale=zh" }, { locale: "en" })).body, "zh", "coding.server.budget-range");
+      assert.equal(english.body.code, (await budget({})).body.code, "the code is the same in every language");
+
+      // A field's name is worded in the same language as the sentence that names it, and so is every route's check.
+      const en = { cookie: "molis_work_locale=en" };
+      const rename = (language: Record<string, string>, title = " ") => request(`${a}/sessions/${localeSessionId}`, "PATCH", { title }, true, language);
+      for (const locale of ["en", "zh", "ja"] as const) {
+        const result = await rename({ cookie: `molis_work_locale=${locale}` });
+        refusal(result.body, locale, "coding.server.field-empty", { label: pageText(locale, "coding")("coding.field.session-title") });
+      }
+      const title = "会话🟢".repeat(100) + "末尾";
+      const renamed = await rename(en, title);
+      assert.equal(renamed.status, 200);
+      assert.equal((renamed.body.session as { title: string }).title, title);
+    });
   } finally {
     if(server!?.listening) await close();
     await rm(root,{recursive:true,force:true});

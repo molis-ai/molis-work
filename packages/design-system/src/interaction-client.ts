@@ -98,7 +98,7 @@ export function interactionFields(root: HTMLElement) {
 }
 
 /** The date fields' popover over the design system's calendar: open, step months, pick, arrow keys, Escape, focus back. */
-export function interactionCalendar(picked: (input: HTMLInputElement) => void) {
+function interactionCalendar(picked: (input: HTMLInputElement) => void) {
   const q = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
   let open: { popup: HTMLElement; trigger: HTMLButtonElement; input: HTMLInputElement } | null = null;
@@ -292,7 +292,7 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
  * control holds now. Picking a single choice or pressing Enter in a one-line field settles it: the control folds away and focus
  * goes back to the line. In a single choice an own answer and a pick replace each other. On any other card there is nothing to do.
  */
-export function interactionAnswers(root: HTMLElement, fields: ReturnType<typeof interactionFields>) {
+function interactionAnswers(root: HTMLElement, fields: ReturnType<typeof interactionFields>) {
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
   const text = (scope: ParentNode, selector: string) => scope.querySelector(selector)?.textContent?.trim() ?? "";
   const lines = all(root, "[data-ix-asked]");
@@ -343,7 +343,7 @@ export function interactionAnswers(root: HTMLElement, fields: ReturnType<typeof 
 }
 
 /** Turns the card's events into the host's callbacks. Keeps no values: the consumer owns them. */
-export function assembleInteractionClient(fieldsFactory: typeof interactionFields, calendarFactory: typeof interactionCalendar, referencesFactory: typeof interactionReferences,
+function assembleInteractionClient(fieldsFactory: typeof interactionFields, calendarFactory: typeof interactionCalendar, referencesFactory: typeof interactionReferences,
   answersFactory: typeof interactionAnswers, root: HTMLElement, host: InteractionClientHost, tailFactory: typeof createImeGuard): InteractionClient {
   const tail = tailFactory();
   const fields = fieldsFactory(root);

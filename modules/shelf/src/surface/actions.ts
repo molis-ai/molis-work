@@ -159,7 +159,6 @@ export const shelfActions = {
   clipboardSearchEntries: shelfClipboardSearchEntriesAction,
 };
 export const SHELF_ACTIONS: readonly ActionDefinition[] = Object.values(shelfActions);
-export const SHELF_ACTION_PERMISSIONS = [...new Set(SHELF_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 export interface ShelfCaptureControl extends ShelfExecutionControl { readonly localPages?: boolean }
 

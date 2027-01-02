@@ -7,9 +7,7 @@ import test from "node:test";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";
 import { cliConnectionApi, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
-import { connectCli, listConnectorSettingsCards } from "@molis-ai/molis-work-service-connectors";
-import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { connectCli } from "@molis-ai/molis-work-service-connectors";
 
 async function isolated<T>(run: (directory: string) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), "connector-oauth-choice-"));
@@ -104,19 +102,3 @@ else console.log(JSON.stringify({ ok: true, data: args[2].endsWith("/raw_content
     await assert.rejects(read(), refused, JSON.stringify(said));
   }
 }));
-
-test("settings show the available method choices for Gmail, Notion, and Feishu", async t => {
-  const { home } = await openTestHome(t);
-  const directory = await listConnectorSettingsCards(home);
-  const cards = [
-    { connector_id: "gmail", title: "Gmail", auth_kind: "oauth", group_id: "mail" },
-    { connector_id: "notion", title: "Notion", auth_kind: "oauth", group_id: "files" },
-    { connector_id: "feishu", title: "飞书", auth_kind: "token", group_id: "chat" },
-  ] as const;
-  const html = renderConnectorsSettings({ connectors: cards.map((card) => ({
-    ...card, ...(({ method_options, card: declared }) => ({ method_options, card: declared }))(directory.find(row => row.connector_id === card.connector_id)!), availability: "live" as const, summary: card.title,
-  })) }, { readText: (value) => value, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
-  for (const marker of ["data-protocol-start=\"oauth\"", "data-connector-token=\"gmail\"", "data-connector-token=\"notion\"", "data-cli-login", 'data-connector-auth="feishu" data-credential-separator=":"']) assert.ok(html.includes(marker), marker);
-  assert.match(html, /data-credential-part type="text"[^>]*placeholder="cli_…"/);
-  assert.match(html, /应用密钥<\/span><input[^>]+data-credential-part type="password"/);
-});

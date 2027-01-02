@@ -6,7 +6,7 @@ import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./his
 import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
 import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
 
-export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
+export { type GmailForbiddenDisposition } from "./scope.js";
 
 /** Identity comes from the authenticated profile response, never from a saved display name. A 429 says it is a rate limit, and until when. */
 export async function gmailHealthResponse(response: Response, now = Date.now()): ReturnType<IntegrationProviderPort["health"]> {
@@ -46,7 +46,6 @@ interface GmailProviderOperations {
 }
 
 export function createGmailProvider(opts?: {
-  authRef?: string;
   /** Direct access token for tests / env (not stored on Item) */
   accessToken?: string;
   /** One of the closed, incrementally enforceable Gmail range presets. */
@@ -56,12 +55,9 @@ export function createGmailProvider(opts?: {
   fetchForCall?: (control: ConnectorCallControl) => GmailFetch;
   /** Deterministic clock for tests (epoch ms). */
   getNowMs?: () => number;
-  /** Host-owned Secret reference resolver; never exposed to Signal/Feed data. */
-  resolveAuthRef?: (authRef: string) => string | null | undefined;
   /** Host-owned OAuth refresh boundary for a connection's tokens. */
   resolveUsableToken?: (input: { control: ConnectorCallControl; fetchImpl?: GmailFetch; nowMs?: number }) => Promise<GmailUsableTokenResult>;
 }): IntegrationProviderPort {
-  const authRef = opts?.authRef;
   const scope = normalizeGmailScope(opts?.scope);
   const envToken = opts?.accessToken;
   const fetchImpl = opts?.fetchImpl ?? globalThis.fetch?.bind(globalThis);
@@ -70,15 +66,6 @@ export function createGmailProvider(opts?: {
   const resolveUsable = async (control: ConnectorCallControl): Promise<GmailUsableTokenResult> => {
     control.current();
     if (envToken) return { ok: true, accessToken: envToken };
-    if (authRef) {
-      try {
-        const t = opts?.resolveAuthRef?.(authRef);
-        if (t?.trim()) return { ok: true, accessToken: t.trim() };
-      } catch {
-        control.current();
-      }
-      return { ok: false, status: "none" };
-    }
     return opts?.resolveUsableToken?.({ control, fetchImpl, nowMs: getNowMs?.() }) ?? { ok: false, status: "none" };
   };
 

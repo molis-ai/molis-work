@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectRuntimeDependencies } from "@molis-ai/molis-work-service-installer/testing";
+import { collectRuntimeDependencies, removedByOverrides, type RuntimeDependencyPackage } from "@molis-ai/molis-work-service-installer/testing";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 test("T405-FULL-10: the rich-text parsers ship inside the SDK, so neither Feed nor the SDK leaves one for a release to collect", async () => {
@@ -96,4 +97,59 @@ test("PR-07 / P1-02: createRelease rejects two-hop relative, broken, and nested 
   await writeFile(join(valid.depDir, "real.js"), "export {};\n");
   await symlink("real.js", join(valid.depDir, "alias.js"));
   await createRelease(valid.staging, valid.source, "1.0.0");
+});
+
+// Merged from tests/runtime-dependency-flatten.test.ts: dependency flattening, plugin omission, nested incompatible versions, and PMAT-47 workspace overrides.
+function walkDependencies(dependencies: readonly RuntimeDependencyPackage[], visit: (dependency: RuntimeDependencyPackage) => void): void {
+  for (const dependency of dependencies) {
+    visit(dependency);
+    walkDependencies(dependency.nests ?? [], visit);
+  }
+}
+
+test("Pages and Feed share htmlparser2 when collected together, and ship outside the application dependency tree", async () => {
+  const rootManifest = fileURLToPath(new URL("../package.json", import.meta.url));
+  const metadata = JSON.parse(readFileSync(rootManifest, "utf8")) as { devDependencies: Record<string, string> };
+  const plugins = ["@molis-ai/molis-work-plugin-pages", "@molis-ai/molis-work-plugin-feed"];
+  const selected = Object.fromEntries(plugins.map(name => {
+    assert.ok(Object.hasOwn(metadata.devDependencies, name));
+    return [name, metadata.devDependencies[name]];
+  }));
+  const combined = await collectRuntimeDependencies(rootManifest, { dependencies: selected });
+  assert.deepEqual(combined.filter(item => item.name === "htmlparser2").map(item => item.version), ["12.0.0"]);
+  for (const name of plugins) assert.ok(combined.some(item => item.name === name));
+});
+
+test("the release omits plugin source packages and keeps incompatible readable-stream versions under their consumers", async () => {
+  const rootManifest = fileURLToPath(new URL("../package.json", import.meta.url));
+  const metadata = JSON.parse(readFileSync(rootManifest, "utf8")) as { dependencies?: Record<string, unknown> };
+  const dependencies = await collectRuntimeDependencies(rootManifest, metadata, await removedByOverrides(fileURLToPath(new URL("..", import.meta.url))));
+  walkDependencies(dependencies, dependency => {
+    assert.ok(!["@molis-ai/molis-work-plugin-pages", "@molis-ai/molis-work-plugin-feed"].includes(dependency.name));
+    assert.notEqual(dependency.name + "@" + dependency.version, "htmlparser2@12.0.0");
+  });
+  const topLevelNames = dependencies.map((dependency) => dependency.name);
+  assert.equal(new Set(topLevelNames).size, topLevelNames.length);
+  const readable = dependencies.find((dependency) => dependency.name === "readable-stream");
+  assert.equal(readable?.version, "2.3.8");
+  const nestedReadable: string[] = [];
+  walkDependencies(dependencies, (dependency) => {
+    for (const nested of dependency.nests ?? []) {
+      if (nested.name === "readable-stream") nestedReadable.push(`${dependency.name} -> ${nested.version}`);
+    }
+  });
+  assert.deepEqual(nestedReadable.sort(), ["bl -> 3.6.2", "tar-stream -> 3.6.2"]);
+});
+
+test("PMAT-47 a dependency the workspace removes with an override is not collected, and only that pair is skipped", async () => {
+  const repository = fileURLToPath(new URL("..", import.meta.url));
+  const rootManifest = fileURLToPath(new URL("../package.json", import.meta.url));
+  const removed = await removedByOverrides(repository);
+  assert.ok(removed.has("officeparser>tesseract.js"), JSON.stringify([...removed]));
+  for (const pair of removed) assert.match(pair, /^[^>\s]+>[^>\s]+$/u);
+  const metadata = JSON.parse(readFileSync(rootManifest, "utf8")) as { dependencies?: Record<string, unknown> };
+  const names = new Set<string>();
+  walkDependencies(await collectRuntimeDependencies(rootManifest, metadata, removed), dependency => { names.add(dependency.name); });
+  assert.ok(names.has("officeparser") && names.has("file-type"), "officeparser and its other dependencies are copied");
+  assert.ok(!names.has("tesseract.js") && !names.has("tesseract.js-core"));
 });

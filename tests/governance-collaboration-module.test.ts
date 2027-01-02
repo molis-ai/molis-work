@@ -4,11 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { governanceModuleExports as governanceExports } from "./fixtures/goals-modules.js";
-
 import {
   GovernanceCollaborationModule,
   deriveGoalTreeProposalState,
+  governanceModuleExports as governanceExports,
+  governanceProvenance as provenance,
 } from "./fixtures/goals-modules.js";
 
 import { DEMO_PROJECT_ID} from "@molis-ai/molis-work-app-local-host/testing";
@@ -114,11 +114,11 @@ test("Governance decision provenance and target-owner materialization share one 
       created_at: "2026-09-02T00:00:01.000Z",
     };
 
-    assert.throws(() => governance.decisions.materializeAtomically(() => {
+    assert.throws(() => goalsStore.db.transaction(() => {
       governance.records.insertGoalTreeDecision({ ...decision, authority_source: "runtime_dialogue" });
-    }), { code: "actions.forbidden" });
+    }).immediate(), { code: "actions.forbidden" });
     const materialize = (time: string, complete: () => void) => approvals.tree(DEMO_PROJECT_ID, proposalId, "target-owner-review",
-      { ...decision, actor_kind: "user" }, decision, () => governance.decisions.materializeAtomically(() => {
+      { ...decision, actor_kind: "user" }, decision, () => goalsStore.db.transaction(() => {
         governance.records.insertGoalTreeDecision(decision);
         governance.records.transitionGoalTreeItem({
           proposal_id: proposalId, item_id: itemId, state: "applied",
@@ -126,7 +126,7 @@ test("Governance decision provenance and target-owner materialization share one 
         });
         goalsStore.db.prepare("UPDATE boards SET updated_at = ? WHERE id = 1").run(time);
         complete();
-      }));
+      }).immediate());
     const history = projectReviewDecisions(store.db, DEMO_PROJECT_ID);
     const historyBefore = history.count();
     assert.throws(() => materialize("must roll back", () => { throw new Error("target owner failed"); }), /target owner failed/);
@@ -243,4 +243,43 @@ test("RAC-1269: the unreadable-record error never repeats the stored proposal te
     assert.doesNotMatch(error.message, new RegExp(marker));
     assert.doesNotMatch(JSON.stringify(error.details ?? null), new RegExp(marker));
   } finally { dispose(); }
+});
+
+// I2-01: current owner refusals use the shared model and preserve input and aggregate issues.
+test("native proposal provenance sorts sources and rejects an impossible confidence without changing input", () => {
+  const input = { source_refs: [" repo:z ", "message:a", "repo:z", " "], reason: " User requirement ", confidence: 0 };
+  const before = structuredClone(input);
+  assert.deepEqual(provenance.normalizeProposalSource(input, 2), {
+    source_refs: ["message:a", "repo:z"], reason: "User requirement", confidence: 0,
+  });
+  assert.deepEqual(input, before);
+  assert.equal(provenance.normalizeProposalSource({ ...input, confidence: 1 }, 0).confidence, 1);
+  for (const confidence of [-1, 2, NaN, Infinity]) assert.throws(() => provenance.normalizeProposalSource({ ...input, confidence }, 2), (error) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.kind, "invalid");
+    assert.equal(error.code, "goals.goal_tree_proposal.confidence_invalid");
+    assert.equal(error.text_key, "goals.error.proposal-confidence");
+    assert.deepEqual(error.text_args, { number: 3 });
+    return true;
+  });
+});
+
+test("malformed proposal sources report all missing facts without inventing confidence", () => {
+  assert.throws(() => provenance.normalizeProposalSource({ reason: "已讨论的方案" } as never, 0), error => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.kind, "invalid");
+    assert.deepEqual((error.details!.issues as Array<{ path: string }>).map(issue => issue.path), ["items[0].confidence"]);
+    return true;
+  });
+});
+
+// BP goals proposal provenance: an item without a source or a reason is taken as it is (asking again would pay for the answer twice);
+// the empty field is what the proposal shows as "未给来源" / "未给理由".
+test("BP goals proposal provenance an item without a source or a reason is taken, its gaps left empty for the proposal to show", () => {
+  assert.deepEqual(provenance.normalizeProposalSource({ source_refs: [" "], reason: " ", confidence: 0.5 }, 0), {
+    source_refs: [], reason: "", confidence: 0.5,
+  });
+  assert.deepEqual(provenance.normalizeProposalSource({ reason: "", confidence: 1 } as never, 0), {
+    source_refs: [], reason: "", confidence: 1,
+  });
 });

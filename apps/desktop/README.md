@@ -15,7 +15,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | File | Purpose |
 | --- | --- |
 | [src/web-host.ts](src/web-host.ts) | Desktop web Host assembly |
-| [src/host-adapters.ts](src/host-adapters.ts) | Project catalog, `MolisWorkServer`, and uninstall service adapters |
+| [src/host-adapters.ts](src/host-adapters.ts) | Project catalog and `MolisWorkServer` adapters |
 | [src/server.ts](src/server.ts) | Composable headless server command and lifecycle (`runServer`, folded from `apps/server`) |
 
 To see how it is assembled, read the existing caller [apps/desktop/launchers/web/server.ts](../../apps/desktop/launchers/web/server.ts).

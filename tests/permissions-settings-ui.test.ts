@@ -1,71 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
-import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-authorizations.js";
-import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant.js";
+import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-
-installHostUiText();
-
-const projects = [
-  { project_id: "personal", display_name: "Personal" },
-  { project_id: "proj-alpha", display_name: "Alpha Redesign" },
-];
-
-test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-D across zh/en/ja", () => {
-  for (const [locale, expected] of [
-    ["zh", { title: "权限与授权", askMe: "由我确认的事项", past: "审批记录", empty: "还没有单独设置的权限", floor: "密码、钥匙串和系统设置", spacePill: "单个空间" }],
-    ["en", { title: "Permissions", askMe: "Things I confirm myself", past: "Approval history", empty: "No custom permissions yet", floor: "Passwords, the keychain, and system settings", spacePill: "One space" }],
-    ["ja", { title: "権限と許可", askMe: "自分で確認する事項", past: "承認履歴", empty: "個別の権限設定はまだありません", floor: "パスワード、キーチェーン、システム設定", spacePill: "個別スペース" }],
-  ] as const) {
-    const html = runWithLocale(locale, () => renderAuthorizationSettings(projects, "proj-alpha", true));
-    assert.ok(html.includes("data-authorization-settings"), locale);
-    assert.ok(!html.includes("data-authorization-view="), locale + ": no legacy 3-tab view bar");
-    assert.ok(html.includes("data-authorization-scope-bar"), locale + ": 4-way scope bar");
-    assert.ok(html.includes(`data-authorization-scope="space" aria-pressed="true">${expected.spacePill}</button>`), locale + ": 4th scope pill uses space wording");
-    assert.ok(html.includes("data-authorization-project"), locale + ": compact scope/project dropdown");
-    assert.ok(html.includes("data-authorization-summary"), locale + ": the count of each answer");
-    assert.ok(html.includes("data-authorization-answer"), locale + ": the list can be narrowed to one answer");
-    assert.ok(html.includes("data-authorization-defaults"), locale + ": what goes where nothing was said (decision 143)");
-    assert.ok(html.includes("data-authorization-empty"), locale + ": Draft D dashed empty box");
-    assert.ok(html.includes("data-authorization-rule-form"), locale + ": Draft A Ask-me-first section");
-    assert.ok(!html.includes('name="reason"'), locale + ": User 12-06 no mandatory reason box");
-    assert.ok(html.includes("data-authorization-reviews-disclosure"), locale + ": Draft B bottom read-only past approvals disclosure");
-    assert.ok(html.includes(expected.askMe), locale + ": askMe");
-    assert.ok(html.includes(expected.past), locale + ": past");
-    assert.ok(html.includes(expected.empty), locale + ": empty");
-    assert.ok(html.includes(expected.floor), locale + ": C-07/C-02 floor footer");
-  }
-  assert.match(AUTHORIZATION_SETTINGS_STYLES, /@media\(max-width:520px\)/u, "Draft C responsive 390px scope select collapse");
-  assert.match(AUTHORIZATION_SETTINGS_CLIENT, /\/api\/host\/directory-grants/u, "merges local folder grants into Folders group");
-});
-
-test("U-LINE Personal Space cross-space UI renders across zh/en/ja and removes legacy Assistant overview_grants matrix", () => {
-  for (const [locale, expected] of [
-    ["zh", { title: "跨空间使用", toggle: "允许跨空间使用", safe: "发送、删除等不可撤销的操作仍会先经你确认。" }],
-    ["en", { title: "Cross-space use", toggle: "Allow cross-space use", safe: "Irreversible actions such as sending or deleting" }],
-    ["ja", { title: "スペース間の利用", toggle: "スペース間の利用を許可", safe: "送信や削除など取り消せない操作" }],
-  ] as const) {
-    const html = runWithLocale(locale, () => renderPersonalCrossSpaceSection());
-    assert.ok(html.includes("data-personal-cross-space"), locale);
-    assert.ok(html.includes("data-cross-space-master"), locale);
-    assert.ok(html.includes("data-cross-space-all-projects"), locale);
-    assert.ok(html.includes("data-cross-space-empty"), locale);
-    assert.ok(html.includes(expected.title), locale);
-    assert.ok(html.includes(expected.toggle), locale);
-    assert.ok(html.includes(expected.safe), locale);
-
-    const assistantForms = runWithLocale(locale, () => renderAssistantPreferenceForms());
-    assert.ok(!assistantForms.includes("data-assistant-overview"), locale + ": legacy 22-field overview_grants matrix removed from Assistant settings");
-  }
-  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
-  assert.ok(crossSpace);
-  assert.match(crossSpace, /\/api\/settings\/personal\/cross-space/u, "wires to #30 backend API");
-});
 
 test("P1-22 authorization settings client surfaces explicit failure states on Promise.allSettled rejections instead of masking them as empty state", async () => {
   class StubNode {

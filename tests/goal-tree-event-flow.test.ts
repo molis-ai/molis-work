@@ -7,8 +7,8 @@ import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { buildDecisionGroups, goalsActions, hostEventDecisionAuthority, pendingDecisionCount } from "@molis-ai/molis-work-plugin-goals";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { buildDecisionGroups, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GoalProjectApplication, boardSnapshot, goalsQueryOf, hostEventDecisionAuthority } from "./fixtures/goal-application.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 function fixture() {
@@ -67,7 +67,6 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
     });
     assert.deepEqual(checked.conflict_item_ids, []);
     const pendingView = buildMolisWorkWebView(data.store, data.app, { projectId: "board" });
-    assert.equal(pendingDecisionCount(pendingView), 1);
     assert.deepEqual(
       buildDecisionGroups(pendingView).flatMap((group) => group.goalTreeProposals.map((item) => item.proposal_id)),
       [submitted.proposal.proposal_id],
@@ -100,7 +99,7 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
     });
     assert.equal(decided.applied_item_ids.length, 3);
     const decidedView = buildMolisWorkWebView(data.store, data.app, { projectId: "board" });
-    assert.equal(pendingDecisionCount(decidedView), 0);
+    assert.deepEqual(buildDecisionGroups(decidedView).flatMap((group) => group.goalTreeProposals), []);
     const child = data.app.goalEvents.readState("board", "tree-child");
     assert.equal(child.can_record, true);
     assert.equal(child.intent.source_kind, "tree");
@@ -195,3 +194,151 @@ test("a large proposal is taken with whatever explanation it has, and still need
     assert.throws(() => submit("no-such-item", [goal(8, { explanation: { depends_on_item_ids: ["nowhere"] } })]), { code: "goals.goal_tree_proposal.item_dependency_unknown" });
   } finally { data.store.close(); rmSync(data.directory, { recursive: true, force: true }); }
 }));
+
+type GoalTreeProposalItemInput = Parameters<GoalProjectApplication["goalTreeSubmission"]["submitGoalTreeProposal"]>[0]["items"][number];
+
+function currentTreeItem(input: {
+  item_id: string;
+  kind: "goal" | "relation";
+  operation?: "create" | "update" | "deactivate";
+  payload: Record<string, unknown>;
+  reason?: string;
+}): GoalTreeProposalItemInput {
+  return {
+    item_id: input.item_id,
+    kind: input.kind,
+    operation: input.operation ?? "create",
+    payload: input.payload,
+    source_refs: ["runtime"],
+    reason: input.reason ?? "当前树约束验收",
+    confidence: 0.9,
+  } as GoalTreeProposalItemInput;
+}
+
+test("plugins-14 Goal Tree create payload strips retired acceptance_criteria fields instead of rejecting the proposal", () => {
+  const data = fixture();
+  try {
+    data.app.goals.commands.createGoal(
+      "board",
+      {
+        goal_id: "criterion-owner",
+        title: "完成 criterion-owner",
+        outcome: "criterion-owner 有可检查的完成结果",
+        why: "让下一步可以安全继续",
+        business_logic: "先完成这一小段工作并证明结果，再允许依赖它的工作开始。",
+        promised_outputs: ["criterion-owner 有可检查的完成结果"],
+        definition_state: "accepted",
+        decomposition_state: "closed_leaf",
+        priority: 0,
+        acceptance_criteria: [{
+          criterion_id: "criterion-owner-criterion",
+          statement: "目标结果存在",
+          decision_method: "automated_check",
+          pass_condition: "检查命令退出码为 0",
+          required_evidence: ["test"],
+        }],
+      },
+      { actor_id: "user-1", idempotency_key: "create-criterion-owner" },
+    );
+    const submitted = data.app.goalTreeSubmission.submitGoalTreeProposal({
+      project_id: "board",
+      actor_id: "runtime-criterion-conflict",
+      submitted_session_id: "session",
+      summary: "提案包含未知扩展字段时忽略未声明字段。",
+      items: [currentTreeItem({
+        item_id: "criterion-conflict-item",
+        kind: "goal",
+        payload: {
+          goal_id: "criterion-conflicting-goal",
+          title: "带扩展字段的 Goal",
+          outcome: "正常入库",
+          acceptance_criteria: [{
+            criterion_id: "criterion-owner-criterion",
+            statement: "不能复用",
+            decision_method: "inspection",
+            pass_condition: "唯一",
+          }],
+        },
+      })],
+      idempotency_key: "criterion-conflict-proposal",
+    });
+    assert.equal(submitted.proposal.items.length, 1);
+    assert.equal("acceptance_criteria" in submitted.proposal.items[0]!.payload, false);
+    assert.equal(goalsQueryOf(data.store).getGoal("board", "criterion-conflicting-goal"), null);
+  } finally {
+    data.store.close();
+    rmSync(data.directory, { recursive: true, force: true });
+  }
+});
+
+test("Goal Tree proposal rejects cross-proposal item ID reuse with a structured recovery", () => {
+  const data = fixture();
+  try {
+    const first = data.app.goalTreeSubmission.submitGoalTreeProposal({
+      project_id: "board",
+      actor_id: "runtime-item-id-conflict",
+      submitted_session_id: "session",
+      summary: "第一份提案占用全局 item ID。",
+      items: [currentTreeItem({
+        item_id: "globally-reused-item-id",
+        kind: "goal",
+        payload: { goal_id: "item-id-first", title: "第一份", outcome: "第一份" },
+      })],
+      idempotency_key: "item-id-first",
+    }).proposal;
+    assert.throws(
+      () => data.app.goalTreeSubmission.submitGoalTreeProposal({
+        project_id: "board",
+        actor_id: "runtime-item-id-conflict",
+        submitted_session_id: "session",
+        summary: "第二份提案不能复用同一个全局 item ID。",
+        items: [currentTreeItem({
+          item_id: "globally-reused-item-id",
+          kind: "goal",
+          payload: { goal_id: "item-id-second", title: "第二份", outcome: "第二份" },
+        })],
+        idempotency_key: "item-id-second",
+      }),
+      (error: unknown) => error instanceof ActionError && /item.?id|item_id/i.test(String((error as { code?: string }).code ?? error)),
+    );
+    assert.equal(first.items[0]!.item_id, "globally-reused-item-id");
+  } finally {
+    data.store.close();
+    rmSync(data.directory, { recursive: true, force: true });
+  }
+});
+
+test("a failed unified Goal Tree submission leaves neither proposal rows nor canonical writes", () => {
+  const data = fixture();
+  try {
+    const beforeGoals = boardSnapshot(data.store, "board").goals;
+    data.store.db.exec(`
+      CREATE TRIGGER reject_goal_tree_item
+      BEFORE INSERT ON goal_tree_proposal_items
+      BEGIN
+        SELECT RAISE(ABORT, 'forced goal tree item failure');
+      END;
+    `);
+    assert.throws(
+      () =>
+        data.app.goalTreeSubmission.submitGoalTreeProposal({
+          project_id: "board",
+          actor_id: "runtime-clarifier",
+          submitted_session_id: "session",
+          summary: "这份提案应整体回滚。",
+          items: [currentTreeItem({
+            item_id: "atomic-child",
+            kind: "goal",
+            payload: { goal_id: "would-be-child", title: "不应落地", outcome: "不应落地" },
+          })],
+          idempotency_key: "atomic-tree-submit",
+        }),
+      /forced goal tree item failure/,
+    );
+    assert.equal(boardSnapshot(data.store, "board").goal_tree_proposals.length, 0);
+    assert.deepEqual(boardSnapshot(data.store, "board").goals, beforeGoals);
+  } finally {
+    data.store.close();
+    rmSync(data.directory, { recursive: true, force: true });
+  }
+});

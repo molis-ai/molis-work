@@ -21,7 +21,6 @@ export { SHELF_BUTTONS, type ShelfButton } from "./buttons.js";
 export {
   CLIPBOARD_LIMIT,
   ShelfService,
-  hashBytes,
   isEditableShelfItem,
   openShelfService,
   initializeShelfFiles,

@@ -4,10 +4,10 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginActionDirectory, type PluginDatabase, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
-import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, createWorkflowsPlugin, workflowsActions as w, workflowsManifest, type Ability } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_PLUGIN_ID, createWorkflowsPlugin, workflowsActions as w, workflowsManifest, type Ability } from "@molis-ai/molis-work-plugin-workflows";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
-import { deskAction, deskRef, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
+import { WORKFLOWS_ACTION_PERMISSIONS, deskAction, deskRef, deskStep, openWorkflowsHome } from "./fixtures/workflows-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /**

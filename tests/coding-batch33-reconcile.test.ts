@@ -450,88 +450,6 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
   assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
 });
 
-test("BL-222 / F-horiz-runtime-02: applyRunEvent maps EFFECT_RECONCILE_REQUIRED command to unknown_outcome while TOOL_INTERRUPTED stays failed", () => {
-  const at = "2026-11-26T00:00:01.000Z";
-  const baseBoard = (): AgentStepBoard => ({
-    taskboard_id: "board-reconcile",
-    plan: 1,
-    version: 3,
-    terminal: true,
-    progress_summary: {
-      weighted_percent: 100,
-      completed_points: 3,
-      total_points: 3,
-      estimated_leaves: 1,
-      unestimated_leaves: 0,
-      completed_unestimated_leaves: 0,
-      removed_scope_leaves: 0,
-      removed_scope_points: 0,
-    },
-    nodes: [{
-      id: "step-1",
-      state: "succeeded",
-      story_points: 3,
-      progress: 1,
-      reports: [{ note: "执行构建命令", at_ms: Date.parse(at) }],
-    }],
-  });
-
-  // Positive case: SDK emits outcome: "failed" with errorCode: "EFFECT_RECONCILE_REQUIRED" when receipt is lost after dispatch.
-  const reconcileState = emptyPrologueStreamState();
-  applyRunEvent(reconcileState, { type: "tool-call", call: { id: "cmd-reconcile", name: "run-command", input: { executable: "pnpm", argv: ["build"] } } }, at);
-  applyRunEvent(reconcileState, {
-    type: "tool-result",
-    callId: "cmd-reconcile",
-    name: "run-command",
-    text: "EFFECT_RECONCILE_REQUIRED: The command executed, but its durable receipt could not be saved.",
-    outcome: "failed",
-    errorCode: "EFFECT_RECONCILE_REQUIRED",
-  }, at);
-  applyRunEvent(reconcileState, { type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED", safeMessage: "reconcile required" } }, at);
-  assert.equal(reconcileState.activity[0]?.state, "unknown");
-  const reconciledBoard = applyUnknownCommandOutcomes(
-    { phase: reconcileState.phase, activity: reconcileState.activity },
-    baseBoard(),
-  );
-  assert.equal(reconciledBoard.nodes[0]?.unknown_outcome, true, "EFFECT_RECONCILE_REQUIRED command must flag unknown_outcome: true");
-  assert.equal(reconciledBoard.terminal, false, "board with EFFECT_RECONCILE_REQUIRED command cannot remain terminal");
-  assert.equal(reconciledBoard.progress_summary?.completed_points, 0, "unknown_outcome deducts completed_points");
-
-  // Negative case: SDK emits TOOL_INTERRUPTED only when a command never ran; must stay "failed" and never flag unknown_outcome.
-  const interruptedState = emptyPrologueStreamState();
-  applyRunEvent(interruptedState, { type: "tool-call", call: { id: "cmd-interrupted", name: "run-command", input: { executable: "pnpm", argv: ["test"] } } }, at);
-  applyRunEvent(interruptedState, {
-    type: "tool-result",
-    callId: "cmd-interrupted",
-    name: "run-command",
-    text: "TOOL_INTERRUPTED: this run was cancelled before the tool ran. Nothing ran.",
-    outcome: "failed",
-    errorCode: "TOOL_INTERRUPTED",
-  }, at);
-  applyRunEvent(interruptedState, { type: "cancelled" }, at);
-  assert.equal(interruptedState.activity[0]?.state, "failed");
-  const interruptedBoard = applyUnknownCommandOutcomes(
-    { phase: interruptedState.phase, activity: interruptedState.activity },
-    baseBoard(),
-  );
-  assert.equal(interruptedBoard.nodes[0]?.unknown_outcome, undefined, "TOOL_INTERRUPTED unexecuted command must NOT flag unknown_outcome");
-  assert.equal(interruptedBoard.terminal, true);
-  assert.equal(interruptedBoard.progress_summary?.completed_points, 3);
-
-  // Only the person's recorded decision settles an unknown outcome; a later note that merely reads like one does not.
-  const later = Date.parse(at) + 1_000;
-  const withReport = (report: AgentStepBoard["nodes"][number]["reports"][number]): AgentStepBoard => {
-    const board = baseBoard();
-    return { ...board, nodes: board.nodes.map(node => ({ ...node, reports: [...node.reports, report] })) };
-  };
-  const lookalike = applyUnknownCommandOutcomes({ phase: reconcileState.phase, activity: reconcileState.activity },
-    withReport({ note: "用户核对完成：都好了", at_ms: later, by: { kind: "session", label: "本会话" } }));
-  assert.equal(lookalike.nodes[0]?.unknown_outcome, true, "a holder's note cannot settle an unknown outcome");
-  const decided = applyUnknownCommandOutcomes({ phase: reconcileState.phase, activity: reconcileState.activity },
-    withReport({ note: "核对过了", at_ms: later, by: { kind: "person", label: "用户" }, decision: "confirm-done" }));
-  assert.equal(decided.nodes[0]?.unknown_outcome, undefined, "the person's confirm-done decision settles it");
-});
-
 interface ReconcileSdkRuntime {
   workspace: { authorize(input: { path: string; posture: "read-write" }): Promise<{ ref: unknown }> };
   sessions: { create(input: { title: string }): Promise<unknown> };
@@ -710,6 +628,19 @@ test("F-TEST-08 / BL-222: real SDK tool throwing EFFECT_RECONCILE_REQUIRED flows
   assert.equal(reconciledBoard.nodes[0]?.unknown_outcome, true, "real EFFECT_RECONCILE_REQUIRED must mark step unknown_outcome to block acceptance");
   assert.equal(reconciledBoard.terminal, false, "step board with unknown_outcome must not remain terminal");
   assert.equal(reconciledBoard.progress_summary?.completed_points, 0, "step board with unknown_outcome must deduct completed_points");
+
+  // Only the person's recorded decision settles an unknown outcome; a later note that merely reads like one does not (BL-222 / F-horiz-runtime-02).
+  const later = Date.parse(at) + 1_000;
+  const withReport = (report: AgentStepBoard["nodes"][number]["reports"][number]): AgentStepBoard => {
+    const board = baseBoard();
+    return { ...board, nodes: board.nodes.map(node => ({ ...node, reports: [...node.reports, report] })) };
+  };
+  const lookalike = applyUnknownCommandOutcomes({ phase: reconcileStream.phase, activity: reconcileStream.activity },
+    withReport({ note: "用户核对完成：都好了", at_ms: later, by: { kind: "session", label: "本会话" } }));
+  assert.equal(lookalike.nodes[0]?.unknown_outcome, true, "a holder's note cannot settle an unknown outcome");
+  const decided = applyUnknownCommandOutcomes({ phase: reconcileStream.phase, activity: reconcileStream.activity },
+    withReport({ note: "核对过了", at_ms: later, by: { kind: "person", label: "用户" }, decision: "confirm-done" }));
+  assert.equal(decided.nodes[0]?.unknown_outcome, undefined, "the person's confirm-done decision settles it");
 
   // Real read-only tool interrupted by cancellation -> SDK emits TOOL_INTERRUPTED,
   // prologue-stream keeps all entries "failed", and step board does NOT flag unknown_outcome.

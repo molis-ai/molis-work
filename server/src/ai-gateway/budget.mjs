@@ -100,7 +100,7 @@ export function inputHoldUnits({ estimatedInputTokens, pricing }) {
   return requestedUnitsForCostMicro(costMicroCny, pricing);
 }
 
-export function unitsPerOutputToken(pricing) {
+function unitsPerOutputToken(pricing) {
   return requestedUnitsForCostMicro(String(pricing.output_micro_per_1m), pricing);
 }
 

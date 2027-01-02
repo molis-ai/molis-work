@@ -19,7 +19,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 // with zero parallel `plugin_consents` SQLite table (batch 113 P3b, Decision 70).
 
 export const PLUGIN_CONSENT_CAPABILITY_PREFIX = "plugin:consent:";
-export const pluginConsentCapability = (kind: PluginConsentKind, subject: string): string =>
+const pluginConsentCapability = (kind: PluginConsentKind, subject: string): string =>
   `${PLUGIN_CONSENT_CAPABILITY_PREFIX}${kind}:${subject}`;
 
 /** What one install gives the ledger: the consents for the Manifest it installed. */

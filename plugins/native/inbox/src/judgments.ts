@@ -1,8 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, modelReadsAction, objectLink, sameSlotRule, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, modelReadsAction, objectLink, sameSlotRule, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_USE_ID, ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PartitionPluginDatabaseDeclaration, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { askForRecord, ruleStillServes, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -86,30 +85,6 @@ export const inboxNextUse: JudgmentUse = {
     joins: [HOME_DOCK_USE_ID],
     options: [{ key: INBOX_DONE_OPTION_ID, description: "Mark the item as handled." }, { key: INBOX_DISMISS_OPTION_ID, description: "Dismiss the item without marking it as handled." }] },
 };
-
-/** Judgment errors that invalidate this event's decision (an entry no longer open says `actions.subject_unavailable`); they must not turn a saved Inbox entry into an ingestion failure. */
-const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_unavailable"];
-
-/**
- * The next-step judgment of an Inbox entry, started by something that made the entry: it asks the Inbox's own action to judge, as the
- * caller of the event, and passes over what that action says has no next step to judge. The Inbox is a plugin of the project's
- * Runtime; the Host knows its action, not its code, and takes this from the plugin's package.
- */
-export function inboxJudgmentTrigger(options: { actions: ActionClient; projectId: string; /** The caller of an event that has no person's request behind it. */ context(): ActionCallContext }) {
-  const evaluate = inboxActions.evaluateJudgment;
-  return async (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }, explicitCaller?: ActionCallContext): Promise<void> => {
-    if (entry.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Inbox event belongs to another project", { text_key: "common.error.forbidden" });
-    const caller = explicitCaller ?? options.context();
-    const available = async () => (await options.actions.discover(caller)).some(view => view.capability_id === evaluate.capability_id && view.availability.available);
-    if (!await available()) return;
-    try { await bindActionClient(options.actions, () => caller).invoke(evaluate, { entry_keys: [attentionEntryKey(entry)] }); }
-    catch (error) {
-      if (error instanceof ActionError && TOLERATED_CODES.includes(error.code)) return;
-      if (!await available()) return;
-      throw error;
-    }
-  };
-}
 
 /** The text of the Feed item an entry points at, as Feed's `feed.items.content` gives it. */
 export interface InboxFeedContent {

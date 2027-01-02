@@ -74,7 +74,7 @@
 
   | 项（§11） | 状态 | 证据 / 缺什么 |
   | --- | --- | --- |
-  | 1a 补充回执投影抽出 | 已实现 | `horizontal/agent-host/src/adapters/prologue-inputs.ts`（#409）；`tests/prologue-input-receipts.test.ts` AC-R1–R3 |
+  | 1a 补充回执投影抽出 | 已实现 | `horizontal/agent-host/src/adapters/prologue-inputs.ts`（#409）；`tests/prologue-input-claims.test.ts` AC-R1–R3 |
   | 1a `assistant-inputs.ts` | 未做 | 发送路由（回答 / 补充 / 开新轮）仍在 `AssistantService.dispatch` 与 `codingDispatch` 两处各写一份（`assistant-service.ts` 的 `freeTextQuestion`、`steerText`） |
   | 1a `input-receipts-client.ts` | 未做 | 回执条与补充发送仍在 Coding `client.ts` 主模板里 |
   | 1b 合同 `services/agent-inputs` | 部分 | `AgentSteerControl` 有 `source`、`key`；没有 `interrupt`、`about`；`control()` 返回 `void`，调用方拿不到输入编号与 `replayed` |

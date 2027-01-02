@@ -3,14 +3,14 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { projectDatabases } from "@molis-ai/molis-work-app-local-host/testing";
+import { listCatalogPartitions } from "@molis-ai/molis-work-module-projects";
 import { readSqliteStore } from "@molis-ai/molis-work-storage";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
@@ -70,7 +70,7 @@ test("listing a Home's project libraries with no lock leaves no side files besid
     const sideFiles = (names: readonly string[]) => names.filter(name => name.endsWith("-wal") || name.endsWith("-shm"));
     const before = { catalog: (await readdir(catalogDirectory)).sort(), library: (await readdir(libraryDirectory)).sort() };
     assert.deepEqual(sideFiles([...before.catalog, ...before.library]), [], "the catalog and library are closed");
-    assert.ok(projectDatabases(home).includes(relative(home, created.database_path)), "the project's library is listed");
+    assert.ok(readSqliteStore(join(home, "projects", "catalog.db"), db => listCatalogPartitions(db).some(entry => entry.project_id === created.project_id)), "the closed catalog is read without side files");
     assert.equal(readSqliteStore(created.database_path, db => (db.prepare("SELECT count(*) AS n FROM project_root").get() as { n: number }).n), 1);
     assert.deepEqual({ catalog: (await readdir(catalogDirectory)).sort(), library: (await readdir(libraryDirectory)).sort() }, before);
   });
@@ -95,16 +95,6 @@ test("opening a future catalog fails without rewriting its schema or project fac
 
     await assert.rejects(
       () => openMolisWorkProjectCatalog({ homeDirectory: home }),
-      (error: unknown) =>
-        error instanceof ActionError
-        && error.code === "storage.schema_version_mismatch"
-        && error.details?.found === futureVersion
-        && error.details?.expected === supportedVersion
-        && error.details?.path === join("projects", "catalog.db"),
-    );
-
-    assert.throws(
-      () => projectDatabases(home),
       (error: unknown) =>
         error instanceof ActionError
         && error.code === "storage.schema_version_mismatch"

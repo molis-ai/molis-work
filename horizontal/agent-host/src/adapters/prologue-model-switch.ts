@@ -5,7 +5,7 @@ import { protocolSupportsKnob, textPageForModel, defaultPagingOutputReserve } fr
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool, projectInputReceipts, type Session, type ExactRef, type Runtime } from "@prologue/sdk";
+import { createConservativeCounter, createPrologueError, DEFAULT_CONTEXT_WINDOW_TOKENS, type DynamicTool, projectInputReceipts, type Session, type Runtime } from "@prologue/sdk";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
@@ -306,18 +306,13 @@ export function recordOriginalInput(index: SessionIndex, attempt: SessionIndex["
   else attempt.original_input = structuredClone(input);
 }
 
-/** Input lookup and opened conversations read the SDK ledger, including a live attempt's committed progress. */
-export function originalRunEvents(session: Session, run: ExactRef<"run">) {
-  return readSdkRunEvents(session, run);
-}
-
 /** The Session input book owns settled keys; a live Run's durable receipt has not reached that book yet. */
 export async function originalInputIdByKey(index: SessionIndex, session: Session, key: string): Promise<string | undefined> {
   const known = (await session.knownInputKeys()).get(key)?.inputId;
   if (known) return known;
   for (const attempt of [...index.attempts].reverse()) {
     if (!attempt.run_id || attempt.refused) continue;
-    const events = await originalRunEvents(session, { kind: "run", id: attempt.run_id, revision: 1 });
+    const events = await readSdkRunEvents(session, { kind: "run", id: attempt.run_id, revision: 1 });
     const receipt = projectInputReceipts(events).find(one => one.key === key);
     if (receipt) return receipt.steerId;
   }

@@ -422,7 +422,7 @@ function defineRole<I, O>(station: WorkflowStationSpec, role: WorkflowContentRol
 
 /**
  * A plugin declares the protocol once; all consumers use these very definitions. `subject_kind` names the kind of object
- * the station's content is, the kind its subject reader reads back (`tests/workflow-station-kinds.test.ts`); a station id
+ * the station's content is, the kind its subject reader reads back (`tests/workflow-content-actions.test.ts`); a station id
  * is not an object kind. `receive: false` declares a station that only starts a run: workflows put it first and never hand
  * content to it. `receive: "table"` declares one that takes only tables.
  */

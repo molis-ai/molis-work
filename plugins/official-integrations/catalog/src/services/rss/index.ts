@@ -7,9 +7,9 @@ import {
 } from "./sources.js";
 export {
   CUSTOM_RSS_MAX_URL_LENGTH, YOUTUBE_PUBLIC_FEED_HOST, YOUTUBE_PUBLIC_FEED_PATH,
-  classifyFeedBody, extractRssDocumentMetadata, isDisallowedResolvedAddress,
+  isDisallowedResolvedAddress,
   normalizeCustomRssFeedUrl, normalizeYouTubeChannelId, readRssHttpState,
-  rssErrors, rssSourcePresentation, withRssHttpFailure, withRssHttpSuccess,
+  rssErrors, rssSourcePresentation,
   youtubeChannelFeedUrl, youtubeErrors,
   type FeedBodyClass, type FeedBodyClassification, type RssFetchReceipt, type RssHttpState,
 } from "./sources.js";

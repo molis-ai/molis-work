@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
-import { hostEventDecisionAuthority, GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { readProjectGuidance } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-goals/contract";
-import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, boardSnapshot, goalsQueryOf, hostEventDecisionAuthority } from "./fixtures/goal-application.js";
+import { materializeGoalEventHistory, type GoalEventHistoryKind } from "./goal-event-history-fixture.js";
 import { readFileSync } from "node:fs";
 import { goalsManifest, mergeGoalHistoryItems } from "@molis-ai/molis-work-plugin-goals";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -2376,6 +2377,374 @@ test("P1-07: human user resolves and overturns Concerns without manual supportin
       action: "overturn", concern_id: openedB.concern.concern_id,
     });
     assert.equal(overturned.concern.status, "overturned");
+  } finally {
+    close(data);
+  }
+});
+
+// Imported history requirements (merged from tests/goal-event-imported-requirements.test.ts)
+const IMPORTED_BOARD = "goalboard-v1-demo";
+
+function openImportedHistory(kind: GoalEventHistoryKind) {
+  const { directory, path } = materializeGoalEventHistory(kind);
+  const store = new LocalProjectDatabase(path);
+  return { directory, path, store, app: new GoalProjectApplication(store) };
+}
+
+const importedOnPlatform = (app: GoalProjectApplication, goalId: string, requirementId: string) =>
+  app.acceptanceView(IMPORTED_BOARD, goalId).requirements.find((item) => item.id === requirementId);
+
+test("imported criterion and policy requirements arrive on the platform with their words and person flag; Goals keeps where each came from", () => {
+  const data = openImportedHistory("imported");
+  try {
+    const { app } = data;
+    const human = app.goalEvents.readState(IMPORTED_BOARD, "OLD-HUMAN");
+    assert.equal(human.requirements.find((item) => item.requirement_id === "OLD-HUMAN-C1")?.origin?.kind, "imported_acceptance_criterion");
+    const criterion = importedOnPlatform(app, "OLD-HUMAN", "OLD-HUMAN-C1");
+    assert.equal(criterion?.requires_person, true);
+    assert.ok(criterion?.statement.trim());
+
+    const policy = app.goalEvents.readState(IMPORTED_BOARD, "OLD-POLICY");
+    assert.equal(policy.requirements.find((item) => item.requirement_id === "imported-policy:OLD-POLICY")?.origin?.kind, "imported_human_approval");
+    assert.ok(importedOnPlatform(app, "OLD-POLICY", "imported-policy:OLD-POLICY"));
+    assert.throws(
+      () => app.goalEvents.setAgreement({
+        project_id: IMPORTED_BOARD, goal_id: "OLD-POLICY", actor_id: "user-1", actor_kind: "user", idempotency_key: "user-retire-imported-policy",
+        expected_config_version: policy.config.version, expected_agreement_version: policy.agreement.version,
+        retire_requirement_ids: ["imported-policy:OLD-POLICY"],
+      } as never),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_agreement.no_changes",
+    );
+  } finally {
+    close(data);
+  }
+});
+
+test("still-valid same-scope complete approval satisfies imported policy after the real blocker is resolved", () => {
+  const data = openImportedHistory("approved");
+  try {
+    const { app, store, path } = data;
+    app.decide(IMPORTED_BOARD, "MIXED-OWNER", ["MIXED-C1"]);
+    const mixed = app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER");
+    const policy = mixed.requirements.find((item) => item.requirement_id === "imported-policy:MIXED-OWNER");
+    const original = mixed.current_decisions.find((item) =>
+      item.effects.some((effect) => effect.kind === "authorize_action" && effect.action === "complete"),
+    );
+    assert.ok(original);
+    assert.equal(policy?.origin?.kind, "imported_human_approval");
+    assert.deepEqual([importedOnPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.person, importedOnPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.satisfied], ["accepted", true]);
+    assert.equal(importedOnPlatform(app, "MIXED-OWNER", "MIXED-C1")?.satisfied, true);
+    assert.deepEqual(mixed.current_decisions.map((item) => item.decision_id), [original.decision_id]);
+    const trustedBefore = (store.db.prepare("SELECT COUNT(*) AS n FROM project_review_decisions").get() as { n: number }).n;
+    const appliedBefore = (app.goalsStore.db.prepare("SELECT COUNT(*) AS n FROM goal_event_applied_decisions").get() as { n: number }).n;
+
+    const importedVersions = () => {
+      const state = app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER");
+      return { expected_config_version: state.config.version, expected_agreement_version: state.agreement.version };
+    };
+    const blocked = app.goalEvents.submitClosure({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "approved-still-blocked", kind: "complete", result: "实际结果可读并已核对",
+      reason: "风险未解决前不能完成", ...importedVersions(),
+    });
+    assert.equal(blocked.completion_applied, false);
+    assert.ok(blocked.unmet_reasons.some((reason) => reason.code === "goals.event_closure.blocking_concern"));
+
+    const note = app.goalEvents.recordNote({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "approved-resolution-evidence",
+      body: "批准时已知的输入缺口现已补齐，已逐条核对原始付款记录。",
+    });
+    for (const concern of app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER").concerns.filter((item) => item.status === "open" && item.blocks_closure)) {
+      app.goalEvents.applyConcern({
+        project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+        idempotency_key: `approved-resolve-${concern.concern_id}`, action: "resolve",
+        concern_id: concern.concern_id, reason: "批准时已知的输入缺口现已补齐并核对",
+        supporting_event_ids: [note.event_id],
+      });
+    }
+    const closed = app.goalEvents.submitClosure({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "reuse-original-valid-approval", kind: "complete", result: "实际结果可读并已核对",
+      reason: "按迁入后的当前要求核对收尾", ...importedVersions(),
+    });
+    assert.equal(closed.completion_applied, true);
+    const after = app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER");
+    assert.deepEqual(after.current_decisions.map((item) => item.decision_id), [original.decision_id]);
+    assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM project_review_decisions").get() as { n: number }).n, trustedBefore);
+    assert.equal((app.goalsStore.db.prepare("SELECT COUNT(*) AS n FROM goal_event_applied_decisions").get() as { n: number }).n, appliedBefore);
+
+    store.close();
+    const restarted = new LocalProjectDatabase(path);
+    const again = new GoalProjectApplication(restarted);
+    assert.equal(again.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER").work_status, "completed");
+    assert.equal(importedOnPlatform(again, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.person, "accepted");
+    restarted.close();
+  } finally {
+    close(data);
+  }
+});
+
+test("real event closure stays distinct; after an explicit continue the old approval no longer counts and the close waits for a fresh nod", () => {
+  const data = openImportedHistory("approved-completed");
+  try {
+    const { app } = data;
+    const mixed = app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER");
+    assert.equal(mixed.work_status, "completed");
+    assert.equal(mixed.completion_effect, true);
+    assert.ok(mixed.closure);
+    const original = mixed.current_decisions.find((item) =>
+      item.effects.some((effect) => effect.kind === "authorize_action" && effect.action === "complete"),
+    );
+    assert.ok(original);
+    assert.equal(importedOnPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.person, "accepted");
+    app.goalEvents.resumeWork({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "continue-approved-current-scope",
+      reason: "在原批准的当前结果范围内补齐已知输入缺口",
+    });
+    const note = app.goalEvents.recordNote({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "approved-completed-resolution",
+      body: "批准时已知的输入缺口现已补齐，已逐条核对原始付款记录。",
+    });
+    for (const concern of app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER").concerns.filter((item) => item.status === "open" && item.blocks_closure)) {
+      app.goalEvents.applyConcern({
+        project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+        idempotency_key: `approved-completed-resolve-${concern.concern_id}`, action: "resolve",
+        concern_id: concern.concern_id, reason: "批准时已知的输入缺口现已补齐并核对",
+        supporting_event_ids: [note.event_id],
+      });
+    }
+    const importedVersions = () => {
+      const state = app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER");
+      return { expected_config_version: state.config.version, expected_agreement_version: state.agreement.version };
+    };
+    app.decide(IMPORTED_BOARD, "MIXED-OWNER", ["MIXED-C1"]);
+    const held = app.goalEvents.submitClosure({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "held-completed-approval", kind: "complete", result: "实际结果可读并已核对",
+      reason: "按迁入后的当前要求核对收尾", ...importedVersions(),
+    });
+    assert.equal(held.completion_applied, false);
+    assert.deepEqual(held.unmet_reasons.map((reason) => reason.code), ["goals.event_closure.human_approval_required"]);
+    const heldState = app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER");
+    assert.equal(importedOnPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.satisfied, true);
+    assert.deepEqual(heldState.current_decisions.map((item) => item.decision_id), [original.decision_id]);
+
+    const fresh = app.goalEvents.recordTrustedDecision({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", idempotency_key: "fresh-nod-after-continue",
+      authority: hostEventDecisionAuthority("web", IMPORTED_BOARD, "web-user", "fresh-nod-after-continue"),
+      conclusion: "补齐输入缺口后的结果我已再次核对，可以完成",
+      effects: [{ kind: "authorize_action", action: "complete" }],
+      scope: { action: "complete" },
+    });
+    const closed = app.goalEvents.submitClosure({
+      project_id: IMPORTED_BOARD, goal_id: "MIXED-OWNER", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "close-after-fresh-nod", kind: "complete", result: "实际结果可读并已核对",
+      reason: "按迁入后的当前要求核对收尾", ...importedVersions(),
+    });
+    assert.equal(closed.completion_applied, true);
+    assert.deepEqual(
+      app.goalEvents.readState(IMPORTED_BOARD, "MIXED-OWNER").current_decisions.map((item) => item.decision_id),
+      [fresh.decision.decision_id],
+    );
+  } finally {
+    close(data);
+  }
+});
+
+// Event-state write guards & RCPT-377 (merged from tests/goal-event-write-rules.test.ts)
+const writeRuleRuntime = { actor_id: "runtime-1", actor_kind: "runtime" as const };
+const writeRulePerson = { actor_id: "user-1", actor_kind: "user" as const };
+const writeRuleRefused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
+const writeRuleArchive = (data: ReturnType<typeof fixture>, goalId: string, key: string) => {
+  data.store.db.prepare("UPDATE goals SET fulfillment_state = 'satisfied' WHERE goal_id = ?").run(goalId);
+  data.app.goals.lifecycle.setArchived(BOARD, { goal_id: goalId, archived: true, reason: "整理已完成目标" }, { actor_id: "user-1", idempotency_key: key });
+};
+const createOwnedWriteRuleGoal = (app: GoalProjectApplication, key: string): string =>
+  app.goalEvents.createIntent({ project_id: BOARD, title: `目标 ${key}`, outcome: "一段结果", ...writeRuleRuntime, idempotency_key: `intent-${key}` }).goal.goal_id;
+
+test("a cancelled goal takes notes and progress, and refuses a closure or an agreement change until it is resumed", () => {
+  const data = fixture();
+  try {
+    const goalId = createOwnedWriteRuleGoal(data.app, "cancelled");
+    const before = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-before", body: "取消前的补充" });
+    const cancelled = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "cancel-1", kind: "cancel", reason: "方向变了", ...versions(data.app, goalId),
+    });
+    assert.equal(cancelled.work_status, "cancelled");
+
+    const replayed = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-before", body: "取消前的补充" });
+    assert.equal(replayed.replayed, true);
+    assert.equal(replayed.event_id, before.event_id);
+
+    const note = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-after", body: "取消后的补充" });
+    assert.equal(note.recorded, true);
+    assert.equal(note.replayed, false);
+    const progress = data.app.goalEvents.recordProgress({
+      project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "progress-after", summary: "取消后的进展",
+      based_on_cursor: note.observed_event_cursor, next_step: undefined, next_actor: undefined,
+    });
+    assert.equal(progress.recorded, true);
+    assert.equal(data.app.goalEvents.readState(BOARD, goalId).work_status, "cancelled");
+
+    const eventsBefore = data.store.readEventsDescending(BOARD);
+    assert.throws(
+      () => data.app.goalEvents.setAgreement({
+        project_id: BOARD, goal_id: goalId, ...writeRulePerson, idempotency_key: "agree-cancelled", ...versions(data.app, goalId),
+        outcome: "取消后改写的结果",
+      }),
+      writeRuleRefused("goals.event_closure.cancelled"),
+    );
+    assert.throws(
+      () => data.app.goalEvents.submitClosure({
+        project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "close-cancelled", kind: "complete", reason: "取消后完成", ...versions(data.app, goalId),
+      }),
+      writeRuleRefused("goals.event_closure.cancelled"),
+    );
+    assert.deepEqual(data.store.readEventsDescending(BOARD), eventsBefore, "a refused write leaves no event behind");
+
+    const resumed = data.app.goalEvents.resumeWork({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "resume-1", reason: "明确继续" });
+    assert.equal(resumed.work_status, "open");
+    const agreed = data.app.goalEvents.setAgreement({
+      project_id: BOARD, goal_id: goalId, ...writeRulePerson, idempotency_key: "agree-open", ...versions(data.app, goalId),
+      outcome: "恢复后改写的结果",
+    });
+    assert.equal(agreed.replayed, false);
+  } finally {
+    close(data);
+  }
+});
+
+test("a goal the event state does not own refuses a write before anything is recorded", () => {
+  const data = fixture();
+  try {
+    data.app.goals.commands.createGoal(BOARD, {
+      goal_id: "legacy-unowned",
+      title: "没有事件状态归属",
+      outcome: "保留原结果",
+      why: "验证写入前先查归属",
+      business_logic: "保存意图或登记配置之后才归属事件状态。",
+      definition_state: "accepted",
+      decomposition_state: "closed_leaf",
+      acceptance_criteria: [{ criterion_id: "legacy-ok", statement: "人工验收仍在", decision_method: "human_decision", pass_condition: "用户确认" }],
+    }, { actor_id: "user-1", idempotency_key: "legacy-unowned" });
+    const eventsBefore = data.store.readEventsDescending(BOARD);
+    assert.throws(
+      () => data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: "legacy-unowned", ...writeRuleRuntime, idempotency_key: "note-unowned", body: "不该写入" }),
+      writeRuleRefused("goals.event_state.not_owner"),
+    );
+    assert.deepEqual(data.store.readEventsDescending(BOARD), eventsBefore);
+    assert.equal(data.app.goalEvents.isEventStateOwner(BOARD, "legacy-unowned"), false);
+  } finally {
+    close(data);
+  }
+});
+
+test("a goal in the trash takes no event-state write", () => {
+  const data = fixture();
+  try {
+    const goalId = createOwnedWriteRuleGoal(data.app, "trashed");
+    data.app.goals.lifecycle.setTrashed(BOARD, { goal_id: goalId, trashed: true, reason: "先放回收站" }, { actor_id: "user-1", idempotency_key: "trash-1" });
+    const eventsBefore = data.store.readEventsDescending(BOARD);
+    assert.throws(
+      () => data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-trashed", body: "不该写入" }),
+      writeRuleRefused("goals.goal.trashed"),
+    );
+    assert.deepEqual(data.store.readEventsDescending(BOARD), eventsBefore);
+  } finally {
+    close(data);
+  }
+});
+
+test("an archived goal takes no event-state write: every kind is refused with goals.goal.archived and records nothing", () => {
+  const data = fixture();
+  try {
+    const goalId = createOwnedWriteRuleGoal(data.app, "archived");
+    const note = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-before-archive", body: "归档前的补充" });
+    const agreementVersions = versions(data.app, goalId);
+    writeRuleArchive(data, goalId, "archive-1");
+    assert.ok(goalsQueryOf(data.store).getGoal(BOARD, goalId)?.archived_at, "the goal is archived");
+    const eventsBefore = data.store.readEventsDescending(BOARD);
+
+    assert.throws(
+      () => data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-archived", body: "不该写入" }),
+      writeRuleRefused("goals.goal.archived"),
+    );
+    assert.throws(
+      () => data.app.goalEvents.recordProgress({
+        project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "progress-archived", summary: "不该写入",
+        based_on_cursor: note.observed_event_cursor, next_step: undefined, next_actor: undefined,
+      }),
+      writeRuleRefused("goals.goal.archived"),
+    );
+    assert.throws(
+      () => data.app.goalEvents.setAgreement({
+        project_id: BOARD, goal_id: goalId, ...writeRulePerson, idempotency_key: "agree-archived", ...agreementVersions,
+        outcome: "归档后改写的结果",
+      }),
+      writeRuleRefused("goals.goal.archived"),
+    );
+    assert.throws(
+      () => data.app.goalEvents.submitClosure({
+        project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "close-archived", kind: "complete", reason: "归档后完成", ...agreementVersions,
+      }),
+      writeRuleRefused("goals.goal.archived"),
+    );
+    assert.throws(
+      () => data.app.goalEvents.resumeWork({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "resume-archived", reason: "归档后继续" }),
+      writeRuleRefused("goals.goal.archived"),
+    );
+    assert.deepEqual(data.store.readEventsDescending(BOARD), eventsBefore, "a refused write leaves no event behind");
+
+    const replayed = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "note-before-archive", body: "归档前的补充" });
+    assert.equal(replayed.replayed, true);
+    assert.equal(replayed.event_id, note.event_id);
+  } finally {
+    close(data);
+  }
+});
+
+test("RCPT-377: a cancelled goal takes an acknowledgement and stays cancelled; a trashed or archived one refuses it and records nothing", () => {
+  const data = fixture();
+  const mcpBy = { channel: "mcp" as const, runtime_id: "claude-code", session_id: "session-ack" };
+  const acknowledgement = (goalId: string, eventId: string, key: string) => ({
+    project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: key, event_id: eventId, treatment: "later-step" as const,
+    note: "先看这条，放到下一步", read_cursor: data.app.goalEvents.readState(BOARD, goalId).goal_event_cursor, by: mcpBy,
+  });
+  try {
+    const goalId = createOwnedWriteRuleGoal(data.app, "ack-cancelled");
+    const note = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: goalId, actor_id: "user-1", actor_kind: "user", idempotency_key: "ack-note", body: "先别动登录页" });
+    data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: goalId, ...writeRuleRuntime, idempotency_key: "ack-cancel", kind: "cancel", reason: "方向变了", ...versions(data.app, goalId),
+    });
+    assert.equal(data.app.goalEvents.readState(BOARD, goalId).work_status, "cancelled");
+
+    const firstInput = acknowledgement(goalId, note.event_id, "ack-1");
+    const recorded = data.app.goalAcknowledgements.acknowledge(firstInput);
+    assert.equal(recorded.recorded, true);
+    assert.equal(recorded.replayed, false);
+    assert.equal(data.app.goalEvents.readState(BOARD, goalId).work_status, "cancelled", "saying how a note was read does not reopen the goal");
+    const stored = data.app.goalEvents.readEvent(BOARD, goalId, recorded.event_id);
+    assert.equal(stored.kind, "system");
+    assert.equal(stored.payload.operation, "input_acknowledged");
+    const again = data.app.goalAcknowledgements.acknowledge(firstInput);
+    assert.equal(again.replayed, true);
+    assert.equal(again.event_id, recorded.event_id);
+
+    const trashed = createOwnedWriteRuleGoal(data.app, "ack-trashed");
+    const trashedNote = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: trashed, actor_id: "user-1", actor_kind: "user", idempotency_key: "ack-note-t", body: "回收站里的笔记" });
+    const archived = createOwnedWriteRuleGoal(data.app, "ack-archived");
+    const archivedNote = data.app.goalEvents.recordNote({ project_id: BOARD, goal_id: archived, actor_id: "user-1", actor_kind: "user", idempotency_key: "ack-note-a", body: "归档的笔记" });
+    const trashedInput = acknowledgement(trashed, trashedNote.event_id, "ack-trashed");
+    const archivedInput = acknowledgement(archived, archivedNote.event_id, "ack-archived");
+    data.app.goals.lifecycle.setTrashed(BOARD, { goal_id: trashed, trashed: true, reason: "先放回收站" }, { actor_id: "user-1", idempotency_key: "ack-trash-1" });
+    writeRuleArchive(data, archived, "ack-archive-1");
+    const eventsBefore = data.store.readEventsDescending(BOARD);
+    assert.throws(() => data.app.goalAcknowledgements.acknowledge(trashedInput), writeRuleRefused("goals.goal.trashed"));
+    assert.throws(() => data.app.goalAcknowledgements.acknowledge(archivedInput), writeRuleRefused("goals.goal.archived"));
+    assert.deepEqual(data.store.readEventsDescending(BOARD), eventsBefore, "a refused acknowledgement leaves no event behind");
   } finally {
     close(data);
   }

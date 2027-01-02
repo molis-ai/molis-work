@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,10 +8,11 @@ import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { createMcpClient, createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { isolateProxyEnvironment } from "./fixtures/source-network.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 export { MCP_FIXTURE };
 
@@ -196,4 +197,43 @@ test("MCP connection selection resolves the current Connector secret again after
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("a local program goes through this computer's proxy and trusts its certificates, added for oneself or for a project", { skip: process.platform === "win32", timeout: 60_000 }, async t => {
+  const settings = { HTTPS_PROXY: "http://proxy.corp:8080", NO_PROXY: "corp.com", NODE_EXTRA_CA_CERTS: "/etc/corp.pem", SSL_CERT_FILE: "/etc/corp-bundle.pem" };
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-mcp-network-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "server.mjs"), `import { writeFileSync } from "node:fs"; writeFileSync("env.json", JSON.stringify(process.env));\n${MCP_FIXTURE}`);
+  const before = Object.fromEntries(["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "HOST_PRIVATE"].map(name => [name, process.env[name]]));
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+  isolateProxyEnvironment(t);
+  Object.assign(process.env, settings, { HTTP_PROXY: "http://person:secret@proxy.corp:8080", HOST_PRIVATE: "stays" });
+  const received = async () => {
+    const env = JSON.parse(await readFile(join(root, "env.json"), "utf8")) as Record<string, string>;
+    await rm(join(root, "env.json"));
+    return Object.fromEntries([...Object.keys(settings), "HTTP_PROXY", "HOST_PRIVATE"].map(name => [name, env[name]]));
+  };
+  const expected = { ...settings, HTTP_PROXY: undefined, HOST_PRIVATE: undefined };
+
+  const session = await createMcpClient({ privatePaths: () => [] }).openProgram(join(root, "home"), {
+    executable: await realpath(process.execPath), args: ["server.mjs"], cwd: root, environment: {},
+    isolation: "if-available", own_folder: "one", max_message_chars: 1_000_000, authorize: () => ({ assertCurrent() {} }),
+  });
+  await session.close();
+  assert.deepEqual(await received(), expected);
+
+  const permissions = testPermissionService({ cautious: [] });
+  const adapter = await createPrologueNodeAdapter({
+    permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-network", appVersion: "1.0.0" },
+    reviewQueue: new AgentReviewQueue({ permissions }), storageRoot: join(root, "runtime"),
+    modelConfiguration: async () => null, resolveCredential: () => "",
+  });
+  t.after(() => adapter.close());
+  const owner = { project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+  const saved = await adapter.mcpLibrary!.save(owner, {
+    expected_version: 0, label: "Local", transport: "stdio", enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000,
+    directory: { canonical_path: root, realpath_verified: true }, executable: process.execPath, argv: ["server.mjs"],
+  });
+  await adapter.mcpLibrary!.control(owner, saved.id, "connect");
+  assert.deepEqual(await received(), expected);
 });

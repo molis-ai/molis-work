@@ -57,7 +57,6 @@ export function initializeCatalog(storage: LocalSqliteStorage, kind: StorageSpac
   metadata.initialize(CATALOG_OWNER, CATALOG_SCHEMA_VERSION);
 }
 
-const catalogStatements = new Map<StorageSpace["kind"], string>();
 let cachedRequiredTables: ReadonlySet<string> | undefined;
 
 function catalogTables(db: SqliteDatabase): Set<string> {
@@ -88,26 +87,6 @@ export function assertCatalogRequiredTables(storage: LocalSqliteStorage, databas
   );
 }
 
-/**
- * The catalog is built in code. The upgrade process also needs the schema as text. The
- * Cloud catalogs journal their projects. Only a personal catalog journals the person's partition enablement.
- */
-function catalogSchemaStatements(kind: StorageSpace["kind"]): string {
-  const known = catalogStatements.get(kind);
-  if (known !== undefined) return known;
-  const reference = new LocalSqliteStorage(":memory:");
-  try {
-    initializeCatalog(reference, kind);
-    const objects = reference.db.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as Array<{ sql: string }>;
-    const statements = objects.map(({ sql }) => `${sql};`).join("\n");
-    catalogStatements.set(kind, statements);
-    return statements;
-  } finally { reference.close(); }
-}
-
-/** The catalog's one current schema. Its version is in `catalog_meta` (`catalogSchemaVersion`). */
-export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, get schema() { return catalogSchemaStatements("local"); } };
-
 export function assertOwnedCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogOwner(new LocalCatalogMetadata(storage.db).owner(), databasePath);
 }
@@ -125,7 +104,7 @@ export function assertCurrentCatalog(storage: LocalSqliteStorage, databasePath: 
 }
 
 function assertCatalogVersion(version: number, databasePath: string): void {
-  const expected = CATALOG_BASELINE.version;
+  const expected = CATALOG_SCHEMA_VERSION;
   if (version === expected) return;
   // A catalog of a Home is named by its place in it; any other file by its own name.
   const home = basename(dirname(databasePath)) === "projects" ? dirname(dirname(databasePath)) : undefined;

@@ -486,3 +486,24 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
   assert.ok(saved.plugins.includes(builtinPluginUuid("feed")), "the scene's change is saved and returned");
   assert.deepEqual(await held(), [], "a call a scene runs records no agreement");
 });
+
+// Merged from tests/project-plugin-registry.test.ts: dynamic ProjectPluginRegistry enables injected plugin UUIDs without schema edits, refuses unknown plugins, and pulls in companions.
+test("ProjectPluginRegistry enables dynamically registered plugin UUIDs without schema edits, refuses unknown IDs, and adds companions", t => {
+  const f = fixture(t);
+  assert.throws(
+    () => f.projects.commands.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("coding"), actor_id: actorId }),
+    (error: unknown) => (error as { code?: string }).code === "catalog.plugin_not_found",
+  );
+  assert.deepEqual(f.projects.query.listProjectPlugins(projectId), []);
+
+  const dynamic = f.open({
+    has: id => registry.has(id) || id === builtinPluginUuid("coding"),
+    companions: id => registry.companions(id),
+  });
+  const enabled = dynamic.projects.commands.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("coding"), actor_id: actorId });
+  assert.ok(enabled.includes(builtinPluginUuid("coding")), "a plugin the registry knows can be enabled");
+  assert.deepEqual(dynamic.projects.query.listProjectPlugins(projectId).sort(), [builtinPluginUuid("coding")]);
+
+  const withCompanions = dynamic.projects.commands.addProjectPlugin({ project_id: otherProjectId, plugin_id: builtinPluginUuid("feed"), actor_id: actorId });
+  assert.deepEqual(withCompanions.sort(), ["feed", "inbox"].map(builtinPluginUuid).sort());
+});

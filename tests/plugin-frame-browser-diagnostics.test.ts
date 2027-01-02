@@ -1108,7 +1108,7 @@ test("91-0b settings nav filter hides non-matching items, collapses empty groups
 
 test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or negative durations while clamping upper bound", () => {
   const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent-shell.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameParentMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
   const ctx: Record<string, unknown> = { TextEncoder, TextDecoder };
@@ -1129,7 +1129,7 @@ test("91-0b sanitizeFrameToastOptions validates tone and rejects non-finite or n
 
 test("BL-b112-cleanup a toast's 「撤销」 hands its token back to a live page, and says it can no longer undo once the page was reloaded or closed", t => {
   const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent-shell.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameParentMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
   const words = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };

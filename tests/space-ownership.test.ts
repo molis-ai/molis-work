@@ -12,7 +12,7 @@ import { createServer, type Server } from 'node:http';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {
-  ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
+  ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
@@ -54,9 +54,6 @@ test('storage ownership is immutable, and both personal and team space IDs are p
     assert.throws(() => ensureStorageSpace(join(home, 'team'), alice), /SPACE_OWNERSHIP_MISMATCH/);
     assert.throws(() => ensureStorageSpace(join(home, 'invalid-team'), {...team, spaceId:alice.spaceId}), /SPACE_METADATA_INVALID/);
     assert.equal(existsSync(join(home,'invalid-team')), false);
-    assert.deepEqual(spaceAssetRef(alice, 'pages', 'page-1', 'project-1'), {
-      spaceId:alice.spaceId, owner:'pages', assetId:'page-1', projectId:'project-1',
-    });
   } finally { rmSync(home,{recursive:true,force:true}); }
 });
 

@@ -106,7 +106,3 @@ export function getCatalogSpec(id: string): typeof CATALOG_CONNECTORS[number] {
   if (!spec) throw new Error(`unsupported_catalog_connector:${id}`);
   return spec;
 }
-
-export function catalogConnectorIds(): readonly string[] {
-  return CATALOG_CONNECTORS.map((entry) => entry.id);
-}

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { goalsActions, GOALS_PLUGIN_ID, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalEventDecisionResult } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,7 +16,7 @@ import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { mcpGoalReviews, prepareGoalReview, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
-import { GoalProjectApplication, goalApplicationOf } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, goalApplicationOf, hostEventDecisionAuthority } from "./fixtures/goal-application.js";
 
 test("user decisions share the action path without granting user authority to models or business input", async t => {
   const home = await mkdtemp(join(tmpdir(), "goals-decisions-"));

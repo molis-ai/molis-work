@@ -95,7 +95,7 @@ export function apiOAuthProvider(service: string, settings: Record<string, strin
   }
   return provider;
 }
-export function salesforceOrigin(raw: string): string {
+function salesforceOrigin(raw: string): string {
   const url = new URL(raw);
   if (url.protocol !== "https:" || url.username || url.password || url.port || !/(^|\.)salesforce\.com$/u.test(url.hostname)) throw new Error("Expected an official Salesforce HTTPS origin");
   return url.origin;

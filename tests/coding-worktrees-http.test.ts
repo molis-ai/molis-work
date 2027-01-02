@@ -9,8 +9,11 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { openTestHome } from "./fixtures/test-home.js";
 const exec = promisify(execFile);
 
 test("Coding formal worktree preparation requires the original review, grants only the created directory and retains results across restart", async () => {
@@ -108,4 +111,40 @@ test("Coding preserves the saved worktree when removal receipts cannot be read",
   const configuration = { workspace_id: "workspace", worktree: { worktree_id: "writer", canonical_path: "/fixture/writer" } };
   const context = { services: { actions: { availability: () => ({ available: true }), invoke: async () => { throw new Error("receipts unavailable"); } } } } as unknown as Parameters<typeof withoutRemovedWorktree>[0];
   assert.equal(await withoutRemovedWorktree(context, configuration, Object.assign(async () => {}, { assert_current() {} })), configuration);
+});
+
+test("QEA-54 · a broken Git index remains unavailable until repaired", { timeout: 60_000 }, async t => {
+  let modelCalls = 0;
+  const home = await openTestHome(t, { host: { completeText: async () => { modelCalls += 1; throw new Error("must not run"); } } });
+  const project = await home.createProject("Broken git index", [builtinPluginUuid("coding"), builtinPluginUuid("git")]);
+  const directory = path.join(home.home, "broken-git-repo");
+  await mkdir(directory);
+  const git = (...args: string[]) => exec("git", args, { cwd: directory });
+  await git("init", "-b", "main");
+  await git("config", "user.name", "Fixture");
+  await git("config", "user.email", "fixture@example.test");
+  await writeFile(path.join(directory, ".env"), "LOCAL_URL=fixture-private-value\n");
+  await git("add", ".");
+  await git("commit", "-m", "fixture");
+  const { workspace_id: workspaceId } = await setProjectDefaultFolder(home.web, project.project_id, directory);
+  const client = home.host.actionClient(project.reference);
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["workspace:read", "vcs:run"] };
+  const indexPath = path.join(directory, ".git/index");
+  const original = await readFile(indexPath);
+  await writeFile(indexPath, "invalid index");
+  const publicRead = await client.invoke(caller, gitActions.inspect, { workspace_id: workspaceId, kind: "summary" });
+  assert.equal((publicRead as { outcome: string }).outcome, "error");
+  type State = { sessions: unknown[]; environment_readiness: { workspace_id: string; status: string; [field: string]: unknown } };
+  const statePath = `/projects/${project.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`;
+  const state = await home.web.get<State>(statePath);
+  assert.ok(Array.isArray(state.sessions));
+  assert.equal(JSON.stringify(state).includes("fixture-private-value"), false);
+  const unavailable = state.environment_readiness;
+  assert.equal(unavailable.workspace_id, workspaceId);
+  assert.equal(unavailable.status, "unavailable");
+  for (const invented of ["is_git_repo", "languages", "worktrees"]) assert.equal(Object.hasOwn(unavailable, invented), false);
+  await writeFile(indexPath, original);
+  const recovered = await home.web.get<State>(statePath);
+  assert.equal(recovered.environment_readiness.is_git_repo, true);
+  assert.equal(modelCalls, 0, "inspection and repair never execute a model or a command");
 });

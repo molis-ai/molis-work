@@ -20,9 +20,9 @@ import { booleanInt, numeric, text, withTransaction, type ProjectsSqliteDatabase
  */
 
 export const PROJECT_GUIDANCE_JOURNAL = "project_guidance";
-export const PROJECT_GUIDANCE_EVENT_PREFIX = "project.guidance_";
-export const PROJECT_GUIDANCE_OBJECT_TYPE = "project_guidance";
-export const PROJECT_GUIDANCE_RECEIPTS = { add: "add_project_guidance", update: "update_project_guidance", propose: "propose_project_guidance" } as const;
+const PROJECT_GUIDANCE_EVENT_PREFIX = "project.guidance_";
+const PROJECT_GUIDANCE_OBJECT_TYPE = "project_guidance";
+const PROJECT_GUIDANCE_RECEIPTS = { add: "add_project_guidance", update: "update_project_guidance", propose: "propose_project_guidance" } as const;
 
 const replicaMark = (row: "NEW" | "OLD") => replicaMarkSql(`json_array(${row}.project_id,'project_guidance',${row}.project_id)`, undefined, PROJECT_GUIDANCE_JOURNAL);
 
@@ -113,7 +113,7 @@ interface GuidanceContext {
 const asWritten = (value: string) => value.trim();
 const normalizeSourceRefs = (values: readonly string[] | undefined) => [...new Set((values ?? []).map(item => item.trim()).filter(Boolean))];
 const isKind = (value: string): value is ProjectGuidanceKind => (PROJECT_GUIDANCE_KINDS as readonly string[]).includes(value);
-export const projectGuidanceContentHash = (content: string) => createHash("sha256").update(content).digest("hex");
+const projectGuidanceContentHash = (content: string) => createHash("sha256").update(content).digest("hex");
 const writeNotes = (input: { reason?: string; confirmation_summary?: string }) => ({
   reason: input.reason?.trim() ?? "",
   confirmation_summary: input.confirmation_summary?.trim() ?? "",

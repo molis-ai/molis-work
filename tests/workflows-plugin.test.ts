@@ -6,6 +6,7 @@ import { railEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import { actionResultSubject, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { inspectActionCrossReferences, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { parseSteps, WORKFLOWS_ACTIONS, WORKFLOWS_PLUGIN_ID, workflowsActions, workflowsManifest, type Ability } from "@molis-ai/molis-work-plugin-workflows";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -13,6 +14,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { publishingProject } from "./fixtures/published-object.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { openWorkflowsHome } from "./fixtures/workflows-home.js";
 
@@ -97,4 +99,31 @@ test("publishing an editable workflow definition creates no run and never overwr
   assert.equal((await project.invoke(workflowsActions.runs, { id })).total, 0);
   await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
   assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);
+});
+
+test("Workflows shows an ability's provider-owned title and description in the person's locale", { timeout: 120_000 }, async t => {
+  const s = await openWorkflowsHome(t, { plugins: ["ppt"] }), rows = [], expected = [];
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const abilities = await workflowChoices(async cursor => (await s.call<Page<Ability>>("GET", "/workflows/abilities" + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""), {}, { cookie: `molis_work_locale=${locale}` })).body);
+    const create = abilities.find(row => row.action.provider_id === PPT_PLUGIN_ID && row.action.capability_id === "ppt.create"), words = pageText(locale, "ppt");
+    rows.push({ locale, title: create?.title, description: create?.description });
+    expected.push({ locale, title: words("ppt.cap.create.title"), description: words("ppt.cap.create.description") });
+  }
+  assert.deepEqual(rows, expected);
+});
+
+test("a workflow is offered what every plugin of the project opens to workflows, read from their manifests rather than a Host list", { timeout: 120_000 }, async t => {
+  const s = await openWorkflowsHome(t, { plugins: ["dataset", "form", "ppt", "todo", "pages", "images"] });
+  const abilities = await workflowChoices(async cursor => await s.ok<Page<Ability>>("GET", "/workflows/abilities" + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : "")));
+  const offered = new Map(abilities.map(row => [row.action.capability_id, row]));
+  // Plugins an old hand-written list left out; each declares workflow use in its own manifest.
+  for (const id of ["dataset.create", "form.create", "ppt.create", "shelf.items.admit", "images.generate"]) {
+    const declared = PAGE_REGISTRATIONS.some(entry => entry.manifest.actions?.some(action => action.capability_id === id && action.action.audiences.includes("workflow")));
+    if (declared || id === "shelf.items.admit") assert.ok(offered.has(id), `${id} is offered as a step`);
+  }
+  assert.ok(new Set(abilities.map(row => row.group)).size >= 10, "from many plugins, each named by its provider");
+  assert.ok(abilities.every(row => row.effect !== "destructive"), "never a deletion");
+  // Reading is a step too, and says what it hands on; every blank has a name a person can read.
+  assert.ok(abilities.some(row => row.effect === "read" && row.gives.length));
+  assert.deepEqual(abilities.flatMap(row => row.fields.filter(field => !field.title.trim()).map(field => `${row.action.capability_id}.${field.name}`)), []);
 });

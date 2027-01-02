@@ -66,7 +66,6 @@ export function feedRunFailure(run: Pick<FeedUiSourceRun, "phase" | "outcome" | 
 export const FEED_CAPTURE_USE_ID = "feed.capture";
 /** Feed's 「进入 Inbox」 option; the value is the one rules recorded when the option was first offered. */
 export const INBOX_ADMIT_OPTION_ID = "inbox.admit";
-export const FEED_REAUTH_OPTION_ID = "feed.reauth";
 export const FEED_OPEN_OPTION_ID = "feed.open";
 export const FEED_SAVE_OPTION_ID = "feed.save";
 export const FEED_PROMOTE_OPTION_ID = "feed.promote";
@@ -79,10 +78,6 @@ export const FEED_CAPTURE_DISPOSITION_IDS: readonly string[] = [
   FEED_PROMOTE_OPTION_ID,
   FEED_ARCHIVE_OPTION_ID,
 ];
-
-export function defaultFeedCaptureOptionIds(canAdmit: boolean): string[] {
-  return canAdmit ? [...FEED_CAPTURE_DISPOSITION_IDS, FEED_OPEN_OPTION_ID] : [];
-}
 
 /** Footer dispositions on a Feed item. `feed.open` maps to "stay in Feed" and is not a footer button. */
 export function visibleFeedDispositionIds(

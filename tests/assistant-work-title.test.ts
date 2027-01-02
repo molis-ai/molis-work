@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { after } from "node:test";
 import { AssistantStore, hostWorkTitler, renameWork, titleWork, type DraftedWorkTitle } from "@molis-ai/molis-work-app-local-host/testing";
-import { personalPartition } from "./fixtures/assistant-partition.js";
+import { HostAssistantService as AssistantService } from "../apps/local-host/dist/assistant/assistant-host-service.js";
+import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 
 /**
  * The automatic title of an Assistant work (`assistant.work-title`, CODE-QUALITY §8 R3, decisions 70 and 91): the model answers a
@@ -105,4 +106,47 @@ test("a conversation the person asked for themselves is put in the item the answ
   assert.deepEqual(await titled({ matter: "i-9" }), { title: "起草邀请函", put: [], given: [matters], failed: 0 }, "one that was not in the list");
   assert.deepEqual(await titled({ open: async () => { throw new Error("unreadable"); } }), { title: "起草邀请函", put: [], given: [undefined], failed: 1 });
   assert.deepEqual((await titled({ meanwhile: id => { store.update("web-user", id, null, { archived: true }, false); } })).put, [], "put away meanwhile");
+});
+
+function renameFixture() {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, {
+    personalSpace,
+    host: async () => { throw new Error("no agent host in this test"); },
+    authority: async () => { throw new Error("unused"); },
+    projectTitle: async () => null,
+  }, "web-user");
+  return { store, service };
+}
+
+test("D6 renaming a work is a local save: it needs no revision, a round's own writes do not refuse it, and the last name wins", async () => {
+  const { store, service } = renameFixture();
+  try {
+    const work = store.create({ actor_id: "web-user", title: "Original request", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    store.update("web-user", work.work_id, null, { draft: "typed while running" }, false);
+    assert.ok(store.get("web-user", work.work_id).revision > work.revision);
+    const name = "My name\tfor it ".repeat(20) + "原样";
+    const first = await service.rename(work.work_id, `  ${name}  `);
+    assert.equal(store.get("web-user", work.work_id).title, name);
+    assert.equal(first.title, name, "only the outer blanks go; the rest is kept as typed");
+    const [a, b] = await Promise.all([service.rename(work.work_id, "Name from page A"), service.rename(work.work_id, "Name from page B")]);
+    assert.ok(a.title === "Name from page A" && b.title === "Name from page B");
+    const stored = store.get("web-user", work.work_id);
+    assert.equal(stored.title, "Name from page B");
+    assert.equal(stored.renamed, true);
+  } finally {
+    service.continuations.close();
+  }
+});
+
+test("D6 a system write that still compares revisions refuses a stale one, unlike the person's rename", () => {
+  const { store, service } = renameFixture();
+  try {
+    const work = store.create({ actor_id: "web-user", title: "Original request", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    store.update("web-user", work.work_id, null, { draft: "newer" }, false);
+    assert.throws(() => store.update("web-user", work.work_id, work.revision, { title: "Automatic title" }, false), { code: "assistant.conflict" });
+    assert.equal(store.get("web-user", work.work_id).title, "Original request");
+  } finally {
+    service.continuations.close();
+  }
 });

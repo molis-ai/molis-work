@@ -16,7 +16,6 @@ import type {
   ExternalSessionAttributionSuggestOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-actions.js";
-import { evaluateSessionsListReadiness, type SessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { openTestHome } from "./fixtures/test-home.js";
 
 type ScopeHttpView = ExternalSessionScopeView & { readonly tool_meta: readonly SessionToolMetaEntry[] };
@@ -168,13 +167,16 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
     input: { workspace_path: projDir, expected_revision: initDirs.revision },
   });
 
-  const readiness = async (): Promise<SessionsListReadiness> =>
-    evaluateSessionsListReadiness(await home.web.get<ScopeHttpView>(`/projects/${alpha.project_id}/api/sessions/scope?counts=0`));
+  const readScopeState = async () => {
+    const scope = await home.web.get<ScopeHttpView>(`/projects/${alpha.project_id}/api/sessions/scope?counts=0`);
+    const has_allowed_source = scope.sources.some((source) => source.allowed && source.adapter === "available");
+    const project_ai_read_allowed = scope.project_ai_reads.find((row) => row.current)?.allowed === true;
+    return { has_allowed_source, project_ai_read_allowed };
+  };
 
-  // 1. Initial readiness is `open_scope`, and every registered tool is sorted into exactly one group by its own facts: connected when
+  // 1. Initial scope has no allowed source and project AI read disabled, and every registered tool is sorted into exactly one group by its own facts: connected when
   // Molis reads it, export-only when the tool can only hand its sessions over by a command, unsupported otherwise.
-  const ready0 = await readiness();
-  assert.deepEqual(ready0, { ready: false, has_allowed_source: false, project_ai_read_allowed: false, next_step: "open_scope" });
+  assert.deepEqual(await readScopeState(), { has_allowed_source: false, project_ai_read_allowed: false });
 
   const scope0 = await home.web.get<ScopeHttpView>("/api/sessions/scope");
   assert.deepEqual(scope0.tool_meta.map((m) => m.id), EXTERNAL_TOOLS.map((tool) => tool.id), "each registered tool once, in register order");
@@ -202,15 +204,13 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.ok(scope1.scope_revision > scope0.scope_revision);
   await home.host.sessions!.service.waitForDiscoveryIdle();
 
-  const ready1 = await readiness();
-  assert.deepEqual(ready1, { ready: false, has_allowed_source: true, project_ai_read_allowed: false, next_step: "open_project_ai_read" });
+  assert.deepEqual(await readScopeState(), { has_allowed_source: true, project_ai_read_allowed: false });
 
   await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${alpha.project_id}/api/sessions/project-ai-read`,
     { allowed: true },
   );
-  const ready2 = await readiness();
-  assert.deepEqual(ready2, { ready: true, has_allowed_source: true, project_ai_read_allowed: true, next_step: null });
+  assert.deepEqual(await readScopeState(), { has_allowed_source: true, project_ai_read_allowed: true });
 
   // 3. Project list shows `sess-alpha` (`auto`), unfiled list shows `sess-unfiled` (`unfiled`).
   const projList = await home.web.get<ExternalSessionListOutput>(`/projects/${alpha.project_id}/api/sessions/list?view=project`);

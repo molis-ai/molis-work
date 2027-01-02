@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import dns from "node:dns/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { resolveHostWithFakeIpFallback, resolveSystemAddressRecords } from "@molis-ai/molis-work-host-base";
-import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
 
 test("D-19 ordinary DNS and private answers do not trigger a second lookup", async () => {
   for (const [addresses, proxy] of [[["198.18.0.10"], false], [["127.0.0.1"], true], [["10.2.0.1", "1.1.1.1"], true]] as const) {
-    const actual = await resolveModelHostname("example.test", { lookup: async () => addresses, hasProxy: () => proxy,
+    const actual = await resolveHostWithFakeIpFallback("example.test", { lookup: async () => addresses, hasProxy: () => proxy,
       records: async () => assert.fail("unexpected DNS query") });
     assert.deepEqual(actual, addresses);
   }
@@ -20,7 +19,7 @@ test("D-19 the system resolves only the requested name, and mixed private addres
   t.mock.method(globalThis, "fetch", async () => assert.fail("DNS must not contact an HTTP resolver"));
   syncBuiltinESMExports();
   try {
-    const actual = await resolveModelHostname("example.test", { lookup: async () => ["198.18.0.10", "fdfe:dcba:9876::10", "127.0.0.1"],
+    const actual = await resolveHostWithFakeIpFallback("example.test", { lookup: async () => ["198.18.0.10", "fdfe:dcba:9876::10", "127.0.0.1"],
       hasProxy: () => true, records: resolveSystemAddressRecords });
     assert.deepEqual(actual, ["1.1.1.1", "fd00::5", "127.0.0.1"]);
     assert.deepEqual(seen, ["example.test", "example.test"]);
@@ -28,7 +27,7 @@ test("D-19 the system resolves only the requested name, and mixed private addres
 });
 
 test("D-19 under a fake-IP proxy the placeholder stands for the name; real records replace it; an unavailable DNS is reported", async () => {
-  const resolver = (records: () => Promise<string[]>) => resolveModelHostname("example.test", {
+  const resolver = (records: () => Promise<string[]>) => resolveHostWithFakeIpFallback("example.test", {
     lookup: async () => ["198.18.0.10"], hasProxy: () => true, records });
   for (const answer of [[], ["198.19.0.3"], ["fdfe:dcba:9876::1"]]) {
     assert.deepEqual(await resolver(async () => answer), ["198.18.0.10"], "the system DNS is the proxy's: keep its answer, as without a proxy");

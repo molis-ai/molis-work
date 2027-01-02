@@ -162,35 +162,6 @@ export class AssistantMaterialAccess {
       file_attachment: attached.ref, ...documentContent(whole, attached.text) };
   }
 
-  /** Reads a kept document attachment as ordered chunks (or one 1-based chunk) without cutting off the tail. */
-  async readAttachmentChunks(
-    ref: MaterialRef,
-    options: { index?: number; chunkSize?: number; signal?: AbortSignal } = {},
-  ): Promise<{ total_chars: number; chunks: AttachmentTextChunk[]; chunk?: AttachmentTextChunk; truncated?: true }> {
-    const read = await this.attachments?.read(ref, { as: "text", ...(options.signal ? { signal: options.signal } : {}) }).catch(() => null);
-    if (read?.attachment.kind !== "document" || !read.text?.trim()) {
-      throw assistantErrors.invalid("Attachment is unreadable", { key: "workbench.assistant.error.attachment-unreadable" });
-    }
-    const chunks = splitAttachmentChunks(read.text, options.chunkSize);
-    const upstreamTruncated = read.attachment.text?.truncated === true;
-    if (options.index !== undefined) {
-      if (!Number.isInteger(options.index) || options.index < 1 || options.index > chunks.length) {
-        throw assistantErrors.invalid("Attachment chunk index out of range", { key: "workbench.assistant.error.chunk-range", args: { count: chunks.length } });
-      }
-      return {
-        total_chars: read.text.length,
-        chunks,
-        chunk: chunks[options.index - 1]!,
-        ...(upstreamTruncated ? { truncated: true as const } : {}),
-      };
-    }
-    return {
-      total_chars: read.text.length,
-      chunks,
-      ...(upstreamTruncated ? { truncated: true as const } : {}),
-    };
-  }
-
   /**
    * The composer supplies references. Get the text from their owner, once for each original in this Send.
    * Each original remains one material so the receiving round can read it by reference.
@@ -324,7 +295,7 @@ const skillSource = (source: SkillSelection["source"] | undefined): SkillSelecti
  * What the person chose with “/”, kept to its locator fields: a Skill's exact `SkillSelection`, or a role's Plugin id and role id.
  * Their authority is established later against the catalog and the Plugins running in the scope.
  */
-export function checkedMethodSelection(value: unknown): AssistantMethodSelection {
+function checkedMethodSelection(value: unknown): AssistantMethodSelection {
   const row = value as AssistantMethodSelection | undefined;
   if (row?.kind === "role") return checkedRoleSelection(row);
   const ref = row?.kind === "skill" ? row.ref : undefined, source = skillSource(ref?.source);
@@ -394,7 +365,7 @@ function isWebAddress(value: unknown): value is string {
 }
 
 /** Each image is one the Assistant attached and the platform still keeps; another caller's, or one removed, is refused by name. */
-export function checkHeldImages(materials: readonly AssistantMaterial[], holds: (image: NonNullable<AssistantMaterial["image"]>) => boolean): void {
+function checkHeldImages(materials: readonly AssistantMaterial[], holds: (image: NonNullable<AssistantMaterial["image"]>) => boolean): void {
   const images = materials.filter(item => item.kind === "image");
   for (const image of images) if (!holds(image.image!)) throw assistantErrors.invalid("Image is no longer available", { key: "workbench.assistant.error.image-gone", args: { title: image.title } });
 }

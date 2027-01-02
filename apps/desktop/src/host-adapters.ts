@@ -1,5 +1,4 @@
 import {
-  createLocalUninstallService,
   LocalMcpServer,
   MolisWorkProjectCatalog,
   type EnsureMcpResidentHost,
@@ -28,8 +27,4 @@ export class MolisWorkServer extends LocalMcpServer {
     runtimeHost?: MolisWorkRuntimeContextHost | null, localHost?: MolisWorkLocalHost, actionServiceUrl?: string, ensureResident?: EnsureMcpResidentHost) {
     super(withMolisWorkProjectCatalog, audience, connection, runtimeHost, localHost, actionServiceUrl, ensureResident);
   }
-}
-
-export function createDesktopUninstallService(options: Parameters<typeof createLocalUninstallService>[0] = {}) {
-  return createLocalUninstallService(options);
 }

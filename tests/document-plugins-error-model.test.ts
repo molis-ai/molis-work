@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, platformErrorRecovery, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -23,7 +23,7 @@ import { formTestPorts } from "./fixtures/form-actions.js";
 import type { NativeHttpAnswer } from "./fixtures/native-http.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // specs/archive/repository-anti-corruption W3-02-D: the document plugins (Pages, PPT, Dataset, Form, Lingguang, Workflows) lose their route-error mappers and
@@ -47,23 +47,22 @@ interface OwnerSpec {
   readonly declarations: string;
   /** The status each owner code answered through its own mapper on the merge-base (`<owner>.<reason>`), by reason. */
   readonly status: Readonly<Record<string, number>>;
-  readonly removed: readonly string[];
 }
 
 // Batch 06 (N12): pinning commits in one transaction with the Home artifact row, so no interrupted publication waits for its owner to
 // resume it and `publication_owner` is gone from the four document plugins; each answers `unavailable` where no Home can pin.
 const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
-  pages: { pkg: "@molis-ai/molis-work-plugin-pages", declarations: "pagesErrors", removed: ["PagesError", "pagesRouteErrorResponse"],
+  pages: { pkg: "@molis-ai/molis-work-plugin-pages", declarations: "pagesErrors",
     status: { invalid: 400, body_too_large: 400, not_found: 404, conflict: 409, unavailable: 409, unsupported: 400 } },
-  ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
+  ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors",
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, seen_changed: 409, chart_source_missing: 409, chart_source_stopped: 409 } },
-  dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
+  dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors",
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409 } },
-  form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],
+  form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors",
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, answer_invalid: 400, table_unavailable: 409 } },
-  lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors", removed: ["LingguangError", "lingguangRouteErrorResponse"],
+  lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors",
     status: { invalid: 400, not_found: 404, conflict: 409, request_conflict: 409, empty_reply: 400 } },
-  workflows: { pkg: "@molis-ai/molis-work-plugin-workflows", declarations: "workflowsErrors", removed: ["WorkflowError", "workflowsRouteErrorResponse"],
+  workflows: { pkg: "@molis-ai/molis-work-plugin-workflows", declarations: "workflowsErrors",
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 400, not_ready: 400, uncertain: 400 } },
 };
 
@@ -122,17 +121,41 @@ const BODY_LIMIT: Readonly<Record<Owner, number>> = { pages: 15_000_000, ppt: 1_
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async t => {
   const factories = { pages: pagesRoutes, ppt: pptRoutes, dataset: datasetRoutes, form: formRoutes, workflows: workflowsRoutes };
   for (const owner of OWNERS) {
-    const raw = owner === "lingguang" ? await (async () => {
+    if (owner === "lingguang") {
       const edge = await serveLingguang(t);
-      return async (body: string): Promise<NativeHttpAnswer> => {
+      const raw = async (body: string): Promise<NativeHttpAnswer> => {
         const response = await edge.rawRequest(edge.path, { method: "POST", raw: body });
         return { status: response.status, body: await response.json() as Record<string, unknown> };
       };
-    })() : await (async () => { const edge = await factories[owner](t); return (body: string) => edge.raw("", body); })();
-    const large = await raw(JSON.stringify({ padding: " ".repeat(BODY_LIMIT[owner] + 100_000) }));
+      const large = await raw(JSON.stringify({ padding: " ".repeat(BODY_LIMIT[owner] + 100_000) }));
+      assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: BODY_LIMIT[owner] }]);
+      const broken = await raw("{not json");
+      assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
+      continue;
+    }
+    const edge = await factories[owner](t);
+    const large = await edge.raw("", JSON.stringify({ padding: " ".repeat(BODY_LIMIT[owner] + 100_000) }));
     assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: BODY_LIMIT[owner] }]);
-    const broken = await raw("{not json");
+    const broken = await edge.raw("", "{not json");
     assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
+    if (owner === "workflows") {
+      // Below the route's 400,000 (smaller than the 12 MiB plugin route default) a request still comes in, and the route passes on only the fields it names.
+      const created = await edge.post("", { title: "边界", padding: " ".repeat(300_000) });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+    } else if (owner === "form") {
+      // Between the two limits a request still comes in: an answer file of 300,000 characters, which the action takes up to 400,000.
+      const created = await edge.post("", { title: "导入" });
+      const form = (created.body as { form: { id: string; version: number } }).form;
+      const imported = await edge.raw(`/${form.id}/answers`, JSON.stringify({ files: [{ name: "big.molis-answer.json", content: " ".repeat(300_000) }] }));
+      assert.equal(imported.status, 200, JSON.stringify(imported.body));
+      assert.equal((imported.body as { rejected: unknown[] }).rejected.length, 1, "read and judged by Form, not refused at the edge");
+    } else if (owner === "dataset") {
+      // Below the route's 8,000,000, a CSV of 300,000 characters still comes in.
+      const created = await edge.post("", { title: "导入" });
+      const table = (created.body as { dataset: { id: string; version: number } }).dataset;
+      const imported = await edge.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000) }));
+      assert.equal(imported.status, 200, JSON.stringify(imported.body));
+    }
   }
 });
 
@@ -178,71 +201,38 @@ function lines(text: string): Array<Record<string, unknown>> {
 
 const MISSING = "00000000-0000-4000-8000-000000000000";
 
+let sharedHome: TestHome | undefined;
+const sharedCleanup: Array<() => unknown> = [];
+before(async () => {
+  sharedHome = await openTestHome({ after(fn) { sharedCleanup.push(fn); } });
+});
+after(async () => {
+  for (const step of sharedCleanup.splice(0).reverse()) await step();
+  sharedHome = undefined;
+});
+
+async function runtimeRoutes(owner: "form" | "dataset" | "workflows" | "ppt" | "pages", routeSegment: string, label: string) {
+  const home = sharedHome!;
+  const project = await home.createProject(label, [builtinPluginUuid(owner)]);
+  const base = `/projects/${project.project_id}/api/plugins/${builtinPluginUuid(owner)}/${routeSegment}`;
+  const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
+    const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
+      "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
+    return { status: response.status, body: await response.json() as Record<string, unknown> };
+  };
+  return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
+}
+
 /** Forms on the Plugin Runtime (W4-04): a project in a test Home, reached under its `/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, as the page reaches it. */
-async function formRoutes(t: test.TestContext) {
-  const home = await openTestHome(t);
-  const project = await home.createProject("Form error model", [builtinPluginUuid("form")]);
-  const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
-  /** One request as the page sends it, with its raw body; the answer as it comes back. */
-  const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
-    const response = await fetch(home.origin + forms + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
-      "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
-}
-
+const formRoutes = (_t: test.TestContext) => runtimeRoutes("form", "forms", "Form error model");
 /** Dataset on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`. */
-async function datasetRoutes(t: test.TestContext) {
-  const home = await openTestHome(t);
-  const project = await home.createProject("Dataset error model", [builtinPluginUuid("dataset")]);
-  const base = `/projects/${project.project_id}/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets`;
-  const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
-    const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
-      "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
-}
-
+const datasetRoutes = (_t: test.TestContext) => runtimeRoutes("dataset", "datasets", "Dataset error model");
 /** Workflows on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`. */
-async function workflowsRoutes(t: test.TestContext) {
-  const home = await openTestHome(t);
-  const project = await home.createProject("Workflows error model", [builtinPluginUuid("workflows")]);
-  const base = `/projects/${project.project_id}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
-  const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
-    const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
-      "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
-}
-
+const workflowsRoutes = (_t: test.TestContext) => runtimeRoutes("workflows", "workflows", "Workflows error model");
 /** PPT on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt`. */
-async function pptRoutes(t: test.TestContext) {
-  const home = await openTestHome(t);
-  const project = await home.createProject("PPT error model", [builtinPluginUuid("ppt")]);
-  const base = `/projects/${project.project_id}/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt`;
-  const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
-    const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
-      "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
-}
-
+const pptRoutes = (_t: test.TestContext) => runtimeRoutes("ppt", "ppt", "PPT error model");
 /** Pages on the Plugin Runtime (W5-01): a project in a test Home, under `/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`. */
-async function pagesRoutes(t: test.TestContext) {
-  const home = await openTestHome(t);
-  const project = await home.createProject("Pages error model", [builtinPluginUuid("pages")]);
-  const base = `/projects/${project.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`;
-  const raw = async (path: string, body: string): Promise<NativeHttpAnswer> => {
-    const response = await fetch(home.origin + base + path, { method: "POST", body, headers: { "content-type": "application/json", origin: home.origin,
-      "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  return { raw, post: (path: string, body: unknown) => raw(path, JSON.stringify(body)) };
-}
+const pagesRoutes = (_t: test.TestContext) => runtimeRoutes("pages", "pages", "Pages error model");
 
 test("real routes: a record that is not there is 404 <owner>.not_found at Pages, PPT, Dataset, Form and Workflows", async t => {
   const workflows = await (await workflowsRoutes(t)).post(`/${MISSING}/delete`, {});
@@ -333,27 +323,6 @@ test("real routes: a publish in an environment with no publisher is refused by t
   assert.deepEqual(form.get(draft.id), draft, "form: the refusal keeps the persisted draft unchanged");
 });
 
-test("W5-01-PPT-02: real routes: PPT's Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
-  const decks = await pptRoutes(t);
-  const large = await decks.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
-  const broken = await decks.raw("", "{not json");
-  assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  const created = await decks.post("", { title: "边界" });
-  assert.equal(created.status, 200, JSON.stringify(created.body));
-});
-
-test("W5-01-WORKFLOWS-02: real routes: Workflows' Runtime edge reads up to the 400,000 bytes its routes declare, answers more with 413 and a broken body with 400", async t => {
-  const flows = await workflowsRoutes(t);
-  const large = await flows.raw("", JSON.stringify({ title: "大", padding: " ".repeat(400_000) }));
-  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 400_000 }]);
-  const broken = await flows.raw("", "{not json");
-  assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Below the route's 400,000 (smaller than the 12 MiB plugin route default) a request still comes in, and the route passes on only the fields it names.
-  const created = await flows.post("", { title: "边界", padding: " ".repeat(300_000) });
-  assert.equal(created.status, 200, JSON.stringify(created.body));
-});
-
 test("W5-01-PAGES-02: document creation accepts exactly 15 MB, folders retain 1 MB, broken JSON returns 400", async t => {
   const documents = await pagesRoutes(t);
   const payload = JSON.stringify({ title: "大" });
@@ -368,35 +337,6 @@ test("W5-01-PAGES-02: document creation accepts exactly 15 MB, folders retain 1 
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
   const created = await documents.post("", { title: "边界" });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-});
-
-test("real routes: Form's Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
-  // The Host's Form edge read 1,000,000 bytes; on the Runtime each route declares it (`max_body_bytes`), below the 12 MiB plugin route default.
-  const forms = await formRoutes(t);
-  const large = await forms.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
-  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
-  const broken = await forms.raw("", "{not json");
-  assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Between the two limits a request still comes in: an answer file of 300,000 characters, which the action takes up to 400,000.
-  const created = await forms.post("", { title: "导入" });
-  const form = (created.body as { form: { id: string; version: number } }).form;
-  const imported = await forms.raw(`/${form.id}/answers`, JSON.stringify({ files: [{ name: "big.molis-answer.json", content: " ".repeat(300_000) }] }));
-  assert.equal(imported.status, 200, JSON.stringify(imported.body));
-  assert.equal((imported.body as { rejected: unknown[] }).rejected.length, 1, "read and judged by Form, not refused at the edge");
-});
-
-test("real routes: Dataset's Runtime edge reads up to the 8 MB its table routes declare, answers more with 413 and a broken body with 400", async t => {
-  const datasets = await datasetRoutes(t);
-  // Create, update and import carry a whole table, so they take up to 8,000,000 bytes; the other routes keep 1,000,000.
-  const large = await datasets.raw("", JSON.stringify({ title: "大", padding: " ".repeat(8_000_000) }));
-  assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 8_000_000 }]);
-  const broken = await datasets.raw("", "{not json");
-  assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Below the route's 8,000,000, a CSV of 300,000 characters still comes in.
-  const created = await datasets.post("", { title: "导入" });
-  const table = (created.body as { dataset: { id: string; version: number } }).dataset;
-  const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000)}));
-  assert.equal(imported.status, 200, JSON.stringify(imported.body));
 });
 
 test("MCP action port preserves the Pages refusal code and the key for the missing document", async t => {
@@ -418,12 +358,4 @@ test("MCP action port preserves the Pages refusal code and the key for the missi
   const { error, ...refusal } = await call(pagesActions.get, { id: "no-such-document" });
   assert.deepEqual(refusal, { isError: true, code: "pages.not_found", text_key: "pages.error.not-found" });
   assert.ok(error?.trim());
-});
-
-test("no document plugin exports its old error class or route-error mapper", async () => {
-  for (const owner of OWNERS) {
-    const spec = SPECS[owner];
-    const module = await import(spec.pkg) as Record<string, unknown>;
-    for (const name of spec.removed) assert.equal(name in module, false, `${spec.pkg} no longer exports ${name}`);
-  }
 });

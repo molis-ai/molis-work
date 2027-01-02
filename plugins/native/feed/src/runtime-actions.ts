@@ -95,5 +95,3 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
 export const FEED_ACTIONS: ActionDefinition[] = [
   ...FEED_PROJECT_ACTIONS, ...sourcePublication.actions.map(runtimeAction), ...rulePublication.actions.map(runtimeAction),
 ];
-
-export const FEED_ACTION_PERMISSIONS: string[] = [...new Set(FEED_ACTIONS.flatMap(definition => definition.action.permissions))];

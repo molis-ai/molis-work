@@ -2,7 +2,7 @@ import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
 import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PartitionPluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { GITHUB_SLOT } from "./changes.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
@@ -49,7 +49,6 @@ export const PUSH_FAILED_CHANNEL = "push-failed";
 /** Whether what was told still stands, looked at again as Git starts. */
 export const GIT_PUSHES_JOB = "pushes";
 
-export const GIT_WORKSPACE_INPUT_PORT = "workspace";
 export const GIT_RUN_CHANGESET_INPUT_PORT = "run-changeset";
 export const GIT_CHANGESET_OUTPUT_PORT = "changeset";
 export const GIT_RESULT_OUTPUT_PORT = "result";
@@ -59,8 +58,6 @@ export const GIT_NOTES_JOB = "git-notes";
 export const GIT_UI_CONTRIBUTION_ID = "io.molis.work.native.git.ui.v1";
 
 export const gitUiContribution: UiPageContribution = definePrimaryPageContribution(GIT_UI_CONTRIBUTION_ID, "Git");
-
-export const gitUiDescriptor: UiContributionDeclaration = gitUiContribution.descriptor;
 
 /** What the platform asks when the outcome of any operation but staging is not known. */
 const RECONCILE = { capability_id: gitActions.reconcileOperation.capability_id };

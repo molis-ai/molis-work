@@ -10,7 +10,6 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { prepareSyncTestHome } from './fixtures/runtime-personal-sync.js';
 import { installHostUiText } from '@molis-ai/molis-work-app-local-host';
 import { createMolisWorkLocalHost, ProjectDeletionService } from '@molis-ai/molis-work-app-local-host/testing';
 import { runWithLocale } from '@molis-ai/molis-work-host-base';
@@ -94,21 +93,6 @@ test('PCSYNC-20 the unique Host service retains project bytes, refuses active te
     assert.deepEqual(catalog.terminalPanels.listIds(p.project_id),[panel.panel_id]);
   }));
 });
-
-test('PCSYNC-20 a newer-version catalog is refused before modifying any bytes', async t => {
-  for (const newer of [2, 23]) {
-    const home = await mkdtemp(join(tmpdir(), `molis-project-recycle-v${newer}-`));
-    t.after(() => rm(home, { recursive: true, force: true }));
-    prepareSyncTestHome(home);
-    (await openMolisWorkProjectCatalog({ homeDirectory: home })).close();
-    const file = join(home, 'projects', 'catalog.db'), db = openTestSqlite(file);
-    db.prepare('UPDATE catalog_meta SET value = ? WHERE key = ?').run(String(newer), 'schema_version'); db.close();
-    const bytes = await readFile(file);
-    await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: home }), { code: 'storage.schema_version_mismatch' });
-    assert.deepEqual(await readFile(file), bytes);
-  }
-});
-
 
 test('PCSYNC-20 receiver retains unknown project tombstones without ghost projects and requires lifecycle admission',()=>{
  const db=openTestSqlite(':memory:');try{

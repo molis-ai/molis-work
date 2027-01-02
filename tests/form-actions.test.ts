@@ -6,19 +6,22 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { undoInput } from "./fixtures/declared-undo.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
-import { createFormPlugin, formActions as actions, formContentActions, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
+import { createFormActionHandlers, createFormPlugin, formActions as actions, formContentActions, formManifest, FormStore, FORM_ACTION_PERMISSIONS, FORM_ANSWER_FORMAT, FORM_DATABASE, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { type HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { homeAgentDefinitions, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeAgentDefinitions, pluginPackageText, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -32,13 +35,65 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { createIsolatedPluginHarness, loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createFormContentHandlers } from "../plugins/native/form/dist/content-actions.js";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+type FormActionOutput<K extends keyof typeof actions> = (typeof actions)[K] extends { readonly __types__?: { output: infer O } } ? O : never;
+
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
   const { reference: ref } = await createProject("Form actions", [builtinPluginUuid("form")]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
-  const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
+  const invoke = <K extends keyof typeof actions>(key: K, args: object = {}): Promise<FormActionOutput<K>> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
+}
+async function isolatedForm(t: test.TestContext, completeText: HostCompleteText | null = null) {
+  installHostUiText();
+  const home = await mkdtemp(join(tmpdir(), "form-actions-isolated-"));
+  const projectId = "form-isolated";
+  const store = openFormStore(home, projectId);
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const stores = ownPartitionStores<FormStore>(run => run(store));
+  const modelAvailability = () => completeText
+    ? { available: true as const }
+    : { available: false as const, code: "actions.model_required", reason: "No text model for drafting questions", text_key: "common.error.model-required" };
+  const complete: Parameters<typeof createFormActionHandlers>[0]["complete"] = completeText ? async (prompt, options) => {
+    await options.beforeDispatch();
+    const raw = await completeText(prompt.data, {
+      ...(options.signal ? { signal: options.signal } : {}),
+      structured: { name: options.output.name ?? "structured_output", schema: options.output.schema as never },
+    });
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object") return { text: raw, value: parsed, validateResult() {} };
+      return { text: raw, json_invalid: true as const, validateResult() {} };
+    } catch {
+      return { text: raw, json_invalid: true as const, validateResult() {} };
+    }
+  } : undefined;
+  const handlers = new Map([
+    ...createFormActionHandlers({ ...stores, modelAvailability, ...(complete ? { complete } : {}) }),
+    ...createFormContentHandlers(stores),
+  ].map(handler => [handler.capability_id, handler]));
+  const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
+  const provider = { provider_id: FORM_PLUGIN_ID, plugin_id: FORM_PLUGIN_ID, title: formManifest.name, kind: "plugin" as const, project_id: projectId };
+  const text = pluginPackageText(formManifest)!;
+  const harness = createIsolatedPluginHarness({
+    defaultCaller: caller,
+    plugins: [{
+      id: FORM_PLUGIN_ID,
+      actions: formManifest.actions!.map(definition => ({
+        ...definition,
+        provider,
+        availability: definition.capability_id === actions.draft.capability_id ? modelAvailability() : { available: true as const },
+      })),
+      invoke: (ref, input, who) => {
+        const handler = handlers.get(ref.capability_id);
+        if (!handler) throw new Error(`Missing Form handler: ${ref.capability_id}`);
+        return runWithLocale("zh", () => runWithRegisteredText(text, () => handler.handle({ ...who, beforeEffect: async () => { who.signal?.throwIfAborted(); } }, input)));
+      },
+    }],
+  });
+  const invoke = <K extends keyof typeof actions>(key: K, args: object = {}): Promise<FormActionOutput<K>> => harness.boundActions.invoke(actions[key] as never, args as never);
+  return { home, ref: { project_id: projectId }, caller, client: harness.actions, bound: harness.boundActions, invoke };
 }
 /** A plugin that holds every Form permission; its call carries the caller the Host issued its session (S-15). */
 async function withFormPlugin(t: test.TestContext) {
@@ -103,7 +158,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   const published = (await invoke("publish", { id })).form;
   assert.equal(published.status, "published"); assert.ok(published.share_id);
   assert.equal((await invoke("publish", { id })).form.share_id, published.share_id);
-  assert.equal((await invoke("generate", { id, prompt: "本地追加" })).form.questions.at(-1).title, "本地追加");
+  assert.equal((await invoke("generate", { id, prompt: "本地追加" })).form.questions.at(-1)?.title, "本地追加");
   const before = (await invoke("get", { id })).form;
   const kept = await invoke("artifactPin", { subject_id: id });
   assert.deepEqual(await invoke("get", { id }), { form: before, fixed_ordinal: 1 });
@@ -130,7 +185,7 @@ test("Form actions share original data, six question types and snapshot-backed s
 });
 
 test("each change of a form is taken back by the undo it declares, and a later edit is never overwritten", async t => {
-  const f = await fixture(t), undo = async (made: ActionDefinition, output: unknown) => {
+  const f = await isolatedForm(t), undo = async (made: ActionDefinition, output: unknown) => {
     const target = Object.values(actions).find(one => one.capability_id === made.action.undo!.capability_id)! as ActionDefinition;
     return await f.bound.invoke(target, undoInput(made, target, output)) as { form: FormRecord };
   };
@@ -160,7 +215,7 @@ test("a question list saved with the version it read keeps what another writer a
   // Another writer, after the read: changes 甲 and 丙, adds 丁 after 乙.
   const other = (await invoke("update", { id, read_version: read.version, edited: ["a", "c", "d"],
     questions: [{ id: "a", title: "甲（别处）" }, { id: "b", title: "乙" }, { id: "d", title: "丁" }, { id: "c", title: "丙（别处）" }] })).form;
-  assert.equal(other.questions.find((q: { id: string }) => q.id === "b").changed_at_version, 2, "an unchanged question keeps its stamp");
+  assert.equal(other.questions.find((q: { id: string }) => q.id === "b")?.changed_at_version, 2, "an unchanged question keeps its stamp");
   // The page that read first changes 乙 and 丙 and sends its whole list, without 丁: no refusal, nothing of the other writer's lost.
   const saved: FormRecord = (await invoke("update", { id, read_version: read.version, edited: ["b", "c"],
     questions: [{ id: "a", title: "甲" }, { id: "b", title: "乙（本人）" }, { id: "c", title: "丙（本人）" }] })).form;
@@ -225,7 +280,8 @@ test("BSH-03 Form refuses a failed fixed version and the next pin uses the edite
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Form explicit AI ${mode} preserves data and checks grants`, async t => {
   const entered = deferred(), release = deferred(); let calls = 0;
-  const f = await fixture(t, mode === "missing" ? null : async prompt => {
+  const setup = mode === "failure" ? fixture : isolatedForm;
+  const f = await setup(t, mode === "missing" ? null : async prompt => {
     calls++; assert.match(prompt, /最常用的工具/);
     if (mode === "failure") throw new Error("Fixture model failure");
     if (mode === "empty") return " ";
@@ -658,7 +714,7 @@ test("decision 91: Form keeps the handoff separate from its generated questions 
 });
 
 test("B-F2: a form takes any number of questions, long titles and long answers, and an answer file of any size imports", async t => {
-  const f = await fixture(t);
+  const f = await isolatedForm(t);
   const { form: created } = await f.bound.invoke(actions.create, { title: "T".repeat(81) });
   const questions = Array.from({ length: 41 }, (_, index) => ({ id: `q${index}`, type: "text" as const, title: "题".repeat(index ? 1 : 201) }));
   const form = (await f.bound.invoke(actions.update, { id: created.id, description: "说".repeat(2001), questions })).form;
@@ -683,7 +739,7 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
 });
 
 test("incomplete response files never turn into blank submissions, an intentionally blank optional answer still imports", async t => {
-  const { bound } = await fixture(t);
+  const { bound } = await isolatedForm(t);
   const { form: { id } } = await bound.invoke(actions.create, {});
   const { form } = await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Comments" }] });
   const broken = [{ questions: undefined }, { questions: [] }, { questions: [{}] }, { answers: undefined },
@@ -743,7 +799,7 @@ test("113-6 Form publishes the committed form or its answers, once per real chan
 });
 
 test("113-6 Form lists and responses continue past a deleted anchor and count answers on later pages", async t => {
-  const f = await fixture(t);
+  const f = await isolatedForm(t);
   const store = openFormStore(f.home, f.ref.project_id);
   const db = openPartitionLibraryDatabase(f.home, f.ref.project_id, FORM_PLUGIN_ID);
   t.after(() => { db.close(); store.close(); });
@@ -776,7 +832,7 @@ test("113-6 Form lists and responses continue past a deleted anchor and count an
 });
 
 test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enforces >= 2 options", async t => {
-  const f = await fixture(t);
+  const f = await isolatedForm(t);
   const { invoke } = f;
   const { form: created } = await invoke("create", { title: "未完成草稿" });
 
@@ -906,7 +962,7 @@ test("P1-91 a truncated empty handoff reply reports model-output-truncated with 
 });
 
 test("statistics and CSV keep the text originally asked when an id is reused for a rating", async t => {
-  const { bound } = await fixture(t);
+  const { bound } = await isolatedForm(t);
   const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });
   await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Notes" }] });
   await bound.invoke(actions.submit, { id, answers: { q: "A\nB" }, request_id: "first" });
@@ -922,7 +978,7 @@ test("statistics and CSV keep the text originally asked when an id is reused for
 });
 
 test("the downloaded answers keep a number as it is and guard what a spreadsheet would run", async t => {
-  const { bound } = await fixture(t);
+  const { bound } = await isolatedForm(t);
   const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });
   await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Degrees" }] });
   for (const [index, q] of ["-5", "=1+1", "-1+cmd"].entries()) await bound.invoke(actions.submit, { id, answers: { q }, request_id: "answer-" + index });
@@ -931,7 +987,7 @@ test("the downloaded answers keep a number as it is and guard what a spreadsheet
 });
 
 test("P1-23 Form stores empty title instead of localized placeholder and replicates empty titles cleanly", async t => {
-  const { bound, home, ref } = await fixture(t);
+  const { bound, home, ref } = await isolatedForm(t);
   const { form: blank } = await bound.invoke(actions.create, {});
   assert.equal(blank.title, "", "untitled form persists empty string, never hardcoded '未命名问卷'");
   const { form: cleared } = await bound.invoke(actions.update, { id: blank.id, title: "   " });
@@ -952,3 +1008,69 @@ test("P1-23 Form stores empty title instead of localized placeholder and replica
     db.close();
   }
 });
+
+test("the directory lists forms by last edit", async t => {
+  installHostUiText();
+  const db = memoryPluginDatabase(FORM_DATABASE.schema);
+  t.after(() => db.close());
+  const store = new FormStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "project");
+  t.mock.timers.enable({ apis: ["Date"] });
+  const first = store.create({ title: "Draft" });
+  t.mock.timers.tick(1);
+  const blank = store.create({});
+  t.mock.timers.tick(1);
+  store.update(first.id, { title: "Workshop feedback" });
+
+  const id = formManifest.plugin_uuid;
+  const action = formManifest.actions!.find(item => item.capability_id === "form.directory.list")!;
+  const handlers = createFormActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
+    plugins: [{
+      id, actions: [{ ...action, provider: { provider_id: id, kind: "plugin", title: formManifest.name }, availability: { available: true } }],
+      invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!
+        .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
+    }],
+  });
+  await runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(formManifest)!, async () => {
+    assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 2 }), {
+      tools: { page: "directory", search: { key: "common.directory-list.search" } },
+      sections: [{ rows: [{ id: first.id, title: "Workshop feedback", kind: "form" }, { id: blank.id, title: "未命名问卷", kind: "form" }] }], more: 0,
+    });
+  }));
+});
+
+// The names a form is exported under (src/fillpage.ts formFillPageFilename and formResultsCsvFilename): the title is cut at 80 characters, not 80 UTF-16 units.
+const FORM_WIDE = (count: number) => "🟢".repeat(count);
+const FORM_EXPORT_PAGE = " · 填写页.html", FORM_EXPORT_TABLE = " · 答卷.csv";
+const wholeUtf8 = (name: string) => Buffer.from(name, "utf8").toString("utf8") === name;
+
+async function exportedFormNames(t: test.TestContext, title: string) {
+  const home = await mkdtemp(join(tmpdir(), "form-export-names-"));
+  const forms = openFormStore(home, "p");
+  t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), modelAvailability: () => ({ available: true }) });
+  const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
+  const form = forms.create({ title });
+  forms.update(form.id, { questions: [{ id: "q1", type: "text", title: "你的建议", required: false }] });
+  const filename = async (definition: { capability_id: string }) => {
+    const handler = handlers.find(item => item.capability_id === definition.capability_id)!;
+    return (await (handler.handle(caller, { id: form.id }) as Promise<{ filename: string }>)).filename;
+  };
+  return { page: await filename(actions.fillPage), table: await filename(actions.csv) };
+}
+
+test("RAC-1873 RAC-1875 both export names keep the last character across the 80th UTF-16 unit", async t => {
+  const title = "a" + FORM_WIDE(40);
+  const { page, table } = await exportedFormNames(t, title);
+  assert.ok(wholeUtf8(page), "the fill page name has no half character");
+  assert.ok(wholeUtf8(table), "the results table name has no half character");
+  assert.equal(page, title + FORM_EXPORT_PAGE);
+  assert.equal(table, title + FORM_EXPORT_TABLE);
+});
+
+for (const title of [FORM_WIDE(80), "x".repeat(80)]) {
+  test(`RAC-1874 RAC-1876 both export names keep all 80 characters (${title.length} UTF-16 units)`, async t => {
+    assert.deepEqual(await exportedFormNames(t, title), { page: title + FORM_EXPORT_PAGE, table: title + FORM_EXPORT_TABLE });
+  });
+}

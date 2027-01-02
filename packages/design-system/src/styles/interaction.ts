@@ -184,7 +184,7 @@ export const INTERACTION_NUMBER_STYLES = `
 `;
 
 /** The calendar popover (with INTERACTION_CLIENT_SCRIPT, not the typed-dates variant). */
-export const INTERACTION_CALENDAR_STYLES = `
+const INTERACTION_CALENDAR_STYLES = `
 .mw-ix-row:has(.mw-ix-calendar:not([hidden])) { z-index: 5; }
 /* Dates are typed or picked; the calendar is the design system's, never an OS picker. */
 .mw-ix-calendar { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; padding: 12px; border-radius: var(--r-card, 12px); background: var(--popover); box-shadow: var(--lift-3); transform-origin: top left; animation: mw-ix-grow var(--dur-move) var(--ease-quint); }
@@ -284,7 +284,7 @@ export const INTERACTION_STEP_STYLES = `
  * What carries a card across time: where its facts came from, a field's raised question, a value that landed (the shared
  * data-craft-new wash) or was refreshed in the background, an answered summary, a version that moved, a result, the composer's mark. Needs the question segment.
  */
-export const INTERACTION_TRACE_STYLES = `
+const INTERACTION_TRACE_STYLES = `
 .mw-ix-card h5 { margin: 0 0 4px; font-size: 12px; font-weight: var(--weight-title, 600); }
 .mw-ix-evidence { color: var(--muted); font-size: 12px; }
 .mw-ix-evidence > summary { width: fit-content; cursor: pointer; list-style: none; border-radius: var(--r-tag, 6px); }
@@ -464,7 +464,7 @@ export const NOTICE_STYLES = `
 /** No scrollbar is drawn anywhere: every region still scrolls by wheel, touch, keys and focus, and the shared
  * edge fade (`data-overflow-fade`) says where more is. Under forced colours the system's own scrollbars come back,
  * because there the fade is dropped and the bar is the only cue. This is the only place a page sets
- * `scrollbar-width` or styles `::-webkit-scrollbar`; `tests/scrollbars-hidden.test.ts` keeps it that way. */
+ * `scrollbar-width` or styles `::-webkit-scrollbar`; `tests/visual-foundation.test.ts` keeps it that way. */
 export const HIDDEN_SCROLLBAR_STYLES = "@media not (forced-colors:active){*{scrollbar-width:none}*::-webkit-scrollbar{display:none;width:0;height:0}}";
 
 /** Linear × Coss interaction texture. Loaded after every page stylesheet so it owns the

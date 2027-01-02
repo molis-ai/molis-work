@@ -1,6 +1,11 @@
 // 125-3b: what the desktop shell shows through the system: the banners no window took, the number on the Dock, and what is still up.
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
 import { personNotifications, systemNotifications, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -49,7 +54,9 @@ test("the Host answers from the person's own notifications, and gives each banne
 });
 
 test("a quiet time on some pages is told with those pages, since the Host does not know which one is in front; one on every page holds the banner back", async t => {
-  const { home } = await openTestHome(t), marks = () => personNotifications(home, () => undefined).items.map(({ banner, held, quiet_on }) => ({ banner, held, quiet_on }));
+  const home = await mkdtemp(join(tmpdir(), "system-notices-quiet-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const marks = () => personNotifications(home, () => undefined).items.map(({ banner, held, quiet_on }) => ({ banner, held, quiet_on }));
   const quiet = { except: [], enabled: true, created_at: new Date().toISOString() };
   withPersonNotices(home, true, notices => {
     notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, "strong");
@@ -63,9 +70,12 @@ test("a quiet time on some pages is told with those pages, since the Host does n
 });
 
 test("a notification names the project it was said in, and the person's own space has no name", async t => {
-  const home = await openTestHome(t), river = await home.createProject("河岸放映会");
-  withPersonNotices(home.home, true, notices => { for (const [space, key] of [[river.project_id, "one"], [PERSONAL_SPACE_PROJECT_ID, "two"], [null, "three"]] as const) notices.raise("stuck", space, { text: { literal: key } }, key); });
-  const items = personNotifications(home.home, () => undefined).items;
+  installHostUiText();
+  const home = await mkdtemp(join(tmpdir(), "system-notices-project-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const river = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "河岸放映会", actor_id: "user" }));
+  withPersonNotices(home, true, notices => { for (const [space, key] of [[river.project_id, "one"], [PERSONAL_SPACE_PROJECT_ID, "two"], [null, "three"]] as const) notices.raise("stuck", space, { text: { literal: key } }, key); });
+  const items = personNotifications(home, () => undefined).items;
   assert.deepEqual(Object.fromEntries(items.map(one => [(one.text as { literal: string }).literal, one.space])), { one: "河岸放映会", two: undefined, three: undefined });
   assert.deepEqual([noticePlace(items.find(one => one.space)!), noticePlace(items.find(one => one.space)!, river.project_id)], [`河岸放映会 · ${noticeFrom(items[0]!)}`, noticeFrom(items[0]!)], "on its own project's page it goes without");
 });

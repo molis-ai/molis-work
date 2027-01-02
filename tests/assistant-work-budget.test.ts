@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { combineAgentUsageCoverage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AssistantService, AssistantStore, startOfToday } from "@molis-ai/molis-work-app-local-host/testing";
+import { agentUsageFieldCoverage, combineAgentUsageCoverage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantTokenUsage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { stopInWords } from "../horizontal/assistant/dist/assistant-service.js";
 import { CALL_USE, callUsage } from "../horizontal/assistant/dist/assistant-usage-ledger.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 test("runtime stop reasons keep their distinct next steps in each page language", () => {
   // A model call the provider failed reads the same words in a round as in a single call; other stops read their category's words.
@@ -180,5 +182,109 @@ test("usage ledger follows shared field provenance when coverage is omitted and 
         coverage: { input: second, output: "reported", cached_input: "unknown" } });
       assert.equal(store.usage.of(actor, [pairId]).coverage.input, combineAgentUsageCoverage([first, second]), `${first}+${second}`);
     }
+  }
+
+  // agentUsageFieldCoverage normalizes omitted provenance, invalid numbers, and explicit coverage fields.
+  assert.equal(agentUsageFieldCoverage(undefined, "input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 10, output: 2 } }, "input"), "reported");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 10, output: 2 } }, "cached_input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 10, output: 2 }, cost_usd: 0.01 }, "cost_usd"), "reported");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, "input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY }, "input"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY }, "output"), "unknown");
+  assert.equal(agentUsageFieldCoverage({ tokens: { input: Number.NaN, output: -1 }, cost_usd: Number.POSITIVE_INFINITY }, "cost_usd"), "unknown");
+  assert.equal(agentUsageFieldCoverage({
+    tokens: { input: 42, output: 0 },
+    cost_usd: 0.25,
+    coverage: { input: "partial", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" },
+    unavailable_reason: "interrupted",
+  }, "input"), "partial");
+  assert.equal(agentUsageFieldCoverage({
+    tokens: { input: 42, output: 0 },
+    cost_usd: 0.25,
+    coverage: { input: "partial", output: "reported", cached_input: "unknown", cache_creation: "unknown", cost_usd: "unknown" },
+    unavailable_reason: "interrupted",
+  }, "cost_usd"), "unknown");
+});
+
+// BL-assistant-usage-dst-midnight: today's usage starts at local midnight, whose UTC offset can differ from the offset at the
+// query instant on a DST-change day.
+test("BL-assistant-usage-dst-midnight local midnight keeps the right offset on both sides of a DST change", () => {
+  assert.equal(startOfToday(new Date("2026-11-01T20:00:00Z"), "America/Los_Angeles"), "2026-11-01T07:00:00.000Z",
+    "Nov 1 is still PDT at midnight (UTC-7), even though the query is after the fall-back");
+  assert.equal(startOfToday(new Date("2026-03-08T19:00:00Z"), "America/Los_Angeles"), "2026-03-08T08:00:00.000Z",
+    "Mar 8 midnight is PST (UTC-8), even though the query is after the spring-forward");
+  assert.equal(startOfToday(new Date("2026-04-24T10:00:00Z"), "Africa/Cairo"), "2026-04-23T22:00:00.000Z");
+  assert.equal(startOfToday(new Date("2026-11-13T12:00:00Z"), "Asia/Shanghai"), "2026-11-12T16:00:00.000Z");
+});
+
+// R2: the rounds a day's usage is settled from are every round started since the day began, however many there are.
+test("rounds since a time are all the person's rounds started since then, however many, and only those", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const since = "2026-11-13T00:00:00.000Z";
+  const mine = store.create({ actor_id: "web-user", title: "today", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const theirs = store.create({ actor_id: "someone-else", title: "theirs", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const today = Array.from({ length: 1200 }, (_, index) => `today-${index}`);
+  today.forEach((run_id, index) => store.addRound(mine.work_id, { run_id, text: "go", materials: [], context: null,
+    started_at: new Date(Date.parse(since) + index * 1000).toISOString() }));
+  store.addRound(mine.work_id, { run_id: "yesterday", text: "go", materials: [], context: null, started_at: "2026-11-12T23:59:59.999Z" });
+  store.addRound(theirs.work_id, { run_id: "theirs", text: "go", materials: [], context: null, started_at: since });
+
+  const rounds = store.roundsSince("web-user", since);
+  assert.deepEqual(new Set(rounds.map(item => item.round.run_id)), new Set(today));
+  assert.equal(rounds.length, today.length);
+  assert.ok(rounds.every(item => item.work_id === mine.work_id));
+  assert.equal(rounds[0]!.round.run_id, today.at(-1), "most recent first");
+});
+
+test("subtotal marks unknown, partial, one-sided unknown, and estimated usage without disguising gaps as exact totals", () => {
+  const makeUsage = (
+    input: number,
+    output: number,
+    inCoverage: AgentUsageCoverage,
+    outCoverage: AgentUsageCoverage,
+    cachedCoverage: AgentUsageCoverage = "unknown",
+  ): AssistantTokenUsage => ({
+    input,
+    output,
+    cached_input: 0,
+    coverage: { input: inCoverage, output: outCoverage, cached_input: cachedCoverage },
+  });
+  for (const locale of ["en", "zh", "ja"] as const) {
+    const read = pageText(locale);
+    const numberFmt = new Intl.NumberFormat(locale);
+    const { marked, subtotal, tag } = browserModule("assistant/usage-format", {
+      t: { text: read },
+      format: { number: (value: number) => numberFmt.format(value) },
+    }) as {
+      marked(value: number, coverage: AgentUsageCoverage): string;
+      subtotal(usage: AssistantTokenUsage): string;
+      tag(coverage: AgentUsageCoverage): string;
+    };
+    const unavailable = read("workbench.assistant-side-context.unavailable");
+    const partial = tag("partial");
+    const estimated = tag("estimated");
+    const partialEstimated = tag("partial-estimated");
+
+    assert.equal(subtotal(makeUsage(0, 0, "unknown", "unknown")), unavailable, locale);
+    assert.equal(subtotal(makeUsage(120, 40, "reported", "reported")), read("workbench.assistant-usage.tokens", { count: 160 }), locale);
+
+    assert.equal(subtotal(makeUsage(0, 36, "unknown", "reported")), read("workbench.assistant-usage.tokens", { count: 36 }) + partial, locale);
+    assert.equal(subtotal(makeUsage(999, 36, "unknown", "reported")), read("workbench.assistant-usage.tokens", { count: 36 }) + partial, locale);
+    assert.equal(subtotal(makeUsage(42, 0, "reported", "unknown")), read("workbench.assistant-usage.tokens", { count: 42 }) + partial, locale);
+
+    assert.equal(subtotal(makeUsage(100, 20, "partial", "reported")), read("workbench.assistant-usage.tokens", { count: 120 }) + partial, locale);
+    assert.equal(subtotal(makeUsage(100, 20, "reported", "partial")), read("workbench.assistant-usage.tokens", { count: 120 }) + partial, locale);
+
+    assert.equal(subtotal(makeUsage(100, 20, "estimated", "reported")), read("workbench.assistant-usage.tokens", { count: 120 }) + estimated, locale);
+    assert.equal(subtotal(makeUsage(100, 20, "partial-estimated", "reported")), read("workbench.assistant-usage.tokens", { count: 120 }) + partialEstimated, locale);
+    assert.equal(subtotal(makeUsage(0, 20, "unknown", "estimated")), read("workbench.assistant-usage.tokens", { count: 20 }) + partialEstimated, locale);
+    assert.equal(subtotal(makeUsage(100, 20, "partial", "estimated")), read("workbench.assistant-usage.tokens", { count: 120 }) + partialEstimated, locale);
+
+    assert.equal(marked(0, "unknown"), unavailable, locale);
+    assert.equal(marked(120, "partial"), read("workbench.assistant-side-context.marked-value", { value: numberFmt.format(120), mark: partial }), locale);
+    assert.equal(marked(120, "partial-estimated"), read("workbench.assistant-side-context.marked-value", { value: numberFmt.format(120), mark: partialEstimated }), locale);
+    assert.equal(marked(120, "estimated"), read("workbench.assistant-side-context.marked-value", { value: numberFmt.format(120), mark: estimated }), locale);
+    assert.equal(marked(120, "reported"), numberFmt.format(120), locale);
   }
 });

@@ -17,8 +17,6 @@ export {
   compareRunChangeSet,
   compareSnapshots,
   emptyDiff,
-  recoveryMessage,
-  waitingMessage,
   type DiffFileEntry,
   type DiffInputGroup,
   type DiffInputSnapshot,

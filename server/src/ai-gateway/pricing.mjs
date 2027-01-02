@@ -11,8 +11,8 @@ import {
 export const PRICING_VERSION = 'v2026.12';
 export const TARGET_MARGIN_BPS = 1000;
 export const MARKUP_BPS = 11500;
-export const UNITS_PER_MICRO_CNY = 1000n;
-export const MICRO_PER_MILLION = 1_000_000n;
+const UNITS_PER_MICRO_CNY = 1000n;
+const MICRO_PER_MILLION = 1_000_000n;
 const BPS_SCALE = 10_000n;
 
 export const PRICING_MODELS = Object.freeze({

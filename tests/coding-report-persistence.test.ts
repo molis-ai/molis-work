@@ -26,7 +26,7 @@ function shownReport(body: { report: Parameters<typeof reportHtml>[0] }) {
 test("AC-09: formal report routes freeze real Artifact versions, distinguish missing/failed evidence, and reopen without a runtime", async () => {
   const dir = mkdtempSync(join(tmpdir(), "coding-report-"));
   // Reading a kept report back asks the Home's permission service, as every Host has one (S-asset-bytes).
-  const residentHost = new MolisWorkLocalHost({ homeDirectory: dir, completeText: null, membersWithoutCatalog: "every shipped plugin" });
+  const residentHost = new MolisWorkLocalHost({ homeDirectory: dir, completeText: null });
   const dbPath = join(dir, "board.db"); seedDemoBoard(dbPath);
   let store = new LocalProjectDatabase(dbPath);
   let api = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
@@ -49,7 +49,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
   };
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       if (!runtimeAvailable) throw new Error("runtime offline");
-      const values = args as unknown as Array<{ session_id?: string; run_id?: string; call_id?: string }>;
+      const values = (Array.isArray(args) ? args : []) as Array<{ session_id?: string; run_id?: string; call_id?: string }>;
       if (definition.capability_id === agent.readSession.capability_id) return { runs: values[0]?.session_id === "sdk" ?
         [run.ref, { session_id: "sdk", run_id: "pending" }] : [] } as Output;
       if (definition.capability_id === agent.readRun.capability_id) return structuredClone(values[1]?.run_id === "pending" ?

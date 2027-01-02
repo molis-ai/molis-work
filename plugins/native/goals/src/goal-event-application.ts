@@ -29,7 +29,6 @@ import {
   type GoalEventResumeResult,
   type GoalEventStateView,
   type GoalEventTimelinePage,
-  type GoalEventTrustedAuthority,
   type GoalEventTrustedDecisionRecord,
   type GoalHungRequirement,
   type GoalRecord,
@@ -322,21 +321,6 @@ export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
   return self;
 }
 export type GoalEventApplication = ReturnType<typeof createGoalEventApplication>;
-
-export function hostEventDecisionAuthority(
-  source: GoalEventTrustedAuthority["authority_source"],
-  projectId: string,
-  actorId: string,
-  idempotencyKey: string,
-): GoalEventTrustedAuthority {
-  return {
-    actor_id: actorId,
-    actor_kind: "user",
-    authority_source: source,
-    conversation_ref: `${source}:${projectId}`,
-    message_ref: `${source}:${idempotencyKey}`,
-  };
-}
 
 function reportSummary(event: Extract<GoalWorkEventRecord, { kind: "report" }>): GoalEventReportSummary {
   return {

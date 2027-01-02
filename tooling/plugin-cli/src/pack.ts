@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors,
-  type ContentPackageDraft, type PluginLocalesDeclaration, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload,
+  type ContentPackageDraft, type PluginLocalesDeclaration, type PluginManifest, type PluginPackageBundle,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { assertPluginLocales, assertPluginPackagePath, parsePluginPackage, pluginLocaleFilePaths } from "@molis-ai/molis-work-plugin-runtime";
@@ -349,11 +349,6 @@ async function folderFiles(root: string, budget: { files: number; bytes: number 
   };
   await walk(root, "");
   return files;
-}
-
-/** The unsigned payload of the content package the Skill folders under `directory` make, written by nothing yet. */
-export async function contentPayloadFromFolder(directory: string, options: PackContentOptions): Promise<PluginPackagePayload> {
-  return completeContentPackagePayload(await contentDraftFromFolder(directory, options), { publisher_id: options.publisherId });
 }
 
 /**

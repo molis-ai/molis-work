@@ -15,7 +15,7 @@
     "lark.guide.oauth-link": "View Lark user authorization",
     "lark.guide.token-note": "Enter your custom Lark app’s ID and secret in separate fields to connect as the app.",
     "lark.setup.open-lark-open-platform": "Open Lark Open Platform",
-    "lark.permission.network.reason": "Read Lark group messages, documents, and calendar events and, with your approval, send or reply to messages and create documents",
+    "lark.permission.network.reason": "Read Lark group messages, messages written to you, documents, and calendar events and, with your approval, send or reply to messages and create documents",
     "lark.permission.connections.reason": "Use the account you choose to run actions you request",
     "lark.permission.secret.reason": "Use your securely stored Lark connection credentials",
     "lark.chat.list": "List Lark group chats",

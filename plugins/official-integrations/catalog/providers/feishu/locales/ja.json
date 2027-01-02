@@ -20,7 +20,7 @@
     "feishu.guide.token-note": "Feishu の自社開発アプリの ID とシークレットを別々の欄に入力し、アプリとして接続します。",
     "feishu.setup.install-and-configure-the-official-feishu-cli": "Feishu 公式 CLI をインストール・設定",
     "feishu.setup.open-feishu-open-platform": "Feishu オープンプラットフォームを開く",
-    "feishu.permission.network.reason": "Feishu のグループメッセージ、ドキュメント、予定を読み取り、承認後にメッセージの送信・返信やドキュメントの作成を行います",
+    "feishu.permission.network.reason": "Feishu のグループメッセージ、あなた宛てのメッセージ、ドキュメント、予定を読み取り、承認後にメッセージの送信・返信やドキュメントの作成を行います",
     "feishu.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
     "feishu.permission.secret.reason": "安全に保存された Feishu の接続認証情報を使用します",
     "feishu.chat.list": "Feishu のグループを一覧表示",

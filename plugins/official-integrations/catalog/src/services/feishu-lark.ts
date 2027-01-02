@@ -1,4 +1,5 @@
-import { actionErrorKind, arraySchema, objectSchema, serviceAction, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorKind, arraySchema, type InferActionInput, objectSchema, serviceAction, type ServiceCall, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { externalDocumentErrors, isHost, record, string, type DocumentLocation, type DocumentRequests, type DocumentSourceReading } from "../document-import.js";
 import { catalogFallback } from "../fallback-text.js";
 import type { ServiceActions } from "../service-actions.js";
@@ -19,11 +20,11 @@ const reply = { method: "POST", path: "/open-apis/im/v1/messages/{message_id}/re
 const create = { method: "POST", path: "/open-apis/docx/v1/documents", definite_failures } as const;
 const scopes = ["im:message:send_as_bot"];
 
-function readFailure(status: number) {
-  if (status === 99991672) return "scope_required";
-  if (status === 99991661 || status === 99991663) return "reauth_required";
-  return "upstream";
-}
+/** What the service's own numbers mean, as its documentation has them. Of one thing it says with 230001 or 230110 that there is none. */
+const refusals: Readonly<Record<number, string>> = {
+  99991661: "reauth_required", 99991663: "reauth_required", 99991668: "reauth_required", 99991677: "reauth_required", 99991672: "scope_required", 99991679: "scope_required", 230027: "scope_required", 99991400: "rate_limited",
+};
+const readFailure = (number: number): string => refusals[number] ?? "upstream", NOT_THERE: readonly unknown[] = ["230001", "230110"];
 
 async function list<S extends typeof chat | typeof message>(path: string, params: URLSearchParams, item: S, { request, cursor, refuse }: ServiceCall) {
   const position = cursor.read();
@@ -44,24 +45,44 @@ async function deliver(path: string, input: unknown, { request, refuse }: Servic
 }
 
 /** What a person lets an app read for them: groups, direct messages, and the search for either. */
-const groupScopes = ["im:message:readonly", "im:message.group_msg:get_as_user"], personScopes = ["im:message.p2p_msg:get_as_user", "search:message"];
-const PAGES = 4, PEOPLE = 30;
+const groupScopes = ["im:message:readonly", "im:message.group_msg:get_as_user"], personScopes = ["im:message.p2p_msg:get_as_user", "search:message", "contact:contact.base:readonly"];
+const PAGES = 4, MEMBER_PAGES = 10;
 const line = objectSchema({ message_id: str, create_time: str, msg_type: str, deleted: { type: "boolean" }, chat_id: text, sender: objectSchema({ id: text, sender_type: text }, []), mentions: arraySchema(objectSchema({ key: text, name: text }, [])), body: objectSchema({ content: text }, []) }, ["message_id", "create_time", "msg_type"]);
 type Line = { message_id: string; create_time: string; msg_type: string; deleted?: boolean; chat_id?: string; sender?: { id?: string; sender_type?: string }; mentions?: { key?: string; name?: string }[]; body?: { content?: string } };
-/** One answer of the service. That there is no such thing, or none for this account, it says with a 400 alike: `why` is what is likelier. */
-async function asked(path: string, why: "forbidden" | "not_found", { request, refuse }: Pick<ServiceCall, "request" | "refuse">): Promise<{ rows: Line[]; next: string }> {
-  const { data } = await request(path, { response: objectSchema({ code, data: objectSchema({ items: arraySchema(line), has_more: { type: "boolean" }, page_token: text }, []) }, ["code"]) }).catch((error: unknown) => actionErrorKind(error) === "invalid" ? refuse(why) : Promise.reject(error));
+/** One answer of the service. Whatever it refuses for, the message may be there and only not shown to this account, such as in a group that the app is not in: only what it says is not there is not there. */
+async function asked(path: string, { request, refuse }: Pick<ServiceCall, "request" | "refuse">): Promise<{ rows: Line[]; next: string }> {
+  const { data } = await request(path, { response: objectSchema({ code, data: objectSchema({ items: arraySchema(line), has_more: { type: "boolean" }, page_token: text }, []) }, ["code"]) }).catch((error: unknown) => {
+    if (!refusedHere(error)) throw error;
+    const number = error instanceof ActionError ? error.details?.provider_code : undefined;
+    return refuse(NOT_THERE.includes(number) ? "not_found" : refusals[Number(number)] ?? "forbidden");
+  });
   return data.code === 0 ? { rows: data.data?.items ?? [], next: data.data?.has_more ? data.data.page_token ?? "" : "" } : refuse(readFailure(data.code));
 }
+/** The service refused this very request: not that it is down, or that it was asked too often. */
+const refusedHere = (error: unknown): boolean => ["invalid", "forbidden", "not_found"].includes(actionErrorKind(error));
+/** What only makes the rest easier to read, such as a name: nothing where the account may not read it. */
+async function known<S extends ActionSchema>(path: string, data: S, { request }: Pick<ServiceCall, "request">): Promise<InferActionInput<S> | undefined> {
+  try { const { data: answer } = await request(path, { response: objectSchema({ code, data }, ["code"]) }); return answer.code === 0 ? answer.data as InferActionInput<S> : undefined; }
+  catch (error) { if (refusedHere(error)) return undefined; throw error; }
+}
+/** What those are called who wrote in a group: its members say so to whoever is in it. */
+async function namesIn(chat: string, writers: ReadonlySet<string>, call: Pick<ServiceCall, "request">): Promise<ReadonlyMap<string, string>> {
+  const names = new Map<string, string>();
+  let position = "";
+  for (let page = 0; page < MEMBER_PAGES && [...writers].some(id => !names.has(id)); page += 1) {
+    const data = await known(`/open-apis/im/v1/chats/${chat}/members?${new URLSearchParams({ member_id_type: "open_id", page_size: "100", ...(position ? { page_token: position } : {}) })}`,
+      objectSchema({ items: arraySchema(objectSchema({ member_id: text, name: text }, [])), has_more: { type: "boolean" }, page_token: text }, []), call);
+    for (const { member_id, name } of data?.items ?? []) if (member_id && name) names.set(member_id, name);
+    if (!(position = data?.has_more ? data.page_token ?? "" : "")) break;
+  }
+  return names;
+}
+/** What somebody is called who wrote to the person directly, where there is no group to ask. */
+const nameOf = async (id: string, call: Pick<ServiceCall, "request">): Promise<string> => (await known(`/open-apis/contact/v3/users/${encodeURIComponent(id)}?user_id_type=open_id`, objectSchema({ user: objectSchema({ name: text }, []) }, []), call))?.user?.name ?? "";
 /** The messages as a model reads them, oldest first, as many of the latest as fit, and the latest of all that somebody else wrote. */
-async function told(all: readonly Line[], { request }: Pick<ServiceCall, "request">) {
-  const ask = async (path: string, field: "open_id" | "name") => {
-    // An app has no person's name, and may not be let read those of others.
-    try { const { data } = await request(path, { response: objectSchema({ code, data: objectSchema({ open_id: text, name: text, user: objectSchema({ name: text }, []) }, []) }, ["code"]) }); return data.code === 0 ? data.data?.user?.name ?? data.data?.[field] ?? "" : ""; }
-    catch (error) { if (["invalid", "forbidden", "not_found"].includes(actionErrorKind(error) ?? "")) return ""; throw error; }
-  };
-  const me = await ask("/open-apis/authen/v1/user_info", "open_id"), names = new Map<string, string>();
-  for (const id of [...new Set(all.flatMap(({ sender }) => sender?.sender_type === "user" && sender.id ? [sender.id] : []))].slice(-PEOPLE)) names.set(id, await ask(`/open-apis/contact/v3/users/${encodeURIComponent(id)}?user_id_type=open_id`, "name"));
+async function told(all: readonly Line[], namesOf: (writers: ReadonlySet<string>) => Promise<ReadonlyMap<string, string>>, call: Pick<ServiceCall, "request">) {
+  const me = (await known("/open-apis/authen/v1/user_info", objectSchema({ open_id: text }, []), call))?.open_id ?? "";
+  const names = await namesOf(new Set(all.flatMap(({ sender }) => sender?.sender_type === "user" && sender.id ? [sender.id] : [])));
   const who = ({ sender }: Line) => sender?.sender_type === "user" ? `${called(names.get(sender.id ?? ""))} (${sender.id}${me && sender.id === me ? ", the person" : ""})` : `an app (${sender?.id ?? "unknown"})`;
   return { ...latestThatFit(all.map(one => { const words = wordsOf(one).trim(); return `- ${new Date(Number(one.create_time)).toISOString()} ${who(one)}: ${words ? `\n${quoted(words)}` : "(no words)"}`; })), latest: all.filter(one => isFromOthers(one, me)).at(-1)?.message_id ?? "none" };
 }
@@ -90,18 +111,18 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
     const rows: Line[] = [];
     let position = "";
     for (let page = 0; page < PAGES; page += 1) {
-      const one = await asked(`/open-apis/im/v1/messages?${new URLSearchParams({ container_id_type: "chat", container_id: name, sort_type: "ByCreateTimeDesc", page_size: "50", ...(position ? { page_token: position } : {}) })}`, "forbidden", call);
+      const one = await asked(`/open-apis/im/v1/messages?${new URLSearchParams({ container_id_type: "chat", container_id: name, sort_type: "ByCreateTimeDesc", page_size: "50", ...(position ? { page_token: position } : {}) })}`, call);
       rows.push(...one.rows);
       if (!(position = one.next)) break;
     }
-    const { shown, earlier, latest } = await told(rows.filter(({ deleted, msg_type }) => !deleted && msg_type !== "system").reverse(), call);
+    const { shown, earlier, latest } = await told(rows.filter(({ deleted, msg_type }) => !deleted && msg_type !== "system").reverse(), writers => namesIn(name, writers, call), call);
     return { title: name, revision: latest, content: parts(`The latest messages in the group ${name}:`, position || earlier ? "Earlier ones are not here." : null, shown || "Nobody has written anything yet.") };
   });
   const toThePerson = serviceSubject(service_id + ".message.context", kinds.message, { ...words.toThePerson, account: { service_id, methods: ["oauth"], scopes: [...groupScopes, ...personScopes] } }, async (name, call) => {
     if (!isMessageId(name)) return call.refuse("not_found");
-    const { rows: [one] } = await asked(`/open-apis/im/v1/messages/${name}?user_id_type=open_id`, "not_found", call);
+    const { rows: [one] } = await asked(`/open-apis/im/v1/messages/${name}?user_id_type=open_id`, call);
     if (!one || one.deleted) return call.refuse("not_found");
-    return { title: inLine(wordsOf(one)).slice(0, 80) || name, revision: name, content: parts(`A message that was written to the person, directly or by mentioning them or everybody, in the conversation ${one.chat_id ?? "?"}:`, (await told([one], call)).shown) };
+    return { title: inLine(wordsOf(one)).slice(0, 80) || name, revision: name, content: parts(`A message that was written to the person, directly or by mentioning them or everybody, in the conversation ${one.chat_id ?? "?"}:`, (await told([one], async writers => new Map(await Promise.all([...writers].map(async id => [id, await nameOf(id, call)] as const))), call)).shown) };
   });
 
   const read = serviceAction(service_id + ".document.read", {

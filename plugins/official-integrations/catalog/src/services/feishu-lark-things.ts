@@ -20,40 +20,66 @@ const senderOf = (row: unknown) => asRecord(asRecord(row)?.sender);
 export const isFromOthers = (row: unknown, me: string): boolean => { const sender = senderOf(row), type = text(sender?.sender_type); return asRecord(row)?.deleted !== true && text(asRecord(row)?.msg_type) !== "system" && (me ? text(sender?.id) !== me : type !== "app"); };
 
 const named = (mentions: unknown): ReadonlyMap<string, string> => new Map(asList(mentions).filter(isRecord).map(one => [text(one.key), `@${inLine(text(one.name)) || "somebody"}`]));
-/** One message as its words: what is not text is named by what it is. */
+/** One message as its words: what is not text is named by what it is, and by its title where it has one. */
 export function wordsOf(row: unknown): string {
   const of = asRecord(row), type = text(of?.msg_type), names = named(of?.mentions), raw = nestedText(of, ["body", "content"]);
-  let content: unknown;
-  try { content = JSON.parse(raw); } catch { return raw; }
+  let content: Row | null;
+  try { content = asRecord(JSON.parse(raw)); } catch { return raw; }
   const put = (words: unknown) => typeof words === "string" ? words.replace(/@_user_\d+/gu, key => names.get(key) ?? key) : "";
-  if (type === "text") return put(asRecord(content)?.text);
+  const part = (one: Row): string => one.tag === "at" ? names.get(text(one.user_id)) ?? `@${text(one.user_name) || "somebody"}` : one.tag === "img" ? "[image]"
+    : one.tag === "a" && text(one.href) && text(one.href) !== text(one.text) ? `${put(one.text)} (${text(one.href)})` : put(one.text);
+  const rich = (title: unknown, body: unknown): string => [put(title), ...(Array.isArray(body) ? body.map(line => asList(line).filter(isRecord).map(part).join("")) : [])].filter(Boolean).join("\n");
+  if (type === "text") return put(content?.text);
   // A card is listed the way a rich text is.
-  const body = asRecord(content)?.content ?? asRecord(content)?.elements;
-  if (Array.isArray(body)) {
-    const rows = body.map(line => asList(line).filter(isRecord).map(part => part.tag === "at" ? names.get(text(part.user_id)) ?? `@${text(part.user_name) || "somebody"}` : part.tag === "img" ? "[image]" : put(part.text)).join(""));
-    const words = [put(asRecord(content)?.title), ...rows].filter(Boolean).join("\n");
-    if (words) return words;
-  }
-  const name = inLine(text(asRecord(content)?.file_name));
+  const words = rich(content?.title, content?.content ?? content?.elements);
+  if (words) return words;
+  // A file, a place, a vote, an event, and a task, whose title is a rich text.
+  const task = asRecord(content?.summary), name = inLine(text(content?.file_name, content?.name, content?.topic, content?.summary) || rich(task?.title, task?.content));
   return `[${inLine(type) || "message"}${name ? `: ${name}` : ""}]`;
 }
 
-const LATE_MS = 60 * 60_000, DEEPEST = 5, PAGES_MOST = 5;
+/** A message may be found by search only a while after it was written. */
+const LATE_MS = 60 * 60_000, PAGES_MOST = 5;
+/** So many searches at a time: with the twenty times somebody who waits goes on at once, they stay below the hundred a minute that the service allows. */
+const SEARCHES_MOST = 4;
 const SEARCH = (service: Service) => `${originOf(service)}/open-apis/im/v1/messages/search`;
 const time_range = closed({ start_time: { type: "string" }, end_time: { type: "string" } });
 /** There is such a group and the account is not shown it, such as an app that is not in it; or the account was not let read messages. */
-const NOT_SHOWN = new Set(["230002", "230027", "230073", "231203", "99991672", "99991679"]), NO_SUCH = "230001";
+const NOT_SHOWN = new Set(["230002", "230006", "230013", "230027", "230050", "230073", "231203", "99991672", "99991679"]), NO_SUCH = "230001";
 
-interface Cursor { /** Who signed in; empty for an app. */ readonly me: string; /** The latest it was told of, or when it was last asked. */ readonly at: number }
+/** What is searched for: direct messages to the person, or messages that mention them or everybody; from when until when, in seconds. */
+type Search = readonly [whose: "direct" | "mentions", from: number, until: number];
+interface Cursor {
+  /** Who signed in; empty for an app. */
+  readonly me: string;
+  /** The latest it was told of, or when it was last asked. */
+  readonly at: number;
+  /** What was not read yet of what came after that: until when of a group's messages it goes on, and when the latest of them all was written; or what is still to be searched, and when that began. */
+  readonly left?: { readonly until: number; readonly latest: number } | { readonly searches: readonly Search[]; readonly asked: number };
+}
 const readCursor = (value: unknown): Cursor | undefined => isRecord(value) && typeof value.me === "string" && typeof value.at === "number" ? value as unknown as Cursor : undefined;
 const madeAt = (row: Row): number => Number(text(row.create_time)) || 0;
 
-/** Direct messages to the person and messages that mention them or everybody, between two moments. A reading POST has one address, which names no page, so a time with too many of them is asked for in halves. */
-async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, service: Service, from: number, until: number, whose: { readonly chat_type: "p2p" } | { readonly is_at_me: true }, depth = 0): Promise<Row[]> {
-  const iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/u, "Z"), data = asRecord(asRecord((await http.json(post(SEARCH(service), bearer(ctx), { filter: { ...whose, time_range: { start_time: iso(from), end_time: iso(until) } } }))).json)?.data);
-  if (data?.has_more !== true || depth === DEEPEST || until - from < 4_000) return asList(data?.items).filter(isRecord);
-  const middle = Math.round((from + until) / 2_000) * 1_000;
-  return [...await toThePerson(ctx, http, service, from, middle, whose, depth + 1), ...await toThePerson(ctx, http, service, middle, until, whose, depth + 1)];
+/**
+ * What is written to the person. The one address a reading POST has names no page, so a time that holds more than one answer brings is asked for in halves, until nothing of it is left: what there
+ * was no time for is in the cursor, and comes first the next time.
+ */
+async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, service: Service, { me, at, left }: Cursor, now: number): ReturnType<CatalogThings["read"]> {
+  const from = Math.floor((at - LATE_MS) / 1_000), until = Math.ceil(now / 1_000) + 60, found = new Map<string, Row>(), iso = (seconds: number) => new Date(seconds * 1_000).toISOString().replace(".000Z", "Z");
+  const { searches, asked } = left && "searches" in left ? left : { searches: [["direct", from, until], ["mentions", from, until]] as const, asked: now }, rest: Search[] = [...searches];
+  for (let times = 0; times < SEARCHES_MOST && rest.length; times += 1) {
+    const [whose, start, end] = rest.shift()!, filter = { ...(whose === "direct" ? { chat_type: "p2p" } : { is_at_me: true }), time_range: { start_time: iso(start), end_time: iso(end) } };
+    const data = asRecord(asRecord((await http.json(post(SEARCH(service), bearer(ctx), { filter }))).json)?.data), rows = asList(data?.items).filter(isRecord), middle = Math.floor((start + end) / 2);
+    // Within one second there is nothing to halve.
+    if (data?.has_more === true && rows.length && middle > start) { rest.unshift([whose, start, middle], [whose, middle, end]); continue; }
+    for (const row of rows) {
+      const about = asRecord(row.meta_data), id = text(about?.message_id, row.id);
+      if (about && id && text(about.from_id) !== me) found.set(id, about);
+    }
+  }
+  const kind = kindsOf(service).message, more = rest.length > 0;
+  return { items: [...found].map(([id, about]) => item({ externalId: `${service}-${id}`, title: id, occurredAt: new Date(Date.parse(text(about.create_time)) || now).toISOString(), message: { kind, id, revision: id, what: "made", listed: true } })),
+    cursor: (more ? { me, at, left: { searches: rest, asked } } : { me, at: asked }) satisfies Cursor, more };
 }
 
 export function chatThings(service: Service): CatalogThings {
@@ -63,23 +89,17 @@ export function chatThings(service: Service): CatalogThings {
     messages: [{ kind: chat, target: true }, { kind: message, settings: { kind: message } }],
     read_posts: [readPost(SEARCH(service), {}, { filter: { anyOf: [closed({ chat_type: { type: "string", const: "p2p" }, time_range }), closed({ is_at_me: { type: "boolean", const: true }, time_range })] } })],
     async read(ctx, http, { cursor, since, settings, now }) {
-      const before = readCursor(cursor), me = before?.me ?? await own(ctx, http);
-      if (settings.kind === message) {
-        const from = Date.parse(since) - LATE_MS, until = now.getTime() + 60_000, found = new Map<string, Row>();
-        for (const whose of [{ chat_type: "p2p" }, { is_at_me: true }] as const) for (const row of await toThePerson(ctx, http, service, from, until, whose)) {
-          const about = asRecord(row.meta_data), id = text(about?.message_id, row.id);
-          if (about && id && text(about.from_id) !== me) found.set(id, about);
-        }
-        return { cursor: { me, at: now.getTime() } satisfies Cursor, items: [...found].map(([id, about]) => item({ externalId: `${service}-${id}`, title: id, occurredAt: new Date(Date.parse(text(about.create_time)) || now.getTime()).toISOString(), message: { kind: message, id, revision: id, what: "made", listed: true } })) };
-      }
-      const name = String(settings.target ?? ""), from = before?.at ?? Date.parse(since);
+      const before = readCursor(cursor), me = before?.me ?? await own(ctx, http), from = before?.at ?? Date.parse(since);
+      if (settings.kind === message) return toThePerson(ctx, http, service, { me, at: from, ...(before?.left ? { left: before.left } : {}) }, now.getTime());
+      const name = String(settings.target ?? ""), left = before?.left && "until" in before.left ? before.left : undefined;
       // No such name leads anywhere: nobody is asked.
       if (!isChatId(name)) throw new CatalogLiveError("configuration");
       const told = (at: number, message: object) => item({ externalId: `${service}-${name}`, title: name, occurredAt: new Date(at).toISOString(), message: { kind: chat, id: name, ...message } });
       const isNews = (row: Row) => madeAt(row) > from && isFromOthers(row, me), rows: Row[] = [];
+      let position = "";
       // The latest comes first: read on until somebody else is found to have said something.
-      for (let position = "", page = 0; page < PAGES_MOST && !rows.some(isNews); page += 1) {
-        const query = new URLSearchParams({ container_id_type: "chat", container_id: name, start_time: String(Math.floor(from / 1_000)), sort_type: "ByCreateTimeDesc", page_size: "50", ...(position ? { page_token: position } : {}) });
+      for (let page = 0; page < PAGES_MOST && !rows.some(isNews); page += 1) {
+        const query = new URLSearchParams({ container_id_type: "chat", container_id: name, start_time: String(Math.floor(from / 1_000)), ...(left ? { end_time: String(Math.ceil(left.until / 1_000)) } : {}), sort_type: "ByCreateTimeDesc", page_size: "50", ...(position ? { page_token: position } : {}) });
         try {
           const data = asRecord(asRecord((await http.json(get(`${api}im/v1/messages?${query}`, bearer(ctx)))).json)?.data);
           rows.push(...asList(data?.items).filter(isRecord));
@@ -92,8 +112,10 @@ export function chatThings(service: Service): CatalogThings {
         }
         if (!position) break;
       }
-      const news = rows.filter(isNews).sort((a, b) => madeAt(b) - madeAt(a))[0];
-      return { cursor: { me, at: Math.max(from, ...rows.map(madeAt)) } satisfies Cursor, items: news ? [told(madeAt(news), { revision: text(news.message_id) })] : [] };
+      const news = rows.filter(isNews).sort((a, b) => madeAt(b) - madeAt(a))[0], latest = Math.max(left?.latest ?? from, ...rows.map(madeAt)), more = !news && position !== "" && rows.length > 0;
+      return { items: news ? [told(madeAt(news), { revision: text(news.message_id) })] : [], more,
+        // So much came in that nobody else said that what somebody did say is further back: it is looked for from there, and what was read by then is not read again.
+        cursor: (more ? { me, at: from, left: { until: Math.min(...rows.map(madeAt)), latest } } : { me, at: latest }) satisfies Cursor };
     },
   };
 }

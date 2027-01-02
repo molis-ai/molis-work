@@ -10,7 +10,7 @@ export default chatAndDocs("lark", "docx:document", {
     title_text: { key: "lark.chat.messages" }, description_text: { key: "lark.chat.messages.help" },
   },
   inChat: {
-    title: "Lark · Read a group as text", description: "Read the latest messages of one Lark group: who wrote each, when and what. Its subject id is <account>:<chat_id>, with the connection id of the Lark account; an app has to be in the group.",
+    title: "Lark · Read a group as text", description: "Read the latest messages of one Lark group: who wrote each, when and what. Its subject id is <account>:<chat_id>, with the connection id of the Lark account. The app that the account was connected through has to be in the group. Replies inside a topic are not heard of. With the credentials of an app, messages that apps wrote do not count, and those of the person themself do: to wait for what a bot posts, use an account the person signed in to.",
     title_text: { key: "lark.chat.context" }, description_text: { key: "lark.chat.context.help" },
   },
   toThePerson: {

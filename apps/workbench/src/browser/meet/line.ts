@@ -32,5 +32,5 @@ export function mirrorGiant(giant: HTMLElement, quiet: boolean) {
   // A long name is set smaller, never cut.
   giant.style.setProperty("--fit", "1");
   const wide = shown.offsetWidth, room = giant.clientWidth;
-  if (wide > room) giant.style.setProperty("--fit", Math.max(.28, room / wide).toFixed(3));
+  if (wide > room) giant.style.setProperty("--fit", Math.max(.16, room / wide).toFixed(3));
 }

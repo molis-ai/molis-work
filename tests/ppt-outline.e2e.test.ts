@@ -67,7 +67,7 @@ test("PPT sends the chosen text or document to the configured model and opens it
     assert.equal(await evaluate("document.querySelector('.mw-page-head [data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
     assert.equal(await evaluate("document.querySelector('.ppt-meta [data-ppt-description]').placeholder"), words("ppt.field.description-placeholder"));
     assert.equal(await evaluate("document.querySelector('[data-ppt-artifact-bar]').textContent.trim()"), words("ppt.fixed.save"));
-    assert.ok(await evaluate("document.querySelector('textarea.mw-textarea[data-ppt-slide-notes]').closest('label').textContent.includes(" + JSON.stringify(words("ppt.slide.notes")) + ")"));
+    assert.ok(await evaluate("document.querySelector('textarea.mw-textarea[data-ppt-slide-notes]').closest('details').querySelector('summary').textContent.includes(" + JSON.stringify(words("ppt.slide.notes")) + ")"));
     assert.ok(await evaluate("document.querySelector('[data-ppt-editor-status]') && !!document.querySelector('dialog[data-ppt-confirm]')"));
     assert.equal(await evaluate("!!document.querySelector('input[type=color]')"), false);
     assert.ok(await evaluate("document.querySelectorAll('[role=radiogroup] button[data-ppt-swatch][role=radio][aria-label]').length > 1"));
@@ -97,6 +97,9 @@ test("PPT sends the chosen text or document to the configured model and opens it
       assert.ok(await evaluate(error + ".scrollWidth <= " + error + ".clientWidth"));
     }
     invalid = "";
+    await click("[data-ppt-outline-submit]");
+    await waitFor(`document.querySelector('[data-ppt-draft] > li strong')?.textContent === ${JSON.stringify(result)}`, 20_000);
+    assert.deepEqual((await web.get<{ presentation: PptRecord }>(sheets + "/" + presentation.id)).presentation, before, "reviewing leaves the original intact");
     await click("[data-ppt-outline-submit]");
     await waitFor(`!document.querySelector('[data-ppt-outline-dialog]').open && document.querySelector('[data-ppt-slide-title]')?.value === ${JSON.stringify(result)}`, 20_000);
     assert.equal(await evaluate("document.querySelector('[data-ppt-slide-notes]').value"), slide.notes);
@@ -199,6 +202,8 @@ test("PPT keeps the selected reader when two sources share the same document ID,
   assert.equal(await evaluate(select + ".selectedOptions[0].textContent"), labels[pickPages]);
   await click('[data-ppt-outline-mode="ai"]');
   await click("[data-ppt-outline-submit]");
+  await waitFor("document.querySelector('[data-ppt-draft] > li strong')?.textContent === 'Page selected'", 20_000);
+  await click("[data-ppt-outline-submit]");
   await waitFor(`!document.querySelector('[data-ppt-outline-dialog]').open && document.querySelector('[data-ppt-slide-title]').value === "Page selected"`, 20_000);
   assert.deepEqual(calls, [{ source: "page", text: `# ${title}\n\n${markdown}` }]);
   const generated = await current();
@@ -238,9 +243,10 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   await waitFor(title + "?.checkVisibility()");
   assert.equal(await evaluate(status + ".textContent"), "", "a deck at rest says nothing about saving");
 
-  // The slides, the fields and the preview stand beside each other on the page's one axis; choosing a slide brings its card into view.
-  const parts = await evaluate<number[][]>("['.ppt-slides', '.ppt-slide-editor', '.ppt-preview', '.ppt-split', '.ppt-workspace'].map(part => { const box = document.querySelector(part).getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right), Math.round(box.top)]; })");
-  assert.ok(parts[0]![1]! <= parts[1]![0]! && parts[1]![1]! <= parts[2]![0]!, JSON.stringify(parts));
+  // The page being written and its notes share one axis beside the strip.
+  const parts = await evaluate<number[][]>("['.ppt-slides', '.ppt-slide-editor', '.ppt-preview', '.ppt-split', '.ppt-workspace', '.ppt-notes'].map(part => { const box = document.querySelector(part).getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right), Math.round(box.top)]; })");
+  assert.ok(parts[0]![1]! <= parts[1]![0]! && parts[1]![0] === parts[2]![0] && parts[1]![1] === parts[2]![1]
+    && parts[2]![0] === parts[5]![0] && parts[2]![2]! < parts[5]![2]!, JSON.stringify(parts));
   assert.ok(Math.abs((parts[3]![0]! - parts[4]![0]!) - (parts[4]![1]! - parts[3]![1]!)) <= 1, "centred: " + JSON.stringify(parts));
   await click(slide(7));
   await waitFor(title + ".value === 'Slide 7'");
@@ -257,6 +263,7 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
       if (path.endsWith('/pin')) await new Promise(resolve => { window.releasePin = resolve; });
       return answer;
     }, original); })()`);
+  await click("details:has([data-ppt-artifact-bar]) > summary");
   await click("[data-ppt-artifact-bar]");
   await waitFor("typeof window.releasePin === 'function'");
   assert.equal(await evaluate("document.querySelector('[data-ppt-stage-workspace]').inert"), false);
@@ -290,6 +297,10 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   assert.equal(await evaluate("document.activeElement === document.querySelector('.ppt-slide-row.is-selected [data-slide-select]')"), true, "the focus goes to the slide being written");
   assert.equal(await evaluate("document.querySelector('[data-ppt-color-primary]').checkVisibility()"), false);
   await click(".ppt-style > summary");
+  await click(".ppt-themes [data-ppt-theme]:last-child");
+  assert.deepEqual(await evaluate(`['.ppt-thumb','.ppt-card'].map(selector => getComputedStyle(document.querySelector(selector)).backgroundColor)`),
+    ["rgb(34, 39, 37)", "rgb(34, 39, 37)"]);
+  await click(".ppt-themes [data-ppt-theme]:first-child");
   await click("[data-ppt-color-primary] [data-ppt-swatch]:nth-child(3)");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-ppt-color-primary] [data-ppt-swatch]')].map(swatch => getComputedStyle(swatch.querySelector('svg')).opacity)"), ["0", "0", "1", "0", "0"]);
   const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");
@@ -301,6 +312,13 @@ test("91B-3 PPT: the deck stays open to typing during a write, a failed save is 
   await click('[data-ppt-outline-mode="local"]');
   await click("[data-ppt-outline-text]");
   await frameCommand("Input.insertText", { text: "# Next steps\n- Agree the budget" });
+  await click("[data-ppt-outline-submit]");
+  await waitFor("document.querySelector('[data-ppt-draft]')?.innerText.includes('Agree the budget')");
+  await click("[data-ppt-outline-back]");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-outline-text]').value"), "# Next steps\n- Agree the budget");
+  assert.equal((await stored()).slides.length, 7);
+  await click("[data-ppt-outline-submit]");
+  await waitFor("document.querySelector('[data-ppt-draft]')?.checkVisibility()");
   await evaluate("window.failList = true");
   await click("[data-ppt-outline-submit]");
   await waitFor("!document.querySelector('[data-ppt-outline-dialog]').open");

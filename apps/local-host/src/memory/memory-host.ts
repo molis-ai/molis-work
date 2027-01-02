@@ -168,7 +168,7 @@ function memoryBackgroundWork(input: {
   const LEARN_KIND = "memory.learn", UPKEEP_KIND = "memory.upkeep";
   let queueAttached = false;
   const person: MemoryCaller = { actor_id: LOCAL_PERSON, project_id: null, consumer: "ui", person: true };
-  const upkeepNow = async (current = service, callContext?: Pick<ActionExecutionContext, "signal" | "beforeEffect">) => {
+  const tidy = async (current: MemoryService, callContext?: Pick<ActionExecutionContext, "signal" | "beforeEffect">) => {
     const signal = callContext?.signal ? AbortSignal.any([callContext.signal, shutdownSignal]) : shutdownSignal;
     const beforeDispatch = async () => {
       signal.throwIfAborted();
@@ -188,6 +188,13 @@ function memoryBackgroundWork(input: {
       ...(callContext ? { asked: true as const } : {}),
       ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}),
     });
+  };
+  let before: Promise<unknown> = Promise.resolve();
+  /** One after the other, the nightly one too: side by side, two would sum up and file the same memories twice. Nothing else waits for it. */
+  const upkeepNow = (current = service, callContext?: Parameters<typeof tidy>[1]): ReturnType<typeof tidy> => {
+    const mine = before.then(() => tidy(current, callContext));
+    before = mine.catch(() => undefined);
+    return mine;
   };
   /** The runtime's queue hangs tasks on a session: upkeep has its own, made once and kept in the ledger. */
   const upkeepSession = async (): Promise<string> => {

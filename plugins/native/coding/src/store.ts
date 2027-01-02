@@ -1,7 +1,7 @@
 import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginActionClient, type PluginStartContext, OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type OverviewBackgroundTaskRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishCursorPage, type Page, type PageRequest, type InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, bindOwnerPluginAction, defineBackgroundTasksAction, pageWindow, sqlPlaceholders, type ActionHandlerBinding, type BackgroundTask, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskPhrase } from "@molis-ai/molis-work-plugin-sdk";
-import { codingErrors, sessionTitleFor } from "./words.js";
+import { sessionTitleFor } from "./words.js";
 import { createCodingInputs, type CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import { stateFromStatus, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
@@ -283,48 +283,26 @@ export class CodingSessionStore {
     return planIn(this.db, projectId, sessionId);
   }
 
-  planRevision(projectId: string, sessionId: string): number {
-    this.get(projectId, sessionId);
-    const row=this.db.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]) as Row|undefined;
-    return row?Number(row.revision):0;
-  }
-
-  async savePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, expected: number | undefined, draft: CodingPlanDraft,
-    guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
+  /** The plan as `change` makes it of the one there then, as a new revision; `null` leaves it as it is. */
+  async writePlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, change: (current: CodingPlanDraft | null) => Pick<CodingPlanDraft, "content" | "source"> | null,
+    guard?: CodingWriteGuard): Promise<CodingPlanDraft | null> {
     return this.db.transaction(tx => {
       guard?.(tx);
-      sessionIn(tx, projectId, sessionId);
-      const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
-      if (expected !== undefined) {
-        if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingErrors.invalid("Invalid plan revision", { key: "common.error.invalid" });
-        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict("Plan revision changed", { key: "coding.server.plan-changed-view" });
-        const exists = planIn(tx, projectId, sessionId);
-        const result = !exists
-          ? tx.run("INSERT OR IGNORE INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?)",
-            [sessionId, draft.revision, JSON.stringify(draft)])
-          : tx.run("UPDATE coding_plan_drafts SET revision = ?, draft_json = ? WHERE session_id = ? AND revision = ?",
-            [draft.revision, JSON.stringify(draft), sessionId, expected]);
-        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict("Plan revision changed", { key: "coding.server.plan-changed-view" });
-        tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, draft.revision]);
-        return planIn(tx, projectId, sessionId)!;
-      }
-      const nextRevision = Number(clock?.revision ?? 0) + 1;
-      const nextDraft: CodingPlanDraft = { ...draft, revision: nextRevision };
+      const current = planIn(tx, projectId, sessionId), next = change(current);
+      if (!next) return current;
+      const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]), revision = Number(clock?.revision ?? 0) + 1;
       tx.run("INSERT INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET revision = excluded.revision, draft_json = excluded.draft_json",
-        [sessionId, nextRevision, JSON.stringify(nextDraft)]);
-      tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, nextRevision]);
-      return planIn(tx, projectId, sessionId)!;
+        [sessionId, revision, JSON.stringify({ revision, content: next.content, source: next.source, confirmed: null } satisfies CodingPlanDraft)]);
+      tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, revision]);
+      return planIn(tx, projectId, sessionId);
     }, { before: beforeEffect });
   }
 
-  async confirmPlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, draft: CodingPlanDraft,
-    guard?: CodingWriteGuard): Promise<CodingPlanDraft> {
-    return this.db.transaction(tx => {
-      guard?.(tx);
-      const result = tx.run("UPDATE coding_plan_drafts SET draft_json = ? WHERE session_id = ? AND revision = ?",
-        [JSON.stringify(draft), sessionId, draft.revision]);
-      if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict("Plan revision changed before confirmation", { key: "coding.server.plan-changed-confirm" });
-      return planIn(tx, projectId, sessionId)!;
+  /** The version fixed of this revision goes beside it; refused when the plan has changed since the person looked at it. */
+  async fixPlan(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, plan: CodingPlanDraft): Promise<void> {
+    await this.db.transaction(tx => {
+      const result = planIn(tx, projectId, sessionId) && tx.run("UPDATE coding_plan_drafts SET draft_json = ? WHERE session_id = ? AND revision = ?", [JSON.stringify(plan), sessionId, plan.revision]);
+      if (!result || Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict("Plan changed before it was run", { key: "coding.server.plan-changed-view" });
     }, { before: beforeEffect });
   }
 

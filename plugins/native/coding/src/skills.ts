@@ -95,6 +95,7 @@ export const codingUiContribution: UiPageContribution = definePrimaryPageContrib
   surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "tasks", target_slot_id: "workbench.side", format: "declarative-html" },
+    { surface_id: "plan", target_slot_id: "workbench.side", format: "declarative-html" },
   ],
 });
 

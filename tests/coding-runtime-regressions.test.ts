@@ -195,10 +195,9 @@ for (const asks of ["runtime", "Host"]) test(`S-continuation-start a wait whose 
 
 test("a real inserted SDK step and its verdict are saved in a fixed report that later evaluation cannot rewrite", { timeout: 45_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A");
-  fixture.answerModel(planningResponse({ title: "One step", steps: [{ title: "Read", acceptance: "Record evidence" }], blockers: [] }));
+  fixture.answerModel(planningResponse({ title: "One step", summary: "It is read.", steps: [{ title: "Read", acceptance: "Record evidence" }] }));
   const planning = await start(fixture, "A", "Plan this task.", "plan");
-  body(await fixture.call("/sessions/A/plan", { run_id: planning.run_id }));
-  const confirmed = body<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(await fixture.call("/sessions/A/plan/confirm", { expected_revision: 1 }));
+  const { revision } = body<{ revision: number }>(await fixture.call("/sessions/A/plan", { run_id: planning.run_id }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let turn = 0, execution: AgentRunRef;
   t.after(() => release.resolve());
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
@@ -222,13 +221,13 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
     }
     return cogniaModelResponse("Both steps are reported.");
   });
-  execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: confirmed.plan.revision, plan_version_uuid: confirmed.plan.confirmed.version_uuid })).run.ref;
+  execution = body<Started>(await fixture.call("/sessions/A/runs", { ...configuration, task: "Execute the confirmed plan.", intent: "execute", plan_revision: revision })).run.ref;
   const finished = settle(fixture, execution);
   await Promise.race([entered.promise, finished.then(() => { throw new Error("SDK execution ended before the insertion barrier"); })]);
   const executing = await fixture.adapter.read(execution);
-  const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
+  const material = executing.frozen.text_materials.find(item => item.source_version_uuid === executing.frozen.execution_plan!.source.version_uuid);
   assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
-  assert.equal(material?.read_revision, String(confirmed.plan.revision));
+  assert.equal(material?.read_revision, String(revision));
   await fixture.adapter.collaboration!.revise(execution.session_id, { kind: "add", title: "Inserted test" }, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
@@ -241,12 +240,13 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const readVersion = (route: string, reference: ArtifactReference) => fixture.platform.router().dispatch({
     method: "GET", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + route, actor_id: "web-user", query: { version_uuid: reference.version_uuid },
   });
-  const plan = body<{ fixed: boolean; plan: { confirmed: ArtifactReference } }>(await readVersion("/sessions/A/plan", confirmed.plan.confirmed));
+  const fixed = { version_uuid: executing.frozen.execution_plan!.source.version_uuid };
+  const plan = body<{ fixed: boolean; plan: { confirmed: ArtifactReference } }>(await readVersion("/sessions/A/plan", fixed));
   assert.equal(plan.fixed, true);
-  assert.deepEqual(plan.plan.confirmed, confirmed.plan.confirmed);
+  assert.deepEqual(plan.plan.confirmed, fixed);
   assert.equal((await readVersion("/sessions/A/plan", saved.reference))?.status, 400);
   assert.deepEqual(body(await readVersion(path, saved.reference)), saved);
-  assert.equal((await readVersion(path, confirmed.plan.confirmed))?.status, 400);
+  assert.equal((await readVersion(path, fixed))?.status, 400);
   const changePath = `/sessions/A/runs/${execution.run_id}/changeset`;
   const change = body<{ reference: ArtifactReference }>(await fixture.call(changePath, {}));
   assert.deepEqual(body(await readVersion(changePath, change.reference)), change);
@@ -255,7 +255,7 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const found = body<{ artifacts: { reference: ArtifactReference }[] }>(await readVersion("/artifacts", saved.reference));
   assert.deepEqual(found.artifacts.map(entry => entry.reference), [saved.reference]);
   assert.ok(material?.title && saved.report.body_markdown.includes(material.title));
-  assert.ok(!saved.report.body_markdown.includes(confirmed.plan.confirmed.version_uuid), "the report must show a title instead of a raw version UUID");
+  assert.ok(!saved.report.body_markdown.includes(executing.frozen.execution_plan!.source.version_uuid), "the report must show a title instead of a raw version UUID");
   assert.deepEqual(saved.report.steps.board, board);
   assert.match(saved.report.body_markdown, /Inserted test\n/);
   assert.deepEqual(board.nodes[1]!.inserted, { author: { kind: "person", actor_id: "user" } });

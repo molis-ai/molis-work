@@ -180,6 +180,15 @@ test("FSS-06 PAS-08 the runtime directory keeps the declared focused-object bind
   assert.deepEqual(entries.map(entry => entry.ui.views[0]!.context_binding), ["focused-object", undefined, undefined]);
 });
 
+test("the runtime directory keeps the width a side view asks for, and only there", () => {
+  const entries = sanitizePluginDirectory([
+    installed("wide-side", { slot: "side", side_width: "half" }),
+    installed("wide-stage", { slot: "stage", side_width: "half" }),
+    installed("any-width", { slot: "side", side_width: "720px" as never }),
+  ]);
+  assert.deepEqual(entries.map(entry => entry.ui.views[0]!.side_width), ["half", undefined, undefined]);
+});
+
 test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refused to start (S-75) and contributes no second route or action", async () => {
   const folder = mkdtempSync(join(tmpdir(), "directory-publisher-")), database = join(folder, "project.db");
   seedDemoBoard(database); const store = new LocalProjectDatabase(database);

@@ -67,7 +67,13 @@ const sideOfferedViews = (c: SideCtx) => [
   })),
 ];
 
-const widthNow = (c: SideCtx, dragged = sideState(c).width) => sideWidth(innerWidth, dragged, c.workbench, c.needsArea, c.roomy !== undefined);
+/** The view in front, where it asks for half the window and keeps a width of its own. */
+const ownWidth = (c: SideCtx) => {
+  const key = c.host.ops.sideFront(c.host.getState())?.itemId;
+  return key && c.views.tool(key)?.hasAttribute("data-side-half") ? key : undefined;
+};
+const draggedNow = (c: SideCtx, own = ownWidth(c)) => own ? sideState(c).widths?.[own] ?? null : sideState(c).width;
+const widthNow = (c: SideCtx, dragged = draggedNow(c)) => sideWidth(innerWidth, dragged, c.workbench, c.needsArea, c.roomy !== undefined || ownWidth(c) !== undefined);
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) for (const node of [stageOf(), c.panel]) cancelGiveWay(node);
@@ -459,7 +465,7 @@ function bindSideDivider(c: SideCtx) {
     const width = widthNow(c, requested);
     // A blocked attempt to shrink a card must not turn its temporary minimum into a preference.
     if (width === widthNow(c)) return false;
-    host.ops.setSideWidth(host.getState(), width);
+    host.ops.setSideWidth(host.getState(), width, ownWidth(c));
     paintSideWidth(c);
     return true;
   };
@@ -469,13 +475,13 @@ function bindSideDivider(c: SideCtx) {
     const { on, width } = drag;
     drag = null;
     document.body.classList.remove("is-side-resizing");
-    if (!keep) host.ops.setSideWidth(host.getState(), width);
+    if (!keep) host.ops.setSideWidth(host.getState(), width, ownWidth(c));
     paintSideWidth(c);
-    if (on && keep && sideState(c).width !== width) save();
+    if (on && keep && draggedNow(c) !== width) save();
   };
   div.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
-    drag = { id: event.pointerId, from: event.clientX, width: sideState(c).width, on: false };
+    drag = { id: event.pointerId, from: event.clientX, width: draggedNow(c), on: false };
     div.setPointerCapture(event.pointerId);
     event.preventDefault();
     div.focus({ preventScroll: true });
@@ -507,7 +513,7 @@ function bindSideDivider(c: SideCtx) {
     if (resize(next)) save();
   });
   div.addEventListener("dblclick", () => {
-    host.ops.setSideWidth(host.getState(), null);
+    host.ops.setSideWidth(host.getState(), null, ownWidth(c));
     c.roomy = undefined;
     paintSideWidth(c);
     save();

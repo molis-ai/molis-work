@@ -5,7 +5,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/services/models";
-import { isValidStoryPoints, type AgentBoardChange, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardChange, AgentRunRef, AgentRunView, AgentStepBoard, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
@@ -23,18 +23,15 @@ import {
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import {
   codingContinuation,
-  executionSteps,
-  isValidFibonacciStoryPoints,
   parseCodingPlan,
 } from "@molis-ai/molis-work-plugin-coding";
-import { activeLeafSteps } from "../plugins/native/coding/dist/active-steps.js";
-import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, formatBoardProgressSummary, parseStepProgressPercent, stepPointsBadge } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { activeSteps } from "../plugins/native/coding/dist/active-steps.js";
+import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml } from "../plugins/native/coding/dist/page/recovery-parts.js";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { createRoundReading } from "../plugins/native/coding/dist/page/round-reading.js";
 import {
   applyUnknownCommandOutcomes,
   assertPinnedMaterialResult,
-  computeWeightedStepBoardProgress,
   effectiveCompactionAboveTokens,
   observationRetention,
   effectiveContextWindow,
@@ -55,14 +52,6 @@ const fixedRef = (reference: { version_uuid: string }, title = "notes") => ({
 
 test("Batch 33 component catalog specimens (#recovery-closures) and ENV file mark render decided shapes", () => {
   // CHO-11, CHO-12, CHO-13, CHO-35, CHO-31..33, ONB-38, C12, C14
-  assert.equal(parseStepProgressPercent("0"), 0, "0% maps to 0 fraction");
-  assert.equal(parseStepProgressPercent("1"), 0.01, "1% maps to 0.01 fraction rather than 99%");
-  assert.equal(parseStepProgressPercent("50"), 0.5);
-  assert.equal(parseStepProgressPercent("99%"), 0.99);
-  assert.equal(parseStepProgressPercent("12.5%"), 0.125);
-  for (const invalid of ["", "   ", "abc", "-5", "100", "120"]) {
-    assert.equal(parseStepProgressPercent(invalid), null, `invalid progress "${invalid}" must return null`);
-  }
   const catalogHtml = withPageText("zh", [], renderPrimitiveCatalog);
   assert.ok(catalogHtml.includes("href=\"#recovery-closures\""), "recovery-closures is indexed in catalog navigation");
   assert.ok(catalogHtml.includes("id=\"recovery-closures\""), "missing catalog section recovery-closures");
@@ -142,7 +131,7 @@ test("116-4: Coding's line counts the memories a round was given, and the look-u
   });
 });
 
-test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
+test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, open env checklist, and live round materials continuation", () => {
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
   const pinnedMap = pinnedMaterialRevisions([
     { material_id: "m1", title: "spec.md", text: "body", source_version_uuid: "b1db2bb1-af00-53b0-a431-0691b8718bf8", read_revision: "rev-initial" },
@@ -158,21 +147,6 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
 
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
-    const sampleNodes = [
-      { id: "step-1", title: "拆解 CSV 解析器", state: "running" as const, story_points: 2, progress: 0.5, progress_basis: "解析器主函数与 6 个单测已绿", reports: [], owner: { kind: "session" as const, label: "本会话" } },
-      { id: "step-2", title: "接入流式输出", state: "not-started" as const, story_points: 3, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-      { id: "step-3", title: "补齐端到端回归", state: "not-started" as const, story_points: 8, estimate_source: "human" as const, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    ];
-    const summary = computeWeightedStepBoardProgress(sampleNodes);
-    const summaryText = formatBoardProgressSummary(summary, sampleNodes);
-    assert.equal(summaryText.includes("NaN"), false, `summary must never contain NaN: ${summaryText}`);
-    assert.match(summaryText, /1 \/ 13 点/);
-    const badge = stepPointsBadge(sampleNodes, sampleNodes[0]!);
-    assert.match(badge.text, /2/);
-    assert.match(badge.title, /50%/);
-    assert.match(badge.title, /解析器主函数与 6 个单测已绿/);
-    assert.equal(badge.title.includes("0.5%"), false);
-
     const envHtml = buildEnvironmentChecklistHtml({
       workspace_id: "ws-1",
       status: "attention",
@@ -223,33 +197,16 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
   });
 });
 
-test("Audit hardening: activeLeafSteps, start-command exit digest, material continuation precision, CodingRecordedMaterial pinning, and parent removed_scope_points", () => {
+test("Audit hardening: activeSteps, start-command exit digest, material continuation precision and CodingRecordedMaterial pinning", () => {
+  const owner = { kind: "session" as const, label: "本会话" };
   const nodes = [
-    { id: "epic-1", title: "父分组", state: "running" as const, story_points: 8, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-1", parent_id: "epic-1", title: "完成叶步", state: "succeeded" as const, story_points: 3, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-2", parent_id: "epic-1", title: "未知结果叶步", state: "succeeded" as const, unknown_outcome: true as const, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-3", title: "用户跳过步", state: "cancelled" as const, skipped: true as const, story_points: 2, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "epic-removed", title: "移除的父分组", state: "cancelled" as const, scope_removed: true as const, story_points: 13, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-4", parent_id: "epic-removed", title: "移除的叶步", state: "cancelled" as const, scope_removed: true as const, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-1", title: "完成的步骤", state: "succeeded" as const, reports: [], owner }, { id: "step-2", title: "结果未知的步骤", state: "succeeded" as const, unknown_outcome: true as const, reports: [], owner },
+    { id: "step-3", title: "用户跳过步", state: "cancelled" as const, skipped: true as const, reports: [], owner }, { id: "step-4", title: "移除的步骤", state: "cancelled" as const, scope_removed: true as const, reports: [], owner },
   ];
-  const leaves = activeLeafSteps(nodes);
-  assert.deepEqual(leaves.map(n => n.id), ["step-1", "step-2"], "activeLeafSteps excludes parent containers, skipped, and scope_removed");
-
-  const progress = computeWeightedStepBoardProgress(nodes);
-  assert.equal(progress.removed_scope_points, 5, "removed_scope_points counts leaf points only, never double-counting parent container");
-  assert.equal(progress.completed_points, 3, "unknown_outcome leaf is excluded from completed_points");
-  assert.equal(progress.total_points, 10, "total_points includes active leaves (3+5) plus skipped leaf (2)");
+  assert.deepEqual(activeSteps(nodes).map(n => n.id), ["step-1", "step-2"], "activeSteps leaves out what was skipped or taken off");
 
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
-    const summaryLine = formatBoardProgressSummary(progress, nodes);
-    assert.match(summaryLine, /预计进度 30%/);
-    assert.match(summaryLine, /3 \/ 10 点/);
-    assert.match(summaryLine, /移出范围 5 点/);
-    const parentBadge = stepPointsBadge(nodes, nodes[0]!);
-    assert.match(parentBadge.text, /8/);
-    assert.match(parentBadge.title, /2/);
-
     // wasMaterialContinuedRead must NOT match workspace `read` tool or 2-char short titles, only knowledge/materials actions.
     const frozenShort = {
       model_id: "m",
@@ -337,97 +294,21 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   );
 });
 
-test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {
-  for (const valid of [1, 2, 3, 5, 8, 13, 21, 34, 55]) assert.equal(isValidFibonacciStoryPoints(valid), true, `valid=${valid}`);
-  for (const invalid of [0, -1, 4, 6, 7, 9, 10, 12, 1.5, Number.NaN]) assert.equal(isValidFibonacciStoryPoints(invalid), false, `invalid=${invalid}`);
-  // Batch 113 A-63: the Fibonacci scale is Coding's; the platform takes any finite positive number for its weighted progress.
-  for (const shape of [1, 4, 1.5, 100]) assert.equal(isValidStoryPoints(shape), true, `shape=${shape}`);
-  for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "3"]) assert.equal(isValidStoryPoints(invalid), false, `invalid=${String(invalid)}`);
-  // BP coding plan story points: a value off the Fibonacci scale keeps the plan and the value (the page notes it); the task
-  // board, which weighs only Fibonacci points, runs that step as not yet estimated.
-  const offScale = parseCodingPlan({ title: "非斐波那契点数", steps: [{ title: "步骤", acceptance: "通过", story_points: 4 }, { title: "下一步", acceptance: "通过", story_points: 5 }], blockers: "", change_reason: "" }, "agent");
-  assert.equal(offScale.steps[0]!.story_points, 4);
-  assert.deepEqual(executionSteps(offScale).map(step => step.story_points), [undefined, 5]);
-
-  // CHO-30: 2 + 3 + 5 = 10; first two done => 50% (not 66.7%); third at 50% with basis => 75%.
-  const base = computeWeightedStepBoardProgress([
-    { id: "s1", state: "succeeded", story_points: 2 },
-    { id: "s2", state: "succeeded", story_points: 3 },
-    { id: "s3", state: "not-started", story_points: 5 },
-  ]);
-  assert.equal(base.weighted_percent, 50);
-  assert.equal(base.completed_points, 5);
-  assert.equal(base.total_points, 10);
-
-  const half = computeWeightedStepBoardProgress([
-    { id: "s1", state: "succeeded", story_points: 2 },
-    { id: "s2", state: "succeeded", story_points: 3 },
-    { id: "s3", state: "running", story_points: 5, progress: 0.5 },
-  ]);
-  assert.equal(half.weighted_percent, 75);
-  assert.equal(half.completed_points, 7.5);
-
-  // CHO-31: parent epic (parent_id referenced by children) never double-counts its own points on top of children.
-  const nested = computeWeightedStepBoardProgress([
-    { id: "epic", state: "running", story_points: 8 },
-    { id: "c1", parent_id: "epic", state: "succeeded", story_points: 3 },
-    { id: "c2", parent_id: "epic", state: "running", story_points: 3 },
-  ]);
-  assert.equal(nested.total_points, 6, "parent points are not added on top of leaf children");
-  assert.equal(nested.weighted_percent, 50);
-
-  // CHO-32: adding a 3-point unfinished step after 5/10 recalculates to 38.5%; scope_removed leaves denominator while failed/stopped stays.
-  const expanded = computeWeightedStepBoardProgress([
-    { id: "s1", state: "succeeded", story_points: 2 },
-    { id: "s2", state: "succeeded", story_points: 3 },
-    { id: "s3", state: "failed", story_points: 5 },
-    { id: "s4", state: "not-started", story_points: 3 },
-  ]);
-  assert.equal(expanded.total_points, 13);
-  assert.equal(expanded.weighted_percent, 38.5);
-
-  const removed = computeWeightedStepBoardProgress([
-    { id: "s1", state: "succeeded", story_points: 2 },
-    { id: "s2", state: "cancelled", story_points: 5, scope_removed: true },
-  ]);
-  assert.equal(removed.total_points, 2);
-  assert.equal(removed.removed_scope_points, 5);
-  assert.equal(removed.weighted_percent, 100);
-
-  // CHO-33: empty, all unestimated, and 99% rounding cap while any active leaf is unsucceeded.
-  assert.equal(computeWeightedStepBoardProgress([]).weighted_percent, null);
-  const unestimated = computeWeightedStepBoardProgress([{ id: "u1", state: "running", story_points: null }]);
-  assert.equal(unestimated.weighted_percent, null);
-  assert.equal(unestimated.unestimated_leaves, 1);
-  const nearDone = computeWeightedStepBoardProgress([
-    { id: "a", state: "succeeded", story_points: 55 },
-    { id: "b", state: "succeeded", story_points: 55 },
-    { id: "c", state: "running", story_points: 1, progress: 0.99 },
-  ]);
-  assert.equal(nearDone.weighted_percent, 99, "unfinished active leaf never rounds up to 100%");
-});
-
 test("Decision 91: edited plan text fields preserve long multiline values", () => {
   const long = (label: string) => `${label}\r\n` + "具体的  说明\n\n".repeat(2_000) + "最后一行 🟢";
-  const content = {
-    title: long("标题"), blockers: long("阻塞"), change_reason: long("变更原因"),
-    steps: [{ title: long("步骤"), acceptance: long("验收"), estimate_reason: long("估算理由"), after: [] }],
-  };
+  const content = { title: long("标题"), summary: long("说明"), steps: [{ id: "step-1", title: long("步骤"), acceptance: long("验收"), after: [], note: long("批注") }], given: { step: 1, ask: 0 } };
   assert.deepEqual(parseCodingPlan(content), content);
-  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 1 } });
 });
 
-test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {
+test("CHO-35: a plan is there when its round ends, runs as the person left it, and its steps are changed on the board from then on", { timeout: 90_000 }, async t => {
   let mode: "plan" | "exec" = "plan";
   const submitPlan = planningResponse({
-    title: "导出重构计划",
+    title: "导出重构计划", summary: "导出现在一次读进内存。",
     steps: [
-      { title: "拆解 CSV 解析器", acceptance: "单测通过", story_points: 2, estimate_reason: "单文件纯函数" },
-      { title: "接入流式输出", acceptance: "大文件不超内存", after: [1], story_points: 3, estimate_reason: "涉及背压控制" },
-      { title: "补齐端到端回归", acceptance: "E2E 全绿", after: [2], story_points: 5, estimate_reason: "跨模块联调" },
+      { title: "拆解 CSV 解析器", acceptance: "单测通过" },
+      { title: "接入流式输出", acceptance: "大文件不超内存", after: [1] },
+      { title: "补齐端到端回归", acceptance: "E2E 全绿", after: [2] },
     ],
-    blockers: [],
-    change_reason: "",
   });
   const { host, home, project, workspaceId, call, onPage, ended } = await codingProductHost(t, () =>
     mode === "plan" ? submitPlan() : cogniaModelResponse("已准备就绪，等待下一步确认。", 12));
@@ -442,72 +323,44 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(planned.phase, "completed");
   for (const write of ["edit-file", "write", "run-command"] as const) assert.ok(!planned.frozen.host_tools.includes(write));
 
-  const savedPlan = await call<{ plan: { revision: number } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan`, {
-    expected_revision: 0, run_id: planRun.body.run.ref.run_id,
-  });
-  assert.equal(savedPlan.status, 200, JSON.stringify(savedPlan.body));
-  const confirmed = await call<{ plan: { revision: number; confirmed: { version_uuid: string } } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/plan/confirm`, {
-    expected_revision: savedPlan.body.plan.revision,
-  });
-  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+  const session = `${CODING_PREFIX}/sessions/${sid}`, run_id = planRun.body.run.ref.run_id;
+  type Plan = { plan: { revision: number; content: { steps: { id: string }[] }; local: boolean; run_id?: string } | null };
+  // Taken in as the round ends, with no page asking for it.
+  const there = async () => { for (const deadline = Date.now() + 10_000; ;) { const { body } = await call<Plan>(project.project_id, `${session}/plan`); if (body.plan) return body.plan; if (Date.now() > deadline) throw new Error("the plan was not taken in"); await new Promise(resolve => setTimeout(resolve, 20)); } };
+  const plan = await there();
+  assert.deepEqual([plan.content.steps.map(step => step.id), plan.local, plan.run_id], [["step-1", "step-2", "step-3"], true, undefined]);
+  const moved = await call<{ revision: number }>(project.project_id, `${session}/plan`, { run_id, change: { kind: "move", step: "step-3", by: -1 } });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
 
   mode = "exec";
   const execRun = await call<{ run: { ref: AgentRunRef } }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs`, {
-    task: "按计划执行", intent: "execute", plan_revision: confirmed.body.plan.revision, plan_version_uuid: confirmed.body.plan.confirmed.version_uuid,
+    task: "按计划执行", intent: "execute", plan_revision: moved.body.revision,
     workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   const execEnded = await ended(execRun.body.run.ref);
   const execView = await ensureSystemAgentService(host, home).agentHost.adapter("prologue").read(execEnded.ref);
-  assert.ok(execView.step_board?.progress_summary);
-  assert.equal(execView.step_board.progress_summary.total_points, 10);
+  assert.deepEqual(execView.step_board!.nodes.map(node => [node.id, node.depends_on]), [["step-1", []], ["step-3", ["step-1"]], ["step-2", ["step-1"]]], "a step that was moved follows the one it now stands behind");
+  assert.equal((await there()).run_id, execRun.body.run.ref.run_id);
 
   // The person changes a step of the conversation; what the plan says then is read back from its round.
   const change = async (change: AgentBoardChange) => {
     const answer = await onPage<object>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/steps`, { change });
     return { status: answer.status, body: { ...answer.body, board: (await ensureSystemAgentService(host, home).agentHost.adapter("prologue").read(execEnded.ref)).step_board! } };
   };
-  const badEst = await change({ kind: "estimate", node: "plan-1.step-3", story_points: 4, reason: "非法非斐波那契数" });
-  assert.equal(badEst.status, 400, "non-Fibonacci story point amendment is rejected");
-
-  const reEst = await change({ kind: "estimate", node: "plan-1.step-3", story_points: 8, reason: "需要额外兼容流式编码" });
-  assert.equal(reEst.status, 200, JSON.stringify(reEst.body));
-  assert.equal(reEst.body.board.progress_summary?.total_points, 13);
-  assert.equal(reEst.body.board.nodes.find(n => n.id === "step-3")?.estimate_source, "human");
-
-  // D6 (decision 88): a person's plan change is a local save on the graph as it is now (last write wins); it leaves the newer step-3
-  // estimate in place.
-  assert.notEqual(execView.step_board.nodes.find(n => n.id === "step-1")?.estimate_source, "human");
-  const later = await change({ kind: "estimate", node: "plan-1.step-1", story_points: 2, reason: "确认原估算" });
-  assert.equal(later.status, 200, JSON.stringify(later.body));
-  assert.equal(later.body.board.nodes.find(n => n.id === "step-1")?.estimate_source, "human", "the later change is applied");
-  assert.equal(later.body.board.nodes.find(n => n.id === "step-3")?.story_points, 8, "the newer change it did not see stays");
-  assert.equal(later.body.board.progress_summary?.total_points, 13);
-
-  const prog = await change({ kind: "progress", node: "plan-1.step-1", progress: 0.5, basis: "解析器主函数与 6 个单测已绿" });
-  assert.equal(prog.status, 200, JSON.stringify(prog.body));
-  assert.equal(prog.body.board.progress_summary?.completed_points, 1);
-
-  const reread = await call<{ round_plans: Array<{ board: AgentStepBoard }> }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}`);
-  assert.equal(reread.status, 200);
-  const persisted = reread.body.round_plans[0]?.board;
-  assert.equal(persisted?.progress_summary?.total_points, 13);
-  assert.equal(persisted?.progress_summary?.completed_points, 1);
-  assert.equal(persisted?.progress_summary?.weighted_percent, 7.7);
-
-  // B3: skip stays in denominator (scope_removed undefined), whereas remove drops points from denominator.
+  // B3: what was skipped still counts to the plan (scope_removed undefined), what was taken off does not.
   const skipped = await change({ kind: "skip", node: "plan-1.step-2", reason: "暂缓流式背压验证" });
   assert.equal(skipped.status, 200, JSON.stringify(skipped.body));
   assert.equal(skipped.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skip persists explicit skipped: true boolean");
   assert.equal(skipped.body.board.nodes.find(n => n.id === "step-2")?.scope_removed, undefined, "skip must NOT mark scope_removed");
-  assert.equal(skipped.body.board.progress_summary?.total_points, 13, "skipped step stays in denominator");
 
   const removedScope = await change({ kind: "remove", node: "plan-1.step-3", reason: "拆分到下一批独立交付" });
   assert.equal(removedScope.status, 200, JSON.stringify(removedScope.body));
   assert.equal(removedScope.body.board.nodes.find(n => n.id === "step-3")?.scope_removed, true);
-  assert.equal(removedScope.body.board.progress_summary?.total_points, 5);
-  assert.equal(removedScope.body.board.progress_summary?.removed_scope_points, 8);
 
-  // B4: unknown command outcome deducts points & blocks terminal until explicit reconcile (confirm-done / rerun).
+  const reread = await call<{ round_plans: Array<{ board: AgentStepBoard }> }>(project.project_id, session);
+  assert.deepEqual(reread.body.round_plans[0]?.board, removedScope.body.board, "the board as the round's own record has it");
+
+  // B4: unknown command outcome blocks terminal until explicit reconcile (confirm-done / rerun).
   const projectedUnknown = applyUnknownCommandOutcomes(
     {
       phase: "completed",
@@ -516,12 +369,11 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
     {
       ...removedScope.body.board,
       terminal: true,
-      nodes: removedScope.body.board.nodes.map(n => n.id === "step-1" ? { ...n, state: "succeeded", progress: undefined } : n),
+      nodes: removedScope.body.board.nodes.map(n => n.id === "step-1" ? { ...n, state: "succeeded" } : n),
     },
   );
   assert.equal(projectedUnknown.terminal, false, "unknown command outcome reopens terminal board for reconciliation");
   assert.equal(projectedUnknown.nodes.find(n => n.id === "step-1")?.unknown_outcome, true);
-  assert.equal(projectedUnknown.progress_summary?.completed_points, 0, "unknown_outcome step is not counted as completed");
 });
 
 test("C12, C13, C14: Coding round materials structured failure recovery, mid-round revision pinning, and >30 on-demand overflow", { timeout: 120_000 }, async t => {

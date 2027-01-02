@@ -84,6 +84,7 @@ Return the shared contribution once in the `views` array from `start`. Add a sur
 | Field | Meaning and limits |
 | --- | --- |
 | `context_binding` | Omit it for a tool that keeps its own selection. Only a side view can specify `"focused-object"`, the sole allowed binding. It follows the focused object of this plugin. |
+| `side_width` | Optional on side views only, and `"half"` is its only value. The view opens at half the window, for content read beside the main area. A width the person drags it to is kept for this view alone. Omit it for an ordinary tool: those share one width. |
 | `objects` | Optional on side views only. List 1–8 distinct nonblank kinds shown here, up to 80 characters each. Each needs a reader in this Manifest with the kind in `subject_kinds`, `input_type: "molis.subject-reference.v1"` and `output_type: "molis.subject-context.v1"`. This declares what a person can pick up here. It grants no access and does not enable following. |
 | `opens_items` | Boolean. At most one view per plugin may set `true`, and it must be a side view. An item opened from elsewhere lands there first. Opens from the plugin's own frames, opens without an item and `openBeside` keep their usual destination. |
 | `keys` | Optional shortcut such as `Mod+Shift+N`. The workbench keeps side shortcuts starting with `Mod+`, optional `Shift+` or `Alt+` modifiers and an alphanumeric key. It acts only on a unique available match. |

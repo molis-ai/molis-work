@@ -178,6 +178,8 @@ export interface ProjectCapabilityPorts {
   workspaceFor?: (projectId: string) => ProjectWorkspaceRef | null | Promise<ProjectWorkspaceRef | null>;
   /** See `MolisWorkLocalHostOptions.prepareDirectory`. Absent, every folder a port answers is taken to be there. */
   prepareDirectory?: PrepareProjectDirectory;
+  /** The separate worktrees of a folder a round may work in now. */
+  worktreesOf?: (projectId: string, folder: ProjectWorkspaceRef) => readonly { readonly worktree_id: string; readonly canonical_path: string }[];
   /** Host UPS check with resolved `resourcePath` (`C-03`, Decision 88 / Ruling 28 D5). */
   checkWorkspacePath?: WorkspacePathCheck;
 }
@@ -284,7 +286,17 @@ export function registerProjectCapabilities(
       return query.kind === "directory" && query.path.length === 0 ? { outcome: "directory", entries: [], truncated: false } : { outcome: "missing" };
     }
     caller.assert_authority_current?.();
-    const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
+    const allowed = workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, query.named_by === "model" ? { ...caller, principal: { kind: "assistant" } } : caller);
+    if (query.worktree_id !== undefined) {
+      if (!caller.host_plugin) throw new ActionError("actions.forbidden", "Reading a worktree requires a host plugin", { text_key: "workbench.project.error.preview-denied" });
+      const tree = folder?.realpath_verified ? ports.worktreesOf?.(projectId, folder).find(item => item.worktree_id === query.worktree_id) : undefined;
+      if (!folder || !tree) return { outcome: "denied" };
+      // What the person allows or refuses is said of the folder: a file in its worktree is read only where that same file of the folder may be.
+      const authorizePath = (resourcePath: string, workspaceId: string) => allowed(path.join(folder.canonical_path, path.relative(tree.canonical_path, resourcePath)), workspaceId);
+      const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, [{ ...folder, canonical_path: tree.canonical_path }], { authorizePath });
+      return query.kind === "words" ? readWorkspaceWords(query, read, caller.signal) : read(query);
+    }
+    const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, selected, { authorizePath: allowed });
     return query.kind === "words" ? readWorkspaceWords(query, read, caller.signal) : read(query);
   });
   // The project's commands (Coding A2): one call for a folder of the current project, read with the same walk as the person's own.

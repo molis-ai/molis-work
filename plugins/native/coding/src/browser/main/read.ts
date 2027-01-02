@@ -3,7 +3,8 @@ import { format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mountTurnIndex } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import type { CodingSavedRound } from "../../active-steps.js";
-import { describePlan } from "../plans.js";
+import { drawPlan } from "./plan.js";
+import { liveSteps } from "../../plan-content.js";
 import { sessionTitle, showFailure, el } from "../dom.js";
 import { isRoundDirectory, materialLabels, SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { isAbortError, jsonComparisonText, setContentHtml, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -178,7 +179,7 @@ export async function showWaitingReview(page: Page) {
 
 /** Draws the session: its rounds, the meters, the queue, the reviews and the checkpoints. */
 function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, changed: PageOfRuns[]) {
-  const { q, root, s } = page, { mail, plans, subagents, usageMeter } = page.refs;
+  const { q, root, s } = page, { mail, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
   const { runtime_id, runtime_session_id } = data.session;
   s.runtimeId = runtime_id ?? null;
@@ -206,7 +207,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
   followLook(page, data.session);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
-  plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);
+  drawPlan(page);
   subagents.update(id, s.subagentGroups);
   page.refs.hooks.followBoard(page, data.session);
   if (s.checkpointBusy) {
@@ -341,8 +342,9 @@ function savedRound(page: Page, saved: CodingSavedRound, last: boolean): HTMLEle
     if ("error" in plan) block.append(el("p", plan.error));
     else {
       const details = el("details");
-      details.append(el("summary", uiText.text("coding.plan.fixed-title", { revision: plan.revision })));
-      describePlan(details, plan.content);
+      const list = el("ol");
+      for (const step of liveSteps(plan.content)) { const item = el("li", step.title); if (step.acceptance) item.append(el("p", step.acceptance)); list.append(item); }
+      details.append(el("summary", uiText.text("coding.board.plan") + uiText.text("common.punctuation.label-separator") + plan.content.title), list);
       block.append(details);
     }
   }

@@ -58,6 +58,14 @@ const session = { session_id: id } as const;
 const versionUuid = ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid;
 const round = { session_id: id, run_id: id } as const;
 const sessionInput = closed(session), roundInput = closed(round);
+/** One change of the person's to a plan (`CodingPlanChange`). */
+const PLAN_CHANGE = { oneOf: [
+  closed({ kind: { const: "skip" }, step: id, skipped: { type: "boolean" } }),
+  closed({ kind: { enum: ["title", "acceptance", "note"] }, step: id, text: { type: "string" } }),
+  closed({ kind: { const: "move" }, step: id, by: { enum: [-1, 1] } }),
+  closed({ kind: { const: "add" }, title: { type: "string", minLength: 1 } }),
+  closed({ kind: { const: "answer" }, question: id, answer: { anyOf: [closed({ option: { type: "integer", minimum: 0 } }), closed({ words: { type: "string", minLength: 1 } }), { type: "null" }] } }),
+] } as const;
 /**
  * A session's fields, drafts and selections stay the route's own validation; the contract names the identity it acts on. The rest is
  * carried on whole (`additionalProperties: true`), so the action service does not drop the fields the route reads (W1-b).
@@ -104,8 +112,9 @@ const ACTION_TEXT = {
   "changesets.read": ["coding.action.changesets-read.title", "coding.action.changesets-read.description"],
   "changesets.save": ["coding.action.changesets-save.title", "coding.action.changesets-save.description"],
   "plans.read": ["coding.action.plans-read.title", "coding.action.plans-read.description"],
-  "plans.save": ["coding.action.plans-save.title", "coding.action.plans-save.description"],
-  "plans.confirm": ["coding.action.plans-confirm.title", "coding.action.plans-confirm.description"],
+  "plans.code": ["coding.action.plans-code.title", "coding.action.plans-code.description"],
+  "plans.document": ["coding.action.plans-document.title", "coding.action.plans-document.description"],
+  "plans.change": ["coding.action.plans-change.title", "coding.action.plans-change.description"],
   "background.stop": ["coding.action.background-stop.title", "coding.action.background-stop.description"],
   "sessions.end": ["coding.action.sessions-end.title", "coding.action.sessions-end.description"],
 } as const;
@@ -316,17 +325,21 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.save-changeset": entry(define<unknown>()("changesets.save", "保存变更", "Save a turn's file changes as a fixed changeset. Saving again returns the existing version.",
       "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
-  "coding.read-plan": entry(define<unknown>()("plans.read", "读取编码计划", "Read the session's current plan or inspect a confirmed fixed revision.",
+  "coding.read-plan": entry(define<unknown>()("plans.read", "读取编码计划", "Read the session's current plan, the plan of an earlier planning turn, or the fixed version a turn runs.",
       "query",
-      closed({ ...session, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS), {
-    toInput: request => fromRequest(request, ["version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["version_uuid", "revision"]), body: {} }) }),
-  "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "Build a plan from a planning turn or save an edited plan.",
+      closed({ ...session, run_id: id, version_uuid: versionUuid, revision: { type: "integer", minimum: 1 } }, ["session_id"]), ["artifact:read"], READS), {
+    toInput: request => fromRequest(request, ["run_id", "version_uuid", "revision"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["run_id", "version_uuid", "revision"]), body: {} }) }),
+  "coding.plan-code": entry(define<unknown>()("plans.code", "读取计划涉及的代码", "Read the lines the current plan names as they stand in the files now, and whether they changed since it was written.",
+      "query",
+      closed({ ...round }), ["workspace:read"], LOCAL), {
+    toInput: request => fromRequest(request, ["run_id"]), toRequest: input => ({ method: "GET", params: { sessionId: input.session_id }, query: { run_id: input.run_id }, body: {} }) }),
+  "coding.plan-document": entry(define<unknown>()("plans.document", "记下计划存成的文档", "Remember which document the person saved the current plan as.",
       "local_write",
-      open(session), ["storage:private"], LOCAL), {
+      closed({ ...round, kind: id, id, of: { type: "string", minLength: 1 } }), ["storage:private"], LOCAL), {
     toInput: sessionBody, toRequest: postSession }),
-  "coding.confirm-plan": entry(define<unknown>()("plans.confirm", "确认编码计划", "Confirm the current plan as a fixed version ready for execution.",
+  "coding.change-plan": entry(define<unknown>()("plans.change", "修改编码计划", "Change one thing of the plan a planning turn wrote, before it runs. Without a change, make that turn's plan the session's plan.",
       "local_write",
-      closed({ ...session, expected_revision: { type: "integer", minimum: 1, description: "The revision the person reviewed. Confirmation is refused if the plan has changed since." } }), ["artifact:read", "artifact:write"], LOCAL), {
+      closed({ ...round, change: PLAN_CHANGE }, ["session_id", "run_id"]), ["artifact:read", "storage:private", "workspace:read"], LOCAL), {
     toInput: sessionBody, toRequest: postSession }),
   // The table of background tasks offers this as a row's command (home-background.ts): the same stop the session's own panel has.
   "coding.background-stop": entry(define<unknown>()("background.stop", "停止后台命令", "Stop a running background command in the session, matching the stop action in the session panel.",

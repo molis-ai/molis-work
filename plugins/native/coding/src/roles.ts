@@ -1,5 +1,5 @@
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { plannerResultSchema } from "./active-steps.js";
+import { plannerResultSchema } from "./plan-content.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CODING_PLUGIN_ID, SECOND_LOOK_SETTING, codingRoundMaterials } from "./contract.js";

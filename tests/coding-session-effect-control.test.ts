@@ -26,11 +26,7 @@ import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 const P = DEMO_PROJECT_ID, AT = "2026-10-21T00:00:00Z";
 /** The refusal a revoked call gets from its own `beforeEffect()`. */
 const revoked: CodingBeforeEffect = async () => { throw new ActionError("actions.forbidden", "the original call was revoked", { text_key: "" }); };
-type PlanDraft = Parameters<CodingSessionStore["savePlan"]>[4];
-const draft = (revision: number, title = "计划"): PlanDraft => ({
-  revision, content: { title, steps: [{ title: "读", acceptance: "读完" }], blockers: "", change_reason: "" },
-  source: { session_id: "s1", run_id: "r1", task: "任务", workspace_path: "/work" }, confirmed: null,
-});
+const planned = (title = "计划", session_id = "s1") => ({ content: { title, steps: [{ id: "step-1", title: "读", acceptance: "读完" }], given: { step: 1, ask: 0 } }, source: { session_id, run_id: "r1", task: "任务" } });
 
 /** Everything Coding keeps about the sessions the cases below name, read back through the store's own reads. */
 function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string {
@@ -42,7 +38,7 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
   const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), sessions = codingSessions(directory, P);
   try {
     for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
-    await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
+    const first = (await sessions.writePlan(noEffect, P, "s1", () => planned()))!;
     const writes: ReadonlyArray<readonly [string, (beforeEffect: CodingBeforeEffect) => Promise<unknown>]> = [
       ["create", be => sessions.create(be, { project_id: P, session_id: "s3", title: "第三条", runtime_id: "prologue", at: AT })],
       ["setState", be => sessions.setState(be, P, "s1", "waiting-approval", AT)],
@@ -54,8 +50,8 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
       ["setRuntimeSession", be => sessions.setRuntimeSession(be, P, "s1", "sdk-1", AT)],
       ["setSteps", be => sessions.setSteps(be, "s1", { mine: 1, subtasks: 0, unowned: 0 })],
       ["setBackground", be => sessions.setBackground(be, "s1", [{ task_id: "t1", summary: "跑着", started_at_ms: 1 }])],
-      ["savePlan", be => sessions.savePlan(be, P, "s1", 1, draft(2))],
-      ["confirmPlan", be => sessions.confirmPlan(be, P, "s1", draft(2, "确认后的计划"))],
+      ["fixPlan", be => sessions.fixPlan(be, P, "s1", { ...first, confirmed: { version_uuid: "6f2c06fd-20f3-570f-b93d-d5c1e00fbc42" } })],
+      ["writePlan", be => sessions.writePlan(be, P, "s1", () => planned("改过的计划"))],
     ];
     for (const [name, write] of writes) {
       const before = snapshot(sessions, ["s1", "s2", "s3"]);
@@ -95,14 +91,14 @@ test("W5-01-CODING-16 a write that touches several rows is one transaction, and 
     await sessions.roundStarted(noEffect, P, "s1", AT, "按首句命名");
     assert.equal(database.committed(), created + 1, "a round's name and state were two transactions");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").state], ["按首句命名", "running"]);
-    await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
+    await sessions.writePlan(noEffect, P, "s1", () => planned());
     assert.equal(database.committed(), created + 2, "a plan and its session check were two transactions");
     // Refused before the body: nothing ran, nothing changed.
     const refused = database.committed();
     await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", "不该出现"), { code: "actions.forbidden" });
     assert.equal(database.committed(), refused, "the body ran for a refused call");
     // Failed inside the body: rolled back, the earlier plan is untouched.
-    await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), {
+    await assert.rejects(sessions.fixPlan(noEffect, P, "s1", { ...planned("另一页面的修改"), revision: 9, confirmed: { version_uuid: "6f2c06fd-20f3-570f-b93d-d5c1e00fbc42" } }), {
       code: "coding.plan_conflict", kind: "conflict", text_key: "coding.server.plan-changed-view",
     });
     assert.equal(sessions.plan(P, "s1")?.content.title, "计划");
@@ -199,20 +195,28 @@ for (const stop of ["cancel", "revoke"] as const) {
     } finally { h.database.close(); }
   });
 
-  test(`W5-01-CODING-18 a plan saved by a call that is ${stop === "cancel" ? "cancelled" : "revoked"} before the commit is not written`, async () => {
+  test(`W5-01-CODING-18 a plan changed by a call that is ${stop === "cancel" ? "cancelled" : "revoked"} before the commit is not written`, async () => {
     const control = callControl();
-    const h = routesOver({ agent: directory() });
+    // The planning round's own record is what lets its plan be changed here.
+    const ref = { session_id: "sdk", run_id: "r1" }, round = { ref, phase: "completed", frozen: { role_id: "planner", text_materials: [], directory: { canonical_path: "/work", realpath_verified: true }, directories: { default: "work", execution: { kind: "folder", workspace_id: "work" } } } };
+    const agentHost = { async invoke<Output>(definition: { capability_id: string }): Promise<Output> {
+      if (definition.capability_id === agent.readSession.capability_id) return { runs: [ref] } as Output;
+      if (definition.capability_id === agent.readRun.capability_id) return structuredClone(round) as Output;
+      return [] as Output;
+    } } as Pick<PluginActionClient, "invoke">;
+    const h = routesOver({ agent: agentHost });
     try {
       await h.sessions.create(noEffect, { project_id: "board", session_id: "app", title: "计划", runtime_id: "prologue", at: AT });
-      await h.sessions.savePlan(noEffect, "board", "app", 0, { ...draft(1), source: { session_id: "app", run_id: "r1", task: "任务", workspace_path: "/work" } });
+      await h.sessions.setRuntimeSession(noEffect, "board", "app", "sdk", AT);
+      await h.sessions.writePlan(noEffect, "board", "app", () => planned("计划", "app"));
       const before = JSON.stringify(h.sessions.plan("board", "app"));
       h.hooks.onWrite = () => control.stop(stop);
-      const content = { title: "第二版", steps: [{ title: "改", acceptance: "改完" }], blockers: "", change_reason: "" };
-      const refused = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { content }, execution: control.execution });
+      const body = { run_id: "r1", change: { kind: "title", step: "step-1", text: "改" } };
+      const refused = await h.call("coding.change-plan", { method: "POST", params: { sessionId: "app" }, body, execution: control.execution });
       assert.ok(refused.status >= 400, JSON.stringify(refused.body));
       assert.equal(JSON.stringify(h.sessions.plan("board", "app")), before, "a refused call changed the plan");
       h.hooks.onWrite = () => {};
-      const saved = await h.call("coding.save-plan", { method: "POST", params: { sessionId: "app" }, body: { content }, execution: callControl().execution });
+      const saved = await h.call("coding.change-plan", { method: "POST", params: { sessionId: "app" }, body, execution: callControl().execution });
       assert.equal(saved.status, 200, JSON.stringify(saved.body));
       assert.equal(h.sessions.plan("board", "app")?.revision, 2);
     } finally { h.database.close(); }

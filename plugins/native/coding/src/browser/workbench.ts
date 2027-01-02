@@ -8,6 +8,8 @@ import type { AgentBoardChangeResult } from "@molis-ai/molis-work-contracts/serv
 import { followConversationBoard, t, type BoardHand, type BoardNow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { boardActions, drawTasks, paintBoard, type OpenedStages } from "./task-lines.js";
+import { handDocument, planRequests, type PlanAnswer, type PlanAskInput } from "./main/plan.js";
+import { planPage } from "./plan-view.js";
 
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
@@ -51,7 +53,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     mountCodingSettings(host, root.querySelector<HTMLElement>("[data-coding-settings]")!);
     return;
   }
-  if (host.side) { mountSideBoard(host); return; }
+  if (host.side) { if (host.mount?.surface === "plan") mountSidePlan(host); else mountSideBoard(host); return; }
   const { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm } = host;
   // What every client mounted here gets besides its own ports.
   const lent = { root, projectId: host.projectId, route: host.route, mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, showToast: host.showToast };
@@ -154,5 +156,64 @@ export function mountSideBoard(host: CodingWorkbenchHost): void {
     const clock = setInterval(draw, 30_000);
     signal.addEventListener("abort", () => clearInterval(clock), { once: true });
     return () => { shown = false; asked = ""; ask({ kind: "away" }); follow(); };
+  });
+}
+
+/**
+ * The plan of the Coding conversation in front, beside it. Changes of the plan go from here; what only the conversation can do (starting a
+ * round, telling the AI something, opening a step's record) is asked of it, and it says what the plan is and how far it has got.
+ */
+export function mountSidePlan(host: CodingWorkbenchHost): void {
+  const { root, scope, messages } = host;
+  root.innerHTML = `<div class="coding-plan-side" data-coding-plan-page></div>`;
+  const place = root.querySelector<HTMLElement>("[data-coding-plan-page]")!;
+  const request = pluginRequest({ pluginRoute: path => host.pluginRoute(path) }, { scope });
+  let context: UiSideContext | null = null, epoch = -1, known = "", asked = "", shown = false;
+  /** What was asked of the conversation and is not answered yet. */
+  const waiting = new Map<string, { readonly done: (known: boolean) => void; readonly failed: (error: unknown) => void }>();
+  const session = () => context!.object_ref.id;
+  const send = (command: PlanAskInput, focus = false) => {
+    const request_id = crypto.randomUUID();
+    messages.send({ type: "molis:side-context-command", context_epoch: epoch, ...(focus ? { focus } : {}), command: { request_id, ...command } });
+    return request_id;
+  };
+  const ask = (command: PlanAskInput, focus = false) => new Promise<boolean>((done, failed) => { waiting.set(send(command, focus), { done, failed }); });
+  const watch = () => { if (context) asked = send({ kind: "plan-watch", known }); };
+  const fail = (error: unknown) => host.showToast(typeof error === "string" ? error : molisWorkRequest.text(error), { tone: "error" });
+  const requests = planRequests((path, method, body) => request(method ?? "GET", path, body as Record<string, unknown> | undefined), () => { if (context) send({ kind: "plan-read" }); });
+  const page = planPage(place, { scope, ...requests, failed: fail,
+    change: async change => { await request("POST", "/sessions/" + encodeURIComponent(session()) + "/steps", { change }); await ask({ kind: "plan-read" }); },
+    run: revision => ask({ kind: "plan-run", revision }), revise: revision => ask({ kind: "plan-revise", revision }), goOn: () => ask({ kind: "plan-go-on" }), stop: () => void ask({ kind: "plan-stop" }).catch(fail),
+    say: (step, words) => ask({ kind: "plan-say", step, words }), openStep: task => void ask({ kind: "plan-step", task }, true).catch(fail),
+    // The press is this view's own, so the document is asked for from here; the conversation hears what was made of it.
+    saveDocument: (plan, made) => { send({ kind: "plan-document", run: plan.source.run_id, of: made.of }); handDocument(plan.source.session_id, made); },
+    openDocument: ({ kind, id, title }) => { const surface = host.surfaceFor?.(kind); if (surface) host.openItem?.(surface, id, title); } });
+  const receive = (message: UiPageMessage) => {
+    if (message.type === "molis:side-context") {
+      const next = message.context as UiSideContext | null, at = Number(message.context_epoch);
+      if (at < epoch) return;
+      const same = Boolean(context && next?.object_ref.id === context.object_ref.id);
+      context = next; epoch = at;
+      if (!same) { known = ""; page.show(next ? undefined : null); }
+      // The shell forgets an ask when the conversation moves (another object, tab or pane), without a word: whether it got there is not known.
+      for (const [id, { done }] of waiting) { waiting.delete(id); done(false); }
+      if (shown) watch();
+    } else if (message.type === "molis:side-context-result" && message.request_id === asked) {
+      asked = "";
+      if (!message.stale && message.object_id === context?.object_ref.id) { const answer = message.answer as PlanAnswer; known = JSON.stringify(answer); page.show(answer.picture); }
+      if (shown) watch();
+    } else if (message.type === "molis:side-context-result") {
+      const { done, failed } = waiting.get(String(message.request_id)) ?? {};
+      waiting.delete(String(message.request_id));
+      if (typeof message.error === "string") failed?.(message.error); else done?.(true);
+    }
+  };
+  scope.own(messages.listen(receive));
+  scope.whenVisible(() => {
+    shown = true;
+    messages.send({ type: "molis:side-ready" });
+    page.again();
+    watch();
+    return () => { shown = false; asked = ""; void page.flush(); if (context) send({ kind: "plan-away" }); };
   });
 }

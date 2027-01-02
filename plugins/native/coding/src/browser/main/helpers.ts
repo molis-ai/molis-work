@@ -94,6 +94,7 @@ export function resetWindow(page: Page) {
   s.earlierFingerprint = "";
   s.olderViews = new Map();
   s.olderPlanEntries = [];
+  s.planReach = null;
   s.subagentGroups = [];
   s.windowRuns = [];
   s.allRuns = [];

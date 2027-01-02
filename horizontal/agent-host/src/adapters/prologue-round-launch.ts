@@ -348,7 +348,6 @@ async function stageRoundOpenings(
       if (childMaterials.size) await runtime.sessions.open(session.ref, { tools: [...(dynamicTools ?? []), roleReader] });
       else tools.push(roleReader);
     }
-    if (materials.stepBoard) tools.push(deps.stepBoards.progressTool(materials.stepBoard, input.session_id, fences.assertDispatchCurrent, input.selectPrompt));
     return { character, runTools, pinnedMemory, tail, tools, paged: delivery.materials.length };
   };
   const initialPrepared = await prepareRole(false);

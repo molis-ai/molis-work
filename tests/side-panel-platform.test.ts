@@ -87,11 +87,13 @@ test("PAS-08: the side slot offers a plugin's tool only while the plugin is enab
   const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
-    ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
+    ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", side_width: "half", title: "随手记", icon: "note" }] } } as const;
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side").map(view => view.view_id), ["notes"]);
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: false }]).slot("side"), [], "a disabled plugin leaves no tab behind");
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
+  assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.side_width, "half", "the width it asks for reaches the page");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), declarationRefusal(/context_binding/));
+  assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], context_binding: undefined, slot: "stage" }] } }), declarationRefusal(/side_width/));
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const tabs = [pluginSideTab({ ...manifest.ui.views[0], plugin_id: manifest.plugin_uuid }, `/projects/p1/side/${manifest.plugin_uuid}/notes`)];
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
@@ -104,6 +106,7 @@ test("PAS-08: the side slot offers a plugin's tool only while the plugin is enab
   assert.ok(tool?.includes(`data-side-context-owner="${manifest.plugin_uuid}"`));
   assert.ok(tool?.includes(`data-side-context-surface="${manifest.plugin_uuid}"`));
   assert.ok(tool?.split(">")[0]!.includes("hidden"), "only offered with a focused object");
+  assert.ok(tool?.split(">")[0]!.includes("data-side-half"), "the column is told it asks for half the window");
   const block = html.split("data-side-block=").find(part => part.startsWith(`"${key}"`));
   assert.ok(block?.includes(`data-side-body="${key}"`));
   assert.ok(block?.includes(`data-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`));

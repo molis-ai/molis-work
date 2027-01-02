@@ -12,7 +12,7 @@ export { codingContinuation } from "./interaction-data.js";
 export { roundRequest, roundTask, roundTaskText, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { commitDraftMaterial } from "./routes-changesets.js";
 export { planMaterial, planTask } from "./plans.js";
-export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./active-steps.js";
+export { changePlan, executionSteps, openQuestions, parseCodingPlan, planToRevise, planToRun, proposedPlan, type CodingPlanContent } from "./plan-content.js";
 export { workspaceFileIndex, workspacePick, type WorkspaceEntry } from "./materials.js";
 export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./subtask-follow.js";
 export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, SESSION_WINDOW, SESSION_PAGE, type CodingRunSummary, type CodingSessionUsage } from "./session-window.js";

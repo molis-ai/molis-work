@@ -36,7 +36,7 @@ test("command receipt fields survive restored reads and printed exit text cannot
     const run = await adapter.read(saved.ref);
     assert.deepEqual(run.activity.map(item => item.command_end), [7, "timed-out", undefined]);
     const board: AgentStepBoard = { taskboard_id: "receipt-board", plan: 1, version: 1, terminal: true,
-      nodes: [{ id: "checked", title: "Check", state: "succeeded", reports: [], story_points: 1, owner: { kind: "session", label: "This session" } }] };
+      nodes: [{ id: "checked", title: "Check", state: "succeeded", reports: [], owner: { kind: "session", label: "This session" } }] };
     const unknown = applyUnknownCommandOutcomes(run, board);
     assert.equal(unknown.nodes[0]?.unknown_outcome, true);
     const known = applyUnknownCommandOutcomes({ ...run, activity: run.activity.slice(0, 2) }, board);

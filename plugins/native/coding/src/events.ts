@@ -2,7 +2,7 @@ import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contract
 import { isIsoTimestamp, isRecord, syncSection, syncSectionsDeclaration } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginEventType } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { planningFields, validPlanningInput, type CodingPlanDraft } from "./plans.js";
-import { parseCodingPlan } from "./active-steps.js";
+import { parseCodingPlan } from "./plan-content.js";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_ACTIVE_STATES, codingHistorySessions, needsCodingHistory, refreshCodingSavedHistory } from "./store.js";
 import type { PluginSyncProjector, SyncSectionsDefinition, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -48,7 +48,7 @@ function portablePlan(input:string):CodingPlanDraft{
   const draft=value as CodingPlanDraft;
   if(!Number.isSafeInteger(draft.revision)||draft.revision<0||!draft.source||typeof draft.source!=='object'
     ||!text(draft.source.session_id)||!text(draft.source.run_id)||!validPlanningInput(draft.source))invalid();
-  return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,...planningFields(draft.source),workspace_path:''},confirmed:null};
+  return {revision:0,content:parseCodingPlan(draft.content),source:{session_id:draft.source.session_id,run_id:draft.source.run_id,...planningFields(draft.source)},confirmed:null};
 }
 function nextRevision(value:number):number{if(!Number.isSafeInteger(value)||value<0||!Number.isSafeInteger(value+1))invalid();return value+1;}
 

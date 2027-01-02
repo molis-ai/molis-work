@@ -43,7 +43,7 @@ export const PLUGIN_CONTEXT_ITEMS = {
   workspace: item("Read the working folder", { key: "workbench.plugin-context.workspace" }, "Read which folder this turn works in.",
     object({ name: text, path: text })),
   plan: item("Read the plan and acceptance", { key: "workbench.plugin-context.plan" }, "Read the confirmed steps of this turn and what it is accepted against.",
-    object({ title: nullableText, acceptance: nullableText, steps: { type: "array", items: object({ id: text, title: text, acceptance: text }) } })),
+    object({ title: nullableText, acceptance: nullableText, steps: { type: "array", items: object({ id: text, title: text, acceptance: nullableText }) } })),
 } as const;
 
 export type PluginContextItem = keyof typeof PLUGIN_CONTEXT_ITEMS;

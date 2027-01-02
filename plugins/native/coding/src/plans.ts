@@ -1,4 +1,4 @@
-import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./active-steps.js";
+import { parseCodingPlan, planToRevise, planToRun, proposedPlan, type CodingPlanContent } from "./plan-content.js";
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { codingData } from "./model-data.js";
 import { codingErrors } from "./words.js";
@@ -30,14 +30,14 @@ export function planningFields(source: PlanningInput): PlanningInput {
 export interface CodingPlanDraft {
   revision: number;
   content: CodingPlanContent;
-  source: PlanningInput & { session_id: string; run_id: string; workspace_path: string };
+  /** The planning round that wrote it. Its record on this device is what says the plan may be changed, run and compared with the code here. */
+  source: PlanningInput & { session_id: string; run_id: string };
+  /** The version fixed of this very revision, once a round was started or queued with it. */
   confirmed: ArtifactReference | null;
 }
-/** A confirmed fact can travel; the planning Runtime's directory and authority cannot. */
-export type CodingFixedPlan = Omit<CodingPlanDraft, "source"> & {
-  source: Omit<CodingPlanDraft["source"], "workspace_path">;
-};
-export function portableCodingPlan(draft: CodingPlanDraft): Omit<CodingFixedPlan, "confirmed"> {
+/** What is fixed for a round: the plan as it then was, without what belongs to this device. */
+export type CodingFixedPlan = CodingPlanDraft & { confirmed: ArtifactReference };
+export function portableCodingPlan(draft: CodingPlanDraft): Omit<CodingPlanDraft, "confirmed"> {
   return { revision: draft.revision, content: draft.content,
     source: { session_id: draft.source.session_id, run_id: draft.source.run_id, ...planningFields(draft.source) } };
 }
@@ -63,47 +63,48 @@ export function planExecutionTask(context: PluginStartContext, runtimeSession: s
   const original = stored?.model_origin ?? { text: source.task };
   return source.notes?.length ? joinMaterialText(original, "\n\n", codingData("planning_notes", source.notes)) : original;
 }
-export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = []): Omit<CodingPlanDraft, "revision" | "confirmed"> {
+/** The plan a finished planning round handed in, with the task it serves. Revising `current`, its steps keep their names and what the person settled. */
+export function planFromRun(sessionId: string, run: CodingRunView, earlier: readonly CodingRunView[] = [], current?: CodingPlanContent): Pick<CodingPlanDraft, "content" | "source"> {
   if (run.phase !== "completed" || run.frozen.role_id !== "planner") throw codingErrors.invalid("Planning round is not complete", { key: "coding.server.plan-wait-turn" });
-  if (!run.frozen.directory) throw codingErrors.invalid("Planning round has no authorized directory", { key: "coding.server.plan-need-workspace" });
-  const content = parseSubmittedPlan(run);
+  const content = proposedPlan(run, current);
   if (!content) throw codingErrors.invalid("Planning round has no usable plan", { key: "coding.server.plan-answer-invalid" });
-  return { content, source: { session_id: sessionId, run_id: run.ref.run_id, ...planTask([...earlier, run]), workspace_path: run.frozen.directory.canonical_path } };
+  return { content, source: { session_id: sessionId, run_id: run.ref.run_id, ...planTask([...earlier, run]) } };
 }
 export function planLine(sessionId: string, revision: number): string {
   return `coding-plan:${sessionId}:${revision}`;
 }
-export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number | undefined, pinned: ArtifactReference) {
+export function confirmedPlan(context: PluginStartContext, sessionId: string, revision: number | undefined, pinned: ArtifactReference): CodingFixedPlan {
   const record = codingArtifacts(context).read(pinned);
   if (!record || record.artifact_type_id !== CODING_PLAN_TYPE || record.schema_version !== CODING_PLAN_SCHEMA_VERSION
     || record.version_uuid !== pinned.version_uuid || record.version !== 1 || record.producer_plugin_id !== context.plugin_id
     || record.project_id !== context.project_id || record.content_kind !== "inline" || record.availability !== "available"
     || record.lifecycle_state !== "active") throw codingErrors.invalid("Cannot read the confirmed plan", { key: "coding.server.plan-confirmed-unreadable" });
-  const plan = record.payload as Omit<CodingFixedPlan, "confirmed"> | null;
+  const plan = record.payload as Omit<CodingPlanDraft, "confirmed"> | null;
   if (!plan || !Number.isSafeInteger(plan.revision) || plan.revision < 1 || (revision !== undefined && revision !== plan.revision)
     || record.artifact_id !== planLine(sessionId, plan.revision) || plan.source?.session_id !== sessionId || typeof plan.source?.run_id !== "string" || !plan.source.run_id
     || !validPlanningInput(plan.source) || Object.keys(plan.source).some(key => !["run_id", "session_id", "task", "notes", "evidence_run_id"].includes(key))
     || Object.keys(plan).sort().join() !== "content,revision,source") throw codingErrors.invalid("Plan source does not match the session", { key: "coding.server.plan-source-mismatch" });
-  const content = parseCodingPlan(plan.content);
-  if (content.blockers) throw codingErrors.invalid("Plan has unresolved blockers", { key: "coding.server.plan-blocked" });
-  return { ...plan, content, confirmed: { version_uuid: record.version_uuid } };
+  return { ...plan, content: parseCodingPlan(plan.content), confirmed: { version_uuid: record.version_uuid } };
 }
-/** The client pins the confirmed plan when starting or queuing work. A draft revision only guards against stale edits. */
-export function planForExecution(context: PluginStartContext, sessionId: string, body: Record<string, unknown>, draft: CodingPlanDraft | null, continuing: boolean) {
-  const revision = body.plan_revision, uuid = body.plan_version_uuid;
-  if (!continuing && revision === undefined && uuid === undefined) return null;
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !isUuid(uuid) || body.intent !== "execute") {
-    throw codingErrors.invalid("Missing or incompatible confirmed plan", { key: continuing ? "coding.server.continue-plan" : "coding.server.plan-confirm-first" });
-  }
-  if (!continuing && (draft?.confirmed?.version_uuid !== uuid || draft.revision !== revision)) throw codingErrors.invalid("Execution requires the confirmed plan revision", { key: "coding.server.plan-confirm-first" });
+/** A plan already fixed that a send names: by the round whose unfinished plan goes on, or by the queue that held it. None for a send that runs no plan, or the one on the page. */
+export function pinnedPlan(context: PluginStartContext, sessionId: string, body: Record<string, unknown>): CodingFixedPlan | null {
+  const revision = body.plan_revision, uuid = body.plan_version_uuid, continuing = body.continue_plan_of !== undefined;
+  if (uuid === undefined && !continuing) return null;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || !isUuid(uuid) || body.intent !== "execute") throw codingErrors.invalid("Missing or incompatible confirmed plan", { key: "coding.server.continue-plan" });
   return confirmedPlan(context, sessionId, revision, { version_uuid: uuid });
 }
 
-export function planMaterial(plan: CodingPlanDraft | CodingFixedPlan): AgentTextMaterial {
-  if (!plan.confirmed) throw codingErrors.invalid("Plan version is unconfirmed", { key: "coding.server.plan-confirm-version" });
+/** What the round that runs a plan goes by. */
+export function planMaterial(plan: CodingFixedPlan): AgentTextMaterial {
   const ref = plan.confirmed;
-  const material = { material_id: ref.version_uuid, source_version_uuid: ref.version_uuid,
+  return planTextMaterial({ material_id: ref.version_uuid, source_version_uuid: ref.version_uuid,
     subject: { kind: "coding_plan", id: plan.source.session_id }, read_revision: String(plan.revision), title: plan.content.title,
-    ...codingData("confirmed_plan", { revision: plan.revision, ...plan.content, grants_permissions: false, steps_verified: false }) };
-  return planTextMaterial(material);
+    ...codingData("confirmed_plan", { revision: plan.revision, ...planToRun(plan.content), grants_permissions: false, steps_verified: false }) });
+}
+
+/** The material a planning round carries when it was given the plan on the page to revise. */
+export const PLAN_DRAFT_MATERIAL = "plan-draft";
+/** What a planning round is given of the plan on the page, with what the person changed and wrote on it. */
+export function planDraftMaterial(plan: CodingPlanDraft): AgentTextMaterial {
+  return planTextMaterial({ material_id: PLAN_DRAFT_MATERIAL, title: plan.content.title, this_round_only: true, ...codingData("current_plan", planToRevise(plan.content)) });
 }

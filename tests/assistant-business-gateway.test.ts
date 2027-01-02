@@ -3259,7 +3259,7 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
     ["check-delegated-work", "find-capabilities", "list-memories", "read-capability"]);
   for (const name of ["suggest-action", "delegate-work", "follow-up-delegated-work", "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory",
     "report-delivery", "change-capability", "change-reversible"]) assert.equal(kinds[name], "external_send", name);
-  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "report-round", "step-progress", "stop-delegated-work", "suggest-action", "suggest-memory"]);
+  assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "report-round", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
 // Adoption §6.0f and §6.0i: the gateway's tools stay the same few (BL-145), and a capability the round called with the wrong shape rides on

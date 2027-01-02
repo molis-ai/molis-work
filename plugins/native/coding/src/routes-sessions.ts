@@ -2,7 +2,9 @@ import { readCodingSessions, codingSavedHistoryPage } from "./session-observatio
 import { sessionTitleFor, codingErrors, codingText, noticeFields, requestWords } from "./words.js";
 import { characterNow, characterSelection, characterSkillSelection, roleAsKept, saveCharacter } from "./characters.js";
 import { checkPicks, materialSelection, savedMaterials, worktreeReads, worktreeSplit } from "./materials.js";
-import { planForExecution } from "./plans.js";
+import { liveSteps } from "./plan-content.js";
+import { pinnedPlan } from "./plans.js";
+import { planToStart } from "./routes-plan.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite, bodyOf, skillSelection, mcpSources, unlessMissing, projectDirectories, projectFolders } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
@@ -136,10 +138,9 @@ const directoryOf = async (a: CodingActivation, api: Capabilities, body: Record<
 const overlapsFor = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, record: CodingSessionRecord, body: Record<string, unknown>, beforeWrite: CodingBeforeWrite, directoryOverride?: string) => {
   const { context, projectId } = a;
   const directory = directoryOverride ?? (await directoryOf(a, api, body, beforeWrite)).directory;
-  const draft = body.plan_revision !== undefined ? execution.sessions.plan(projectId, record.session_id) : null;
-  const plan = planForExecution(context, record.session_id, body, draft, body.continue_plan_of !== undefined);
+  const plan = pinnedPlan(context, record.session_id, body) ?? (body.plan_revision === undefined ? null : execution.sessions.plan(projectId, record.session_id));
   const task = typeof body.task === "string" ? requestWords({ text: body.task, ...noticeFields(body.material_notice_offsets) }) : "";
-  const text = [task, plan ? plan.source.task : "", ...(plan?.content.steps ?? []).map(step => `${step.title}\n${step.acceptance}`)].join("\n");
+  const text = [task, plan ? plan.source.task : "", ...(plan ? liveSteps(plan.content) : []).map(step => [step.title, step.acceptance, ...(step.code ?? []).map(({ path }) => path)].filter(Boolean).join("\n"))].join("\n");
   const found = await codingActions(context, beforeWrite).invoke(agent.readProjectBoard, [record.runtime_id, { ...(record.runtime_session_id ? { session_id: record.runtime_session_id } : {}), directory, text }]);
   const sessions = execution.sessions.list(projectId);
   return { directory, text, overlaps: found.overlaps.map(overlap => {
@@ -350,11 +351,11 @@ const ROUTES: RouteMaker[] = [
       try {
         const body = bodyOf(request), role_then = roleAsKept(context, record.session_id);
         if (body.read_check !== undefined && (!body.continued_from || ["reask", "plan_revision", "plan_version_uuid",
-          "continue_plan_of", "task", "material_notice_offsets", "wait_for", "executor_material", "resume_answer", "board_go_on", "images"].some(key => body[key] !== undefined)))
+          "continue_plan_of", "task", "material_notice_offsets", "wait_for", "executor_material", "resume_answer", "board_go_on", "revise_plan", "images"].some(key => body[key] !== undefined)))
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "reask", "board_go_on", "read_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "reask", "board_go_on", "revise_plan", "read_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
@@ -372,10 +373,9 @@ const ROUTES: RouteMaker[] = [
           const role = roleForIntent(body.intent);
           const savedInput = execution.sessions.inputs.read(record.session_id);
           roundImages(body.images);
-          const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
-          const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
-          const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
-          const task = plan && continueOf === undefined ? plan.source.task : body.reask !== undefined ? codingText("coding.turn.ask-again")
+          // What is queued is the plan as it is now: fixed here, so that it waits and starts as the person saw it.
+          const plan = pinnedPlan(context, record.session_id, body) ?? (body.plan_revision === undefined ? null : await planToStart(a, execution, record, body.plan_revision, beforeWrite));
+          const task = plan && body.continue_plan_of === undefined ? plan.source.task : body.reask !== undefined ? codingText("coding.turn.ask-again")
             : requestWords({ text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined),
               ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
           const { tree, directory } = await directoryOf(a, api!, body, beforeWrite);
@@ -400,7 +400,7 @@ const ROUTES: RouteMaker[] = [
           const { wait_for: _dropped, ...sent } = body;
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as
           // it is; each piece is read by its reference when the round starts. A role they pick while it waits is the one it starts with, where that can carry it.
-          const rest = { ...sent, materials, ...(tree ? { worktree_id: tree.worktree_id } : {}) };
+          const rest = { ...sent, materials, ...(plan ? { plan_version_uuid: plan.confirmed.version_uuid } : {}), ...(tree ? { worktree_id: tree.worktree_id } : {}) };
           // A cell on this conversation's board waits on that conversation; the send is kept here, by the wait, to start when it is done.
           const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title: record.title }]);
           if (!item.wait_id) throw codingSessionErrors.wait_target_gone("Wait target ended or no longer overlaps", { key: "coding.server.wait-target-gone" });

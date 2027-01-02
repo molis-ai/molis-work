@@ -26,6 +26,7 @@ export interface UiPlacedView {
   icon_svg_data_uri?: string;
   accepts_objects: boolean;
   context_binding?: "focused-object";
+  side_width?: "half";
   keys?: string;
   order: number;
   /** The rail group a navigator or island view is listed in; null is 更多. */
@@ -101,6 +102,7 @@ export class UiViewRegistry<Manifest extends UiViewRegistryManifest = UiViewRegi
           accepts_objects: view.accepts_objects === true,
           ...(view.slot === "side" && view.keys ? { keys: view.keys } : {}),
           ...(view.context_binding ? { context_binding: view.context_binding } : {}),
+          ...(view.side_width ? { side_width: view.side_width } : {}),
           order: view.order ?? 100,
           group: view.group ?? null,
           ...(view.rail ? { rail: view.rail } : {}),

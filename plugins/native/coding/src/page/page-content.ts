@@ -158,11 +158,6 @@ export function renderCodingContent(model: CodingUiModel): string {
       <div data-coding-method-list></div><article data-coding-method-document hidden></article><p data-coding-method-error role="alert"></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.method.save"),variant:"primary",type:"submit"})}</footer>
     </form></dialog>
-    <dialog class="mw-dialog mw-dialog--form" data-coding-plan-dialog aria-label="${p.escape(uiText.text("coding.plan.title"))}"><form class="mw-form mw-dialog__shell" data-coding-plan-form>
-      <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.plan.title"))}</h2>${renderButton({label:uiText.text("coding.common.close"),variant:"secondary",attrs:{"data-coding-plan-close":""}})}</header>
-      <section class="mw-form__body"><p data-coding-plan-help>${p.escape(uiText.text("coding.plan.help"))}</p><div data-coding-plan-fields></div><p role="alert" data-coding-plan-error></p></section>
-      <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.plan.save"),variant:"primary",type:"submit",attrs:{"data-coding-plan-save":""}})}</footer>
-    </form></dialog>
     <div class="coding-layout">${renderCodingHome(model)}${renderAside(p)}
     <div class="coding-stage" data-coding-stage>
       <div class="coding-dialogue mw-frame" data-slot="frame" data-coding-dialogue>
@@ -187,7 +182,7 @@ export function renderCodingContent(model: CodingUiModel): string {
           <header><button class="mw-btn mw-btn--ghost" type="button" data-coding-report-close>${p.icon("chevron-left")}<span>${p.escape(uiText.text("coding.report.back"))}</span></button><button class="mw-btn mw-btn--primary" type="button" data-coding-report-save>${p.escape(uiText.text("coding.report.save"))}</button><button class="mw-btn mw-btn--ghost" type="button" data-coding-report-progress hidden>${p.escape(uiText.text("coding.progress.title"))}</button><button class="mw-btn mw-btn--ghost" type="button" data-coding-report-output hidden>${p.escape(uiText.text("coding.report.set-output"))}</button></header>
           <p data-coding-report-status role="status"></p><p data-coding-report-output-status role="status" hidden></p><div data-coding-report-body></div>
         </section>
-        <section class="coding-record mw-scroll" data-coding-record tabindex="-1" aria-label="${uiText("coding.records.label")}"></section>
+        <section class="coding-record coding-record-plan mw-scroll" data-coding-record-plan tabindex="-1" aria-label="${uiText("coding.board.plan")}"></section>
         <section class="coding-record coding-record-tasks mw-scroll" data-coding-record-tasks tabindex="-1" aria-label="${uiText("coding.tasks.label")}"></section>
         <section class="coding-record-child" data-coding-record-child hidden></section>
         <button class="mw-btn coding-jump" type="button" data-coding-latest hidden>${p.icon("chevron-down")}<span>${p.escape(uiText.text("coding.dialogue.latest"))}</span></button>
@@ -234,7 +229,6 @@ export function renderCodingContent(model: CodingUiModel): string {
           <button class="mw-btn" type="button" data-coding-checkpoints-refresh>${p.escape(uiText.text("coding.checkpoints.refresh"))}</button>
           <p data-coding-checkpoints-status role="status">${p.escape(uiText.text("coding.checkpoints.choose-session"))}</p><div data-coding-checkpoints-list></div></details>
         </section>
-        <section class="coding-result" data-coding-plan aria-label="${p.escape(uiText.text("coding.results.plan"))}" hidden></section>
         <section class="coding-result" data-coding-subagents aria-label="${p.escape(uiText.text("coding.results.subagents"))}" hidden></section>
         <section class="coding-result coding-mail" data-coding-mail aria-label="${p.escape(uiText.text("coding.mail.title"))}" hidden></section>
         <section class="coding-result coding-background" data-coding-background aria-label="${p.escape(uiText.text("coding.results.background"))}" hidden></section>

@@ -107,9 +107,9 @@ test("Goal 标题在读的时候解析；解析不到就退回 id，会话不会
 test("W5-01-CODING-22: 写入等 beforeEffect 的时候会话开始了一轮，事务里的检查照样拒绝，库里一行不改", async () => {
   const { database, store } = open();
   await store.create(noEffect, { project_id: BOARD, session_id: "s1", title: "会话", runtime_id: "prologue", goal_id: "g1", at: "2026-09-19T14:00:00Z" });
-  const source = { session_id: "s1", run_id: "r1", task: "修好连接提示", workspace_path: "." };
-  const content = { title: "计划", steps: [{ title: "改提示", acceptance: "重开后仍显示" }], blockers: "", change_reason: "" };
-  await store.savePlan(noEffect, BOARD, "s1", 0, { revision: 1, content, source, confirmed: null });
+  const source = { session_id: "s1", run_id: "r1", task: "修好连接提示" };
+  const content = { title: "计划", steps: [{ id: "step-1", title: "改提示", acceptance: "重开后仍显示" }], given: { step: 1, ask: 0 } };
+  await store.writePlan(noEffect, BOARD, "s1", () => ({ content, source }));
   // 路由自己的检查：写之前过一次，写落下的那一刻（事务体第一句）要再成立一次。
   const busy = new Set<string>();
   const guard = () => { if (busy.has("s1")) throw new Error("会话正在提交任务"); };
@@ -117,8 +117,7 @@ test("W5-01-CODING-22: 写入等 beforeEffect 的时候会话开始了一轮，�
   const startsRound = async () => { await Promise.resolve(); busy.add("s1"); };
   const writes = [
     () => store.archive(startsRound, BOARD, "s1", "2026-09-19T16:00:00Z", guard),
-    () => store.savePlan(startsRound, BOARD, "s1", 1, { revision: 2, content: { ...content, title: "下一版" }, source, confirmed: null }, guard),
-    () => store.confirmPlan(startsRound, BOARD, "s1", { revision: 1, content, source, confirmed: { version_uuid: "6f2c06fd-20f3-570f-b93d-d5c1e00fbc42" } }, guard),
+    () => store.writePlan(startsRound, BOARD, "s1", () => ({ content: { ...content, title: "下一版" }, source }), guard),
     () => store.setGoal(startsRound, BOARD, "s1", "g2", "2026-09-19T16:00:00Z", guard),
   ];
   for (const write of writes) {

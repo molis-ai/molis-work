@@ -1,6 +1,7 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
-import { type CodingHost, controls, drawComposer, renderMethods, api, sessionPath, status, sessionSending, showReviews } from "./helpers.js";
+import { type CodingHost, controls, drawComposer, renderMethods, sessionPath, status, showReviews } from "./helpers.js";
 import { mountBoard, followBoard, showRound, tellColumn } from "./board.js";
+import { mountPlan } from "./plan.js";
 import { readCurrent, loadEarlier } from "./read.js";
 import { mountRecords, drawRecords, openRecord, showRecord } from "./records.js";
 import { openCodingItem, sayName, select, renderRuns, drawRounds, surfaceChanged } from "./select.js";
@@ -9,7 +10,7 @@ import { mountComposer, mountRefresh } from "./mount-submit.js";
 import { paintDiffs } from "./results-index.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderGoalRows, returnFromChange } from "./goals.js";
-import { applyConfiguration, chooseIntent, refreshState, rememberConfiguration, retitle } from "./configuration.js";
+import { applyConfiguration, refreshState, rememberConfiguration, retitle } from "./configuration.js";
 import { onClick } from "./click.js";
 import { mountCodingComposer, sendBeside, stopRound } from "./composer-mount.js";
 import { bindSkillRedo, openMcp } from "./click-round.js";
@@ -24,7 +25,6 @@ import { cardRenderer } from "../actions.js";
 import { mountFileReview } from "./file-review.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
-import { plansClient } from "../plans.js";
 import { asideOf, leaveAside, mountAside, mountBox, openAside } from "./aside.js";
 import { mountExport } from "./export-talk.js";
 import { followPull, mountPullStrip } from "./pull-strip.js";
@@ -149,36 +149,9 @@ function mountWorktrees(page: Page) {
   });
 }
 
-/** Starts a round that carries out a revision of the session's plan. */
-async function executePlan(page: Page, revision: number, versionUuid: string) {
-  const { readText, refs, s } = page;
-  if (!s.current || sessionSending(page, s.current) || s.recovery || s.checkpointBusy) throw new Error(readText("coding.error.busy"));
-  const id = s.current, [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string, string];
-  const request = {
-    plan_revision: revision, plan_version_uuid: versionUuid, intent: "execute", provider_id, model_id, ...refs.composerModels.effort(), workspace_id: s.workspaceId, ...(s.worktree ? { worktree_id: s.worktree.worktree_id } : {}),
-    // The session's Skills, and the same list in the naming envelope: on Coding's own page, resending them is the person naming them (§2.3).
-    skills: structuredClone(s.methodSelections.get(id) || []), named_skills: structuredClone(s.methodSelections.get(id) || []), materials: structuredClone(s.materialSelections.get(id) || []), character: structuredClone(s.characterSelections.get(id) ?? null),
-    character_skill_ids: s.characterSkills.get(id), mcp_sources: structuredClone(s.mcpSourceSelections.get(id) || []),
-  };
-  (s.sendingSessions ??= new Set()).add(id);
-  controls(page);
-  try {
-    await refs.draft.flush();
-    await api(page, sessionPath(id) + "/runs", "POST", request);
-    // The plan is being carried out: what is said next goes on with that, not with planning.
-    if (id === s.current && s.intent === "plan") chooseIntent(page, "execute");
-    await refreshState(page);
-    if (id === s.current) await readCurrent(page);
-  } finally {
-    s.sendingSessions?.delete(id);
-    controls(page);
-  }
-}
-
-/** The plan and the review of a round's changes: each opens in the results panel, and the review's remarks go to the draft. */
+/** The review of a round's changes opens in the results panel, and its remarks go to the draft. */
 function mountReview(page: Page) {
   const { readText, lifetime, q, refs, root, s } = page;
-  refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run).catch(error => status(page, { error })) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
     reviewFiles: mountFileReview(page),
@@ -219,11 +192,12 @@ function mountCodePaint(page: Page) {
   }), root, { childList: true, subtree: true });
 }
 
-/** Makes the parts that act on the session's work: its directories, plan, review, choices and coloured code. */
+/** Makes the parts that act on the session's work: its directories, review, plan, choices and coloured code. */
 export function mountWork(page: Page) {
   page.refs.citations = createCitations(page);
   mountWorktrees(page);
   mountReview(page);
+  mountPlan(page);
   mountChoices(page);
   mountCodePaint(page);
 }

@@ -685,8 +685,7 @@ export async function stoppedRoundMaterial(source: StoppedRoundSource, request: 
   const reads = [...new Set(run.activity.filter(entry => readsFile(entry.name) && entry.state === "completed" && entry.target).map(entry => entry.target))];
   const unfinished = run.activity.filter(entry => entry.state === "started" || entry.state === "unknown").map(({ name, target }) => ({ name, target }));
   const board = run.step_board, planOpen = Boolean(board && !board.terminal);
-  const nodes = board?.nodes ?? [], groups = new Set(nodes.map(node => node.parent_id).filter(Boolean));
-  const steps = nodes.filter(node => !groups.has(node.id)).map(node => {
+  const steps = (board?.nodes ?? []).map(node => {
     // Only the board says a report is the person's; a note worded like a decision is not one.
     const report = [...node.reports ?? []].reverse().find(item => item.by?.kind === "person");
     return { id: node.id, title: node.title, state: node.unknown_outcome ? "unknown" : node.state, person_note: report?.note, decision: report?.decision };

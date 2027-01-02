@@ -48,7 +48,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     withoutRoles({ registry });
     const privateStorage = new SqlitePluginPrivateStorage(store.db), artifacts = new ArtifactsModule({ db: store.db, homeOwner: "web-user", appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
     const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
-    const target = output === "report" ? "coding.reports.save" : output === "changeset" ? "coding.changesets.save" : "coding.plans.save";
+    const target = output === "report" ? "coding.reports.save" : output === "changeset" ? "coding.changesets.save" : "coding.plans.change";
     const completed = Promise.withResolvers<void>(); let production: ActionHandlerBinding | undefined, unregisterProduction: (() => void) | undefined;
     let releaseRead = () => {};
     const register = registry.registerProvider.bind(registry);
@@ -68,14 +68,14 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     await platform.start([preinstalledEntry(platform, createCodingPlugin())]);
     t.after(async () => { releaseRead(); await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
       await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
-    const modelEndpoint = await loopbackModel(t, planningResponse({ title: "Fixture plan", steps: [{ title: "Read fixture", acceptance: "Keep source" }], blockers: [] }));
+    const modelEndpoint = await loopbackModel(t, planningResponse({ title: "Fixture plan", summary: "Read it.", steps: [{ title: "Read fixture", acceptance: "Keep source" }] }));
     const router = platform.router(), path = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app";
     await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "Fixture", runtime_id: "prologue", at: new Date().toISOString() });
     const started = await router.dispatch({ method: "POST", pathname: path + "/runs", actor_id: "web-user", body: { task: "Plan the fixture", intent: "plan", workspace_id: "work", provider_id: "fixture", model_id: "fixture" } });
     assert.equal(started?.status, 200, JSON.stringify(started?.body)); const run = (started!.body as { run: { ref: AgentRunRef } }).run.ref;
     await new Promise<void>((resolve, reject) => { let off = () => {}; const timer = setTimeout(() => reject(new Error("SDK planning did not finish")), 10_000);
       off = adapter.observe(run, view => { if (!["completed", "failed"].includes(view.phase)) return; clearTimeout(timer); queueMicrotask(() => off()); assert.equal(view.phase, "completed"); resolve(); }); });
-    for (const deadline = Date.now() + 5_000; sessions.get(DEMO_PROJECT_ID, "app").state !== "done";) {
+    for (const deadline = Date.now() + 5_000; sessions.get(DEMO_PROJECT_ID, "app").state !== "done" || !sessions.plan(DEMO_PROJECT_ID, "app");) {
       if (Date.now() >= deadline) throw new Error("the accepted planning follow did not finish"); await new Promise(resolve => setTimeout(resolve, 20));
     }
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), read = adapter.read.bind(adapter); let holding = true, valid = true;
@@ -83,14 +83,14 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     t.mock.method(adapter, "read", async (...args: Parameters<typeof read>) => { const result = await read(...args); if (holding) { entered.resolve(); await release.promise; } return result; });
     const controller = new AbortController(), assert_current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked", { text_key: "" }); };
     const before = sessions.plan(DEMO_PROJECT_ID, "app"), route = output === "plan" ? path + "/plan" : path + `/runs/${run.run_id}/${output}`;
-    const pending = router.dispatch({ method: "POST", pathname: route, actor_id: "web-user", body: output === "plan" ? { run_id: run.run_id } : {},
+    const pending = router.dispatch({ method: "POST", pathname: route, actor_id: "web-user", body: output === "plan" ? { run_id: run.run_id, change: { kind: "add", title: "One more" } } : {},
       execution: { signal: controller.signal, beforeEffect: async () => { assert_current(); }, assert_authority_current: assert_current } });
     try {
       await entered.promise;
       if (stop === "cancel") controller.abort(); else if (stop === "revoke") valid = false;
       else {
         assert.ok(production); assert.ok(unregisterProduction);
-        const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] })).find(row => row.capability_id === target);
+        const definition = (await client.discover({ actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"] })).find(row => row.capability_id === target);
         assert.ok(definition); unregisterProduction();
         registry.registerProvider({ provider: { provider_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, plugin_install_id: platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!, title: "Replacement", kind: "plugin", project_id: DEMO_PROJECT_ID },
           definitions: [definition], handlers: [{ ...production, handle: () => ({}) }] });

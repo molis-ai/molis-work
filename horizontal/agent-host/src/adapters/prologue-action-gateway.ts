@@ -6,7 +6,6 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, feedbackFor, GATEWAY_GUIDES, GATEWAY_TOOLS, MEMORY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
-import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { companionToolDefinitions, delegationExecutors, deliveryExecutors, memoryExecutors } from "./prologue-action-delegations.js";
 import { findCapabilityPage, fitsContract, guardGatewayTool, inputRefusal, notOffered, refusedFields, type Gateway, type GatewayRefusalRecorder, type GatewayToolRun } from "./prologue-action-directory.js";
 import { actionClientFailure, actionDescription, actionReads, assertPinnedMaterialResult, CAPABILITY_PARAMETERS, declaredCapabilities, gatewayInput, mayRunDirect, maySuggest, offeredKey, openParameters, parseCapability, resolveSkillHandleInput, ROUND_REPORT_TOOL, suggestParameters, toolFeedback, unavailableAction, withPinnedKnowledgeRevision, type ActionToolExecution, type CapabilityArgs, type RoundReadResults } from "./prologue-action-invocation.js";
@@ -32,7 +31,7 @@ export function childGatewayTools(parentNames: readonly string[], execution: str
  * speaking and may later fold its old output into "call it again", and neither is right for something that happened.
  * The Runtime lets exactly these run with an allow rule (prologue-node.ts); capability changes still pass the current permission checks.
  */
-export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL, STEP_PROGRESS_TOOL,
+export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];
 
 /** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one (erase also where it only refuses). */

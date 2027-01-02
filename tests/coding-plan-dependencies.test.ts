@@ -1,4 +1,3 @@
-import { requestData } from "./coding-request-data.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -29,31 +28,6 @@ const response = (text: string, tool?: { name: string; input: unknown }) => {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 };
 
-test("plan steps name the earlier steps they wait for; left out, a step waits for the one before it", () => {
-  const plan = parseCodingPlan({ title: "两处独立修改", blockers: "", change_reason: "", steps: [
-    { title: "改 a.ts", acceptance: "a 的测试通过" },
-    { title: "改 b.ts", acceptance: "b 的测试通过", after: [] },
-    { title: "合起来跑全部测试", acceptance: "npm test 全过", after: [2, 1] },
-    { title: "写说明", acceptance: "README 更新" },
-  ] });
-  assert.deepEqual(plan.steps.map(step => step.after), [undefined, [], [1, 2], undefined]);
-  assert.deepEqual(executionSteps(plan).map(step => [step.id, step.depends_on]), [["step-1", undefined], ["step-2", []], ["step-3", ["step-1", "step-2"]], ["step-4", undefined]]);
-  // Plans written before steps could wait on others freeze exactly as they did, so earlier rounds still match them.
-  const old = parseCodingPlan({ title: "旧计划", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙" }] });
-  assert.equal(JSON.stringify(executionSteps(old)), JSON.stringify(old.steps.map((step, index) => ({ id: `step-${index + 1}`, ...step }))));
-  const sentSteps = (content: typeof plan) => {
-    const material = planMaterial({ revision: 1, content, source: { session_id: "s", run_id: "r", task: "t", workspace_path: "/w" },
-      confirmed: { version_uuid: "4c73d25c-f4eb-5978-a905-828a9561e012" } });
-    return requestData(material.text, "confirmed_plan").steps;
-  };
-  assert.deepEqual(sentSteps(old), old.steps);
-  assert.deepEqual(sentSteps(plan), plan.steps, "the request preserves independent, dependent and sequential steps");
-  for (const after of [[2], [3], [0], [1, 1], [1.5], "1"]) {
-    assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙", after }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 2 } }, JSON.stringify(after));
-  }
-  assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲", after: [1] }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 1 } });
-});
-
 test("steps that wait on nothing are ready side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-step-deps-"));
   const finalCriterion = "the final pinned criterion";
@@ -82,7 +56,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     // The round is bound to its conversation board and holds one step at a time: it takes each up (board-open) before it reports on it.
     if (turn === 1) {
       assert.ok(last().includes(finalCriterion), "the model receives exactly the requested tail");
-      const rules = CONFIRMED_PLAN.body.replace("{{board}}", board).replace("{{prefix}}", prefix).replace("{{progress}}", "step-progress");
+      const rules = CONFIRMED_PLAN.body.replace("{{board}}", board).replace("{{prefix}}", prefix);
       assert.ok(system.includes(rules), "the registered dependency rules are bound to this board");
       return response("", { name: "board-read", input: { board } });
     }
@@ -146,8 +120,8 @@ test("large confirmed plans retain every step, the pinned criteria and the compl
   try {
     const ref = { version_uuid: "da263556-2668-5bca-aba0-d9270d05f716" };
     const longTitle = "Title ".repeat(210) + "end";
-    const steps = Array.from({ length: 201 }, (_, i) => ({ title: i ? "Step " + i : longTitle, acceptance: "Criterion ".repeat(110) + i }));
-    const content = parseCodingPlan({ title: "A full plan", steps });
+    const steps = Array.from({ length: 201 }, (_, i) => ({ id: `step-${i + 1}`, title: i ? "Step " + i : longTitle, acceptance: "Criterion ".repeat(110) + i }));
+    const content = parseCodingPlan({ title: "A full plan", steps, given: { step: 201, ask: 0 } });
     const material = planMaterial({ content, revision: 1, confirmed: ref, source: { session_id: "s", run_id: "r", task: "t" } });
     assert.equal(material.read_by_range, true);
     assert.equal(JSON.parse(agentTextMaterialContent(material)).tool, "read-round-text");
@@ -160,9 +134,8 @@ test("large confirmed plans retain every step, the pinned criteria and the compl
     assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version_uuid: "29f2823d-e95d-5f83-8eda-7206d10de314" }] } as never), { code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });
     const runtime = sdk();
     const board = await runtime.boards.open({ key: "long-plan" });
-    const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined,
-      async () => assert.fail("placing an unstarted plan must not record progress"));
-    const place = await boardHost.admit(plan, { kind: "session", id: "s", revision: 1 }, 1);
+    const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined);
+    const place = await boardHost.admit(plan, { kind: "session", id: "s", revision: 1 }, 1, "user");
     const stored = runtime.boards.get(place.ref).nodes;
     assert.deepEqual(stored.map(node => node.title), steps.map(step => step.title));
     assert.deepEqual(stored[200]!.dependsOn, [stored[199]!.id]);

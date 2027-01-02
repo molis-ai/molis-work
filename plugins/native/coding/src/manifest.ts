@@ -269,8 +269,9 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.prepare-worktree-integration", method: "POST", path: "/sessions/:sessionId/worktrees/:worktreeId/integration", max_body_bytes: CHUNKED_JSON_POST_BYTES },
     { route_id: "coding.control-subagent", method: "POST", path: "/sessions/:sessionId/runs/:runId/subagents/:childId" },
     { route_id: "coding.read-plan", method: "GET", path: "/sessions/:sessionId/plan" },
-    { route_id: "coding.save-plan", method: "POST", path: "/sessions/:sessionId/plan" },
-    { route_id: "coding.confirm-plan", method: "POST", path: "/sessions/:sessionId/plan/confirm" },
+    { route_id: "coding.plan-code", method: "GET", path: "/sessions/:sessionId/plan/code" },
+    { route_id: "coding.change-plan", method: "POST", path: "/sessions/:sessionId/plan" },
+    { route_id: "coding.plan-document", method: "POST", path: "/sessions/:sessionId/plan/document" },
     { route_id: "coding.characters", method: "GET", path: "/sessions/:sessionId/characters" },
     { route_id: "coding.read-changeset", method: "GET", path: "/sessions/:sessionId/runs/:runId/changeset" },
     { route_id: "coding.review-files", method: "POST", path: "/sessions/:sessionId/runs/:runId/file-review" },
@@ -366,6 +367,8 @@ export const codingManifest: PluginManifest = {
         stage_data: { action: codingStage.capability_id }, refresh: { revalidate_on_focus: true } },
       // The task board of the conversation in front, in the workbench's right column; the page opens it when work begins (browser/side-board.ts).
       { view_id: "tasks", slot: "side", context_binding: "focused-object", title: "任务", title_text: { key: "coding.tasks.label" }, contribution_id: CODING_UI_CONTRIBUTION_ID, icon: "list", order: 53 },
+      // The plan of that conversation, read and changed beside it; the page opens it from its own 「查看计划」.
+      { view_id: "plan", slot: "side", context_binding: "focused-object", side_width: "half", title: "计划", title_text: { key: "coding.board.plan" }, contribution_id: CODING_UI_CONTRIBUTION_ID, icon: "flag", order: 52 },
       {
         view_id: "directory",
         slot: "navigator",

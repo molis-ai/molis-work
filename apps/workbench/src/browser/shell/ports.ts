@@ -227,7 +227,8 @@ export interface Pane {
   groups: Group[];
 }
 export interface SideState {
-  side: { id: string; blocks: Tab[]; recent: string[]; open: boolean; width: number | null };
+  side: { id: string; blocks: Tab[]; recent: string[]; open: boolean; width: number | null;
+    /** By view: the width of one that keeps its own. */ widths?: Record<string, number> };
 }
 export interface LayoutNode extends SplitNode {
   id?: string;
@@ -287,7 +288,7 @@ export interface SideOps {
   closeSide(state: SideState, id: string): ClosedTab | null;
   reopenSide(state: SideState, record: ClosedTab): Tab | null;
   setSideOpen(state: SideState, open: boolean): void;
-  setSideWidth(state: SideState, width: number | null): void;
+  setSideWidth(state: SideState, width: number | null, own?: string): void;
 }
 export interface SideHost {
   ops: SideOps;

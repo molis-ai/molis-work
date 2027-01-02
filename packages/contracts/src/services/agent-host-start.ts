@@ -433,18 +433,6 @@ export type AgentReasoningEffort = "low" | "medium" | "high";
 
 export const AGENT_REASONING_EFFORTS: readonly AgentReasoningEffort[] = ["low", "medium", "high"];
 
-/**
- * A story-point estimate: any finite positive number. Which numbers a planner or a person may pick (a Fibonacci scale, say) is the plugin's
- * own rule; the platform checks only the shape its weighted progress needs (batch 113 A-63, decision 70: the platform does not validate
- * business values).
- */
-export type AgentStoryPoints = number;
-export type AgentEstimateSource = "agent" | "human";
-
-export function isValidStoryPoints(value: unknown): value is AgentStoryPoints {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
-
 export interface AgentRunBudget {
   max_turns?: number;
   max_output_tokens?: number;
@@ -472,17 +460,22 @@ export function parseAgentRunBudget(value: AgentRunBudget | undefined): AgentRun
 export interface AgentExecutionPlan {
   source: ArtifactReference;
   title: string;
-  /** `depends_on` names earlier steps this one waits for; absent, a step waits for the one before it. */
-  steps: Array<{
-    id: string;
-    title: string;
-    acceptance: string;
-    depends_on?: string[];
-    parent_id?: string;
-    story_points?: AgentStoryPoints | null;
-    estimate_source?: AgentEstimateSource;
-    estimate_reason?: string;
-  }>;
+  steps: AgentExecutionStep[];
+}
+
+export interface AgentExecutionStep {
+  /**
+   * The step's own name in this plan: lower-case letters, a dash and a number (`step-3`). It says nothing of where the step stands: a plan
+   * whose steps were moved or taken out keeps the names its steps had, so a step means the same one in the plan, on the board and in the pinned material.
+   */
+  id: string;
+  title: string;
+  /** What has to hold for it to count as done, when the plan says. */
+  acceptance?: string;
+  /** Earlier steps this one waits for; absent, a step waits for the one before it. */
+  depends_on?: string[];
+  /** The person settles this one themselves, a question the plan left open say: no round takes it up, and what waits for it waits for them. */
+  held_by?: "person";
 }
 
 /**

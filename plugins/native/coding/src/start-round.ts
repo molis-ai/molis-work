@@ -13,8 +13,9 @@ import { goalTakenIn, resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { codingData } from "./model-data.js";
 import { CODING_WAYS, isCodingWay, type CodingWay, taskFields, noticeFields, codingErrors, codingRefusalText, knowledgeCatalogId } from "./words.js";
-import { planForExecution, planMaterial, type CodingFixedPlan } from "./plans.js";
-import { executionSteps } from "./active-steps.js";
+import { pinnedPlan, planDraftMaterial, planMaterial } from "./plans.js";
+import { executionSteps } from "./plan-content.js";
+import { PLAN_STARTING, planningRound, planPlace, planStartKey, planToReviseNow, planToStart, roundOfPlan, takePlanIn } from "./routes-plan.js";
 import { roundOpening } from "./round-opening.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import type { Capabilities, CodingActivation } from "./route-activation.js";
@@ -24,6 +25,8 @@ import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
 import english from "../locales/en.json" with { type: "json" };
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
+
+const errors = defineErrorCodes("coding", { plan_workspace_changed: "conflict" });
 
 // A round started here is followed until it settles, so the session's recorded state — which the directory and the
 // cross-project background list read — stays right while no page is open. The follower is the activation's `follow` job
@@ -79,6 +82,10 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await openWait().catch(openWait).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
+      }
+      // The plan a planning round wrote is there as it ends, whether or not a page is open. One that cannot be taken in is said where the round is shown, which asks again.
+      if (view.phase === "completed" && view.frozen.role_id === CODING_WAYS.plan) {
+        if (await takePlanIn(a, execution, execution.sessions.get(projectId, sessionId), run.run_id, codingJobWrite(control)).catch(error => { control.signal.throwIfAborted(); rethrowIfCancelledOrDenied(error); return null; })) tellSessionChanged(context, sessionId);
       }
       // Last, since Git can be slow and the next send ends this job: what is lost then is one line of the report, never the notice.
       if (round.receipted && !control.signal.aborted && await keepRoundCommits(a, codingJobWrite(control), workspaceId, view)) tellSessionChanged(context, sessionId);
@@ -151,7 +158,7 @@ async function takeInRound(a: CodingActivation, execution: CodingExecution, reco
 function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBeforeWrite) {
   const original = beforeWrite.original_input;
   if (!original || original.written_by === "person" && (original.text !== body.task || body.material_notice_offsets !== undefined) || body.repeat_run_id !== undefined || body.plan_revision !== undefined || body.plan_version_uuid !== undefined || body.reask !== undefined
-    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined) return undefined;
+    || body.continued_from !== undefined || body.continue_plan_of !== undefined || body.origin_task !== undefined || body.wait_for !== undefined || body.board_go_on !== undefined || body.revise_plan !== undefined) return undefined;
   const { input_id, text, written_by, occurred_at } = original;
   return { input_id, text, written_by, occurred_at };
 }
@@ -232,42 +239,39 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
   return { character, character_skill_ids, characterTools, pinCharacter };
 }
 
-/** Marks a confirmed plan's start as begun until its run is recorded under the same key. */
-const PLAN_STARTING = "starting";
-
 /**
  * Start a round in a session: from the person's send, or later from a queued round when the work it waited for is
  * done. The same checks run either way; nothing about a queued round is decided at the moment it starts.
  */
-export const startRound = async (a: CodingActivation, record: CodingSessionRecord, body: Record<string, unknown>,
+export const startRound = async (a: CodingActivation, record: CodingSessionRecord, asked: Record<string, unknown>,
   api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context, projectId } = a;
-  checkRoundNotices(body);
+  checkRoundNotices(asked);
   const savedInput=execution.sessions.inputs.read(record.session_id);
-  // Continuing an earlier round's unfinished graph uses that round's own confirmed revision, whatever the draft is now.
-  const original_input = originalForStart(body, beforeWrite);
-  const continueOf = body.continue_plan_of === undefined ? undefined : text(body.continue_plan_of, "coding.field.continued-run", 200);
-  const draft = body.plan_revision === undefined || continueOf !== undefined ? null : execution.sessions.plan(projectId, record.session_id);
-  const plan = planForExecution(context, record.session_id, body, draft, continueOf !== undefined);
+  const original_input = originalForStart(asked, beforeWrite);
+  // Going on with an earlier round's unfinished plan, and one that waited in the queue, use the version fixed for them, whatever the plan is now.
+  const continueOf = asked.continue_plan_of === undefined ? undefined : text(asked.continue_plan_of, "coding.field.continued-run", 200);
+  const plan = pinnedPlan(context, record.session_id, asked) ?? (asked.plan_revision === undefined ? null : await planToStart(a, execution, record, asked.plan_revision, beforeWrite));
+  // A plan runs where it was written, whatever folder the composer shows: that is the code it names.
+  const planning = plan && await planningRound(a, record, plan, beforeWrite);
+  const place = planning && planPlace(planning), body = place ? { ...asked, worktree_id: undefined, ...place } : asked;
+  // Planning again, the AI starts from the plan as the person left it: what they changed, settled and wrote beside its steps.
+  const draft = asked.intent === "plan" ? await planToReviseNow(a, execution, record, beforeWrite) : null;
+  if (asked.revise_plan !== undefined && (!draft || draft.revision !== asked.revise_plan)) throw codingErrors.invalid("Plan changed before it was sent back", { key: "coding.server.plan-changed-view" });
   const { opening, checkSource, continued_from, resume, receipt: opened, reask, image_materials, selectedMaterials, carriedMentions } = await roundOpening(
-    context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts);
-  // An explicit continuation must neither replay nor replace the original start of this confirmed version.
-  const planStartKey = plan && continueOf === undefined ? `plan-start:${record.session_id}:${plan.confirmed.version_uuid}` : undefined;
-  if (planStartKey && record.runtime_session_id) {
+    context, codingActions(context, beforeWrite), record, body, plan, savedInput.question_drafts, asked.revise_plan === undefined ? null : draft);
+  // An explicit continuation must neither replay nor replace the plan's own start.
+  const startKey = plan && continueOf === undefined ? planStartKey(plan) : undefined;
+  if (plan && startKey && record.runtime_session_id) {
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
     const actions = codingActions(context, beforeWrite);
-    const runId = context.services!.storage!.get(planStartKey);
-    if (runId && runId !== PLAN_STARTING) {
-      const { ref, frozen } = await actions.invoke(agent.readRun, [session, { session_id: session.session_id, run_id: runId }]);
+    const started = await roundOfPlan(a, record, plan, beforeWrite);
+    if (started) {
+      const { ref, frozen } = await actions.invoke(agent.readRun, [session, started]);
       return { run: { ref, frozen }, existing: true };
     }
     const snapshot = await actions.invoke(agent.readSession, [session]);
     if (snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Recovery must finish before executing the plan", { key: "coding.server.check-before-plan" });
-    // A start that stopped before its run was recorded (a crash, a withdrawn grant) may still have started: the session's own runs say.
-    if (runId === PLAN_STARTING) for (const ref of snapshot.runs) {
-      const existing = await actions.invoke(agent.readRun, [session, ref]);
-      if (existing.frozen.text_materials.some(item => item.source_version_uuid === plan!.confirmed!.version_uuid)) return { run: { ref: existing.ref, frozen: existing.frozen }, existing: true };
-    }
   }
   const role = roleForIntent(body.intent, opened);
   const workspaces = await projectFolders(api!);
@@ -300,7 +304,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       throw codingErrors.invalid("Check belongs to another folder", { key: "coding.round.card.check-folder" });
     }
   }
-  if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
+  if (planning && planning.frozen.directory!.canonical_path !== directory.canonical_path) throw errors.plan_workspace_changed("Plan belongs to another workspace", { key: "coding.error.plan-workspace-changed" });
   const control = codingActionControl(beforeWrite);
   let task = ownReads.length ? joinMaterialText(opening, "\n\n", worktreeReads(ownReads)) : opening;
   if (carried.left.length) task = joinMaterialText(task, "\n\n", leftOutMentions(carried.left));
@@ -328,6 +332,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     material_id: "rerun-check", title: "Read-only check", instruction_prompt_id: "coding.rerun-check", text: "", this_round_only: true,
   });
   if (plan) text_materials.push(planMaterial(plan));
+  if (draft) text_materials.push(planDraftMaterial(draft));
   if (goal) text_materials.push(goal.material);
   if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));
   // The person's picks go as they are: the Host reads each as the round starts and puts them here, after the plan and the Goal. A live
@@ -356,7 +361,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const start = () => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory,
     ...taskFields(task), ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), ...(resume ? { resume } : {}), role_id: role, text_materials, ...picks, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}),
     ...(reask ? { reask: true as const } : {}),
-    ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
+    ...(plan ? { execution_plan: { source: plan.confirmed, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
     // A round queued behind another conversation takes over the cell that waited (named by its wait).
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
@@ -364,16 +369,16 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     session_title: record.title, session_item: record.session_id,
     queued: answer ? [answer.queued_input_id] : "carry", ...(answer ? { resume_answer: answer } : {}),
     ...(model ? { model_selection: model } : {}), ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
-  if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
+  if (startKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(startKey, PLAN_STARTING); }
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, model);
   let run, receipted = false;
   try { run = await start(); } catch (error) { follower.cancel(); throw error; }
   try {
     await beforeWrite(); beforeWrite.assert_current();
-    if (planStartKey) context.services!.storage!.set(planStartKey, run.ref.run_id);
+    if (startKey) context.services!.storage!.set(startKey, run.ref.run_id);
     if (stands?.head_commit) saveRoundStand(context.services!.storage!, run.ref, { commit: stands.head_commit, ...(stands.branch ? { branch: stands.branch } : {}) });
     pinCharacter?.();
-    const direct = !plan && !reask && body.board_go_on === undefined && !continued_from && body.repeat_run_id === undefined;
+    const direct = !plan && !reask && body.revise_plan === undefined && body.board_go_on === undefined && !continued_from && body.repeat_run_id === undefined;
     const cleared_input_revision = direct && savedInput.draft === body.task
       && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
     // An untitled session keeps its marker here; the round's follower asks the model for a title once it has started (session-naming.ts).
@@ -408,24 +413,6 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, session: { run
     await actions.invoke(agent.inspectRecovery, [session]).catch(problem => { rethrowIfCancelledOrDenied(problem); return undefined; });
   }
 };
-
-// Merged from plan-execution.ts
-const errors = defineErrorCodes("coding", { plan_origin_unavailable: "unavailable", plan_workspace_changed: "conflict" });
-
-/** Portable plan provenance is not execution authority. Only this device's original planning Run binds its directory. */
-export async function requireLocalPlanningRun(api: PluginActionClient, record: CodingSessionRecord, plan: CodingFixedPlan, path: string): Promise<void> {
-  const unavailable = () => errors.plan_origin_unavailable("Original planning run is unavailable on this device", { key: "coding.error.plan-origin-unavailable" });
-  if (!record.runtime_session_id) throw unavailable();
-  const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
-  const snapshot = await api.invoke(agent.readSession, [session]);
-  const origin = snapshot.runs.find(ref => ref.run_id === plan.source.run_id);
-  if (!origin) throw unavailable();
-  const planning = await api.invoke(agent.readRun, [session, origin]);
-  if (planning.ref.session_id !== session.session_id || planning.ref.run_id !== origin.run_id
-    || planning.phase !== "completed" || planning.frozen.role_id !== "planner") throw unavailable();
-  if (!planning.frozen.directory?.realpath_verified || path !== planning.frozen.directory.canonical_path)
-    throw errors.plan_workspace_changed("Plan belongs to another workspace", { key: "coding.error.plan-workspace-changed" });
-}
 
 // Merged from session-naming.ts
 /**

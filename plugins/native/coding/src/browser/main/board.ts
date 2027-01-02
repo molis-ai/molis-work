@@ -10,6 +10,7 @@ import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
 import { api, focusWhenHere, roundActive, sessionPath, status, untilHand } from "./helpers.js";
 import { continueRound } from "./configuration.js";
+import { openPlan } from "./plan.js";
 import { uncoverConversation } from "./report.js";
 import type { SessionData } from "./shapes.js";
 
@@ -46,8 +47,8 @@ function openSource(page: Page, id: string) {
   if (task) sourceOf(page, task)?.open();
 }
 
-/** The presses that let the AI go on outside the board: under the conversation's last round, and at a change made on a plan's own card. */
-const WAY_ON = "[data-coding-continue],[data-coding-recover-continue],[data-coding-answered-go-on],[data-coding-plan-progress] [data-board-go-on]";
+/** The presses that let the AI go on outside the board: under the conversation's last round. */
+const WAY_ON = "[data-coding-continue],[data-coding-recover-continue],[data-coding-answered-go-on]";
 /** How the conversation stands, for its board: what is in its place, the conversation or a record, may have a press of its own in view. */
 function boardNow(page: Page): BoardNow {
   const { root, s } = page, { lastRun } = s;
@@ -55,9 +56,6 @@ function boardNow(page: Page): BoardNow {
   if ([...root.querySelectorAll(WAY_ON)].some(press => press.checkVisibility())) return { goesOn: "there" };
   return lastRun && isTerminalAgentPhase(lastRun.phase) && !s.recovery && !s.checkpointBusy && !s.unsettledWrite ? { goesOn: "here" } : {};
 }
-/** The same for a plan's own card, a record in the conversation's place: it has a press of its own once the person changed a step on it. */
-export const planNow = (page: Page): BoardNow => roundActive(page) ? { round: page.s.lastRun!.ref.run_id } : {};
-
 /** Answers what the column waits for once it is news: whose board, whose record is open, and how the conversation stands. */
 export function tellColumn(page: Page) {
   const { host, s } = page, asked = s.boardAsk;
@@ -80,12 +78,12 @@ function drawBoard(page: Page) {
     place.hidden = !html;
     if (held) place.querySelector("button")?.focus({ preventScroll: true });
   }
-  // Work that begins while the person is here shows itself beside the conversation, once; putting the column away is theirs.
+  // Work that begins while the person is here shows itself beside the conversation, once; putting the column away is theirs. The plan they have open there says the same.
   if (view && s.board) {
     // Work handed to a sub-task has begun, also while that waits in line for its turn.
     const working = view.tasks.some(task => task.state === "running" || task.state === "waiting"
       || task.state === "queued" && task.holder?.kind === "session" && task.holder.relation === "subtask");
-    if (working && s.board.quiet && !s.boardOffered.has(s.current) && root.clientWidth >= ROOM_BESIDE) {
+    if (working && s.board.quiet && !s.planBeside && !s.boardOffered.has(s.current) && root.clientWidth >= ROOM_BESIDE) {
       s.boardOffered.add(s.current);
       host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/tasks" });
     }
@@ -134,7 +132,7 @@ export function followBoard(page: Page, { runtime_id, runtime_session_id: sessio
       && JSON.stringify(childSteps(before) ?? []) !== JSON.stringify(childSteps(state))) void readCurrent(page);
     // A running round brings its plan along. With none, a step changed on the board is on an open plan only once the session is read again.
     else if (state.kind === "board" && before.kind === "board" && before.view.version !== state.view.version && !roundActive(page)
-      && s.records.some(tab => tab.key === s.record && tab.target.kind === "plan")) void readCurrent(page);
+      && (s.planBeside || s.records.some(tab => tab.key === s.record && tab.target.kind === "plan"))) void readCurrent(page);
   });
   Object.assign(board, followed);
   tellColumn(page);
@@ -151,7 +149,7 @@ export function planOf(page: Page, id: string) {
 }
 
 /** A round not loaded yet is brought in a page at a time, as scrolling back would, before its record takes the conversation's place. */
-async function loadRound(page: Page, run: string) {
+export async function loadRound(page: Page, run: string) {
   const { lifetime, s, turns } = page, id = s.current;
   for (let held = -1; !turns.querySelector(`:scope > [data-run="${CSS.escape(run)}"]`);) {
     // A page already on its way, as from scrolling, is waited for: until it is drawn, asking again brings nothing.
@@ -201,9 +199,9 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
   if (run) await loadRound(page, run);
   if (gone()) return;
   if (task.state === "waiting" && run && run !== asks && await reachCard(page, run, gone)) return;
-  // One that waits for the person's decision is decided on its plan's own card; any other has a record of what was done at it.
+  // One that waits for the person's decision is decided on its plan's page; any other has a record of what was done at it.
   const plan = planOf(page, id);
-  if (plan && (!run || task.state === "waiting")) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.node.id }); return; }
+  if (plan && (!run || task.state === "waiting")) { await openPlan(page, plan.run); return; }
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
@@ -286,6 +284,7 @@ export function mountBoard(page: Page) {
   lifetime.own(host.messages.listen((message: UiPageMessage) => {
     if (message.type !== "molis:side-context-command" || (message.context as UiSideContext).object_ref.id !== s.current) return;
     const command = message.command as BoardAsk;
+    if (command.kind.startsWith("plan-")) return;
     s.boardBeside = command.kind !== "away";
     if (command.kind === "watch") { s.boardAsk = { request_id: command.request_id, known: JSON.stringify(command.known) }; tellColumn(page); }
     else {

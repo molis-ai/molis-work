@@ -92,7 +92,7 @@
 | 115-8 交给你之前先审一遍（**已确认**，用户 2027-01-01，[决定 159](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-159)；[源码](b-review-115-8.js)） | AI 做完一件活，另一个 AI 只看不改地审一遍，找到的先由做的 AI 改一次、再核对一次。结果那一行只多一个词，还剩的才亮起来，点开有依据，可以接着修，也可以不用改。想多看几个角度，在原处「再仔细查」。在助理里问一句也给同一种结果。细节见 [115-8 怎么做](#review-115-8) | `rv-play` `rv-clean` `rv-fixed` `rv-left` `rv-proof` `rv-stale` `rv-fail` `rv-deep` `rv-deep-run` `rv-deep-done` `rv-away` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-12 外部会话持续跟进（**用户 2026-12-30 确认**；[怎么做](#follow-115-12)，[源码](b-follow-115-12.js)） | 打开一次，之后 Molis 自己去看有没有新内容，只看不回话。同一份新进展用在列表、首页、简报、「自动」、任务板和 Coding。看不看和 AI 能不能用是两个开关。Coding 等外部结果时不用模型，到了自己接着做。助理能把活交给 Codex 和 Claude Code，第一次先问，办完由助理核对。能用的工具分三档，还看不了的写明原因 | `fw-off` `fw-on` `fw-open` `fw-set` `fw-own` `fw-skip` `fw-gap` `fw-stop` `fw-home` `fw-brief` `fw-auto` `fw-wait` `fw-board` `fw-woke` `ho-at` `ho-ask` `ho-run` `ho-perm` `ho-back` `ho-queue` `ho-net` `tl` `tl-why` |
-| 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
+| 115-10 能直接改的实施计划（**已确认**，用户 2027-01-02，[决定 167](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-167)；[怎么做](#plan-115-10)，[源码](b-plan-115-10.js)） | 计划在对话右边打开，对话留在左边，和任务一样随时能收起。一行一步，要你定的放在它影响的那一步下面，推荐的已经选好，不动它也能执行。跳过、换顺序、改文字、添加步骤、写批注都在原处。执行以后还是这一页，方框换成进度。能存为文档，之后各改各的。老代码现代化用同一张页，对不上就停在那一步 | `plan-play` `plan` `plan-code` `plan-note` `plan-edit` `plan-new` `plan-going` `plan-ask` `plan-check` `plan-failed` `plan-stopped` `plan-doc` `plan-doc2` `plan-stale` `plan-away` `plan-fail` `modern` `modern-diff` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
 | 116-4 记忆用得更聪明（**已定稿**，用户 2026-12-27，[决定 130](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-130)；[怎么做](#memory-116-4)，[源码](b-memory.js)，[实现方案](../../../specs/memory-redesign/step-116-4.md)） | 对话里和工具一样只留一行小字，收着，点了才在原处展开：看了几条记忆、自己记了什么、搜了以前哪几段对话。记忆页把归纳的规律排在卡片最上面，整理记录、近期未使用、已停用各收成一行；以前的对话一起搜，点开在原处看前后几句；每晚调用模型默认不限、能设上限。日文写全 | `m4-round` `m4-one` `m4-long` `m4-noted` `m4-noted-n` `m4-code` `m4-skip` `m4-always` `m4-none` `m4-outside` `m4-ask-past` `m4-title` `m4-mem` `m4-pattern` `m4-reject` `m4-chain` `m4-idle` `m4-card` `m4-rename` `m4-named` `m4-tidy-bad` `m4-tidy-part` `m4-find` `m4-past` `m4-past-hit` `m4-past-miss` `m4-past-none` `m4-set` `m4-live` |
 | 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置里有认识你（定时简报见 [117-4](#brief-117)，主动帮手见 [117-5](#helper-117)） | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` |
@@ -1194,6 +1194,34 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - **写明没验证什么。** 没评成、评审以后又改过，都照实写，不算没问题。
 - **再仔细查在原处展开。** 勾几个角度就开几个子任务，数目写在「开始查」旁边；最后由一个逐条反驳，没站住的也能看为什么。
 - **在助理里问一句也行。** 同一种结果，写明看的是哪一版，不用打开 Coding。
+
+<a id="plan-115-10"></a>
+
+## 115-10 怎么做（用户 2027-01-02 确认）
+
+2027-01-02 出稿，方案见 [115-10 方案：能直接改的实施计划页](https://claude.ai/artifact/ER9j2JEKzrfDEh7BiYPbiE)。画面都在 [b-plan-115-10.js](b-plan-115-10.js)，中、英、日都写了。计划、代码和结果全是样例。用户确认后又[对照代码审了一轮](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-10-scope)，补了停下来的四屏，改了执行后的补充、另一台电脑和打开文档时的样子。
+
+- **不切屏。** 计划在右栏打开，占接近一半宽，对话留在左边不动（用户 2027-01-02：「能不能不切屏，和任务一样，直接分屏看」）。标题栏上的「计划」点一下开、再点一下收，写了一半的批注留着。宽度和任务那一栏各记各的。点做完的一步，左边打开它的记录。打开存成的文档时，计划随对话一起收起，回到对话又在右边。手机上放不下两栏，计划是对话里的一个标签页，窗口变宽变窄时自己换。
+- **一次就执行。** 看完按「执行这 5 步」就开始，没有单独的保存和确认。按钮上的数目跟着跳过和添加变。
+- **问题不拦路。** 整页只有要本人定的那一块有底色。有推荐的先选好；没把握的不推荐，写明为什么，做到那一步再停下来问。
+- **代码从文件里读。** 点开一步，原来的几行是文件里现有的，加的几行是大致写法，写明了。写计划以后代码又变了，指出是哪一步，不拦着执行。
+- **批注写在那一步。** 有批注时，主按钮换成「按批注修改计划」，也能直接执行。改完先说改了哪几步，每条批注都有回复，点开能看到原来怎么写。
+- **方框和进度不混。** 执行前是方框，表示做不做；执行后才是进度记号，和任务板同一份。做完的一步打开它的记录（115-7）。
+- **停下来时说清为什么。** 没定的问题、没过的步骤、结果没确认的命令、中途停止，都在那一步下面处理。做完的不受影响。
+- **执行以后还能改没开始的。** 改文字、跳过照旧，跳过写明不能恢复；写的话作为补充发给 Coding，在对话里看得到原话。
+- **代码不离开那台电脑。** 在别的电脑上看得到步骤和问题，代码写明在哪台。
+- **存为文档只往外存。** 不覆盖本人在文档里写的；计划后来改了，才出现「再存一份」。
+- **键盘。** 上下键走，回车点开，X 跳过，⌥ 加上下键换顺序，Esc 收起。
+
+**改了初稿什么**
+
+| 初稿 | 现在 | 为什么 |
+| --- | --- | --- |
+| 绿色的勾表示「要做」 | 黑色方框 | 绿勾在别处都是「办完」 |
+| 问题放在最上面，没答就不能执行 | 放在那一步下面，推荐的先选好，不拦 | 看得到问题影响哪一步；[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 不设这类拦截 |
+| 计划单独占一个页签，看计划要离开对话 | 右栏打开，和对话并排 | 改计划、送批注时看得到对话里的回复 |
+| 批注全页只能写一条 | 每一步都能写 | 送回去时知道说的是哪一步 |
+| `review`、`ci`、`deep` 三屏 | 去掉 | 已由 [115-9](../git-pull-requests/README.md) 和 [115-8](#review-115-8) 定稿 |
 
 <a id="follow-115-12"></a>
 

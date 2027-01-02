@@ -300,7 +300,15 @@ export function withSidePane(base) {
     return true;
   };
   const setSideOpen = (state, open) => { state.side.open = Boolean(open) && state.side.blocks.length > 0; return state.side.open; };
-  const setSideWidth = (state, width) => { state.side.width = Number.isFinite(width) ? Math.round(width) : null; return state.side.width; };
+  /** `own`: the view that keeps a width of its own. The others share the column's. */
+  const setSideWidth = (state, width, own) => {
+    const value = Number.isFinite(width) ? Math.round(width) : null;
+    if (own === undefined) return state.side.width = value;
+    const { [own]: _before, ...widths } = state.side.widths ?? {};
+    if (value !== null) widths[own] = value;
+    if (Object.keys(widths).length) state.side.widths = widths; else delete state.side.widths;
+    return value;
+  };
   const sideFront = (state) => state.side.blocks.find((block) => block.id === state.side.recent.at(-1)) || state.side.blocks.at(-1) || null;
   return { ...base, create: () => ({ ...base.create(), side: createSide() }),
     syncSide, openSide, touchSide, closeSide, reopenSide, selectSideRecord, setSideOpen, setSideWidth, sideFront };
@@ -457,11 +465,12 @@ function readBlock(block) {
 }
 
 function readSide(side) {
-  if (!side || side.id !== "side" || typeof side.open !== "boolean" || side.width !== null && !Number.isFinite(side.width)) return null;
+  if (!side || side.id !== "side" || typeof side.open !== "boolean" || side.width !== null && !Number.isFinite(side.width)
+    || side.widths !== undefined && (!side.widths || typeof side.widths !== "object" || Array.isArray(side.widths) || !Object.values(side.widths).every(Number.isFinite))) return null;
   const blocks = readAll(side.blocks, readBlock);
   if (!blocks || new Set(blocks.map((block) => block.itemId)).size !== blocks.length) return null;
   if (!Array.isArray(side.recent) || !side.recent.every(text)) return null;
-  return { id: "side", blocks, recent: [...side.recent], open: side.open, width: side.width };
+  return { id: "side", blocks, recent: [...side.recent], open: side.open, width: side.width, ...(side.widths ? { widths: { ...side.widths } } : {}) };
 }
 
 /** The split tree, or null when it is not one: it only arranges the panes, and normalizeLayout lays them side by side without it. */

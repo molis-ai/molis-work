@@ -114,6 +114,7 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
     ...recordKinds(view.record_kinds),
     ...(view.slot === "side" && typeof view.keys === "string" && SIDE_KEYS.test(view.keys) ? { keys: view.keys } : {}),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
+    ...(view.slot === "side" && view.side_width === "half" ? { side_width: view.side_width } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(view.slot === "home" && view.home_height && (UI_HOME_VIEW_HEIGHTS as readonly string[]).includes(view.home_height) ? { home_height: view.home_height } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),

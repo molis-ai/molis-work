@@ -1,28 +1,22 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { fillPrompt, composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, PLAN_UPDATE } from "../run-prompts.js";
-import { createPrologueError, type DynamicTool, type ExactRef, type Runtime } from "@prologue/sdk";
+import type { ExactRef, Runtime } from "@prologue/sdk";
 import type {
-  AgentEstimateSource,
   AgentExecutionPlan,
   AgentRunRef,
   AgentStepBoard,
   AgentStepOwner,
-  AgentStoryPoints,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { subtaskTitle } from "./prologue-board-view.js";
 import { neverStood } from "./prologue-board-nodes.js";
 import { planPrefix } from "./prologue-session-index.js";
 import { agentErrors } from "../errors.js";
-import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import {
   applyUnknownCommandOutcomes,
-  computeWeightedStepBoardProgress,
   mergeStepFacts,
   type StepFact,
   type StepFactLog,
@@ -105,27 +99,11 @@ export function finished(
   stepFacts?: StepFactLog,
   unknownStepIds?: ReadonlySet<string>,
 ): boolean {
-  const nodes = activePlanNodes(board, place);
-  const byParent = new Map<string, TaskNode[]>();
-  for (const node of nodes) {
-    const pKey = node.parent ? canonicalLocalId(place, node.parent) : undefined;
-    if (pKey) {
-      const list = byParent.get(pKey) ?? [];
-      list.push(node);
-      byParent.set(pKey, list);
-    }
-  }
-  const nodeDone = (node: TaskNode): boolean => {
+  return activePlanNodes(board, place).every(node => {
     const stepKey = canonicalLocalId(place, node.id)!;
-    if (unknownStepIds?.has(stepKey)) return false;
-    const chain = stepChain(board, place, stepKey);
-    const metrics = parseNodeMetrics(chain, place, stepFacts);
-    if (metrics.unknown_outcome) return false;
-    if (node.state === "succeeded" || node.state === "cancelled" || (node.state === "failed" && metrics.skipped)) return true;
-    const children = byParent.get(stepKey);
-    return Boolean(children?.length) && chain.every(item => item.reports.length === 0) && children!.every(nodeDone);
-  };
-  return nodes.every(nodeDone);
+    const standing = stepStanding(stepChain(board, place, stepKey), place, stepFacts, unknownStepIds);
+    return !standing.unknown_outcome && (node.state === "succeeded" || node.state === "cancelled" || node.state === "failed" && Boolean(standing.skipped));
+  });
 }
 
 function planVersion(board: SdkBoard, place: PlanPlace, stepFacts?: StepFactLog): number {
@@ -137,10 +115,19 @@ export function stepTitle(node: TaskNode, place: PlanPlace): string {
   return place.plan.steps.find(step => step.id === canonicalLocalId(place, node.id))?.title ?? node.title;
 }
 
+/** The step this one took the place of when the person changed its words. */
+function replacedBy(board: SdkBoard, place: PlanPlace, id: string): string | undefined {
+  const from = board.nodes.find(node => node.id === fullId(place, id))?.from, before = from?.board === place.ref.id ? canonicalLocalId(place, from.node) : undefined;
+  return before === id ? undefined : before;
+}
+
 function executionOrder(board: SdkBoard, place: PlanPlace): TaskNode[] {
   const rank = (id: string) => {
     const canonical = canonicalLocalId(place, id);
-    const index = place.plan.steps.findIndex(step => step.id === canonical);
+    // In other words, a step keeps its place.
+    let first = canonical;
+    for (let before = first && replacedBy(board, place, first); before; before = replacedBy(board, place, before)) first = before;
+    const index = place.plan.steps.findIndex(step => step.id === first);
     const baseFull = canonical ? fullId(place, canonical) : id;
     return index < 0 ? place.plan.steps.length + board.nodes.findIndex(node => node.id === baseFull) : index;
   };
@@ -263,23 +250,14 @@ function summary(runtime: Runtime, board: SdkBoard, place: PlanPlace, session: s
   return composePrompt(fillPrompt(PLAN_SNAPSHOT.body, { version: board.version }), fencedMaterials(payload, deterministicBoundary("PLAN", payload)));
 }
 
-interface ParsedNodeMetrics {
-  parent_id?: string;
-  story_points?: AgentStoryPoints | null;
-  estimate_source?: AgentEstimateSource;
-  estimate_reason?: string;
-  progress?: number;
-  progress_basis?: string;
-  skipped?: true;
-  scope_removed?: true;
-  unknown_outcome?: true;
-}
+/** What the person's changes and the round's commands left of a step, beside its state on the board. */
+type StepStanding = Pick<AgentStepBoard["nodes"][number], "skipped" | "scope_removed" | "unknown_outcome">;
 
 type Decision = Extract<StepFact, { kind: "confirm-done" | "rerun" }>;
 const isDecision = (fact: StepFact): fact is Decision => fact.kind === "confirm-done" || fact.kind === "rerun";
 /** Every fact a report of the person's carries as its `decision`: a reconcile, or letting a blocked step go on. */
-type Decided = Extract<StepFact, { kind: "confirm-done" | "rerun" | "unblock" }>;
-const isDecided = (fact: StepFact): fact is Decided => isDecision(fact) || fact.kind === "unblock";
+type Decided = Extract<StepFact, { kind: "confirm-done" | "rerun" | "unblock" | "resolve" }>;
+const isDecided = (fact: StepFact): fact is Decided => isDecision(fact) || fact.kind === "unblock" || fact.kind === "resolve";
 
 /** A rerun decided on a step that had succeeded, whose new cell is not on the board yet: the old success does not count. */
 function isUnreplacedPreRerunSuccess(chain: readonly TaskNode[], decision: Decision | undefined): boolean {
@@ -288,45 +266,12 @@ function isUnreplacedPreRerunSuccess(chain: readonly TaskNode[], decision: Decis
   return activeNode.state === "succeeded" && !activeNode.reports.some(report => report.atMs > decision.at_ms);
 }
 
-function parseNodeMetrics(
-  chain: readonly TaskNode[],
-  place: PlanPlace,
-  stepFacts?: StepFactLog,
-  unknownStepIds?: ReadonlySet<string>,
-): ParsedNodeMetrics {
-  const origNode = chain[0]!, activeNode = chain.at(-1)!;
-  const local = canonicalLocalId(place, origNode.id);
+function stepStanding(chain: readonly TaskNode[], place: PlanPlace, stepFacts?: StepFactLog, unknownStepIds?: ReadonlySet<string>): StepStanding {
+  const activeNode = chain.at(-1)!, local = canonicalLocalId(place, chain[0]!.id);
   const facts = (local && stepFacts?.[local]) || [];
-  const confirmed = local ? place.plan.steps.find(step => step.id === local) : undefined;
-  const parentLocal = origNode.parent ? canonicalLocalId(place, origNode.parent) : undefined;
-  const parentId = confirmed?.parent_id ?? parentLocal;
-  let storyPoints: AgentStoryPoints | null | undefined = confirmed?.story_points;
-  let estimateSource: AgentEstimateSource | undefined = confirmed?.estimate_source ?? (confirmed?.story_points != null ? "agent" : undefined);
-  let estimateReason: string | undefined = confirmed?.estimate_reason;
-  for (const fact of facts) {
-    if (fact.kind !== "estimate") continue;
-    storyPoints = fact.story_points;
-    estimateSource = fact.source ?? "human";
-    estimateReason = fact.reason;
-  }
-
-  // Facts are oldest first. A rerun clears the previous attempt's progress and basis.
-  const latest = facts.filter(fact => fact.kind === "progress" || fact.kind === "rerun").at(-1);
-  const reportedProgress = latest?.kind === "progress" ? Math.min(0.99, Math.max(0, latest.progress)) : undefined;
-  const progressBasis = latest?.kind === "progress" ? latest.basis : undefined;
-
-  const decision = facts.filter(isDecision).at(-1);
-  let unknownOutcome = isUnreplacedPreRerunSuccess(chain, decision);
-  if (local && unknownStepIds?.has(local)) unknownOutcome = true;
-  if (activeNode.state === "needs-reconciliation") unknownOutcome = true;
-  const effectiveProgress = activeNode.state === "succeeded" && !unknownOutcome ? 1 : reportedProgress;
+  const unknownOutcome = isUnreplacedPreRerunSuccess(chain, facts.filter(isDecision).at(-1))
+    || Boolean(local && unknownStepIds?.has(local)) || activeNode.state === "needs-reconciliation";
   return {
-    ...(parentId ? { parent_id: parentId } : {}),
-    ...(storyPoints !== undefined ? { story_points: storyPoints } : {}),
-    ...(estimateSource ? { estimate_source: estimateSource } : {}),
-    ...(estimateReason ? { estimate_reason: estimateReason } : {}),
-    ...(effectiveProgress !== undefined ? { progress: effectiveProgress } : {}),
-    ...(progressBasis ? { progress_basis: progressBasis } : {}),
     ...(facts.some(fact => fact.kind === "skip") ? { skipped: true as const } : {}),
     ...(facts.some(fact => fact.kind === "remove-scope") ? { scope_removed: true as const } : {}),
     ...(unknownOutcome ? { unknown_outcome: true as const } : {}),
@@ -348,21 +293,20 @@ export function shape(
 ): AgentStepBoard {
   const missing = place.plan.steps.find(step => !board.nodes.some(node => node.id === fullId(place, step.id)));
   if (missing) throw new Error("Stored step graph does not match the confirmed plan");
-  const shapedNodes = executionOrder(board, place).map(activeNode => {
+  const nodes = executionOrder(board, place).map(activeNode => {
     const id = canonicalLocalId(place, activeNode.id) ?? activeNode.id;
     const chain = stepChain(board, place, id);
-    const metrics = parseNodeMetrics(chain, place, stepFacts, unknownStepIds);
     const stepLog = stepFacts?.[id] ?? [];
-    const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion;
+    const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion, replaces = replacedBy(board, place, id);
     const facts = stepLog.filter(isDecided);
     const chainReports = chain.flatMap(entry => entry.reports);
     // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
-    const decided = new Map<number, Decided["kind"]>();
+    const decided = new Map<number, Decided>();
     for (const one of facts) {
       if (!one.reported) continue;
       let at = chainReports.length - 1;
       while (at >= 0 && !(chainReports[at]!.human && chainReports[at]!.atMs === one.at_ms)) at--;
-      if (at >= 0) decided.set(at, one.kind);
+      if (at >= 0) decided.set(at, one);
     }
     const reports = [
       ...chainReports.map((report, at) => {
@@ -372,12 +316,13 @@ export function shape(
           at_ms: report.atMs,
           ...(by ? { by } : {}),
           ...(report.handover ? { handover: true as const } : {}),
-          ...(decision ? { decision } : {}),
+          ...(decision && decision.kind !== "resolve" ? { decision: decision.kind } : {}),
+          ...(decision?.note ? { words: decision.note } : {}),
         };
       }),
       // A decision that changed nothing on the board (confirming a step already done) still shows, and still counts.
       ...facts.filter(isDecision).filter(one => !one.reported).map(one => ({
-        note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: userLabel() }, decision: one.kind,
+        note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: userLabel() }, decision: one.kind, ...(one.note ? { words: one.note } : {}),
       })),
     ].sort((a, b) => a.at_ms - b.at_ms);
     return {
@@ -388,7 +333,9 @@ export function shape(
       title: stepTitle(activeNode, place),
       depends_on: [...new Set(activeNode.dependsOn.flatMap(dep => { const c = canonicalLocalId(place, dep); return c && c !== id ? [c] : []; }))],
       ...(inserted ? { inserted } : {}),
-      ...metrics,
+      ...(replaces ? { replaces } : {}),
+      ...(place.plan.steps.some(step => step.id === id && step.held_by) ? { held_by: "person" as const } : {}),
+      ...stepStanding(chain, place, stepFacts, unknownStepIds),
     };
   });
   return {
@@ -396,8 +343,7 @@ export function shape(
     plan: place.revision,
     version: planVersion(board, place, stepFacts),
     terminal: finished(board, place, stepFacts, unknownStepIds),
-    progress_summary: computeWeightedStepBoardProgress(shapedNodes),
-    nodes: shapedNodes,
+    nodes,
   };
 }
 
@@ -409,7 +355,6 @@ export function createConfirmedPlanBoards(
   runtime: Runtime,
   boards: ConversationBoards,
   original: (run: AgentRunRef) => Promise<PrologueStepBinding | undefined>,
-  recordFact: (run: AgentRunRef, entry: () => { stepId: string; fact: StepFact }) => Promise<void>,
   steer?: (run: AgentRunRef, text: string) => Promise<boolean>,
   alive?: (session: string) => boolean,
   project?: (place: PlanPlace, session: string) => Promise<AgentStepBoard | undefined>,
@@ -440,23 +385,14 @@ export function createConfirmedPlanBoards(
     }
   });
   return {
-    async admit(plan: AgentExecutionPlan, owner: ExactRef<"session">, revision: number): Promise<PlanPlace> {
+    async admit(plan: AgentExecutionPlan, owner: ExactRef<"session">, revision: number, actor: string): Promise<PlanPlace> {
       const ref = await boards.open(owner.id), place: PlanPlace = { ref, revision, prefix: planPrefix(revision), plan };
       if (!plan.steps.length || runtime.boards.get(ref).nodes.some(node => node.id === fullId(place, plan.steps[0]!.id))) return place;
-      const byId = new Map(plan.steps.map(step => [step.id, step]));
-      const lastChild = new Map<string, string>();
-      const nodes = plan.steps.map((step, index) => {
-        let dependencies = step.depends_on;
-        if (step.parent_id) {
-          const sibling = lastChild.get(step.parent_id);
-          dependencies ??= sibling ? [sibling] : byId.get(step.parent_id)?.depends_on ?? [];
-          lastChild.set(step.parent_id, step.id);
-        }
-        dependencies ??= index ? [plan.steps[index - 1]!.id] : [];
-        return { id: fullId(place, step.id), title: step.title,
-          ...(step.parent_id ? { parent: fullId(place, step.parent_id) } : {}),
-          dependsOn: dependencies.map(id => fullId(place, id)), onFailure: "block-for-human" as const, assignee: owner };
-      });
+      const nodes = plan.steps.map((step, index) => ({
+        id: fullId(place, step.id), title: step.title,
+        dependsOn: (step.depends_on ?? (index ? [plan.steps[index - 1]!.id] : [])).map(id => fullId(place, id)),
+        onFailure: "block-for-human" as const, assignee: step.held_by === "person" ? { kind: "human" as const, id: actor } : owner,
+      }));
       try { await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes }); }
       catch {
         if (runtime.boards.get(ref).nodes.some(node => node.id === nodes[0]!.id)) return place;
@@ -469,38 +405,6 @@ export function createConfirmedPlanBoards(
       following.set(run.run_id, { place, run, nodes: new Set() });
     },
     unfollow: stopFollowing,
-    progressTool(place: PlanPlace, session: string, assertCurrent: () => void, select?: SelectPrompt): DynamicTool {
-      return {
-        registration: {
-          name: STEP_PROGRESS_TOOL, description: TOOL_PROMPTS.progress.body,
-          parameters: { type: "object", additionalProperties: false, required: ["step_id", "percent", "basis"], properties: {
-            step_id: { type: "string", description: TOOL_PROMPTS.progressStep.body },
-            percent: { type: "integer", minimum: 0, maximum: 100 },
-            basis: { type: "string", minLength: 1, pattern: "\\S", description: TOOL_PROMPTS.progressBasis.body },
-          } },
-          effectKind: "external_send", timeoutMs: runtime.tools.limits.maxTimeoutMs,
-        },
-        run: async ({ args: { step_id, percent, basis }, origin, signal }) => {
-          if (typeof step_id !== "string" || typeof percent !== "number" || !Number.isInteger(percent) || percent < 0 || percent > 100 || typeof basis !== "string" || !basis.trim())
-            throw createPrologueError("TOOL_ARGUMENTS_INVALID", toolReply(TOOL_PROMPTS.progressInvalid, select));
-          if (origin?.session !== session || !origin.run) throw createPrologueError("TASKBOARD_NOT_BOUND", toolReply(TOOL_PROMPTS.progressSession, select));
-          const runId = origin.run;
-          await recordFact({ session_id: session, run_id: runId }, () => {
-            // Check the SDK's live holding inside the queued write: assignment to this session alone is insufficient.
-            signal?.throwIfAborted();
-            assertCurrent();
-            const node = activePlanNodes(runtime.boards.get(place.ref), place).find(node => node.id === step_id || canonicalLocalId(place, node.id) === step_id);
-            if (!node) throw createPrologueError("TASKBOARD_NOT_FOUND", toolReply(TOOL_PROMPTS.progressMissing, select));
-            const held = runtime.boards.attemptOf({ kind: "run", id: runId, revision: 1 });
-            if (held?.board.id !== place.ref.id || held.node !== node.id || node.generation !== held.generation || ENDED.includes(node.state)
-              || !node.attempts.some(attempt => attempt.id === held.attempt && attempt.state === "running"))
-              throw createPrologueError("TASKBOARD_NOT_BOUND", toolReply(TOOL_PROMPTS.progressUnheld, select));
-            return { stepId: canonicalLocalId(place, node.id)!, fact: { kind: "progress", at_ms: Date.now(), progress: percent / 100, basis } };
-          });
-          return toolReply(TOOL_PROMPTS.progressReceipt, select);
-        },
-      };
-    },
     async digest(place: PlanPlace, session: string) {
       const unknown = unknownIds(await project?.(place, session));
       return summary(runtime, runtime.boards.get(place.ref), place, session, alive, unknown);
@@ -521,7 +425,7 @@ export function createConfirmedPlanBoards(
     },
     /** English plan-fact framing paired with `TASKBOARD_PROMPT`; dynamic state arrives in the opening snapshot. */
     instructions(place: PlanPlace) {
-      return fillPrompt(CONFIRMED_PLAN.body, { board: place.ref.id, prefix: place.prefix, progress: STEP_PROGRESS_TOOL });
+      return fillPrompt(CONFIRMED_PLAN.body, { board: place.ref.id, prefix: place.prefix });
     },
     async read(run: AgentRunRef): Promise<AgentStepBoard | undefined> {
       const attempt = await original(run);

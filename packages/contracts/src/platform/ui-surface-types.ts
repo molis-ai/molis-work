@@ -478,6 +478,11 @@ export interface UiViewDeclaration {
   /** A side view follows the focused stage object of its own plugin. Omitted means a persistent tool. */
   readonly context_binding?: "focused-object";
   /**
+   * `side` views only: what the view shows is read and worked on beside the page, so the column gives it half the window until the person
+   * sets a width, and keeps that width for this view alone. Omitted, it shares the column's own width with the other views.
+   */
+  readonly side_width?: "half";
+  /**
    * `side` views only: the object kinds this cell of the right panel shows, so what is picked up there is a known object.
    * Each kind needs an object reader (`subject.read`) in the same Manifest (context-program §4).
    */

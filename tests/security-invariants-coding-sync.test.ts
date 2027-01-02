@@ -37,11 +37,13 @@ async function fixture(t:TestContext){
  const definition=codingContentReplicationDefinition(readSavedAgentHistory);
  const contexts=owners.map(()=>({spaceId:space.spaceId,projectId:project.project_id,title:'Coding facts',authorize,conflictState:createSyncConflictState}));
  const create=async (index:number,id='session')=>(await stores[index]!.create(noEffect,{project_id:project.project_id,session_id:id,title:'Saved session',runtime_id:'source-runtime',at:'2026-10-19T00:00:00Z',goal_id:'unresolved-goal'}));
- const plan=async (index:number,id='session',expected=stores[index]!.planRevision(project.project_id,id),task='Original complete request')=>(await stores[index]!.savePlan(noEffect,project.project_id,id,expected,{revision:expected+1,
-  content:{title:'Saved plan',steps:[{title:'Inspect source',acceptance:'Report evidence'}],blockers:'',change_reason:''},
-  source:{session_id:id,run_id:'planning-run',task,workspace_path:'/source-only-native-directory'},confirmed:null}));
+ const plan=async (index:number,id='session',task='Original complete request')=>(await stores[index]!.writePlan(noEffect,project.project_id,id,()=>({
+  content:{title:'Saved plan',steps:[{id:'step-1',title:'Inspect source',acceptance:'Report evidence',code:[{path:'src/a.ts',from:1,to:2,digest:'0'.repeat(64)}]}],given:{step:1,ask:0}},
+  source:{session_id:id,run_id:'planning-run',task,workspace_path:'/source-only-native-directory'} as never})))!;
+ /** The highest plan revision given in a session, kept also once the plan is gone. */
+ const planRevision=(index:number,id='session')=>Number(owners[index]!.client.get('SELECT revision FROM coding_plan_versions WHERE session_id=?',[id])?.revision??0);
  const send=(revision=1)=>{const mutation=replicas[0]!.next();assert.ok(mutation);const event={...mutation,revision};replicas[1]!.receive(event);replicas[0]!.acknowledge(mutation.key,mutation.operationId,revision);return event;};
- return {root,homes,space,project,owners,stores,replicas,definition,contexts,create,plan,send,revoke(){active=false;},allow(){active=true;}};
+ return {root,homes,space,project,owners,stores,replicas,definition,contexts,create,plan,planRevision,send,revoke(){active=false;},allow(){active=true;}};
 }
 
 test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through their real owner without runtime authority or echo',async t=>{
@@ -54,7 +56,7 @@ test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through
  f.send();const copied=f.stores[1]!.get(p,'session'),draft=f.stores[1]!.plan(p,'session')!;
  assert.equal(copied.title,'Saved session');assert.equal(copied.goal_id,'unresolved-goal');assert.equal(copied.state,'idle');assert.equal(copied.runtime_session_id,null);assert.equal(copied.runtime_id,'source-runtime','metadata keeps the declared Runtime instead of selecting an engine');
  assert.equal(f.stores[1]!.backgroundOf('session'),null);assert.equal(f.stores[1]!.stepsOf('session'),null);
- assert.equal(draft.source.task,'Original complete request');assert.equal(draft.source.workspace_path,'');assert.equal(draft.confirmed,null);assert.equal(draft.revision,1);
+ assert.deepEqual(draft.source,{session_id:'session',run_id:'planning-run',task:'Original complete request'});assert.equal(draft.confirmed,null);assert.equal(draft.revision,1);
  assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Complete unsent input',question_drafts:{question:'An unsent answer'},revision:1});
  assert.equal(f.replicas[1]!.next(),null);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
  (await f.stores[0]!.setSteps(noEffect,'session',{mine:1,subtasks:0,unowned:0}));(await f.stores[0]!.setBackground(noEffect,'session',[]));
@@ -81,7 +83,7 @@ test('a long saved session title, plan request, composer and answer keep their f
  const answer = 'more\r\nanswer '.repeat(9_000) + 'complete';
  await f.create(0);
  await f.stores[0]!.rename(noEffect, project, 'session', title, '2026-10-19T00:01:00Z');
- await f.plan(0, 'session', 0, task);
+ await f.plan(0, 'session', task);
  await f.stores[0]!.inputs.write(noEffect, 'session', 0, { draft, question_drafts: { question: answer } });
  f.send();
  assert.equal(f.stores[1]!.get(project, 'session').title, title);
@@ -108,11 +110,8 @@ test('S-116 PCSYNC-12/23 a tombstone cannot bypass execution guards and editor h
  const removed:SyncEvent={...first,operationId:'remote-delete',base:1,revision:2,value:null};f.replicas[1]!.receive(removed);
  assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:02:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.list(p).length,0);
- (await f.create(1));assert.equal(f.stores[1]!.planRevision(p,'session'),2);
- const conflict = { code: 'coding.plan_conflict', kind: 'conflict', text_key: 'coding.server.plan-changed-view' };
- await assert.rejects(f.plan(1,'session',0), conflict);
- await assert.rejects(f.plan(1,'session',1), conflict);
- assert.equal((await f.plan(1)).revision,3);assert.equal(f.stores[1]!.planRevision(p,'session'),3);
+ (await f.create(1));assert.equal(f.planRevision(1),2);
+ assert.equal((await f.plan(1)).revision,3);assert.equal(f.planRevision(1),3);
 });
 
 test('S-116 PCSYNC-23 explicit conflict adoption still checks local execution and background commands before clearing rows',async t=>{
@@ -122,9 +121,9 @@ test('S-116 PCSYNC-23 explicit conflict adoption still checks local execution an
  assert.equal(f.replicas[1]!.conflicts()[0]!.waiting,false,'this is an actual edit conflict, not the coordinator waiting shortcut');
  assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',2),{code:'coding.sync_active'});assert.equal(f.stores[1]!.get(p,'session').title,'My pending edit');
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:04:00Z'));(await f.stores[1]!.setBackground(noEffect,'session',[{task_id:'still-active',summary:'Keep the real command',started_at_ms:1}]));
- assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',2),{code:'coding.sync_active'});assert.equal(f.stores[1]!.planRevision(p,'session'),1);
+ assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',2),{code:'coding.sync_active'});assert.equal(f.planRevision(1),1);
  (await f.stores[1]!.setBackground(noEffect,'session',[]));f.replicas[1]!.resolve(event.key,'remote',2);
- assert.equal(f.stores[1]!.get(p,'session').title,'Remote edit');assert.equal(f.stores[1]!.planRevision(p,'session'),2);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
+ assert.equal(f.stores[1]!.get(p,'session').title,'Remote edit');assert.equal(f.planRevision(1),2);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
 });
 
 test('S-116 PCSYNC-01/14 malformed Coding owner content cannot create a project, leak native fields or lower local counters',async t=>{
@@ -168,7 +167,7 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
  (StatementSync.prototype as unknown as { run: (...args: unknown[]) => unknown }).run=function(this:StatementSync,...args:unknown[]){const result=Reflect.apply(run,this,args);if(/^\s*(?:INSERT\b[^;]*?\bINTO|UPDATE)\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
  try{assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);}finally{StatementSync.prototype.run=run;}
  assert.ok(written,'the session row was written before the revocation was seen');f.allow();
- assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.stores[1]!.planRevision(p,'session'),1);
+ assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.planRevision(1),1);
  assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Keep this input',question_drafts:{},revision:1});
 });
 

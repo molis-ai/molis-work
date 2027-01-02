@@ -1,22 +1,20 @@
-import { isTerminalOrReconcilingAgentPhase, type AgentEstimateSource, type AgentStepBoard, type AgentStepProgressSummary, type AgentStoryPoints, type AgentToolActivity, type AgentBoardTask, type AgentBoardTaskState, type AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isValidStoryPoints } from "../tool-catalog.js";
+import { isTerminalOrReconcilingAgentPhase, type AgentStepBoard, type AgentToolActivity, type AgentBoardTask, type AgentBoardTaskState, type AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createHash } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ } from "../run-prompts.js";
 
 /**
- * The person's amendments and the step holder's intermediate progress, recorded by the Host. Step metrics and
- * reconcile state are read from these facts. Report notes are for reading.
+ * What the person changed of a plan's steps, recorded by the Host. What a step is (added, skipped, taken off) and how an unknown
+ * outcome was settled are read from these facts. Report notes are for reading.
  * `reported`: a board report at `at_ms` records a reconcile decision (otherwise the projection shows one for it).
+ * `resolve`: the result the person reported of a step of theirs, for the words they gave with it.
  */
 export type StepFact =
   | { kind: "insert"; at_ms: number; insertion: NonNullable<AgentStepBoard["nodes"][number]["inserted"]> }
   | { kind: "confirm-done" | "rerun"; at_ms: number; note: string; reported: boolean }
-  | { kind: "unblock"; at_ms: number; note: string; reported: true }
-  | { kind: "skip" | "remove-scope"; at_ms: number }
-  | { kind: "estimate"; at_ms: number; story_points: AgentStoryPoints | null; reason?: string; /** The plan's own, carried to the step that took its place; left out, it is the person's. */ source?: AgentEstimateSource }
-  | { kind: "progress"; at_ms: number; progress: number; basis?: string };
+  | { kind: "unblock" | "resolve"; at_ms: number; note: string; reported: true }
+  | { kind: "skip" | "remove-scope"; at_ms: number };
 
 /** A plan's step facts by step id, oldest first. */
 export type StepFactLog = Record<string, StepFact[]>;
@@ -34,82 +32,6 @@ export function mergeStepFacts(logs: ReadonlyArray<StepFactLog | undefined>): St
   return merged;
 }
 
-/**
- * Leaf-only story-point weighted progress (`Σ(sᵢ × pᵢ) / Σsᵢ`, CHO-29..33):
- * - Parent nodes (`id` referenced by any child's `parent_id`) never double-count on top of their children (CHO-31).
- * - Scope-removed leaves (`scope_removed`) leave the active denominator while keeping history (CHO-32),
- *   whereas unfinished or skipped steps stay in the denominator.
- * - Unestimated leaves are counted separately without inventing default story points, and `weighted_percent` is capped
- *   at `99` whenever any active leaf (estimated or unestimated) is not `succeeded` or still has `unknown_outcome` (CHO-33, BL-222).
- */
-export function computeWeightedStepBoardProgress(
-  nodes: ReadonlyArray<{
-    readonly id: string;
-    readonly state: AgentStepBoard["nodes"][number]["state"];
-    readonly parent_id?: string;
-    readonly story_points?: AgentStoryPoints | null;
-    readonly progress?: number;
-    readonly scope_removed?: boolean;
-    readonly unknown_outcome?: boolean;
-  }>,
-): AgentStepProgressSummary {
-  const parentIds = new Set<string>();
-  for (const node of nodes) {
-    if (node.parent_id) parentIds.add(node.parent_id);
-  }
-  let completedPointsRaw = 0;
-  let totalPoints = 0;
-  let estimatedLeaves = 0;
-  let unestimatedLeaves = 0;
-  let completedUnestimatedLeaves = 0;
-  let removedScopeLeaves = 0;
-  let removedScopePoints = 0;
-  let anyActiveUnsucceeded = false;
-
-  for (const node of nodes) {
-    if (parentIds.has(node.id)) continue;
-    if (node.scope_removed) {
-      removedScopeLeaves += 1;
-      if (isValidStoryPoints(node.story_points)) removedScopePoints += node.story_points;
-      continue;
-    }
-    const done = node.state === "succeeded" && !node.unknown_outcome;
-    if (!done) anyActiveUnsucceeded = true;
-    const leafProgress = done
-      ? 1
-      : typeof node.progress === "number" && Number.isFinite(node.progress)
-        ? Math.min(0.99, Math.max(0, node.progress))
-        : 0;
-    if (isValidStoryPoints(node.story_points)) {
-      estimatedLeaves += 1;
-      totalPoints += node.story_points;
-      completedPointsRaw += node.story_points * leafProgress;
-    } else {
-      unestimatedLeaves += 1;
-      if (done) completedUnestimatedLeaves += 1;
-    }
-  }
-
-  const completedPoints = Math.round(completedPointsRaw * 100) / 100;
-  const rawPercent = totalPoints === 0 ? null : Math.round((completedPointsRaw / totalPoints) * 1000) / 10;
-  const weightedPercent = rawPercent === null
-    ? null
-    : anyActiveUnsucceeded
-      ? (rawPercent >= 100 ? 99 : Math.max(0, rawPercent))
-      : Math.min(100, Math.max(0, rawPercent));
-
-  return {
-    weighted_percent: weightedPercent,
-    completed_points: completedPoints,
-    total_points: totalPoints,
-    estimated_leaves: estimatedLeaves,
-    unestimated_leaves: unestimatedLeaves,
-    completed_unestimated_leaves: completedUnestimatedLeaves,
-    removed_scope_leaves: removedScopeLeaves,
-    removed_scope_points: removedScopePoints,
-  };
-}
-
 function isCommandWithUnknownOutcome(
   item: Pick<AgentToolActivity, "name" | "activity_kind" | "state" | "command_end">,
   runEnded: boolean,
@@ -125,7 +47,7 @@ function isCommandWithUnknownOutcome(
  * Project command receipts with unknown outcomes onto the step board (BL-222):
  * any step during which a command has no verified numeric, cancelled or timed-out receipt
  * is marked `unknown_outcome: true` (unless reconciled afterward by `confirm-done`, or reset/rerun after `rerun`)
- * and excluded from step/point completion. Reconcile decisions are the reports' `decision`, which only the Host sets.
+ * and does not count as done. Reconcile decisions are the reports' `decision`, which only the Host sets.
  */
 export function applyUnknownCommandOutcomes(
   view: {
@@ -138,10 +60,8 @@ export function applyUnknownCommandOutcomes(
   const unknownCmds = view.activity.filter(item => isCommandWithUnknownOutcome(item, runEnded));
   if (!unknownCmds.length && !stepBoard.nodes.some(node => node.unknown_outcome)) return stepBoard;
 
-  const parentIds = new Set(stepBoard.nodes.flatMap(node => node.parent_id ? [node.parent_id] : []));
   const candidates = stepBoard.nodes.filter(node =>
-    !parentIds.has(node.id)
-    && !node.scope_removed
+    !node.scope_removed
     && node.state !== "cancelled"
     && (!["not-started", "ready"].includes(node.state) || node.reports.length > 0));
 
@@ -186,18 +106,10 @@ export function applyUnknownCommandOutcomes(
   }
 
   if (!flaggedIds.size) return stepBoard;
-  const nextNodes = stepBoard.nodes.map(node => flaggedIds.has(node.id)
-    ? {
-      ...node,
-      unknown_outcome: true as const,
-      ...(node.progress === 1 ? { progress: undefined } : {}),
-    }
-    : node);
   return {
     ...stepBoard,
     terminal: false,
-    progress_summary: computeWeightedStepBoardProgress(nextNodes),
-    nodes: nextNodes,
+    nodes: stepBoard.nodes.map(node => flaggedIds.has(node.id) ? { ...node, unknown_outcome: true as const } : node),
   };
 }
 

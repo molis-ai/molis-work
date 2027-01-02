@@ -295,7 +295,7 @@ test("a plan is taken in once, changed one thing at a time, fixed as it starts a
     assert.deepEqual(board.round_plans[0].plan, fixed, "TaskBoard resolves the original confirmed plan instead of the new draft");
     assert.equal(board.round_plans[1].plan.revision, 7);
     assert.equal(board.round_plans[1].run_id, runs.at(-1)!.ref.run_id);
-    runs.push(makeRun("waits", "planner", "有一处要你定。", { ...handed, title: "有一处没定", steps: [{ ...handed.steps[0], questions: [{ question: "旧地址还要能打开吗？", options: [{ label: "要" }, { label: "不要" }] }] }] }));
+    runs.push(makeRun("waits", "planner", "有一处要你定。", { ...handed, title: "有一处没定", steps: [{ ...handed.steps[0], questions: [{ prompt: "旧地址还要能打开吗？", options: [{ label: "要" }, { label: "不要" }] }] }] }));
     assert.equal((await request("/plan", "POST", { run_id: "waits" })).status, 200);
     // The branch ends at the first execution. It sees the pinned plan only, never the later execution or the newer plan.
     forkPoint = runs.find(run => run.ref.run_id === board.round_plans[0].run_id)!.ref;

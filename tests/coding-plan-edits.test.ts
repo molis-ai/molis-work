@@ -38,5 +38,5 @@ test("a change that was not kept comes off alone", () => {
   assert.equal(shown(edits), "Step 1,Second,Step 3");
   edits.settled(kept, { revision: 2, content: changePlan(plan, kept) });
   assert.deepEqual([edits.now().revision, shown(edits)], [2, "Step 1,Second,Step 3"]);
-  assert.throws(() => edits.add(skip("step-9")));
+  assert.throws(() => edits.add(skip("step-9")), { code: "coding.invalid" });
 });

@@ -18,8 +18,8 @@ const FILES: Record<string, string> = {
 const STEPS = [
   { title: "Keep the sessions in one place", acceptance: "14:00, 17:00 and 19:00 are written in this one file only.", code: [{ path: "src/screenings.ts", from: 2, to: 4, instead: `export const saturday = {\n  sessions: ["14:00", "17:00", "19:00"],\n};` }] },
   { title: "Add a session picker to the signup page", acceptance: "The confirmation names the session that was picked.", code: [{ path: "src/signup.tsx", from: 3, to: 3, instead: `  <SignupForm session={picked} onSubmit={save} />` }] },
-  { title: "Handle a full session", acceptance: "Person 51 joins a queue.", code: [{ path: "src/waitlist.ts" }], questions: [{ question: "What happens when a session is full?", why: "Nothing in the code says.", options: [{ label: "Take a waiting list", detail: "People move up in order when someone cancels." }, { label: "Close signup", detail: "The smallest change." }], recommended: 1 }] },
-  { title: "Keep old addresses", questions: [{ question: "Should old addresses still open?", options: [{ label: "Yes, send them on" }, { label: "No, let them go" }] }] },
+  { title: "Handle a full session", acceptance: "Person 51 joins a queue.", code: [{ path: "src/waitlist.ts" }], questions: [{ prompt: "What happens when a session is full?", why: "Nothing in the code says.", options: [{ label: "Take a waiting list", description: "People move up in order when someone cancels.", recommended: true }, { label: "Close signup", description: "The smallest change." }] }] },
+  { title: "Keep old addresses", questions: [{ prompt: "Should old addresses still open?", options: [{ label: "Yes, send them on" }, { label: "No, let them go" }] }] },
   { title: "Add tests" },
 ];
 
@@ -92,13 +92,17 @@ test("a plan is read and changed beside its conversation, and sent back with wha
   // Sent back, the AI starts from the plan as the person left it, and says what it did with each note.
   hand({ title: "Let people pick a session", summary: "As before, and nobody is texted.", steps: [{ id: "step-1", ...STEPS[0]! }, { id: "step-3", title: "When a session is full", acceptance: "Person 51 joins a queue. No text is sent.", reply: "No texts are sent. The list shows in the signup table.", questions: [{ id: "ask-1", ...STEPS[2]!.questions![0]! }] },
     { id: "step-2", ...STEPS[1]! }, { id: "step-5", title: "Add tests" }, { id: "step-6", title: "Try it on a phone" }] });
+  // What was only just typed goes along with the press.
+  await side.click('[data-plan-field="note:step-3"]', 1, "center", 30_000);
+  await key("End", 35);
+  await type(" Later, perhaps.");
   await side.click("[data-plan=revise]", 1, "center", 30_000);
   await side.waitFor("document.querySelector('.coding-plan-reply')", 60_000);
   await shot("5-revised");
   const page5 = await side.evaluate<string>("document.querySelector('.coding-plan-page').innerText");
-  for (const part of ["改了第 2 步", "Keep old addresses", "No texts are sent.", "Don't text people yet."]) assert.ok(page5.includes(part), `${part}\n${page5}`);
+  for (const part of ["改了第 2 步", "Keep old addresses", "No texts are sent.", "Don't text people yet. Later, perhaps."]) assert.ok(page5.includes(part), `${part}\n${page5}`);
   const asked = (await home.call<{ runs: any[] }>(home.project.project_id, `/api/plugins/${CODING_PLUGIN_ID}/sessions/${(await plan()).source.session_id}`)).body.runs.at(-1);
-  assert.equal(asked.round.request, "按批注修改计划。\n第 2 步：Don't text people yet.");
+  assert.equal(asked.round.request, "按批注修改计划。\n第 2 步：Don't text people yet. Later, perhaps.");
   assert.deepEqual((await plan()).content.steps.map((step: any) => [step.id, step.skipped ?? false]), [["step-1", false], ["step-3", false], ["step-2", false], ["step-5", true], ["step-6", false]]);
 
   // The code changed since: the page says at which step, and stops nothing.
@@ -279,7 +283,7 @@ test("what the person writes is never lost on the way, and a plan that stands st
   const renamed = await side.evaluate<string>(`${reworded}.dataset.planStep`);
   await shot("13-reworded");
   if (!await side.evaluate(`Boolean(document.querySelector('[data-plan-step="${renamed}"] [data-plan=skip]'))`)) await side.click(`[data-plan-step="${renamed}"] .coding-plan-title`, 1, "center", 30_000);
-  await side.click(`[data-plan-step="${renamed}"] [data-plan=skip]`, 1, "center", 30_000);
+  await side.click(`[data-plan-step="${renamed}"] [data-plan=skip]:enabled`, 1, "center", 30_000);
   await side.waitFor("!document.querySelector('[data-plan-ask]')", 30_000);
   await side.click("[data-plan=go-on]:enabled", 1, "center", 30_000);
   await side.waitFor("document.querySelector('.coding-plan-page')?.dataset.stand === 'done'", 60_000);

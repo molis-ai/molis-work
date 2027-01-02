@@ -6,7 +6,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { manifestProblems } from "./fixtures/declaration-manifest.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 
-const proposal = { title: "Submitted plan", summary: "Two checks are missing.", steps: [{ title: "Check", acceptance: "x < 10", questions: [{ question: "Which price?", options: [{ label: "Net" }, { label: "Gross" }] }] }] };
+const proposal = { title: "Submitted plan", summary: "Two checks are missing.", steps: [{ title: "Check", acceptance: "x < 10", questions: [{ prompt: "Which price?", options: [{ label: "Net" }, { label: "Gross" }] }] }] };
 const prose = ["Quoted examples", "```json", JSON.stringify({ ...proposal, title: "Example in prose" }), "```", "```json", "{ unfinished", "```"].join("\n");
 
 test("planner registration refuses a missing tool or an unsupported result field rule", () => {

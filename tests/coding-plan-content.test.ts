@@ -6,8 +6,8 @@ const handed = (submitted_result: Record<string, unknown>, current?: CodingPlanC
 const draft = () => handed({ title: "Pick a session", summary: "All three can be picked.", steps: [
   { title: "Keep the sessions in one place", acceptance: "Written in one file", code: [{ path: "src/screenings.ts", from: 8, to: 10, instead: "  sessions: []," }] },
   { title: "Add the picker" },
-  { title: "Handle a full session", after: [1], questions: [{ question: "What happens when it is full?", options: [{ label: "Take a waiting list", detail: "People move up" }, { label: "Close signup" }], recommended: 1 }] },
-  { title: "Keep old addresses", questions: [{ question: "Should old addresses still open?", options: [{ label: "Yes" }, { label: "No" }] }] },
+  { title: "Handle a full session", after: [1], questions: [{ prompt: "What happens when it is full?", options: [{ label: "Take a waiting list", description: "People move up", recommended: true }, { label: "Close signup" }] }] },
+  { title: "Keep old addresses", questions: [{ prompt: "Should old addresses still open?", options: [{ label: "Yes" }, { label: "No" }] }] },
   { title: "Add tests" },
 ] });
 const waits = (content: CodingPlanContent) => executionSteps(content).map(step => [step.id, step.depends_on]);
@@ -59,7 +59,7 @@ test("revising keeps the names, what the person settled and what it said before,
 
   const next = handed({ title: "Pick a session", summary: "As before.", steps: [
     { id: "step-1", title: "Keep the sessions in one place", acceptance: "Written in one file" }, { id: "step-2", title: "Add the session picker" },
-    { id: "step-3", title: "Handle a full session", acceptance: "No text is sent", reply: "No texts are sent now.", questions: [{ id: "ask-1", question: "What happens when it is full?", options: [{ label: "Close signup" }, { label: "Take a waiting list" }], recommended: 2 }] },
+    { id: "step-3", title: "Handle a full session", acceptance: "No text is sent", reply: "No texts are sent now.", questions: [{ id: "ask-1", prompt: "What happens when it is full?", options: [{ label: "Close signup" }, { label: "Take a waiting list", recommended: true }] }] },
     { title: "Count the seats" }, { id: "step-5", title: "Add tests" }, { id: "step-5", title: "Another that claims the same name" },
   ] }, plan);
   assert.deepEqual(next.steps.map(step => step.id), ["step-1", "step-2", "step-3", "step-6", "step-5", "step-7"]);
@@ -74,7 +74,7 @@ test("revising keeps the names, what the person settled and what it said before,
 test("what cannot hold in a submission falls back to the careful reading; what is not a plan is refused", () => {
   const plan = handed({ title: "t", summary: "s", steps: [
     { title: "one", after: [1] }, { title: "two", after: [3], code: [{ path: "a.ts", from: 9, to: 2 }, { path: "b.ts", from: 4 }] },
-    { title: "three", questions: [{ question: "Which?", options: [{ label: "A" }], recommended: 2 }] },
+    { title: "three", questions: [{ prompt: "Which?", options: [{ label: "A", recommended: true }, { label: "B", recommended: true }] }] },
   ] });
   assert.deepEqual(waits(plan), [["step-1", []], ["step-2", ["step-1"]], ["ask-1", []], ["step-3", ["step-2", "ask-1"]]]);
   assert.deepEqual(plan.steps[1]!.code, [{ path: "a.ts" }, { path: "b.ts", from: 4, to: 4 }]);

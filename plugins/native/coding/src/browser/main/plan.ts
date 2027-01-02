@@ -50,6 +50,12 @@ function reached(page: Page, plan: CodingPlanView): boolean {
   return false;
 }
 
+/** A planning round has handed in a plan that is not taken in yet: the one on the page is no longer the one to change or run. */
+function justWritten({ s }: Page, plan: CodingPlanView): boolean {
+  const last = s.allRuns.at(-1);
+  return Boolean(last && last.ref.run_id !== plan.source.run_id && last.phase === "completed" && last.frozen.role_id === "planner" && (last.has_plan_proposal || hasProposal(last)) && !(s.planTaking?.run === last.ref.run_id && s.planTaking.over));
+}
+
 /** The plan on show and what is happening with it; `undefined` while it is not read yet. */
 export function planPicture(page: Page): PlanPicture | null | undefined {
   const { host, s } = page, now = s.lastData?.plan, plan = onShow(page);
@@ -61,7 +67,7 @@ export function planPicture(page: Page): PlanPicture | null | undefined {
   const round = s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun : undefined;
   const stand = plan !== now ? "past" as const : !plan.local ? "away" as const
     : plan.run_id ? entry?.board?.terminal ? "done" as const : run && run === round ? "running" as const : "stopped" as const
-    : plan.queued ? "queued" as const : round?.frozen.role_id === "planner" ? "revising" as const : "open" as const;
+    : plan.queued ? "queued" as const : round?.frozen.role_id === "planner" || justWritten(page, plan) ? "revising" as const : "open" as const;
   return { plan, stand, busy, documents, ...(entry?.board ? { board: entry.board } : {}) };
 }
 
@@ -177,7 +183,8 @@ export function planCard(page: Page, run: RunView, previous: HTMLElement | null)
   if (!planner) { previous?.remove(); return null; }
   const current = now?.source.run_id === run.ref.run_id ? now : undefined;
   if (wrote && !current && run === s.allRuns.at(-1) && s.planTaking?.run !== run.ref.run_id) {
-    s.planTaking = { run: run.ref.run_id, done: api(page, sessionPath(s.current) + "/plan", "POST", { run_id: run.ref.run_id }).then(() => readCurrent(page)).catch(error => status(page, { error })) };
+    const mine: NonNullable<typeof s.planTaking> = { run: run.ref.run_id, done: api(page, sessionPath(s.current) + "/plan", "POST", { run_id: run.ref.run_id }).then(() => readCurrent(page)).catch(error => status(page, { error })).finally(() => { mine.over = true; drawPlan(page); }) };
+    s.planTaking = mine;
   }
   const live = current && liveSteps(current.content).length, asks = current && !current.run_id ? liveSteps(current.content).flatMap(step => step.questions ?? []).filter(ask => !ask.answer).length : 0;
   const open = current && !current.run_id && current.local, waits = open && openQuestions(current.content).length;

@@ -5,7 +5,7 @@ import { compareTexts, DIFF_SIGN } from "@molis-ai/molis-work-plugin-sdk/diff-vi
 import { escapeHtml, format, icon, listArg, renderAttrs, renderButton, renderCheckbox, renderTaskMark, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { plainMarkdown } from "@molis-ai/molis-work-plugin-sdk/html-text";
-import { liveSteps, openQuestions, settledAnswer, type CodingPlanChange, type CodingPlanQuestion, type CodingPlanStep } from "../plan-content.js";
+import { liveSteps, openQuestions, settledAnswer, type CodingPlanChange, type CodingPlanContent, type CodingPlanQuestion, type CodingPlanStep } from "../plan-content.js";
 import type { CodingPlanCodeView, CodingPlanView } from "../routes-plan.js";
 import type { PlanEntry, StepNode } from "./dom.js";
 import { planEdits, type PlanEdits } from "./plan-edits.js";
@@ -125,6 +125,9 @@ export function planDocument(picture: Pick<PlanPicture, "plan" | "board">): { bo
   of: searchRevisionOf([JSON.stringify([title, summary, steps, left, decided])]) };
 }
 
+/** What a plan says, whatever order its fields come in. */
+const said = (content: CodingPlanContent) => JSON.stringify(content, (_key, value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([one], [other]) => one < other ? -1 : 1)) : value);
+
 /** What the person is doing to one plan. It outlives the plan being on show: they look at something else, come back, and go on. */
 interface Desk {
   readonly edits: PlanEdits | undefined;
@@ -210,13 +213,13 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
   /** What opens under a step: when it is done, the code it touches, and what the person can write and change there. */
   function inside(row: Row, index: number, rows: readonly Row[]): string {
     const { step, node, id } = row, edits = open(), unbegun = going() && node && ["not-started", "ready"].includes(node.state);
-    const line = (name: string, html: string) => `<dt>${escapeHtml(name)}</dt><dd>${html}</dd>`;
+    const quietly = (act: string, label: string, off = false) => quiet(act, id, label, off || busy), line = (name: string, html: string) => `<dt>${escapeHtml(name)}</dt><dd>${html}</dd>`;
     const acceptance = node?.inserted ? node.inserted.acceptance : step?.acceptance, was = step?.revised?.was;
     const done = edits ? field(`acceptance:${id}`, valueOf(`acceptance:${id}`, acceptance), { label: uiText.text("coding.plan.acceptance"), placeholder: uiText.text("coding.plan.acceptance-hint"), quiet: true }) : escapeHtml(acceptance ?? uiText.text("coding.plan.acceptance-none"));
     const note = edits ? field(`note:${id}`, valueOf(`note:${id}`, step?.note), { label: uiText.text("coding.plan.note"), placeholder: uiText.text("coding.plan.note-hint") })
       : unbegun ? field(`say:${id}`, valueOf(`say:${id}`, undefined), { label: uiText.text("coding.plan.say"), placeholder: uiText.text("coding.plan.say-hint") }) : "";
-    const acts = edits && !row.off ? [quiet("name", id, uiText.text("coding.plan.edit-text")), quiet("up", id, uiText.text("coding.plan.move-up"), index === 0), quiet("down", id, uiText.text("coding.plan.move-down"), index === rows.length - 1)]
-      : unbegun ? [quiet("name", id, uiText.text("coding.plan.edit-text")), quiet("skip", id, uiText.text("coding.board.skip")), `<span>${escapeHtml(uiText.text("coding.plan.skip-final"))}</span>`] : [];
+    const acts = edits && !row.off ? [quietly("name", uiText.text("coding.plan.edit-text")), quietly("up", uiText.text("coding.plan.move-up"), index === 0), quietly("down", uiText.text("coding.plan.move-down"), index === rows.length - 1)]
+      : unbegun ? [quietly("name", uiText.text("coding.plan.edit-text")), quietly("skip", uiText.text("coding.board.skip")), `<span>${escapeHtml(uiText.text("coding.plan.skip-final"))}</span>`] : [];
     return `<dl class="coding-plan-inside">${line(uiText.text("coding.plan.acceptance"), `${was?.acceptance && open() ? `<s>${escapeHtml(was.acceptance)}</s>` : ""}${done}`)}${
       step?.code?.length ? line(uiText.text("coding.plan.code"), codeOf(step)) : ""}${
       note || acts.length ? line(uiText.text(unbegun ? "coding.plan.say" : "coding.plan.note"), note + (acts.length ? `<div class="coding-plan-quiets">${acts.join("")}</div>` : "")) : ""}</dl>`;
@@ -335,8 +338,8 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     const text = typed.get(name), at = name.indexOf(":"), kind = name.slice(0, at), id = name.slice(at + 1), under = sending.get(name);
     if (text === undefined || !open() || !["note", "acceptance", "own"].includes(kind)) return Promise.resolve(true);
     if (under?.text === text) return under.kept;
-    const { steps } = plan().content, step = steps.find(one => one.id === id), ask = steps.flatMap(one => one.questions ?? []).find(one => one.id === id), said = ask?.answer && "words" in ask.answer ? ask.answer.words : "";
-    const change: CodingPlanChange | undefined = kind === "own" ? ask && said !== text.trim() ? { kind: "answer", question: id, answer: text.trim() ? { words: text } : null } : undefined
+    const { steps } = plan().content, step = steps.find(one => one.id === id), ask = steps.flatMap(one => one.questions ?? []).find(one => one.id === id), words = ask?.answer && "words" in ask.answer ? ask.answer.words : "";
+    const change: CodingPlanChange | undefined = kind === "own" ? ask && words !== text.trim() ? { kind: "answer", question: id, answer: text.trim() ? { words: text } : null } : undefined
       : step && (step[kind as "note" | "acceptance"] ?? "") !== text.trim() ? { kind: kind as "note" | "acceptance", step: id, text } : undefined;
     if (!change) { typed.delete(name); return Promise.resolve(true); }
     const kept = edit(change).then(done => { if (sending.get(name)?.kept === kept) sending.delete(name); if (done && typed.get(name) === text) typed.delete(name); return done; });
@@ -357,8 +360,8 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
   /** Starts a round for the plan as the person sees it. Another window may have changed it until just now: then they look at it again first. */
   function start(begin: (revision: number) => Promise<unknown>) {
     for (const name of [...desk.typed.keys()]) void save(name);
-    const seen = JSON.stringify(plan().content);
-    return during(async () => { if (JSON.stringify(plan().content) !== seen) ports.failed(uiText.text("coding.server.plan-changed-view")); else await begin(plan().revision); });
+    const seen = said(plan().content);
+    return during(async () => { if (said(plan().content) !== seen) ports.failed(uiText.text("coding.server.plan-changed-view")); else await begin(plan().revision); });
   }
   /** The person settled what the work stopped at: it goes on by itself, unless a round is at it and hears of it there. */
   const settle = (change: AgentBoardChange, done?: () => void) => during(async () => { const stopped = picture!.stand === "stopped"; await ports.change(change); done?.(); if (stopped) await ports.goOn(); });
@@ -397,7 +400,7 @@ export function planPage(place: HTMLElement, ports: PlanPorts): PlanPage {
     const ask = askOf(id), value = desk.picked.get(id) ?? (ask?.options.length ? "" : "own");
     if (value === "own") return desk.typed.get(`own:${id}`)?.trim();
     const option = ask?.options[Number(value)];
-    return value && option ? [option.label, option.detail].filter(Boolean).join(": ") : undefined;
+    return value ? option?.label : undefined;
   }
   function move(id: string, by: -1 | 1) {
     const top = (one: HTMLElement) => one.getBoundingClientRect().top, before = new Map([...place.querySelectorAll<HTMLElement>("[data-plan-step]")].map(one => [one.dataset.planStep!, top(one)]));

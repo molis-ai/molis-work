@@ -129,9 +129,10 @@ export const plannerResultSchema: NonNullable<AgentRoleDeclaration["result_schem
       properties: {
         id: text, title: text, acceptance: text, after: { type: "array", items: line }, reply: text,
         code: { type: "array", items: { type: "object", additionalProperties: false, required: ["path"], properties: { path: text, from: line, to: line, instead: text } } },
-        questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["question"], properties: {
-          id: text, question: text, why: text, recommended: line,
-          options: { type: "array", items: { type: "object", additionalProperties: false, required: ["label"], properties: { label: text, detail: text } } } } } },
+        // Worded as the tool that asks the person is: a model that knows the one writes the other the same way.
+        questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["prompt"], properties: {
+          id: text, prompt: text, why: text,
+          options: { type: "array", items: { type: "object", additionalProperties: false, required: ["label"], properties: { label: text, description: text, recommended: { type: "boolean" } } } } } } },
       },
     } },
   },
@@ -149,7 +150,7 @@ const keptAnswer = (before: CodingPlanQuestion | undefined, options: readonly Co
 
 /**
  * The plan a planning round handed in, its steps and questions named. Revising `current`, a step that says which one it was keeps that name,
- * with what the person settled on it. A reference that cannot hold (a later step, a line range turned round, an option not offered) is left out:
+ * with what the person settled on it. A reference that cannot hold (a later step, a line range turned round, two options recommended at once) is left out:
  * the step then waits for the one before it, and the question is the person's to answer.
  */
 export function proposedPlan(run: PlanSubmission, current?: CodingPlanContent): CodingPlanContent | undefined {
@@ -171,8 +172,10 @@ export function proposedPlan(run: PlanSubmission, current?: CodingPlanContent): 
       return { path: words(at.path), ...(count(from) && count(to) && from > 0 && to >= from ? { from, to } : {}), ...(typeof at.instead === "string" ? { instead: at.instead } : {}) };
     });
     const questions = list(it.questions).map((item): CodingPlanQuestion => {
-      const ask = entry(item), same = take(asked, ask.id), options = readOptions(ask.options), why = maybe(ask.why), answer = keptAnswer(same?.[1], options), at = Number(ask.recommended) - 1;
-      return { id: same?.[0] ?? `ask-${++given.ask}`, text: words(ask.question), ...(why ? { why } : {}), options, ...(count(at) && at < options.length ? { recommended: at } : {}), ...(answer ? { answer } : {}) };
+      const ask = entry(item), same = take(asked, ask.id), offers = list(ask.options).map(entry), options = offers.map(({ label, description }) => ({ label: words(label), ...(maybe(description) ? { detail: maybe(description)! } : {}) }));
+      // One is recommended, or none: two would leave it open which of them is taken where nobody chooses.
+      const why = maybe(ask.why), answer = keptAnswer(same?.[1], options), best = offers.flatMap(({ recommended }, at) => recommended === true ? [at] : []);
+      return { id: same?.[0] ?? `ask-${++given.ask}`, text: words(ask.prompt), ...(why ? { why } : {}), options, ...(best.length === 1 ? { recommended: best[0]! } : {}), ...(answer ? { answer } : {}) };
     });
     names.push(id);
     const reworded = was && { ...(was.title === title ? {} : { title: was.title }), ...(was.acceptance === acceptance || !was.acceptance ? {} : { acceptance: was.acceptance }) };
@@ -277,12 +280,14 @@ export function executionSteps(content: CodingPlanContent): AgentExecutionStep[]
 
 const places = (step: CodingPlanStep) => step.code?.length ? { code: step.code.map(({ path, from, to, instead }) => ({ path, ...(from ? { from, to } : {}), ...(instead === undefined ? {} : { sketch: instead }) })) } : {};
 
+const offered = ({ options, recommended }: CodingPlanQuestion) => options.map(({ label, detail }, at) => ({ label, ...(detail ? { description: detail } : {}), ...(recommended === at ? { recommended: true } : {}) }));
+
 /** The plan as the round that runs it reads it: what is to be done, and what was settled, by whom. */
 export function planToRun(content: CodingPlanContent) {
   const left = content.steps.filter(step => step.skipped).map(step => step.title);
   return { title: content.title, ...(content.summary ? { summary: content.summary } : {}),
     steps: liveSteps(content).map(step => {
-      const decided = (step.questions ?? []).map(question => { const answer = settledAnswer(question); return answer ? { question: question.text, answer } : { question: question.text, left_to_person: question.id }; });
+      const decided = (step.questions ?? []).map(question => { const answer = settledAnswer(question); return answer ? { question: question.text, answer } : { question: question.text, left_to_person: question.id, ...(question.options.length ? { options: offered(question) } : {}) }; });
       return { id: step.id, title: step.title, ...(step.acceptance ? { acceptance: step.acceptance } : {}), ...places(step), ...(decided.length ? { decided } : {}), ...(step.note ? { person_note: step.note } : {}) };
     }),
     ...(left.length ? { left_out_by_person: left } : {}) };
@@ -292,7 +297,7 @@ export function planToRun(content: CodingPlanContent) {
 export function planToRevise(content: CodingPlanContent) {
   return { title: content.title, ...(content.summary ? { summary: content.summary } : {}),
     steps: content.steps.map(step => ({ id: step.id, title: step.title, ...(step.acceptance ? { acceptance: step.acceptance } : {}), ...(step.after ? { after: step.after } : {}), ...places(step),
-      ...(step.questions?.length ? { questions: step.questions.map(({ id, text: question, why, options, recommended, answer }) => ({ id, question, ...(why ? { why } : {}), options, ...(recommended === undefined ? {} : { recommended: recommended + 1 }),
+      ...(step.questions?.length ? { questions: step.questions.map(({ id, text: prompt, why, options, answer, ...rest }) => ({ id, prompt, ...(why ? { why } : {}), options: offered({ id, text: prompt, options, ...rest }),
         ...(answer ? { person_answer: "words" in answer ? answer.words : options[answer.option]!.label } : {}) })) } : {}),
       ...(step.by ? { added_by_person: true } : {}), ...(step.edited ? { changed_by_person: true } : {}), ...(step.skipped ? { left_out_by_person: true } : {}), ...(step.note ? { person_note: step.note } : {}) })) };
 }

@@ -104,7 +104,7 @@
 
 ### 记忆误记与默认设置
 
-Memory P0 已随 [#2020](https://github.com/molis-ai/molis-work/pull/2020) 合入 main；Memory P1（有界历史与恢复、SDK 侧 Export v2、历史正文权威单一写主人与通用关联对象适用条件；Molis 信封保持 v1）及短合同已随第 31 批落地。暖读延迟 [BL-1072](backlog/BL-1072.md)、总 token [BL-1073](backlog/BL-1073.md) 与[本人走查](backlog/BL-memory-own-app-walkthrough.md)继续跟踪；两项产品边界（Molis 信封内嵌 SDK Export v2／`maxEntries` 分批、直接旧 SDK 降写；显示副本已随 116-2 去掉）记 [BL-memory-p1-residuals](backlog/BL-memory-p1-residuals.md)；P2 的整理、去重和长期不用的收起已随第 116-4 步合入，规模一项按 [BL-memory-p2-scale](backlog/BL-memory-p2-scale.md) 的触发条件登记，主题导览按 [BL-memory-topic-guide](backlog/BL-memory-topic-guide.md) 触发。
+Memory P0 已随 [#2020](https://github.com/molis-ai/molis-work/pull/2020) 合入 main；Memory P1（有界历史与恢复、SDK 侧 Export v2、历史正文权威单一写主人与通用关联对象适用条件；Molis 信封保持 v1）及短合同已随第 31 批落地。暖读延迟 [BL-1072](backlog/BL-1072.md)、总 token [BL-1073](backlog/BL-1073.md) 与[本人走查](backlog/BL-memory-own-app-walkthrough.md)继续跟踪；两项产品边界（Molis 信封内嵌 SDK Export v2／`maxEntries` 分批、直接旧 SDK 降写；显示副本已随 116-2 去掉）记 [BL-memory-p1-residuals](backlog/BL-memory-p1-residuals.md)；P2 的整理、去重和长期不用的收起已随第 116-4 步合入，规模一项按 [BL-memory-p2-scale](backlog/BL-memory-p2-scale.md) 的触发条件登记，主题导览按 [BL-memory-topic-guide](backlog/BL-memory-topic-guide.md) 触发。插件自己的对话页里哪句是本人打的，现在由插件说，开放安装别人做的插件之前要改由平台确认，见 [BL-memory-plugin-conversation-words](backlog/BL-memory-plugin-conversation-words.md)。
 
 
 ### 模型本身的能力

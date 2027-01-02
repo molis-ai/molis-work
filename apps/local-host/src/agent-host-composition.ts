@@ -267,7 +267,7 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
     const assertCurrent = () => { control.assert_authority_current(); assertMayStart(caller); };
     const beforeEffect = async () => { await control.beforeEffect(); assertCurrent(); };
     await beforeEffect();
-    return goOn(agentHost, session, ownerOf(caller), { ...authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent });
+    return goOn(agentHost, session, ownerOf(caller), { ...authority, assertMayStart: () => assertMayStart(caller), beforeStart: beforeEffect, assertBeforeStart: assertCurrent });
   };
   const taking: AgentHostComposition["taking"] = async (caller, control, work, round = { conversation: true }) => {
     await initialize();
@@ -275,7 +275,7 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
     if (!conversations || !adapter.withEffect) throw new ActionError("actions.unavailable", "Conversations of this installation are not served", { text_key: "common.error.unavailable" });
     const folders = workspaces.filter(one => authority.authorizedDirectories.includes(one.canonical_path)), folder = folders.find(one => one.workspace_id === output?.workspace_id) ?? null;
     return adapter.withEffect({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, () => work({ conversations, control, words: suppliedWords(caller), folders, folder, ready: async () => (await adapter.health()).ok,
-      authority: { ...authority, beforeStart: control.beforeEffect, assertBeforeStart: () => { control.assertCurrent(); caller.assertActive(); assertMayStart(caller); } } }));
+      authority: { ...authority, assertMayStart: () => assertMayStart(caller), beforeStart: control.beforeEffect, assertBeforeStart: () => { control.assertCurrent(); caller.assertActive(); assertMayStart(caller); } } }));
   };
   const works: AgentWorks = new AgentWorks({ homeDirectory: home, agentHost, ready: initialize, takers, project: projectReference, permissions: () => permissions, hosted: () => options.localHost.lifecycle?.() ?? "running", taking,
     unattended: ({ plugin_id, project_id }, work) => unattendedGrant(homePermissionServiceFor(home), project_id, plugin_id, work)?.createdAt ?? null });

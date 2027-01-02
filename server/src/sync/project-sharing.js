@@ -3,10 +3,12 @@
 const same = (a, b) => Boolean(a && b && a.userId === b.userId && a.membershipId === b.membershipId);
 const principal = ({userId, membershipId}) => ({userId, membershipId});
 const text = v => typeof v === 'string' && v.length > 0 && v.length <= 200;
+const directoryId = v => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u.test(v);
+const memberFields = new Set(['tenantId','userId','membershipId','status','role','version','displayName','email']);
 const validRole = role => ['viewer', 'editor', 'manager'].includes(role);
 const permitted = ok => { if (!ok) throw new Error('DENIED'); };
 
-async function directory(origin, bearer, actor) {
+async function directory(origin, bearer, actor, memberships = new Map()) {
   const url = new URL('/api/v1/tenants/' + encodeURIComponent(actor.tenant) + '/members', origin);
   url.searchParams.set('limit', '100');
   const cursors = new Set();
@@ -14,18 +16,31 @@ async function directory(origin, bearer, actor) {
   for (;;) {
     const response = await fetch(url, {redirect:'manual', headers:{Authorization:bearer}});
     if (response.status !== 200) throw new Error('Directory unavailable');
-    const {data} = await response.json();
-    if (!Array.isArray(data?.items)) throw new Error('Invalid directory');
+    // An omitted author can trigger custody transfer. Only a complete Auth
+    // MembershipPage counts, including on the second read before the write.
+    const reply = await response.json();
+    const data = reply?.data;
+    if (!Array.isArray(data?.items) || data.items.length > 100
+        || Object.keys(reply).some(key => key !== 'data' && key !== 'requestId')
+        || (Object.hasOwn(reply,'requestId') && !directoryId(reply.requestId))
+        || Object.keys(data).some(key => key !== 'items' && key !== 'nextCursor')) throw new Error('Invalid directory');
     for (const row of data.items) {
-      if (row.tenantId !== actor.tenant || !['ACTIVE','LEFT','REMOVED'].includes(row.status) || !text(row.userId)
-          || !text(row.membershipId) || !Number.isSafeInteger(row.version)
+      if (row?.tenantId !== actor.tenant || !['ACTIVE','LEFT','REMOVED'].includes(row.status) || !directoryId(row.userId)
+          || !directoryId(row.membershipId) || memberships.has(row.membershipId)
+          || Object.keys(row).some(key => !memberFields.has(key))
+          || (row.displayName !== undefined && (typeof row.displayName !== 'string' || [...row.displayName].length > 120))
+          || (row.email != null && (typeof row.email !== 'string' || row.email.length < 3 || row.email.length > 254))
+          || !Number.isSafeInteger(row.version) || row.version < 0
           || !['OWNER','ADMIN','MEMBER'].includes(row.role)) throw new Error('Invalid membership');
+      // A rejoin has a new membership ID, even when the user ID is unchanged.
+      memberships.set(row.membershipId,row.userId);
       if (row.status !== 'ACTIVE') continue;
       if (rows.has(row.userId)) throw new Error('Invalid membership');
       rows.set(row.userId, {...principal(row), role:row.role, version:row.version, name:row.displayName || row.userId});
     }
     if (data.nextCursor === null) break;
-    if (!text(data.nextCursor) || cursors.has(data.nextCursor)) throw new Error('Incomplete directory');
+    if (typeof data.nextCursor !== 'string' || !data.nextCursor.trim() || data.nextCursor.length > 2048
+        || cursors.has(data.nextCursor)) throw new Error('Incomplete directory');
     cursors.add(data.nextCursor);
     url.searchParams.set('cursor', data.nextCursor);
   }
@@ -37,7 +52,7 @@ async function directory(origin, bearer, actor) {
 
 export function workbenchDirectory(origin, bearer, identity) {
   const actor = JSON.parse(identity);
-  return () => directory(origin, bearer, actor);
+  return memberships => directory(origin, bearer, actor, memberships);
 }
 
 function permissions(state, rows, actor) {

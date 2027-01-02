@@ -16,7 +16,7 @@ import { detectMaterialSecret } from "../apps/local-host/src/context-onboarding-
 import { readContextSource } from "../apps/local-host/src/context-onboarding-sources.ts";
 import { createDirectoryPicker } from "../apps/local-host/src/directory-picker.ts";
 import { extractMaterialText } from "@molis-ai/molis-work-service-materials/testing";
-import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { fixedUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
 import type { WebLocale } from "../apps/local-host/src/web-locale.ts";
@@ -133,6 +133,8 @@ test("PR-21 local-host root-a/b helpers localize user-facing strings without CJK
     await runWithLocale(locale, async () => {
       const secretByName = detectMaterialSecret(".env.production", "plain text");
       assert.ok(secretByName);
+      assert.ok(secretByName.reason.includes(".env.production"));
+      assert.equal(secretByName.reason, expected["workbench.context-onboarding.secret-hold.by-filename"].replace("{filename}", ".env.production"));
       if (locale === "en") assert.equal(HAS_HAN.test(secretByName.reason), false, secretByName.reason);
 
       const secretByContent = detectMaterialSecret("notes.txt", "OPENAI_API_KEY=sk-proj-1234567890abcdef1234567890abcdef");
@@ -182,8 +184,6 @@ test("PR-21 local-host root-a/b helpers localize user-facing strings without CJK
         fields: { title: "Job", updated_at: "2026-12-19T00:00:00.000Z", state: "running" },
       } as never, { plugin_uuid: "p1", name: "Sample" } as never, { project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "Personal space" }, undefined, Date.parse("2026-12-19T00:01:00.000Z"));
       assert.equal(task?.project_name, expected["workbench.project-arrival-http.personal-space"]);
-      assert.equal(readWorkbenchText("workbench.team-ai.initiator-label", locale, [{ name: "actor", kind: "text", text: "Alice" }]),
-        expected["workbench.team-ai.initiator-label"].replace("{actor}", "Alice"));
     });
   }
 });

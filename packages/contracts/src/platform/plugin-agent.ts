@@ -38,6 +38,8 @@ export const HELPER_ROLE_ID = "helper";
 export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capability", "suggest-action", ...CONVERSATION_HOST_TOOLS] as const;
 
 export const SUBMIT_RESULT_TOOL = "submit-result";
+/** The platform's own role for a second look (`AgentConversationDeclaration.second_look`): no plugin declares it, and nobody picks it. */
+export const SECOND_LOOK_ROLE_ID = "second-look";
 
 const anyRole = <const Names extends readonly string[]>(names: Names) => Object.fromEntries(names.map(name => [name, "read-only"])) as { [Name in Names[number]]: "read-only" };
 
@@ -203,8 +205,19 @@ export interface AgentConversationDeclaration {
   rounds_alone?: number;
   /** The most tokens one round may use; it stops there. Absent: no limit. */
   max_total_tokens?: number;
+  /**
+   * Another AI looks over what a round of these conversations changed before it reaches the person, changing nothing itself. What it finds goes back
+   * to the round once, and what the round puts right is looked at once more. Absent: nobody looks.
+   */
+  second_look?: AgentSecondLookDeclaration;
   /** Its conversations take work: the person, and any AI under their yes, can hand it some. The platform answers for it. Absent: nobody hands it any. */
   takes_work?: AgentTakesWork;
+}
+
+/** How the second look is made. `{}` is enough: the platform has its own way of looking, and the plugin writes nothing else for it. */
+export interface AgentSecondLookDeclaration {
+  /** One of `roles`, whose prompts the look works with and whose tools it is held to. Of those it has none that edits a file, asks the person or hands work out. */
+  role_id?: string;
 }
 
 /**

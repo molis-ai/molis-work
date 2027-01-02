@@ -34,11 +34,12 @@ export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: Agent
   return { run, children, ...(stopped ? { stopped: true as const } : {}) };
 }
 
+/** Whether the round goes on with the work before it, as the page tells it (`goes_on`), also where the person had it go on sooner: they said nothing new to it. */
+export const goesOn = (round: ListedRound) => Boolean(round.by_itself || round.telling || round.frozen?.goes_on === "wait");
 /** Where the piece of work that the round at `at` belongs to begins: nothing of the person's stands between its rounds. */
 export function pieceFrom(rounds: readonly ListedRound[], at: number): number {
   let from = at;
-  // As the page tells it (`goes_on`), also where the person had it go on sooner: they said nothing new to it.
-  while (from > 0 && (rounds[from]!.by_itself || rounds[from]!.telling || rounds[from]!.frozen?.goes_on === "wait")) from--;
+  while (from > 0 && goesOn(rounds[from]!)) from--;
   return from;
 }
 export const readPiece = (ports: WorkPorts, session_id: string, rounds: readonly ListedRound[]): Promise<ReadRound[]> =>

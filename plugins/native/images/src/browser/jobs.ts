@@ -2,7 +2,8 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { IMAGES_PAGE_SIZE } from "../constants.js";
 import { syncModel } from "./models.js";
-import { listFailure, paintList, paintResult, showCompose } from "./history.js";
+import { paintResult } from "./result.js";
+import { clearOutput, listFailure, paintList, setBack, showCompose } from "./history.js";
 import type { ImageJob, ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -16,18 +17,19 @@ export function ensureContext(page: ImagesPage): void {
   s.loadSeq += 1;
   s.jobs = [];
   s.olderPage = undefined;
-  s.selectedJob = null;
+  clearOutput(page);
+  setBack(page);
   s.jobId = "";
   s.openerJobId = undefined;
   s.pending = null;
   s.submitting = false;
   s.cancelling = false;
-  s.resultSignature = "";
+  s.ownSize = false;
   page.restoreDraft();
   paintList(page);
-  syncModel(page);
   el.result.hidden = true;
   el.compose.hidden = false;
+  syncModel(page);
   page.say("");
 }
 

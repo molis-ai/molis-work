@@ -56,6 +56,7 @@ for (const { path, name } of packages) {
   const pkgDir = join(root, path);
   const { registration, workbench } = await import(pathToFileURL(join(pkgDir, "dist/registration.js")).href);
   const entries = Array.isArray(registration) ? registration : [registration];
+  const factories = Array.isArray(registration) ? await import(pathToFileURL(join(pkgDir, "dist/plugin.js")).href) : {};
   const result = await build({
     entryPoints: entries.map(({ manifest }, index) => ({ in: `plugin:${index}`, out: `${manifest.plugin_uuid}/index` })),
     plugins: [{
@@ -64,7 +65,8 @@ for (const { path, name } of packages) {
         api.onResolve({ filter: /^plugin:/ }, args => ({ path: args.path.slice("plugin:".length), namespace: "plugin" }));
         api.onLoad({ filter: /.*/, namespace: "plugin" }, args => {
           const { factory_export, manifest } = entries[args.path];
-          const input = Array.isArray(registration) ? JSON.stringify(manifest) : "";
+          // Only for a factory that takes its Manifest: one that has its own would carry it twice.
+          const input = factories[factory_export]?.length ? JSON.stringify(manifest) : "";
           return { resolveDir: pkgDir, contents: `import { ${factory_export} as create } from "./dist/plugin.js";\nexport default create(${input});\n` };
         });
       },

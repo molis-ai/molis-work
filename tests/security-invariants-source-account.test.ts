@@ -651,15 +651,15 @@ test("S-95 size is no reason to refuse a source request: a long address with man
 });
 
 /** One account of a shipped service that the person has let write, and what its source sends through the Host. */
-async function writableAccount(home: Awaited<ReturnType<typeof catalogHome>>, service: string, granted: string) {
+async function writableAccount(home: Awaited<ReturnType<typeof catalogHome>>, service: string, granted: string, integration?: string, config?: Readonly<Record<string, string>>) {
   const { connection_id } = withConnectorConnections(home.home, store => store.createToken({ serviceId: service, displayName: "Work", token: "fixture-token" }));
   withConnectorProtocols(home.home, store => store.save({ connectionId: connection_id, serviceId: service, protocol: "token", grantedScopes: [granted] }));
-  return { source: await home.connected(service, connection_id), account: sourceAccountClientFor(home.home, home.registry, service, connection_id, connectorControl()) };
+  return { source: await home.connected(service, connection_id, integration, config), account: sourceAccountClientFor(home.home, home.registry, service, connection_id, connectorControl()) };
 }
 
 test("S-69 S-95: a source's declared reads still go out by POST after the person lets the account write", { timeout: 60_000 }, async t => {
   const home = await catalogHome(t);
-  const answers: Record<string, { granted: string; answer: (url: URL, body: any) => unknown }> = {
+  const answers: Record<string, { granted: string; service?: string; config?: Readonly<Record<string, string>>; answer: (url: URL, body: any) => unknown }> = {
     linear: { granted: "issues:create", answer: (_url, body) => body.query.includes("viewer") ? { data: { viewer: { id: "7", name: "Ada" } } }
       : { data: { issues: { nodes: [{ id: "n", title: "n", updatedAt: new Date().toISOString() }], pageInfo: { hasNextPage: false, endCursor: null } } } } },
     monday: { granted: "boards:write", answer: (_url, body) => body.query.includes("me {") ? { data: { me: { id: "7", name: "Ada" } } } : { data: { boards: [] } } },
@@ -667,18 +667,19 @@ test("S-69 S-95: a source's declared reads still go out by POST after the person
     notion: { granted: "insert_content", answer: url => url.pathname.endsWith("/me") ? { id: "7", name: "Ada" } : { results: [], has_more: false } },
     hubspot: { granted: "crm.objects.contacts.write", answer: url => url.pathname.endsWith("/me") ? { hub_domain: "fixture" } : { results: [] } },
     intercom: { granted: "write_conversations", answer: url => url.pathname.endsWith("/me") ? { email: "ada@example.test" } : { conversations: [] } },
+    "github-things": { service: "github", config: { kind: "github_issue", target: "corner/shop#12" }, granted: "repo", answer: () => ({ data: { repository: { issue: { number: 12, title: "n", url: "https://github.com/corner/shop/issues/12", state: "OPEN", updatedAt: new Date().toISOString() } } } }) },
   };
   for (const { declaration } of home.registry.listIntegrations("source")) {
     if (declaration.read_methods?.includes("POST")) assert.ok(answers[declaration.integration_id], `${declaration.integration_id} reads by POST, so it belongs in this test`);
   }
-  for (const [service, { granted, answer }] of Object.entries(answers)) {
+  for (const [integration, { service = integration, config, granted, answer }] of Object.entries(answers)) {
     assert.ok(home.registry.connectionService(service)!.declaration.additional_scopes!.includes(granted), `${service}: ${granted}`);
     home.answer((url, init) => Response.json(answer(new URL(url), init.body ? JSON.parse(init.body) : null)));
-    const { source } = await writableAccount(home, service, granted);
-    assert.ok((await source.health()).ok, service);
+    const { source } = await writableAccount(home, service, granted, integration, config);
+    assert.ok((await source.health()).ok, integration);
     const first = await source.sync();
-    assert.ok(first.ok, `${service}: ${JSON.stringify(first)}`);
-    assert.ok((await source.sync({ cursor: later(first.cursor) })).ok, `${service}: and from the position it stored`);
+    assert.ok(first.ok, `${integration}: ${JSON.stringify(first)}`);
+    assert.ok((await source.sync({ cursor: later(first.cursor) })).ok, `${integration}: and from the position it stored`);
   }
 });
 

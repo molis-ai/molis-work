@@ -546,19 +546,27 @@ test("settings navigation, interrupted reads and confirmed recipients use the li
     const { page, advance, open, wait, finish, account, home } = session;
     await open("subscription");
     await completeSubscription(session, 1);
-    for (const action of ["plans", "YEAR", "select-0"]) await page.click(subRoot + " [data-do=" + action + "]");
-    await page.evaluate(`window.intentDialog = document.querySelector('.sub-confirm');
-      window.recipient = intentDialog.querySelector('.sub-confirm-plan').textContent;
-      intentDialog.querySelector('[data-do=submit]').focus()`);
-    await open("appearance");
-    await page.wait("!intentDialog.isConnected");
-    await advance(301_000);
-    await open("subscription");
-    await wait(...first);
-    assert.ok(await page.evaluate("intentDialog.matches(':modal') && document.activeElement.matches('[data-do=submit]')"));
-    await page.evaluate("document.activeElement.click()");
+    const resumeConfirmation = async () => {
+      for (const action of ["plans", "YEAR", "select-0"]) await page.click(subRoot + " [data-do=" + action + "]");
+      await page.evaluate(`window.intentDialog = document.querySelector('.sub-confirm');
+        window.recipient = intentDialog.querySelector('.sub-confirm-plan').textContent;
+        intentDialog.querySelector('[data-do=submit]').focus()`);
+      await open("appearance");
+      await page.wait("!intentDialog.isConnected");
+      await advance(301_000);
+      await open("subscription");
+      await wait(...first);
+      assert.ok(await page.evaluate("intentDialog.matches(':modal') && document.activeElement.matches('[data-do=submit]')"));
+      await page.evaluate("document.activeElement.click()");
+      assert.equal(count(session, billing + "orders"), 0);
+      await completeSubscription(session, 2);
+    };
+    // A different service period and balance invalidate the old confirmation.
+    await resumeConfirmation();
+    assert.ok(await page.evaluate("!intentDialog.isConnected && !document.querySelector('.sub-confirm')"));
     assert.equal(count(session, billing + "orders"), 0);
-    await completeSubscription(session, 2);
+    // The same quote may be confirmed after the refresh.
+    await resumeConfirmation();
     assert.ok(await page.evaluate(`intentDialog.matches(':modal') && document.activeElement.matches('[data-do=submit]') &&
       recipient === intentDialog.querySelector('.sub-confirm-plan').textContent &&
       document.querySelector('[data-do=YEAR]').ariaPressed === 'true'`));
@@ -572,6 +580,15 @@ test("settings navigation, interrupted reads and confirmed recipients use the li
       const submit = document.activeElement;
       submit.click(); submit.click();
     })()`);
+    const quote = [overview, balance, plans] as const;
+    await wait(...quote);
+    assert.deepEqual(session.pending(), [...quote].sort());
+    const data = payload(2);
+    for (const path of quote) {
+      assert.equal(count(session, billing + path + "?fresh=1"), 1);
+      assert.equal(count(session, billing + "orders"), 0);
+      finish(path, data[path]);
+    }
     await wait("orders");
     const purchases = await page.evaluate<Array<{key: string}>>("purchases");
     assert.equal(purchases[0].key.length, 36);
@@ -583,9 +600,9 @@ test("settings navigation, interrupted reads and confirmed recipients use the li
     finish("orders", order);
     await page.wait(`decoded.includes('${billing}orders')`);
     await open("subscription");
-    const refreshed = [overview, balance, plans, "orders"];
-    await wait(...refreshed);
-    for (const path of refreshed) assert.equal(count(session, billing + path + "?fresh=1"), 1);
+    await wait(...quote, "orders");
+    for (const path of quote) assert.equal(count(session, billing + path + "?fresh=1"), 2);
+    assert.equal(count(session, billing + "orders?fresh=1"), 1);
     assert.equal(await page.evaluate("purchases.length"), 1);
     finish(overview, payload(3)[overview]);
     finish("orders", { items: [order], nextCursor: null });
@@ -594,7 +611,7 @@ test("settings navigation, interrupted reads and confirmed recipients use the li
     account("bob");
     for (const path of [plans, balance] as const) finish(path, payload(3)[path]);
     await page.wait(`[ 'catalog/plans', 'credits/balance' ].every(path =>
-      performance.getEntriesByName(location.origin + '${billing}' + path + '?fresh=1').length === 1)`);
+      performance.getEntriesByName(location.origin + '${billing}' + path + '?fresh=1').length === 2)`);
     assert.equal(await page.evaluate("document.querySelector('[data-balance] strong')?.textContent === '13'"), false);
     await page.command("Page.navigate", { url: home.origin + session.destination });
     await page.wait("!window.purchases && document.readyState === 'complete' && globalThis.molisWorkBindSubscriptionSettings");

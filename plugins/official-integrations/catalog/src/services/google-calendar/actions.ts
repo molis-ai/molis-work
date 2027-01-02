@@ -68,7 +68,7 @@ const readsAs = (id: string, kind: string, words: Pick<ActionMetadata, "title" |
     description ? `What its text says:\n${quoted(description)}` : null) };
 });
 const context = readsAs("google-calendar.event.context", CALENDAR_EVENT, {
-  title: "Google Calendar · Read an event as text", description: "Read what one event of the primary Google calendar says now: whether it was called off, when and where it is, who invites, what the person answered, and its guests. One that is waited for is told of as it gets another time or place or is called off (states: planned, cancelled), and not for anything else that is changed in it. Its subject id is <account>:<event ID>, with the connection id of the Google Calendar account; the event ID of one day of what repeats names that day.",
+  title: "Google Calendar · Read an event as text", description: "Read what one event of the primary Google calendar says now: whether it was called off, when and where it is, who invites, what the person answered, and its guests. One that is waited for is told of as it gets another time or place or is called off (states: planned, cancelled), and not for anything else that is changed in it. One day of what repeats is cancelled also where all of it was moved, as it is no more there. Its subject id is <account>:<event ID>, with the connection id of the Google Calendar account; the event ID of one day of what repeats names that day.",
   title_text: { key: "google-calendar.event.context" }, description_text: { key: "google-calendar.event.context.help" },
 });
 const change = readsAs("google-calendar.change.context", CALENDAR_CHANGE, {

@@ -28,7 +28,7 @@ function reader(driver: ConnectorDriver, control: () => ConnectorCallControl) {
     async told(cursor: unknown = null, since?: string) {
       const result = await driver.poll({ cursor: structuredClone(cursor), ...(since ? { intent: { since } } : {}) }, control());
       assert.ok(result.ok, JSON.stringify(result));
-      return { messages: result.events.map(({ message }) => message), cursor: result.cursor_after };
+      return { messages: result.events.map(({ message }) => message), cursor: result.cursor_after, result };
     },
     /** One pull as the Listener makes it: batch after batch while the source says there is more, each from the position the last one stored. */
     async pull(cursor: unknown = {}) {
